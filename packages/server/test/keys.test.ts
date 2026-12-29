@@ -106,7 +106,7 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     assert.equal((await a.call(ana, "PUT", `/v1/accounts/${id}`, { pending: "x" })).status, 400)
   })
 
-  test("a new one waits while the provider is down, and takes over once it works", async (t) => {
+  test("a new one waits while the provider is down, and takes over once it works", { tags: ["settings.live"] }, async (t) => {
     const { p, a, ana, ben } = await house(t, { tryAgainMs: [400] }), { id } = (await give(a, ana, first)).body.account, c = await chat(a, ana, id)
     const mine = follow(a.base, ana), his = follow(a.base, ben)
     await mine.has("start")
