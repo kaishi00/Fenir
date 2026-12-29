@@ -109,8 +109,8 @@ export const outOfReach = (l: Live, how: "sleep" | "network"): Promise<string> =
   return c.check(() => away(l, c, how))
 }
 async function away(l: Live, c: ReturnType<typeof commands>, how: "sleep" | "network"): Promise<string> {
-  const id = await c.start(l.seconds ?? (how === "sleep" ? 120 : 240))
-  l.tell(how === "sleep" ? "Put that computer to sleep now. Wake it after 10 minutes."
+  const id = await c.start(l.seconds ?? 300)
+  l.tell(how === "sleep" ? "Put that computer to sleep within 4 minutes. Wake it 10 minutes later."
     : "Move that computer from Wi-Fi to your phone's connection now, and leave it there.")
   let gone = false
   const v = await until(60, "the result", async () => { const v = await c.view(id); gone ||= v.connection !== "connected"; return v.state === "settled" && v })

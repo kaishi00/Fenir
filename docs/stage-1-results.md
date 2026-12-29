@@ -6,6 +6,7 @@ it says how to run it. No names of people or computers go in here.
 
 | System | Part | Check | Result | When |
 | --- | --- | --- | --- | --- |
+| Linux | By hand | Power cut mid-command | waiting while away, then unknown, ran once, never again | 2026-12-29 |
 | Linux | By hand | Restarted mid-command | its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again | 2026-12-29 |
 | Linux | Commands | 2 GB of output doesn't fill the holder's memory | passed | 2026-12-29 |
 | Linux | Commands | a command finishes after the process that started it is killed | passed | 2026-12-29 |
@@ -107,6 +108,9 @@ it says how to run it. No names of people or computers go in here.
 | Linux | Real work | a Swift package builds | not for this system | 2026-12-29 |
 | Linux | Real work | curl | works | 2026-12-29 |
 | Linux | Real work | git clone | works | 2026-12-29 |
+| Mac | By hand | Asleep mid-command | finished, and its result arrived after the computer was out of reach | 2026-12-29 |
+| Mac | By hand | Moved to another network mid-command | finished, and its result arrived | 2026-12-29 |
+| Mac | By hand | Restarted mid-command | its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again | 2026-12-29 |
 | Mac | Commands | 2 GB of output doesn't fill the holder's memory | passed | 2026-12-29 |
 | Mac | Commands | a command finishes after the process that started it is killed | passed | 2026-12-29 |
 | Mac | Commands | a command is stopped at its time limit | passed | 2026-12-29 |
@@ -211,6 +215,8 @@ it says how to run it. No names of people or computers go in here.
 | Mac | Real work | xcodebuild | doesn't work yet | 2026-12-29 |
 | Server | By hand | ChatGPT plan sign-in | signed in from a computer and from a phone, gpt-6.3-astra answered and called a tool each time, and signing out ended it at ChatGPT too | 2026-12-29 |
 | Server | By hand | ChatGPT plan, hours after the sign-in | gpt-6.3-astra answered and called a tool | 2026-12-29 |
+| Windows | By hand | Asleep mid-command | finished, and its result arrived after the computer was out of reach | 2026-12-29 |
+| Windows | By hand | Restarted mid-command | its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again | 2026-12-29 |
 | Windows | Commands | 2 GB of output doesn't fill the holder's memory | passed | 2026-12-29 |
 | Windows | Commands | a command finishes after the process that started it is killed | passed | 2026-12-29 |
 | Windows | Commands | a command is stopped at its time limit | passed | 2026-12-29 |
