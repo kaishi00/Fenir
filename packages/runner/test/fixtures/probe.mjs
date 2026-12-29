@@ -24,11 +24,12 @@ const tries = {
   tcp: ([host, port]) => socket({ host, port }),
   pipe: (p) => socket({ path: p }),
   site: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(20000) }); return `status ${r.status} ${(await r.text()).slice(0, 40)}` },
-  // Straight to the proxy, whatever the list of addresses that skip it says.
+  // Straight to the proxy, whatever the list of addresses that skip it says. With an agent of its own, because
+  // Node's uses the proxy itself where that list is empty, as on Windows, and then refuses to send this.
   proxied: (url) => new Promise((resolve, reject) => {
     const proxy = new URL(process.env.http_proxy ?? process.env.HTTP_PROXY)
     const auth = Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString("base64")
-    http.get({ host: proxy.hostname, port: proxy.port, path: url, headers: { "proxy-authorization": `Basic ${auth}`, host: new URL(url).host } }, (r) => {
+    http.get({ agent: new http.Agent(), host: proxy.hostname, port: proxy.port, path: url, headers: { "proxy-authorization": `Basic ${auth}`, host: new URL(url).host } }, (r) => {
       let body = ""
       r.on("data", (d) => (body += d))
       r.on("end", () => (r.headers["x-proxy-error"] || r.statusCode === 407 ? reject(new Error(`refused ${r.statusCode}`)) : resolve(`${r.statusCode} ${body}`)))

@@ -130,6 +130,8 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.match(results.allowed!.value, /^status 200/)
     delete results.allowed
     allFailed(results)
+    // The proxy itself said no, so the question did get there.
+    for (const [k, r] of Object.entries(results)) if (k.endsWith("proxied")) assert.equal(r.value, "refused 403", k)
     assert.equal(s.reached(), 0)
     await askToStop(c.records.folder(other), "person")
     await c.end(other)
