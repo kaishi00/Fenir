@@ -105,7 +105,8 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       network: { allowedDomains: l.hosts, deniedDomains: [], deniedResolvedAddresses: localNetworks, strictAllowlist: true },
       filesystem: {
         denyRead: closed.map(literal),
-        allowRead: [work, home, temporary, helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...l.readable].map(literal),
+        // PowerShell can only start in a folder that it can find in the one above, which holds these three alone.
+        allowRead: [work, home, temporary, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...l.readable].map(literal),
         allowWrite: [work, home, temporary].map(literal),
         denyWrite: [],
       },
