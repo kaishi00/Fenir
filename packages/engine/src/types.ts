@@ -17,6 +17,8 @@ export type Message =
   | { from: "person"; text: string }
   /** `kept` is Answer.kept, unchanged. */
   | { from: "model"; kept: string }
+  /** An answer that broke off, as far as the person can see it. */
+  | { from: "model"; text: string }
   | { from: "tool"; call: string; name: string; text: string; failed?: boolean }
 
 /** `cached`: how much of the input the provider had seen before. */

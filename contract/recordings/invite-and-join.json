@@ -235,6 +235,19 @@
   {
    "ask": {
     "method": "POST",
+    "path": "/v1/join/look",
+    "body": {
+     "code": "code-3"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "This link was used, withdrawn or has expired. Ask for a new one."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
     "path": "/v1/join",
     "body": {
      "password": "Ben's own password",
@@ -246,6 +259,21 @@
    "status": 403,
    "answer": {
     "error": "This link was used, withdrawn or has expired. Ask for a new one."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/join/look",
+    "body": {
+     "code": "code-1"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "kind": "invite",
+    "name": "Ben",
+    "by": "Ana"
    }
   },
   {
@@ -323,8 +351,8 @@
       "n": 2,
       "title": "",
       "model": null,
-      "created": 1767604620000,
-      "active": 1767604620000,
+      "created": 1767604740000,
+      "active": 1767604740000,
       "doing": "nothing"
      }
     ],

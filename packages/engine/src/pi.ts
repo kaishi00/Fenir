@@ -9,6 +9,7 @@ import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { guarded, listed, said, unreachedIn, whyIn, type Endpoint } from "./providers.ts"
 import { EngineError, type Answer, type Asker, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
 
+export * from "./loop.ts"
 export { styles, tidyAddress, type Endpoint, type Style } from "./providers.ts"
 export * from "./types.ts"
 
@@ -137,7 +138,7 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
 
 /** One request, and what became of it. */
 async function run(models: Models, model: PiModel<Api>, r: AskRequest, o: SimpleStreamOptions): Promise<AssistantMessage> {
-  const stream = models.streamSimple(model, context(r), { ...o, signal: r.signal, maxRetries: 0 }), tell = listener(r)
+  const stream = models.streamSimple(model, context(r, model), { ...o, signal: r.signal, maxRetries: 0 }), tell = listener(r)
   for await (const e of stream) {
     tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
     if (e.type === "text_delta") r.write(e.delta)
@@ -210,17 +211,20 @@ function listener(r: AskRequest): (m: AssistantMessage) => void {
   }
 }
 
-function context(r: AskRequest): Context {
+function context(r: AskRequest, model: PiModel<Api>): Context {
   return {
     systemPrompt: r.system,
-    messages: r.messages.map(message),
+    messages: r.messages.map((m) => message(m, model)),
     tools: r.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.input })),
   }
 }
 
-function message(m: Message): Context["messages"][number] {
+function message(m: Message, model: PiModel<Api>): Context["messages"][number] {
   if (m.from === "person") return { role: "user", content: m.text, timestamp: 0 }
-  if (m.from === "model") return JSON.parse(m.kept) as AssistantMessage
+  if (m.from === "model") return "kept" in m ? JSON.parse(m.kept) as AssistantMessage : {
+    role: "assistant", content: [{ type: "text", text: m.text }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 0,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, // the library wants one, and sends none of it
+  }
   return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }], isError: m.failed ?? false, timestamp: 0 }
 }
 

@@ -106,6 +106,16 @@ export const cases: Cases = {
     assert.equal((await invites(h)).length, 1)
     await h.ok(h.people.ana.key, "DELETE", `/v1/invites/${id}`)
   },
+  // Whoever has a code sees whom it is for and nothing more. An ID or a session is no code.
+  "join-look": async (h) => {
+    const { ana, ben } = h.people, { id, code } = await h.ok(ana.key, "POST", "/v1/invites", { name: "cal", role: "guest" })
+    for (const as of [undefined, ana.key, ben.key]) {
+      for (const wrong of [id, ben.id, ben.key, "made-up"]) assert.equal((await h.call(as, "POST", "/v1/join/look", { code: wrong })).status, 403)
+      assert.deepEqual(await h.ok(as, "POST", "/v1/join/look", { code }), { kind: "invite", name: "cal", by: "ana" })
+    }
+    await h.ok(ana.key, "DELETE", `/v1/invites/${id}`)
+    assert.equal((await h.call(undefined, "POST", "/v1/join/look", { code })).status, 403)
+  },
   "join": async (h) => {
     const { ana, ben } = h.people, body = { ...device, password: "cal's password" }
     const { id, code } = await h.ok(ana.key, "POST", "/v1/invites", { name: "cal", role: "guest" })

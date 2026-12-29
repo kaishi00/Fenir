@@ -181,7 +181,7 @@ describe("bots", { tags: ["bot.conversations"] }, () => {
       await a.send(ana, talk.chat, `say ${text}`)
       await a.answered(ana, talk.chat)
       const asked = a.ai.asked.at(-1)!
-      assert.match(asked.system, new RegExp(`^You are ${talk.name},`))
+      assert.match(asked.system, new RegExp(`\\nYour name is ${talk.name}\\.$`))
       assert.deepEqual(asked.messages, talk.said.flatMap((s, n) => [{ from: "person", text: `say ${s}` }, ...(n < talk.said.length - 1 ? [{ from: "model", kept: JSON.stringify({ standin: s }) }] : [])]))
     }
     await a.stop()
