@@ -78,8 +78,11 @@ export async function rig(t: TestContext) {
     holderPid: (id: string) => Number(fs.readFileSync(path.join(r.record(id), "holder.pid"), "utf8")),
     /** Leaves one that has ended alone: its number can belong to another program by now, above all on Windows. */
     async killHolder(id: string) {
+      // One that a test froze never ends by itself, also when its command was settled without it.
+      const has = (name: string) => fs.existsSync(path.join(r.record(id), name))
+      if (has("end.json") && !has("paused")) return
       const holder = `${id} ${r.holderPid(id)}`
-      if (killed.has(holder) || fs.existsSync(path.join(r.record(id), "end.json"))) return
+      if (killed.has(holder)) return
       killed.add(holder)
       try { process.kill(r.holderPid(id), "SIGKILL") } catch { /* it had ended */ }
     },

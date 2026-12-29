@@ -88,6 +88,9 @@ test("a check on a real computer replaces the one before it", (t) => {
 
 test("a check that says neither passed nor failed isn't read as one", (t) => {
   const file = path.join(folder(t), "checks.json")
-  fs.writeFileSync(file, JSON.stringify([check("Mac", { "a.b": "pass" as never })]))
-  assert.throws(() => read(file), /Mac, Restarted: a\.b has to be "passed" or "failed", not "pass"/)
+  const wrong = check("Mac", { "a.b": "pass" as never }), why = /Mac, Restarted: a\.b has to be "passed" or "failed", not "pass"/
+  assert.throws(() => record(file, wrong), why)
+  assert.ok(!fs.existsSync(file))
+  fs.writeFileSync(file, JSON.stringify([wrong]))
+  assert.throws(() => read(file), why)
 })

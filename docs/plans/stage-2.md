@@ -105,7 +105,7 @@ export interface People {
   invite(owner: string, name: string, role: "member" | "guest"): { id: string; code: string; expires: number }
   invites(owner: string): { id: string; name: string; role: Role; expires: number }[]
   withdraw(owner: string, invite: string): void
-  /** The code is an invite, or one from `reset-password`. Then it sets that person's password and makes nobody. */
+  /** The code is an invite, or one from `reset-password`. Then it sets that person's password and signs them in, and adds no person. */
   join(code: string, password: string, device: string): Promise<{ session: Session; secret: string }>
   /** Called with each session that ends, however it ended. */
   onEnd(f: (session: string) => void): void
@@ -126,7 +126,7 @@ export interface People {
 
 **Values:**
 
-- Passwords: at least 10 characters, at most 1,000. Saved with Node's `scrypt`, `N` 2^17, `r` 8, `p` 1, 16 random bytes of salt, and the values beside the hash. At most two are worked out at a time, because each takes 128 MB.
+- Passwords: at least 10 characters, at most 1,000. Saved with Node's `scrypt`, `N` 2^17, `r` 8, `p` 1, 16 random bytes of salt, and the values beside the hash. `maxmem` has to be raised to 256 MB, since Node's default of 32 MB refuses these values. At most two are worked out at a time, because each takes 128 MB.
 - Wrong passwords: after 5 for one name, a wait that doubles from 1 second to 60. The answer is the same for a wrong name, and takes as long.
 - Sessions: a random secret, only its fingerprint saved. One that isn't used for 90 days ends. `seen` is saved at most once an hour.
 - Sign-in takes `keep: "cookie" | "secret"`. `cookie` sets `fenir` with `HttpOnly; SameSite=Strict; Path=/; Max-Age=7776000`, plus `Secure` when the request came over HTTPS (`X-Forwarded-Proto`), and the answer leaves the secret out. `secret` returns it for apps that aren't browsers, which send it as `Authorization: Bearer`.
@@ -337,7 +337,7 @@ export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: nu
 
 It comes first, because `e2e/provider.ts` is such an address, and every joined test with a model needs it.
 
-`accounts.ts`, with a table `accounts (id, kind, provider, name, address, sealed, state, pending)` in the person's own space. Routes `GET` and `POST /v1/accounts`, `PUT` and `DELETE /v1/accounts/:account`. `providers.ts` turns an account into a Pi provider, and only `pi.ts` and `providers.ts` may import Pi (change the import test).
+`accounts.ts`, with a table `accounts (id, kind, provider, name, address, sealed, state, pending)` in the person's own space. Routes `GET` and `POST /v1/accounts`, `PUT` and `DELETE /v1/accounts/:account`. `providers.ts` holds our own list of providers, and `pi.ts` turns an account into one of the library's. `pi.ts` stays the only file that imports Pi.
 
 An address is OpenAI-style or Anthropic-style, with or without a key, and its model names are typed in or read from its list. Only the owner can add one, because it can point into the home network. Others use it when the owner shares it. No redirect is followed, and never the server's own address.
 
