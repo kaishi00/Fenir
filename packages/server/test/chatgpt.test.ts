@@ -226,6 +226,20 @@ test("a full round trip with a tool", async (t) => {
   assert.ok(input.some((i) => i.type === "reasoning" && i.encrypted_content === "sealed-thought"), "its reasoning goes back to it")
 })
 
+test("the check says whether the tool was used", async (t) => {
+  const { chatgpt, ana, signIn } = setup(t)
+  let uses = true
+  openai(t, { model: (body) => {
+    const given = body.input.find((i: any) => i.type === "function_call_output")
+    return says([given ? words(uses ? [given.output].flat().map((o: any) => o.text ?? o).join("") : "banana") : call("word", {})])
+  } })
+  await signIn()
+  const check = () => chatgpt.check(ana, model, AbortSignal.timeout(30_000))
+  assert.equal(((await check()) as any).usedTool, true)
+  uses = false
+  assert.deepEqual(await check(), { text: "banana", usedTool: false })
+})
+
 test("the plan's limit is a wait, other errors are not", async (t) => {
   const { chatgpt, ana, signIn } = setup(t)
   let code = ""

@@ -1,7 +1,7 @@
 // The owner's ChatGPT plan. OpenAI's terms tie a sign-in to the person who made
 // it, so it stays in the owner's own space and answers only them.
-import { randomUUID } from "node:crypto"
-import { openChatGPTEngine, type Answer, type AskRequest, type Engine, type SignIns, type Wait } from "@fenir/engine"
+import { randomBytes, randomUUID } from "node:crypto"
+import { openChatGPTEngine, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Wait } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -13,6 +13,9 @@ export interface ChatGPT {
   signOut(a: Access): Promise<{ revoked: boolean }>
   signedIn(a: Access): boolean
   ask(a: Access, r: AskRequest): Promise<Answer | Wait>
+  models(a: Access): string[]
+  /** One small question that needs a tool, to see that the plan answers and can call one. */
+  check(a: Access, model: string, signal: AbortSignal): Promise<{ text: string; usedTool: boolean } | Wait>
   close(): void
 }
 
@@ -126,6 +129,20 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       return typeof open(a, "openai") === "string"
     },
     ask: async (a, r) => engine(a).ask(r),
+    models: (a) => engine(a).models(),
+    async check(a, model, signal) {
+      const pi = engine(a), word = randomBytes(4).toString("hex")
+      const messages: Message[] = [{ from: "person", text: "Call the tool `word`, then answer with the word it gives you and nothing else." }]
+      const tools = [{ name: "word", description: "Gives a word.", input: { type: "object", properties: {}, additionalProperties: false } }]
+      const request = { model, system: "Do exactly what is asked.", messages, tools, signal }
+      const first = await pi.ask(request)
+      if ("wait" in first) return first
+      const call = first.calls[0]
+      if (!call) return { text: first.text, usedTool: false }
+      messages.push({ from: "model", kept: first.kept }, ...first.calls.map((c) => ({ from: "tool" as const, call: c.id, name: c.name, text: word })))
+      const second = await pi.ask(request)
+      return "wait" in second ? second : { text: second.text, usedTool: second.text.includes(word) }
+    },
     close: () => running?.cancel(),
   }
 }

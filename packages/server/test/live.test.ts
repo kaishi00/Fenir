@@ -1,0 +1,66 @@
+// The checks for real computers, tried here with processes in place of computers.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
+import { describe, test, type TestContext } from "node:test"
+import { chatgpt, goesOff, outOfReach, type Live } from "../../../scripts/stage1/live.ts"
+import { save } from "../../../scripts/stage1/results.ts"
+import { folder } from "../../runner/test/helpers.ts"
+import { rig } from "./rig.ts"
+
+/** `act` plays the person, each time they are told something. */
+async function live(t: TestContext, act: (r: Awaited<ReturnType<typeof rig>>, line: string) => Promise<unknown>): Promise<Live> {
+  const r = await rig(t)
+  await r.startRunner()
+  return { api: r.api, space: r.space, runner: { id: r.runner, platform: process.platform }, watchMs: 3000, seconds: 12, tell: (line) => void act(r, line), ask: async () => "" }
+}
+
+describe("checks by hand", { concurrency: 2 }, () => {
+  test("a restart", async (t) => {
+    const l = await live(t, async (r, line) => { if (/^Restart/.test(line)) await r.shutRunner(); else if (/away/.test(line)) await r.startRunner() })
+    assert.equal(await goesOff(l, "restart"), "unknown before it was back, ran once, never again")
+  })
+  test("a power cut", async (t) => {
+    const l = await live(t, async (r, line) => {
+      if (/plug/.test(line)) {
+        for (const id of fs.readdirSync(r.records).filter((f) => fs.existsSync(path.join(r.record(f), "holder.pid")))) await r.killHolder(id)
+        await r.killRunner()
+      } else if (/away/.test(line)) await r.startRunner()
+    })
+    assert.equal(await goesOff(l, "power"), "waiting while away, then unknown, ran once, never again")
+  })
+  test("a restart that isn't confirmed fails the check", async (t) => {
+    const l = await live(t, (r) => r.killRunner())
+    await assert.rejects(goesOff(l, "restart"), /without confirming/)
+  })
+  test("a sleep", async (t) => {
+    const l = await live(t, async (r) => { r.cut(); setTimeout(() => r.mend(), 15_000) })
+    assert.equal(await outOfReach(l, "sleep"), "finished, and its result arrived after the computer was out of reach")
+  })
+})
+
+test("the ChatGPT check signs in twice and out in between", async () => {
+  const said: string[] = []
+  let signedIn = false
+  const api = async (method: string, at: string) => {
+    said.push(`${method} ${at}`)
+    if (at.endsWith("/finish")) signedIn = true
+    if (method === "DELETE") { signedIn = false; return { revoked: true } }
+    return { signedIn, url: "https://example.com", usedTool: true }
+  }
+  const l: Live = { api, space: "s", runner: { id: "r", platform: "linux" }, tell() {}, ask: async () => " http://127.0.0.1:1455/x " }
+  assert.match(await chatgpt(l, "m"), /from a computer and from a phone.*ended it at ChatGPT too/)
+  assert.equal(said.filter((s) => s.startsWith("DELETE")).length, 1)
+  assert.equal(said.filter((s) => s.endsWith("/check")).length, 2)
+})
+
+test("a new result replaces the old one for the same check, and the rest of the page stays", (t) => {
+  const file = path.join(folder(t), "results.md")
+  const row = { system: "Mac", part: "By hand", check: "a | b", result: "failed", when: "2026-12-29" }
+  save(file, [row, { ...row, system: "Linux" }])
+  fs.appendFileSync(file, "\nA note.\n")
+  save(file, [{ ...row, result: "passed" }])
+  const text = fs.readFileSync(file, "utf8")
+  assert.deepEqual(text.split("\n").filter((l) => /^\| (Mac|Linux)/.test(l)), ["| Linux | By hand | a \\| b | failed | 2026-12-29 |", "| Mac | By hand | a \\| b | passed | 2026-12-29 |"])
+  assert.match(text, /\nA note\.\n$/)
+})

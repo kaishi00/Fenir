@@ -75,7 +75,8 @@ route("command-stop", "POST", "/v1/spaces/:space/commands/:id/stop", (c) =>
 
 // A sign-in belongs to one person, so these work on whoever asks and name nobody.
 const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
-route("chatgpt", "GET", "/v1/chatgpt", (c) => ({ signedIn: c.chatgpt.signedIn(own(c)) }))
+route("chatgpt", "GET", "/v1/chatgpt", (c) => ({ signedIn: c.chatgpt.signedIn(own(c)), models: c.chatgpt.models(own(c)) }))
+route("chatgpt-check", "POST", "/v1/chatgpt/check", (c) => c.chatgpt.check(own(c), text(object(c.body, "body").model, "model"), c.gone))
 route("chatgpt-sign-in", "POST", "/v1/chatgpt/sign-in", async (c) => ({ url: (await c.chatgpt.startSignIn(own(c))).url }))
 route("chatgpt-finish", "POST", "/v1/chatgpt/sign-in/finish", (c) => c.chatgpt.finishSignIn(own(c), text(object(c.body, "body").address, "address")))
 route("chatgpt-sign-out", "DELETE", "/v1/chatgpt", async (c) => {

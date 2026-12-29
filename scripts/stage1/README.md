@@ -1,0 +1,72 @@
+# Trying stage 1 on real computers
+
+These checks show whether commands, crashes, containment and the ChatGPT plan
+work outside of CI. Each one writes its row to
+[docs/stage-1-results.md](../../docs/stage-1-results.md).
+
+You need a Linux computer for the server, and a Mac, a Windows PC and a Linux
+computer to run commands on. The Linux computer can do both. Every computer
+needs Node 26, pnpm, Git and [Tailscale](https://tailscale.com), and a copy of
+this repository with `pnpm install` done in it.
+
+## 1. Every test, on each computer
+
+Set up containment once, then run everything:
+
+| System | Setup, once |
+| --- | --- |
+| Linux | `sudo sh scripts/setup/linux.sh` |
+| Windows | `powershell -ExecutionPolicy Bypass -File scripts\setup\windows.ps1`, which asks for an administrator's approval |
+| Mac | nothing. For the iOS check, Xcode with an iPhone 17 simulator |
+
+    pnpm fenir-runner check
+    node scripts/stage1/run-all.ts
+
+It takes several minutes and touches only its own temporary files. Commit the
+results from each computer.
+
+## 2. The server
+
+On the Linux computer:
+
+    pnpm --silent fenir-server add-person <your name> owner
+    pnpm fenir-server serve
+    tailscale serve --bg 8420
+
+The first prints your key. Keep it: it is shown once. The last prints the
+`https://` address your other computers use.
+
+## 3. Pair the computers
+
+On the computer you work from, with your key:
+
+    export FENIR_SERVER=https://<the address>
+    export FENIR_KEY=<your key>
+    curl -X POST -H "Authorization: Bearer $FENIR_KEY" $FENIR_SERVER/v1/runners/code
+
+On each computer that runs commands, with a new code each time. On the Linux
+computer, use a second account:
+
+    pnpm fenir-runner pair https://<the address> <code>
+    pnpm fenir-runner run
+
+The runner doesn't start by itself yet. After a restart, start it again with the
+last line.
+
+## 4. The checks that need you
+
+Run these from a computer that stays on. Each one says what to do and when.
+
+    node scripts/stage1/run-all.ts computers               the names to use below
+    node scripts/stage1/run-all.ts restart <computer>
+    node scripts/stage1/run-all.ts sleep <computer>
+    node scripts/stage1/run-all.ts network <computer>
+    node scripts/stage1/run-all.ts chatgpt                 needs ChatGPT Plus or Pro
+    node scripts/stage1/run-all.ts later                   2 hours after the last one
+
+`chatgpt` asks the model `gpt-5.4`. For another one, add `--model <name>`.
+
+`power <computer>` has you pull the plug in the middle of a command. That can
+cost unsaved work and, rarely, damage files, so only do it on a computer you
+are willing to do that to. If the server runs there too, start the server
+first and the runner two minutes later, so that the wait can be seen.

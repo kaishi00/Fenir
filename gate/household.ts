@@ -142,7 +142,7 @@ async function anasPlan(h: Household, method: string, at: string, body?: unknown
   for (const p of [h.people.ben, h.people.gia])
     assert.deepEqual(await h.call(p.key, method, at, body), { status: 409, body: { error: "owner-only" } }, `${p.name}: ${method} ${at}`)
   for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
-  assert.deepEqual(await h.ok(h.people.ana.key, "GET", "/v1/chatgpt"), { signedIn: true })
+  assert.equal((await h.ok(h.people.ana.key, "GET", "/v1/chatgpt")).signedIn, true)
 }
 
 export const cases: Record<string, (h: Household) => Promise<void>> = {
@@ -236,6 +236,7 @@ export const cases: Record<string, (h: Household) => Promise<void>> = {
     assert.deepEqual(answer.stop, [])
   }),
   "chatgpt": (h) => anasPlan(h, "GET", "/v1/chatgpt"),
+  "chatgpt-check": (h) => anasPlan(h, "POST", "/v1/chatgpt/check", { model: "gpt-5.4" }),
   "chatgpt-sign-in": (h) => anasPlan(h, "POST", "/v1/chatgpt/sign-in"),
   "chatgpt-finish": (h) => anasPlan(h, "POST", "/v1/chatgpt/sign-in/finish", { address: "http://127.0.0.1:1455/auth/callback?code=x&state=y" }),
   "chatgpt-sign-out": (h) => anasPlan(h, "DELETE", "/v1/chatgpt"),
