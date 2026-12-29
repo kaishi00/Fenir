@@ -77,7 +77,8 @@
       "model": null,
       "created": 1767603720000,
       "active": 1767603720000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": null
      }
     ],
     "next": null
@@ -110,7 +111,8 @@
      },
      "created": 1767603900000,
      "active": 1767603900000,
-     "doing": "nothing"
+     "doing": "nothing",
+     "ended": null
     }
    }
   },
@@ -132,7 +134,8 @@
        },
        "created": 1767603900000,
        "active": 1767603900000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": null
       }
      }
     }
@@ -191,7 +194,8 @@
        },
        "created": 1767603900000,
        "active": 1767603960000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -230,7 +234,8 @@
        },
        "created": 1767603900000,
        "active": 1767603960000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -295,7 +300,8 @@
        },
        "created": 1767603900000,
        "active": 1767603960000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "interrupted"
       }
      }
     },
@@ -414,7 +420,8 @@
        },
        "created": 1767603900000,
        "active": 1767603960000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -453,7 +460,8 @@
        },
        "created": 1767603900000,
        "active": 1767603960000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -554,7 +562,8 @@
        },
        "created": 1767603900000,
        "active": 1767603960000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -749,7 +758,8 @@
        },
        "created": 1767603900000,
        "active": 1767604320000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -788,7 +798,8 @@
        },
        "created": 1767603900000,
        "active": 1767604320000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "failed"
       }
      }
     },
@@ -944,7 +955,8 @@
        },
        "created": 1767603900000,
        "active": 1767604320000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -983,7 +995,8 @@
        },
        "created": 1767603900000,
        "active": 1767604320000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "failed"
       }
      }
     },

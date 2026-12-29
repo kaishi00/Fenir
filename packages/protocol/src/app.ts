@@ -21,8 +21,11 @@ export type Bot = { id: string; n: number; name: string; model: ModelRef | null;
 const kinds = ["bot-chat", "session"] as const
 /** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
 const doings = ["nothing", "thinking", "writing"] as const
-/** One conversation with a bot. A Bot Chat has no title: it goes by its bot's name. `model`: null for the bot's. */
-export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: ModelRef | null; created: number; active: number; doing: (typeof doings)[number] }
+/**
+ * One conversation with a bot. A Bot Chat has no title: it goes by its bot's name. `model`: null for the bot's.
+ * `ended`: how its last answer ended. Null before the first one, and while Fenir does something in it.
+ */
+export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: ModelRef | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   | { from: "person" }
@@ -72,7 +75,8 @@ export function parseChat(x: unknown): Chat {
   return {
     id: id(c.id), bot: id(c.bot, "bot"), kind: oneOf(c.kind, "kind", kinds), n: integer(c.n, "n"), title: text(c.title, "title"),
     model: c.model === null ? null : parseModel(c.model), created: integer(c.created, "created"), active: integer(c.active, "active"),
-    doing: doings.find((d) => d === text(c.doing, "doing")) ?? "nothing", // a newer server may know more
+    doing: doings.find((d) => d === text(c.doing, "doing")) ?? "nothing", // a newer server may know more, here and below
+    ended: c.ended === null ? null : states.find((s) => s !== "writing" && s === text(c.ended, "ended")) as Chat["ended"] ?? null,
   }
 }
 

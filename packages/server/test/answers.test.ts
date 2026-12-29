@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
-import { parseMessages, type Message } from "@fenir/protocol"
+import { parseChats, parseMessages, type Message } from "@fenir/protocol"
 import { folder, kill, until } from "../../runner/test/helpers.ts"
 import { openChats } from "../src/chats.ts"
 import { openServer } from "../src/storage.ts"
@@ -216,4 +216,30 @@ test("a tool that nobody offered isn't called, and the chat goes on without it",
   assert.equal((await a.answered(ana, chat)).text, "And now?")
   // What it said is still there, and neither call is.
   assert.deepEqual(a.ai.asked[2]!.messages, [{ from: "person", text: "call Let me look" }, { from: "model", text: "Let me look" }, { from: "person", text: "call" }, { from: "person", text: "say And now?" }])
+})
+
+test("each chat says how its last answer ended, on every device, also after a restart", { tags: ["chat.activity"] }, async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), phone = a.device(ana.person), chat = await a.chat(ana)
+  const seen: string[] = []
+  const f = a.follow(phone, { state: await a.fresh(phone), seen: (u) => { if (u.kind === "chat") { const s = `${u.chat.doing} ${u.chat.ended}`; if (seen.at(-1) !== s) seen.push(s) } } })
+  await f.has("start")
+  const inList = async () => parseChats(await a.ok(ana, "GET", "/v1/chats")).find((c) => c.id === chat)!.ended
+  assert.equal(await inList(), null)
+  for (const [text, ended] of [["say Hello", "done"], ["end early", "interrupted"], ["fail", "failed"], ["limit", "failed"]] as const) {
+    seen.length = 0
+    await a.send(ana, chat, text)
+    await a.answered(ana, chat)
+    await until(ended, () => seen.at(-1) === `nothing ${ended}`)
+    assert.ok(seen.slice(0, -1).every((s) => s === "thinking null" || s === "writing null"), seen.join())
+    assert.equal(await inList(), ended)
+  }
+  await a.send(ana, chat, "hang")
+  assert.equal(await inList(), null)
+  await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: (await a.messages(ana, chat)).at(-1)!.id })
+  await until("stopped", () => seen.at(-1) === "nothing stopped")
+  await f.cut()
+  await a.send(ana, chat, "hang")
+  await a.stop()
+  await a.start()
+  assert.equal(await inList(), "interrupted")
 })

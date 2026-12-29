@@ -77,7 +77,8 @@
       "model": null,
       "created": 1767603720000,
       "active": 1767603720000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": null
      }
     ],
     "next": null
@@ -110,7 +111,8 @@
      },
      "created": 1767603900000,
      "active": 1767603900000,
-     "doing": "nothing"
+     "doing": "nothing",
+     "ended": null
     }
    }
   },
@@ -132,7 +134,8 @@
        },
        "created": 1767603900000,
        "active": 1767603900000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": null
       }
      }
     }
@@ -165,7 +168,8 @@
      },
      "created": 1767603960000,
      "active": 1767603960000,
-     "doing": "nothing"
+     "doing": "nothing",
+     "ended": null
     }
    }
   },
@@ -187,7 +191,8 @@
        },
        "created": 1767603960000,
        "active": 1767603960000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": null
       }
      }
     }
@@ -246,7 +251,8 @@
        },
        "created": 1767603900000,
        "active": 1767604020000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -285,7 +291,8 @@
        },
        "created": 1767603900000,
        "active": 1767604020000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -323,7 +330,8 @@
        },
        "created": 1767603900000,
        "active": 1767604020000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -409,7 +417,8 @@
        },
        "created": 1767603960000,
        "active": 1767604080000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -448,7 +457,8 @@
        },
        "created": 1767603960000,
        "active": 1767604080000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -486,7 +496,8 @@
        },
        "created": 1767603960000,
        "active": 1767604080000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -604,7 +615,8 @@
       "model": null,
       "created": 1767603720000,
       "active": 1767603720000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": null
      },
      {
       "id": "chat-2",
@@ -618,7 +630,8 @@
       },
       "created": 1767603900000,
       "active": 1767604860000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": "done"
      }
     ],
     "next": null

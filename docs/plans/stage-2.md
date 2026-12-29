@@ -173,7 +173,7 @@ export type Count =
   | { kind: "unknown"; input: number }     // it isn't known whether the provider got it. Our estimate of what was sent
 export type Bot = { id: string; n: number; name: string; model: ModelRef | null; chat: string }   // chat: its Bot Chat
 /** A Bot Chat has no title, since it goes by its bot's name. `model` is null when it uses the bot's. */
-export type Chat = { id: string; bot: string; kind: "bot-chat" | "session"; n: number; title: string; model: ModelRef | null; created: number; active: number; doing: "nothing" | "thinking" | "writing" }   // what Fenir does in it now. An app reads one it doesn't know as "nothing"
+export type Chat = { id: string; bot: string; kind: "bot-chat" | "session"; n: number; title: string; model: ModelRef | null; created: number; active: number; doing: "nothing" | "thinking" | "writing"; ended: "done" | "too-long" | "stopped" | "interrupted" | "failed" | null }   // what Fenir does in it now, and else how its last answer ended. An app reads what it doesn't know as "nothing" and null
 export type Message = {
   id: string; chat: string; n: number; created: number; text: string
 } & (
@@ -221,7 +221,7 @@ export function readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ p
 - With a place, the server first sends what changed since, oldest first, then what happens from then on. Without one, it sends `start`, and the app loads the lists after that.
 - `text` has no place of its own. `at` is where it goes in the message's text, and it replaces whatever was there and after. For an answer being written, a new connection first gets the text so far, with `at: 0`.
 - A browser that comes back with a known place gets `changed` for all four kinds, since those have no place, also after `far-behind`. After `start` there is no `text` with `at: 0`: the messages it loads hold the text so far.
-- A chat is sent again when Fenir starts thinking in it, writes its first words and ends, so a list shows that for every chat, on every device. Later stages add their own words to `doing`, such as waiting for an answer or for a computer.
+- A chat is sent again when Fenir starts thinking in it, writes its first words and ends, so a list shows that for every chat, on every device. `ended` says how its last answer ended, so one that failed in another chat doesn't look finished (Eric, 2026-12-29). Later stages add their own words to `doing`, such as waiting for an answer or for a computer.
 - Everything a person can see change is an update: a feature that brings something new, such as what was read, an answered question or a pin, brings its update with it.
 - `apply` keeps the bot, chat or message with the higher `n`. `gone` keeps an older copy from bringing a deleted chat back. A `text` beyond the end of what it has puts the chat in `reload`.
 - An app that missed more than 200 changes, or 256 KB of text, gets `far-behind` in place of all that. On a slow connection everything new would otherwise wait behind it. The app goes on showing what it has, loads the bots, the first page of chats and the open chat, and every other chat when it is opened. `gone` names the chats that were deleted meanwhile, so a list that comes in pages never has to be read whole to find them. `start-over` is only for a place this server doesn't know, where a saved copy could be wrong.

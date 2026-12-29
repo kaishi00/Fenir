@@ -79,7 +79,7 @@ export const behaviors: Record<string, Behavior> = {
     open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
   "chat.activity": {
-    promise: "Every chat in a list shows whether Fenir is thinking or writing in it, on all of the person's devices.",
+    promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,
     open: "There is no web app yet. Comes with its first screens.",
   },

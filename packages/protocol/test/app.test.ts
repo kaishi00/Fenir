@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { apply, emptyState, loaded, parseChats, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
 
 const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c" }
-const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing" })
+const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing", ended: null })
 const answer = (n: number, text: string, state: "writing" | "done" = "writing"): Message => ({ id: "m2", chat: "c", n, created: 2, text, from: "model", model: { account: "a", model: "m" }, state })
 const question: Message = { id: "m1", chat: "c", n: 1, created: 1, text: "Hi", from: "person" }
 const text = (at: number, t: string, message = "m2"): Update => ({ kind: "text", chat: "c", message, at, text: t })
@@ -101,7 +101,8 @@ test("loading older messages doesn't stand for loading the latest", { tags: ["ch
   assert.deepEqual([loaded(gap, "c", [question], "older").reload, loaded(gap, "c", [answer(3, "Hello wox")]).reload], [["c"], []])
 })
 
-test("something a chat does that only a newer server knows reads as nothing", () => {
+test("something a chat does, or an end of its answer, that only a newer server knows reads as nothing", () => {
+  assert.deepEqual(["failed", "gave up", "writing", null].map((ended) => parseChats({ chats: [{ ...chat(1), ended }] })[0]!.ended), ["failed", null, null, null])
   assert.equal(parseChats({ chats: [{ ...chat(1), doing: "waiting for you" }] })[0]!.doing, "nothing")
   assert.throws(() => parseChats({ chats: [{ ...chat(1), doing: 1 }] }), /Not a valid message/)
 })

@@ -64,9 +64,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
     for (const l of live.values()) if (l.space === a.space && l.chat === chat) return l.text ? "writing" : "thinking"
     return "nothing"
   }
-  const chatOf = (a: Access, r: ChatRow): Chat => ({
-    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active, doing: doing(a, r.id),
-  })
+  const ended = (a: Access, chat: string) => (open(a).prepare("SELECT state FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)?.state ?? null) as Chat["ended"]
+  const chatOf = (a: Access, r: ChatRow): Chat => { const now = doing(a, r.id); return {
+    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? ended(a, r.id) : null,
+  } }
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing?.space === a.space ? writing.text : r.text }

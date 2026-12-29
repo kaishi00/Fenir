@@ -77,7 +77,8 @@
       "model": null,
       "created": 1767603720000,
       "active": 1767603720000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": null
      }
     ],
     "next": null
@@ -155,7 +156,8 @@
      },
      "created": 1767604080000,
      "active": 1767604080000,
-     "doing": "nothing"
+     "doing": "nothing",
+     "ended": null
     }
    }
   },
@@ -177,7 +179,8 @@
        },
        "created": 1767604080000,
        "active": 1767604080000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": null
       }
      }
     }
@@ -236,7 +239,8 @@
        },
        "created": 1767604080000,
        "active": 1767604380000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -275,7 +279,8 @@
        },
        "created": 1767604080000,
        "active": 1767604380000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -322,7 +327,8 @@
        },
        "created": 1767604080000,
        "active": 1767604380000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -414,7 +420,8 @@
       "model": null,
       "created": 1767603720000,
       "active": 1767603720000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": null
      },
      {
       "id": "chat-2",
@@ -428,7 +435,8 @@
       },
       "created": 1767604080000,
       "active": 1767604380000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": "done"
      }
     ],
     "next": null
