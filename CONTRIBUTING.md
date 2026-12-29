@@ -37,6 +37,11 @@ Windows:
     pnpm typecheck
     pnpm test
 
+The tests in `gate/` try to cross between two people of a household. `pnpm gate`
+runs them alone. A new route needs a case in `gate/household.ts`, which a test
+checks. To contain commands, a computer is set up once with
+`scripts/setup/linux.sh` or `scripts/setup/windows.ps1`. A Mac needs nothing.
+
 To check the workflows before pushing:
 
     go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
