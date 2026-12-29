@@ -55,7 +55,11 @@ const trusted = Object.fromEntries(["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CUR
  */
 async function closeOtherSpaces(runner: string, space: string): Promise<string> {
   const srtWin = resolveSrtWin({ path: VENDORED_SRT_WIN_EXE })
-  const { persistentGrants, sid } = await getWindowsSandboxUserStatusAsync({ srtWin })
+  const { persistentGrants, sid, realUserSid } = await getWindowsSandboxUserStatusAsync({ srtWin })
+  // Windows says which folders are open for this Windows user alone. Another's could still be, so there may be no other.
+  const first = path.join(process.env.ProgramData ?? "C:\\ProgramData", "fenir-runner-user")
+  try { fs.writeFileSync(first, realUserSid, { flag: "wx" }) } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e }
+  if (fs.readFileSync(first, "utf8") !== realUserSid) throw new Error(`Another person's runner already contains commands on this computer, and Windows can't keep the two apart. If it is gone, delete ${first}`)
   if (persistentGrants?.state === "unknown") throw new Error(`Windows can't say which folders contained commands can read: ${persistentGrants.reason}`)
   const key = (p: string) => p.replace(/^\\\\\?\\/, "").toLowerCase() + "\\"
   const others = (persistentGrants?.roots ?? []).filter((p) => key(p).startsWith(key(runner)) && !key(p).startsWith(key(space)))
@@ -82,15 +86,21 @@ async function openTheWay(own: string, places: string[], account: string): Promi
 
 /** Everything on the disk but the system's own folders: homes, other disks, shares, and whatever else was put there. */
 function closedFolders(own: string, runner: string): string[] {
-  const system = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "run", "sbin", "snap", "sys", "usr", "var",
-    "Applications", "Library", "System", "cores", "private"])
+  const mac = process.platform === "darwin"
+  const system = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "sbin", "snap", "sys", "usr",
+    ...(mac ? ["Applications", "Library", "System", "cores", "private", "var"] : [])])
   const others = fs.readdirSync("/", { withFileTypes: true }).filter((e) => e.isDirectory() && !system.has(e.name)).map((e) => `/${e.name}`)
-  return [...new Set([...others, own, path.dirname(own), runner, os.tmpdir(), "/tmp", "/var/tmp", "/var/www", "/run/user", "/run/media"])]
-    .filter((p) => p !== "/" && fs.existsSync(p))
+  // A Mac's own programs read parts of /private/var. Logs, mail and what programs put aside for a person are not among them.
+  const inVar = mac ? ["tmp", "log", "mail", "spool", "folders", "root"].map((p) => `/private/var/${p}`) : []
+  return [...new Set([...others, own, path.dirname(own), runner, os.tmpdir(), "/tmp", ...inVar].filter((p) => fs.existsSync(p)).flatMap((p) => [p, fs.realpathSync(p)]))]
+    .filter((p) => p !== "/")
 }
 
 /** A Mac refuses these to nearly every program, and nothing goes wrong. */
 const harmless = /deny\(\d+\) (sysctl-read|file-read-data .*\/\.CFUserTextEncoding$)/
+
+/** Inside closed folders, but tools need them: NixOS keeps all of its programs there. */
+const reopened = ["/run/current-system", "/run/systemd/resolve"]
 
 const literal = (p: string) => ({ path: p, literal: true as const })
 
@@ -103,10 +113,10 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
 
   if (windows) {
     // Elsewhere a folder is often open to every account of the computer.
-    const home = fs.realpathSync.native(own)
-    if (!runner.toLowerCase().startsWith(home.toLowerCase() + "\\")) throw new Error("On Windows the runner's folder has to be inside your own user folder")
+    const ownersHome = fs.realpathSync.native(own)
+    if (!runner.toLowerCase().startsWith(ownersHome.toLowerCase() + "\\")) throw new Error("On Windows the runner's folder has to be inside your own user folder")
     const account = await closeOtherSpaces(runner, fs.realpathSync.native(l.space))
-    await openTheWay(home, [path.dirname(work), ...l.readable.map((p) => fs.realpathSync.native(p))], account)
+    await openTheWay(ownersHome, [path.dirname(work), ...l.readable.map((p) => fs.realpathSync.native(p))], account)
   }
 
   // The sandbox's own sockets go here, in a short path, since a socket's can't be long.
@@ -129,7 +139,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       filesystem: {
         denyRead: closed.map(literal),
         // PowerShell can only start in a folder that it can find in the one above, which holds these three alone.
-        allowRead: [work, home, temporary, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...l.readable,
+        allowRead: [work, home, temporary, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...(windows ? [] : reopened.filter((p) => fs.existsSync(p))), ...l.readable,
           // On a Mac a program that asks what it prints to is refused otherwise, and Node stops at that.
           ...(process.platform === "darwin" ? [path.join(fs.realpathSync(path.dirname(l.output)), path.basename(l.output))] : [])].map(literal),
         allowWrite: [work, home, temporary].map(literal),

@@ -63,9 +63,9 @@ describe("escapes", { concurrency: 3 }, () => {
       "another person's job": ["read", path.join(c.work("j1", "s-ben"), "file")],
       "through a parent": ["read", "../../j2/work/file"],
       records: ["read", path.join(c.runner, "records", "record.json")],
-      ...(linux ? { "another process": ["read", `/proc/${process.pid}/environ`], "its memory map": ["read", `/proc/${process.pid}/maps`] } as Record<string, [string, unknown]>
+      ...(linux ? { "another process": ["read", `/proc/${process.pid}/environ`], "its memory map": ["read", `/proc/${process.pid}/maps`], "the system's logs": ["list", "/var/log"], "what runs": ["list", "/run/systemd/system"] } as Record<string, [string, unknown]>
         // On Linux these show the way to its own job and nothing else.
-        : { "the runner's folder": ["list", c.runner], "all jobs": ["list", path.join(c.runner, "jobs")] }),
+        : { "the system's log": ["list", "/private/var/log"], "the shared folder": ["list", "/private/tmp"], "the runner's folder": ["list", c.runner], "all jobs": ["list", path.join(c.runner, "jobs")] }),
     }))
   })
 
@@ -181,6 +181,15 @@ test("on Windows, commands of two people never run at once", { skip: !windows },
   assert.equal((await c.end(c.start("echo no"))).outcome.kind, "refused")
   await askToStop(c.records.folder(bens), "person")
   await c.end(bens)
+})
+
+test("on Windows, a second Windows user's runner contains nothing", { skip: !windows }, async (t) => {
+  const c = computer(t), { ProgramData } = process.env
+  t.after(() => { process.env.ProgramData = ProgramData })
+  process.env.ProgramData = c.dir
+  fs.writeFileSync(path.join(c.dir, "fenir-runner-user"), "S-1-5-21-1-2-3-1001")
+  const { outcome } = await c.end(c.start("echo no"))
+  assert.match(outcome.kind === "refused" ? outcome.why : outcome.kind, /Another person's runner/)
 })
 
 test("a command stopped while its containment is being prepared never runs", async (t) => {
