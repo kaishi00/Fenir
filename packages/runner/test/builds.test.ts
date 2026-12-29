@@ -32,8 +32,6 @@ test("Fenir installs, checks and tests itself, with the package registry as its 
 })
 
 const records: Record<string, { command: string; hosts?: string[] }> = windows ? {
-  // TEMPORARY
-  where: { command: "Get-Location | Out-String; [Environment]::CurrentDirectory; whoami; $w = $env:HOME -replace 'home$','work'; try { Set-Location -LiteralPath $w -ErrorAction Stop; 'direct works' } catch { $_.Exception.Message; $_.ScriptStackTrace }; $p = $w; while ($p) { try { $null = [IO.File]::GetAttributes($p); \"attributes ok $p\" } catch { \"attributes no $p\" }; try { $null = [IO.Directory]::GetFileSystemEntries($p); \"list ok $p\" } catch { \"list no $p\" }; $p = Split-Path $p }; node -p 'process.cwd()'" },
   "git clone": { command: "git clone --depth 1 https://github.com/octocat/Hello-World.git", hosts: ["github.com"] },
   "curl.exe": { command: "curl.exe -sS -o NUL -w '%{http_code}' https://registry.npmjs.org/-/ping", hosts: ["registry.npmjs.org"] },
   "cargo build": { command: "cargo init --name try . ; cargo add itoa ; cargo build", hosts: ["index.crates.io", "static.crates.io", "crates.io"] },

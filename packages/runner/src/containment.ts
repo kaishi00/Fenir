@@ -160,13 +160,13 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
 
 /**
  * For PowerShell. The account's own folders are the same for every job, so tools are sent to the job's instead.
- * PowerShell starts in C:\ when it can't look into every folder on the way to the job's, so it is sent there by a drive of its own.
+ * PowerShell starts in C:\ without a word when it can't reach the job's folder, so it is told to go there or stop.
  */
 function ownFolders(work: string, home: string, temporary: string): string {
   const roaming = path.join(home, "AppData", "Roaming"), local = path.join(home, "AppData", "Local")
   const quote = (p: string) => `'${p.replaceAll("'", "''")}'`
   const set = { USERPROFILE: home, HOME: home, APPDATA: roaming, LOCALAPPDATA: local, TEMP: temporary, TMP: temporary, NODE_USE_ENV_PROXY: "1" }
   // Made by the command's account: a link the job left in its home must not lead the runner's own hand.
-  return [`try { Set-Location -LiteralPath ${quote(work)} -ErrorAction Stop } catch { $null = New-PSDrive -Name Job -PSProvider FileSystem -Root ${quote(work)}; Set-Location Job:\\ }`,
+  return [`Set-Location -LiteralPath ${quote(work)} -ErrorAction Stop`,
     `$null = New-Item -ItemType Directory -Force -Path ${quote(roaming)}, ${quote(local)}`, ...Object.entries(set).map(([k, v]) => `$env:${k} = ${quote(v)}`)].join("\n")
 }

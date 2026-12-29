@@ -30,7 +30,14 @@ export const tally = (file: string) => (windows ? `Add-Content -LiteralPath '${f
 /** A shell line that runs one of the fixtures with Node. */
 export const node = (script: string, ...args: string[]) =>
   `${windows ? "& " : ""}${[process.execPath, fixture(script), ...args].map((a) => `'${a}'`).join(" ")}`
-export const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split(/\s+/).filter(Boolean) : [])
+export function lines(file: string): string[] {
+  for (let tries = 1; ; tries++) try { return fs.readFileSync(file, "utf8").trim().split(/\s+/).filter(Boolean) } catch (e) {
+    const { code } = e as NodeJS.ErrnoException
+    if (code === "ENOENT") return []
+    if (code !== "EBUSY" || tries === 50) throw e // Windows refuses for as long as a command is writing it
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  }
+}
 
 export function received(dir: string, id: string, command: string, change: Partial<Command> = {}): { records: Records; at: string } {
   const records = openRecords(path.join(dir, "records"))
