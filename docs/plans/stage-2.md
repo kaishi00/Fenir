@@ -303,16 +303,19 @@ They let B, C and D work before the other parts are there. They aren't evidence 
 `packages/engine/src/loop.ts` asks, runs what the model asked for, and repeats. It knows no database.
 
 ```typescript
+export type Request = Omit<AskRequest, "signal" | "write" | "heard">
+export type ToolResult = { text: string; failed?: boolean }
 export interface Turn {
-  build(): Promise<Omit<AskRequest, "signal" | "write">>
-  ask(r: Omit<AskRequest, "signal" | "write">): Promise<Answer | Wait>
-  save(a: Answer): Promise<"done" | "more">
-  runTool(c: ToolCall): Promise<{ text: string; failed?: boolean }>
+  build(): Promise<Request>                                  // from what is saved, each time
+  ask(r: Request): Promise<Answer | Wait>
+  save(a: Answer): Promise<"done" | "more">                  // "more": the person said something meanwhile
+  runTool(c: ToolCall): Promise<ToolResult>
+  saveResult(c: ToolCall, r: ToolResult): Promise<void>      // before the next request, which then holds it
 }
 export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 ```
 
-`context.ts` builds each request from the database: the core instructions (at most 600 tokens), who the bot is, then the chat. Nothing else enters it. A chat in stage 2 has no tools, and the loop's tests use made-up ones.
+`context.ts` builds each request from the database: the core instructions (at most 600 tokens), who the bot is, then the chat. Nothing else enters it. An answer that broke off goes in as `{ from: "model", text }`, and one that was asked again is left out once a later one says something. A chat in stage 2 has no tools, and the loop's tests use made-up ones.
 
 - [ ] A chat's request holds exactly its own messages, checked against a saved copy. The first request of a new chat is under 700 tokens.
 - [ ] The same conversation gives the same request, byte for byte, and the next one starts with all of it, so providers can reuse what they already read.
