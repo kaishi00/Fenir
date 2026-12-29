@@ -54,6 +54,16 @@ test("a command is sent, runs, and its result is confirmed", (t) => {
   assert.deepEqual(commands.sync(runner, say([settled(id, mine.space)])).settled, [id], "a repeated result is confirmed again")
 })
 
+test("a Windows computer runs contained commands for its owner alone", (t) => {
+  const { server, commands, pairing, ana, ben, mine } = setup(t)
+  const { runner } = pairing.pair(pairing.newCode(ana), "pc", "win32")
+  const [alone, shared] = [server.addProject("alone", [ana]), server.addProject("shared", [ana, ben])]
+  for (const p of [alone, shared]) server.db.prepare("INSERT INTO offers (runner, space) VALUES (?, ?)").run(runner, p)
+  commands.queue(mine, runner, work)
+  commands.queue(server.access(ana, alone), runner, work)
+  for (const person of [ana, ben]) assert.throws(() => commands.queue(server.access(person, shared), runner, work), Refused)
+})
+
 test("silence changes what is shown, not what is saved", (t) => {
   const { commands, runner, mine, say, clock } = setup(t)
   const id = commands.queue(mine, runner, work)

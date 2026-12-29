@@ -53,7 +53,8 @@ async function endAll(root: number, mark: string, signal: NodeJS.Signals, ms: nu
       told.add(pid)
       try { process.kill(pid, signal) } catch { /* it just ended */ }
     }
-    if (![...told].some(alive)) return true
+    // Looked at again until nothing is found: one may have started another just before it was told.
+    if (!now.length && ![...told].some(alive)) return true
     if (Date.now() >= end) return false
     await wait(50)
   }

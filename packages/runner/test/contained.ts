@@ -8,14 +8,14 @@ import { openRecords } from "../src/records.ts"
 import { folder, until, windows } from "./helpers.ts"
 
 /** Where Node and its global tools live. On a Mac that is often inside a home folder. */
-export const tools = windows ? path.dirname(process.execPath) : path.dirname(path.dirname(process.execPath))
+export const tools = windows ? [path.dirname(process.execPath), path.join(process.env.APPDATA!, "npm")] : [path.dirname(path.dirname(process.execPath))]
 
 let count = 0
 
 export function computer(t: TestContext, dir = folder(t)) {
   const runner = path.join(dir, "r")
   fs.mkdirSync(runner)
-  fs.writeFileSync(path.join(runner, "settings.json"), JSON.stringify({ readable: [tools] }))
+  fs.writeFileSync(path.join(runner, "settings.json"), JSON.stringify({ readable: tools }))
   const records = openRecords(path.join(runner, "records"))
   return {
     dir, runner, records,

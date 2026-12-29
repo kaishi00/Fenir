@@ -16,7 +16,14 @@ fi
 # Ubuntu 24.04 and later stop programs from making the private spaces the
 # sandbox is built from. This lets the sandbox alone do it. The system-wide
 # setting stays as it is.
+# A profile for it that is already there is kept, since two for one program
+# stop it from starting at all.
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+  other=$(grep -lE '^[^#]*/usr/bin/bwrap' -r /etc/apparmor.d --exclude-dir=disable --exclude-dir=abstractions --exclude=fenir-bwrap 2>/dev/null || true)
+  if [ -n "$other" ]; then
+    echo "Kept the AppArmor profile that is already there for the sandbox: $other"
+    exit 0
+  fi
   cat > /etc/apparmor.d/fenir-bwrap <<'PROFILE'
 abi <abi/4.0>,
 include <tunables/global>

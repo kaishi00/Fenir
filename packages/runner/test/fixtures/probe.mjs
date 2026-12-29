@@ -31,7 +31,7 @@ const tries = {
     http.get({ host: proxy.hostname, port: proxy.port, path: url, headers: { "proxy-authorization": `Basic ${auth}`, host: new URL(url).host } }, (r) => {
       let body = ""
       r.on("data", (d) => (body += d))
-      r.on("end", () => (r.statusCode === 200 ? resolve(`200 ${body}`) : reject(new Error(`status ${r.statusCode}`))))
+      r.on("end", () => (r.headers["x-proxy-error"] || r.statusCode === 407 ? reject(new Error(`refused ${r.statusCode}`)) : resolve(`${r.statusCode} ${body}`)))
     }).on("error", reject)
   }),
   env: () => JSON.stringify(process.env),

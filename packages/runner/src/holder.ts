@@ -12,7 +12,7 @@ import net from "node:net"
 import path from "node:path"
 import type { Command, Outcome, Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
-import { startTree } from "./processes.ts"
+import { startTree, type Tree } from "./processes.ts"
 import { openRecords, writeDurable, type Records } from "./records.ts"
 
 /** "shutdown": this computer is turning off, so what the command did is left unknown. */
@@ -90,10 +90,10 @@ export function inTheWay(records: Records, c: Command, started: ReadonlySet<stri
   })
 }
 
-type Plan = Pick<Contained, "file" | "args" | "env"> & Partial<Contained>
+type Plan = Pick<Contained, "file" | "args" | "cwd" | "env"> & Partial<Contained>
 
 /** How to start it, or why not. */
-async function plan(c: Command, runner: string, work: string, home: string): Promise<Plan | { why: string }> {
+async function plan(c: Command, runner: string, job: string, work: string): Promise<Plan | { why: string }> {
   if (c.shell === "bash" && windows) return { why: "This computer runs PowerShell commands, not bash" }
   if (c.shell === "powershell" && !windows) return { why: "This computer runs bash commands, not PowerShell" }
   // PowerShell alone turns every failure into exit code 1, and prints in the system's old code page.
@@ -107,9 +107,10 @@ async function plan(c: Command, runner: string, work: string, home: string): Pro
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return contain(command, c.shell, { work, home, runner, space: path.join(runner, "jobs", c.space), readable: readableFolders(runner), hosts: c.hosts })
+    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), readable: readableFolders(runner), hosts: c.hosts })
   }
   return {
+    cwd: work,
     ...(windows ? { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", command] } : { file: "/bin/bash", args: ["-c", command] }),
     env: process.env as Record<string, string>,
   }
@@ -177,16 +178,25 @@ async function hold(recordDir: string): Promise<void> {
 
 async function run(c: Command, runner: string, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
   const refused = (e: unknown): Outcome => ({ kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
-  const job = path.join(runner, "jobs", c.space, c.job), work = path.join(job, "work"), home = path.join(job, "home")
-  let how: Plan, output: number
+  const job = path.join(runner, "jobs", c.space, c.job), work = path.join(job, "work")
+  let how: Plan | undefined, output: number, tree: Tree, stop: By | undefined
+  void asked.promise.then((by) => { stop = by })
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
-    const answer = await plan(c, runner, work, home)
+    const answer = await plan(c, runner, job, work)
     if ("why" in answer) return { kind: "refused", why: answer.why }
     how = answer
     output = fs.openSync(outputFile, "a", 0o600)
-  } catch (e) { return refused(e) }
-  const tree = startTree({ ...how, cwd: work, mark: randomBytes(16).toString("hex"), output })
+    if (stop) { // asked while it was still being prepared, so it never starts
+      fs.closeSync(output)
+      await how.close?.().catch(() => {})
+      return stoppedBy(stop)
+    }
+    tree = startTree({ ...how, mark: randomBytes(16).toString("hex"), output })
+  } catch (e) {
+    await how?.close?.().catch(() => {})
+    return refused(e)
+  }
   const limit = setTimeout(() => asked.resolve("timeout"), c.timeoutMs)
   let stopping = false
   const stopped = asked.promise.then(async (by): Promise<Outcome> => {
@@ -198,7 +208,7 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     if (how.close) {
       if (outcome.kind === "ended") await tree.stop(0) // what it left running loses its limits' other half, the network filter
       const blocked = how.blocked!()
-      if (blocked.length) fs.writeSync(output, `\n[Fenir] Containment refused:\n${blocked.slice(0, 20).map((l) => `- ${l}\n`).join("")}`)
+      if (blocked.length) try { fs.writeSync(output, `\n[Fenir] Containment refused:\n${blocked.slice(0, 20).map((l) => `- ${l}\n`).join("")}`) } catch { /* no room for it, but how it ended still counts */ }
     }
     return outcome
   } catch (e) { return refused(e) }

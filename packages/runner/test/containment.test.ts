@@ -128,7 +128,9 @@ describe("escapes", { concurrency: 3 }, () => {
     const { env } = await probe(c, { env: ["env", null] })
     assert.equal(env!.ok, true)
     assert.ok(!env!.value.includes("marker-in-the-environment"))
-    if (!windows) assert.equal(JSON.parse(env!.value).HOME, fs.realpathSync(path.join(c.runner, "jobs", "s-ana", "j1", "home")))
+    const job = fs.realpathSync.native(path.join(c.runner, "jobs", "s-ana", "j1")), seen = JSON.parse(env!.value)
+    assert.equal(seen[windows ? "USERPROFILE" : "HOME"], path.join(job, "home"))
+    assert.equal(seen[windows ? "TEMP" : "TMPDIR"], path.join(job, "tmp"))
   })
 
   for (const how of ["is stopped", "ends"])
@@ -153,7 +155,7 @@ describe("escapes", { concurrency: 3 }, () => {
 test("two commands at once keep their own limits, and one ending doesn't disturb the other", async (t) => {
   const c = computer(t)
   const [npm, github] = ["https://registry.npmjs.org/-/ping", "https://api.github.com/zen"]
-  const wait = windows ? "Start-Sleep 4\n" : "sleep 4\n"
+  const wait = windows ? "while (-not (Test-Path go)) { Start-Sleep -Milliseconds 100 }\n" : "while [ ! -f go ]; do sleep 0.1; done\n"
   const tries = { npm: ["site", npm], github: ["site", github] } as Record<string, [string, unknown]>
   for (const job of ["j1", "j2"]) {
     fs.copyFileSync(fixture("probe.mjs"), path.join(c.work(job), "probe.mjs"))
@@ -162,7 +164,8 @@ test("two commands at once keep their own limits, and one ending doesn't disturb
   const quick = c.start(quote("probe.mjs"), { job: "j1", hosts: ["registry.npmjs.org"] })
   const slow = c.start(`${wait}${quote("probe.mjs")}`, { job: "j2", hosts: ["api.github.com"] })
   await c.end(quick)
-  assert.equal(c.records.stage(slow), "claimed", "the slow one should still be running")
+  await until("the slow one", () => c.records.stage(slow) === "claimed")
+  fs.writeFileSync(path.join(c.work("j2"), "go"), "")
   await c.end(slow)
   const result = (job: string) => Object.entries(JSON.parse(fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
   assert.deepEqual(result("j1"), [["npm", true], ["github", false]])
@@ -176,6 +179,25 @@ test("on Windows, commands of two people never run at once", { skip: !windows },
   assert.equal((await c.end(c.start("echo no"))).outcome.kind, "refused")
   await askToStop(c.records.folder(bens), "person")
   await c.end(bens)
+})
+
+test("a command stopped while its containment is being prepared never runs", async (t) => {
+  const c = computer(t)
+  const id = c.start(windows ? "Set-Content ran x" : "echo x > ran")
+  await until("the claim", () => c.records.stage(id) === "claimed")
+  await askToStop(c.records.folder(id), "person")
+  assert.deepEqual((await c.end(id)).outcome, { kind: "stopped", by: "person" })
+  assert.equal(fs.existsSync(path.join(c.work("j1"), "ran")), false)
+})
+
+test("a job that puts links in its folders opens nothing for its next command", { skip: windows }, async (t) => {
+  const c = computer(t)
+  const job = path.dirname(c.work("j1")), outside = path.join(c.dir, "outside")
+  fs.mkdirSync(outside)
+  await c.end(c.start(`rmdir '${job}/tmp'; ln -s '${outside}' '${job}/tmp'; ln -s '${outside}' '${job}/tmp/x'; ln -s '${outside}' '${job}/home/tmp'`))
+  const { printed } = await c.end(c.start(`for f in '${job}/tmp/a' '${job}/tmp/x/b' '${job}/home/tmp/c' '${outside}/d'; do echo x > "$f"; done; echo tried`))
+  assert.match(printed, /tried/)
+  assert.deepEqual(fs.readdirSync(outside), [])
 })
 
 test("a refused site is named in the output", async (t) => {

@@ -18,7 +18,9 @@ process.on("exit", () => {
   for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* the system clears its temporary files */ }
 })
 export function folder(_t: TestContext): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-"))
+  let dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-"))
+  // CI's is spelled C:\Users\RUNNER~1, which another account can't look up. A refusal for that reason would prove nothing.
+  if (windows) dir = fs.realpathSync.native(dir)
   folders.push(dir)
   return dir
 }

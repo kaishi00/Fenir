@@ -97,7 +97,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
 
   async function follow(a: SyncResponse): Promise<void> {
     records.confirm(a.settled)
-    for (const id of a.settled) refused.delete(id)
+    for (const id of a.settled) { refused.delete(id); started.delete(id) }
     for (const id of [...a.stop, ...a.notFound]) {
       if (records.stage(id) === "none") continue
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }

@@ -13,10 +13,14 @@ import type { Command } from "@fenir/protocol"
 
 const windows = process.platform === "win32"
 
-/** `work` is the job's folder and `home` its own home folder. The runner's folder is closed, apart from those two. `space` holds all jobs of one space. */
-export type Limits = { work: string; home: string; space: string; runner: string; readable: string[]; hosts: string[] }
+/**
+ * `work` is the job's folder, `home` its own home folder and `temporary` its
+ * folder for temporary files. The runner's folder is closed, apart from those
+ * three. `space` holds all jobs of one space.
+ */
+export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; readable: string[]; hosts: string[] }
 export type Contained = {
-  file: string; args: string[]; env: Record<string, string>
+  file: string; args: string[]; cwd: string; env: Record<string, string>
   /** What it tried and was refused. */
   blocked(): string[]
   close(): Promise<void>
@@ -32,7 +36,7 @@ export async function checkContainment(): Promise<{ ok: boolean; missing: string
   if (!SandboxManager.isSupportedPlatform()) return { ok: false, missing: ["a supported system"] }
   const { errors } = windows
     ? await checkWindowsDependenciesAsync({ srtWin: resolveSrtWin({ path: VENDORED_SRT_WIN_EXE }), proxyPortRange: windowsPorts })
-    : await SandboxManager.checkDependenciesAsync()
+    : await SandboxManager.checkDependenciesAsync().then((c) => ({ errors: [...c.errors, ...c.warnings.filter((w) => /seccomp/i.test(w))] })) // without it, any socket can be reached
   return { ok: errors.length === 0, missing: errors }
 }
 
@@ -58,18 +62,23 @@ async function closeOtherSpaces(runner: string, space: string): Promise<void> {
   if (others.length) await promisify(execFile)(srtWin.exe, [...srtWin.prependArgs, "acl", "forget", "--json", ...others], { windowsHide: true, timeout: 600_000 })
 }
 
+/** Everything on the disk but the system's own folders: homes, other disks, shares, and whatever else was put there. */
+function closedFolders(own: string, runner: string): string[] {
+  const system = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "run", "sbin", "snap", "sys", "usr", "var",
+    "Applications", "Library", "System", "cores", "private"])
+  const others = fs.readdirSync("/", { withFileTypes: true }).filter((e) => e.isDirectory() && !system.has(e.name)).map((e) => `/${e.name}`)
+  return [...new Set([...others, own, path.dirname(own), runner, os.tmpdir(), "/tmp", "/var/tmp", "/var/www", "/run/user", "/run/media"])]
+    .filter((p) => p !== "/" && fs.existsSync(p))
+}
+
 const literal = (p: string) => ({ path: p, literal: true as const })
 
 export async function contain(command: string, shell: Command["shell"], l: Limits): Promise<Contained> {
-  const temporary = path.join(l.home, "tmp")
-  for (const dir of [l.work, l.home, temporary]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  for (const dir of [l.work, l.home, l.temporary]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   // Links in the way would name a place twice, once closed and once open.
-  const [work, home, runner] = [l.work, l.home, l.runner].map((p) => fs.realpathSync.native(p)) as [string, string, string]
+  const [work, home, temporary, runner] = [l.work, l.home, l.temporary, l.runner].map((p) => fs.realpathSync.native(p)) as [string, string, string, string]
   const own = os.homedir(), id = randomBytes(16).toString("base64url")
-  const closed = windows
-    ? [] // it runs as another account there, which can read none of this to begin with
-    : [...new Set([own, path.dirname(own), "/root", "/home", "/Users", "/Volumes", "/mnt", "/media", runner, os.tmpdir(), "/tmp", "/var/tmp"])]
-        .filter((p) => p !== "/" && fs.existsSync(p))
+  const closed = windows ? [] : closedFolders(own, runner) // there it runs as another account, which can read none of this to begin with
 
   if (windows) {
     // Elsewhere a folder is often open to every account of the computer.
@@ -87,32 +96,47 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
     process.chdir(temporary)
     process.env.CLAUDE_CODE_TMPDIR = temporary // otherwise all commands share one
   }
-  await SandboxManager.initialize({
-    network: { allowedDomains: l.hosts, deniedDomains: [], deniedResolvedAddresses: localNetworks, strictAllowlist: true },
-    filesystem: {
-      denyRead: closed.map(literal),
-      allowRead: [work, home, helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...l.readable].map(literal),
-      allowWrite: [work, home].map(literal),
-      denyWrite: [],
-    },
-    // One folder the sandbox opens to every command, whoever it is for. Only a rule for secrets closes it.
-    ...(windows ? {} : { credentials: { files: [{ path: "/tmp/claude", mode: "deny" }] } }),
-    ...(windows ? { windows: { proxyPortRange: windowsPorts, srtWin: { path: VENDORED_SRT_WIN_EXE } } } : {}),
-  }, undefined, process.platform === "darwin")
-  const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `$env:NODE_USE_ENV_PROXY = "1"\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
-  return {
-    file: argv[0]!, args: argv.slice(1),
-    // On Windows this is for the sandbox's own program. The command gets a new one from its account.
-    env: windows ? env as Record<string, string> : {
-      ...trusted,
-      PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: temporary,
-      NODE_USE_ENV_PROXY: "1", // Node's own fetch ignores the proxy without it
-      LANG: process.env.LANG ?? (process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8"),
-    },
-    blocked: () => [...new Set(SandboxManager.getSandboxViolationStore().getViolations().map((v) => v.line))],
-    async close() {
-      await SandboxManager.reset()
-      if (sockets) fs.rmSync(sockets, { recursive: true, force: true })
-    },
+  const close = async () => {
+    await SandboxManager.reset()
+    if (sockets) fs.rmSync(sockets, { recursive: true, force: true })
   }
+  try {
+    await SandboxManager.initialize({
+      network: { allowedDomains: l.hosts, deniedDomains: [], deniedResolvedAddresses: localNetworks, strictAllowlist: true },
+      filesystem: {
+        denyRead: closed.map(literal),
+        allowRead: [work, home, temporary, helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...l.readable].map(literal),
+        allowWrite: [work, home, temporary].map(literal),
+        denyWrite: [],
+      },
+      // One folder the sandbox opens to every command, whoever it is for. Only a rule for secrets closes it.
+      ...(windows ? {} : { credentials: { files: [{ path: "/tmp/claude", mode: "deny" }] } }),
+      ...(windows ? { windows: { proxyPortRange: windowsPorts, srtWin: { path: VENDORED_SRT_WIN_EXE } } } : {}),
+    }, undefined, process.platform === "darwin")
+    const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(home, temporary)}\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
+    return {
+      file: argv[0]!, args: argv.slice(1), cwd: work,
+      // On Windows this is for the sandbox's own program. The command gets a new one from its account.
+      env: windows ? env as Record<string, string> : {
+        ...trusted,
+        PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: temporary,
+        NODE_USE_ENV_PROXY: "1", // Node's own fetch ignores the proxy without it
+        LANG: process.env.LANG ?? (process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8"),
+      },
+      blocked: () => [...new Set(SandboxManager.getSandboxViolationStore().getViolations().map((v) => v.line))],
+      close,
+    }
+  } catch (e) {
+    await close().catch(() => {})
+    throw e
+  }
+}
+
+/** For PowerShell. The account's own folders are the same for every job, so tools are sent to the job's instead. */
+function ownFolders(home: string, temporary: string): string {
+  const roaming = path.join(home, "AppData", "Roaming"), local = path.join(home, "AppData", "Local")
+  const quote = (p: string) => `'${p.replaceAll("'", "''")}'`
+  const set = { USERPROFILE: home, HOME: home, APPDATA: roaming, LOCALAPPDATA: local, TEMP: temporary, TMP: temporary, NODE_USE_ENV_PROXY: "1" }
+  // Made by the command's account: a link the job left in its home must not lead the runner's own hand.
+  return [`$null = New-Item -ItemType Directory -Force -Path ${quote(roaming)}, ${quote(local)}`, ...Object.entries(set).map(([k, v]) => `$env:${k} = ${quote(v)}`)].join("\n")
 }
