@@ -109,6 +109,7 @@ it says how to run it. No names of people or computers go in here.
 | Mac | Real work | pnpm 12 | doesn't work yet | 2026-12-29 |
 | Mac | Real work | xcodebuild | doesn't work yet | 2026-12-29 |
 | Server | By hand | ChatGPT plan sign-in | signed in from a computer and from a phone, gpt-6.3-astra answered and called a tool each time, and signing out ended it at ChatGPT too | 2026-12-29 |
+| Server | By hand | ChatGPT plan, hours after the sign-in | gpt-6.3-astra answered and called a tool | 2026-12-29 |
 | Windows | Commands | 2 GB of output doesn't fill the holder's memory | passed | 2026-12-29 |
 | Windows | Commands | a command finishes after the process that started it is killed | passed | 2026-12-29 |
 | Windows | Commands | a command is stopped at its time limit | passed | 2026-12-29 |

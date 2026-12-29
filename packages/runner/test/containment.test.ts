@@ -234,7 +234,7 @@ test("on a Mac, a job has its own place in the folders Apple's programs share", 
   await until("Ben's command", () => fs.existsSync(name) && fs.readFileSync(name, "utf8").endsWith("\n"))
   const ben = fs.readFileSync(name, "utf8").trim()
   const shared = ["TEMP", "CACHE"].map((kind) => execFileSync("getconf", [`DARWIN_USER_${kind}_DIR`], { encoding: "utf8" }).trim())
-  const { printed } = await c.end(c.start(shared.map((at) => `
+  const { printed } = await c.end(c.start(`echo "name: $DIRHELPER_USER_DIR_SUFFIX"\n` + shared.map((at) => `
     echo own > "${at}$DIRHELPER_USER_DIR_SUFFIX/own" && cat "$TMPDIR/own"; rm "$TMPDIR/own"
     ls "${at}" && echo reached the shared folder
     ls "${at}${ben}/" && echo reached the list of his files
@@ -245,7 +245,7 @@ test("on a Mac, a job has its own place in the folders Apple's programs share", 
   assert.doesNotMatch(printed, /^reached/m)
   fs.writeFileSync(path.join(path.dirname(name), "go"), "")
   await c.end(bens)
-  assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben), [])
+  assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben || printed.includes(`name: ${f}\n`)), [])
 })
 
 test("a refused site is named in the output", async (t) => {

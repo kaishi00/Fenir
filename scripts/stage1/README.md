@@ -34,7 +34,9 @@ On the Linux computer:
     tailscale serve --bg 8420
 
 The first prints your key. Keep it: it is shown once. The last prints the
-`https://` address your other computers use.
+`https://` address your other computers use. If `tailscale serve status` shows
+that this computer serves something already, give Fenir a port of its own
+instead: `tailscale serve --bg --https=8444 8420`.
 
 ## 3. Pair the computers
 
