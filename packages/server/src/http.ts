@@ -58,13 +58,12 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   const all = await new Promise<Buffer>((resolve, reject) => {
     const parts: Buffer[] = []
     let size = 0
-    // What is too large is read to its end but not kept. Cutting it off would lose the answer that says so.
+    // What is too large is read to its end but not kept. Answered sooner, the connection could close with the rest still coming, and the answer be lost.
     req.on("data", (part: Buffer) => {
-      if ((size += part.length) <= largest) return void parts.push(part)
-      parts.length = 0
-      reject(new BadRequest("too large"))
+      if ((size += part.length) <= largest) parts.push(part)
+      else parts.length = 0
     })
-    req.on("end", () => resolve(Buffer.concat(parts)))
+    req.on("end", () => (size <= largest ? resolve(Buffer.concat(parts)) : reject(new BadRequest("too large"))))
     req.on("error", reject)
   })
   if (all.length === 0) return undefined

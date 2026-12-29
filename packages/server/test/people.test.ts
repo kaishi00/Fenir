@@ -233,20 +233,27 @@ test("the routes for setting up, joining and signing in", { tags: ["account.sign
   assert.equal((await call("POST", "/v1/sign-in", { body: { ...wrong, device: "x".repeat(2 << 20) } })).status, 400)
 })
 
-test("what is too large is answered while it is still on its way, and the connection stays good", async (t) => {
-  const { base } = await house(t), socket = net.connect(Number(new URL(base).port), "127.0.0.1")
-  let got = ""
-  socket.on("data", (d) => { got += d })
-  const part = Buffer.alloc(2 << 20, "x"), whole = 10
-  socket.write(`POST /v1/sign-in HTTP/1.1\r\nHost: x\r\nContent-Length: ${whole * part.length}\r\n\r\n`)
-  socket.write(part)
-  await until("the answer", () => got.includes("too large"))
-  assert.match(got, /^HTTP\/1.1 400 /)
-  for (let i = 1; i < whole; i++) socket.write(part)
-  got = ""
-  socket.write("GET /v1/house HTTP/1.1\r\nHost: x\r\n\r\n")
-  await until("the next answer", () => got.includes("setUp"))
-  socket.destroy()
+test("what is too large is read to its end and then refused, so the answer isn't lost", { tags: ["account.sign-in"] }, async (t) => {
+  const { base } = await house(t), part = Buffer.alloc(2 << 20, "x"), whole = 10
+  for (const last of ["Connection: close\r\n", ""]) {
+    const socket = net.connect(Number(new URL(base).port), "127.0.0.1")
+    let got = "", broke: Error | undefined
+    socket.on("data", (d) => { got += d }).on("error", (e) => { broke = e })
+    socket.write(`POST /v1/sign-in HTTP/1.1\r\nHost: x\r\n${last}Content-Length: ${whole * part.length}\r\n\r\n`)
+    for (let i = 0; i < whole; i++) {
+      socket.write(part)
+      await new Promise((r) => setTimeout(r, 20)) // long enough for an answer that comes too early
+    }
+    await until("the answer", () => broke || got.includes("too large"))
+    assert.equal(broke, undefined)
+    assert.match(got, /^HTTP\/1.1 400 /)
+    if (!last) {
+      got = ""
+      socket.write("GET /v1/house HTTP/1.1\r\nHost: x\r\n\r\n")
+      await until("the next answer", () => got.includes("setUp"))
+    }
+    socket.destroy()
+  }
 })
 
 test("a wait after wrong passwords starts when the last one was found wrong", { tags: ["account.sign-in"] }, async (t) => {
