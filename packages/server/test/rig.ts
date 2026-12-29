@@ -17,6 +17,7 @@ export async function rig(t: TestContext) {
   const node = (...args: string[]) => execFileSync(process.execPath, args, { encoding: "utf8" }).trim()
   const key = node(src("server"), "add-person", "Ana", "owner", "--dir", serverDir)
   const live: { server?: ChildProcess; runner?: ChildProcess } = {}
+  const killed = new Set<string>()
   let port = 0
   let log = ""
 
@@ -75,7 +76,13 @@ export async function rig(t: TestContext) {
     record: (id: string) => path.join(runnerDir, "records", id),
     has: (id: string, name: string) => until(`${name} of ${id}\n${log}`, () => fs.existsSync(path.join(r.record(id), name))),
     holderPid: (id: string) => Number(fs.readFileSync(path.join(r.record(id), "holder.pid"), "utf8")),
-    async killHolder(id: string) { try { process.kill(r.holderPid(id), "SIGKILL") } catch { /* it had ended */ } },
+    /** Leaves one that has ended alone: its number can belong to another program by now, above all on Windows. */
+    async killHolder(id: string) {
+      const holder = `${id} ${r.holderPid(id)}`
+      if (killed.has(holder) || fs.existsSync(path.join(r.record(id), "end.json"))) return
+      killed.add(holder)
+      try { process.kill(r.holderPid(id), "SIGKILL") } catch { /* it had ended */ }
+    },
     space: "", runner: "",
   }
   t.after(async () => {
