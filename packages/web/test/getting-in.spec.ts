@@ -189,3 +189,12 @@ test("what the server prints for a new password can be pasted as it is", { tag: 
   await button(page, "Continue").click()
   await expect(page.getByRole("heading", { name: "Ana invited you, Ben" })).toBeVisible()
 })
+
+test("a server that was set up anew asks for its code, also where someone was signed in before", async ({ page, open }) => {
+  const server = await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await page.route("**/v1/house", (r) => r.fulfill({ json: { setUp: false } }))
+  server.end()
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(page.getByRole("heading", { name: "This Fenir is new" })).toBeVisible()
+})

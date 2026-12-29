@@ -1,6 +1,6 @@
 // Draws the moving marks away from the page, so that no click ever waits for them.
 import { hex, lch } from "../look/color.ts"
-import { paint, tint } from "./drawing.js"
+import { forgetSizes, paint, tint } from "./drawing.js"
 import type { Asked, Drawn, Sign } from "./mark.tsx"
 
 type Mark = { sign: Sign; since: number; width: number; height: number; veil: boolean; lit: readonly [number, number]; from: readonly [number, number]; litSince: number; canvas: OffscreenCanvas; done: boolean }
@@ -48,7 +48,7 @@ function frame(): void {
 }
 
 self.onmessage = ({ data }: MessageEvent<Asked>) => {
-  if (data.ask === "stop") { marks.delete(data.id); return }
+  if (data.ask === "stop") { marks.delete(data.id); forgetSizes(); return }
   if (data.ask === "ink") {
     const next = JSON.stringify(data.ink ?? null)
     if (next === ink) return
@@ -63,6 +63,7 @@ self.onmessage = ({ data }: MessageEvent<Asked>) => {
   } else {
     const { id, sign, width, height, veil, lit } = data, had = marks.get(id), now = seconds()
     const same = had?.sign === sign, sameLit = had?.lit[0] === lit[0] && had.lit[1] === lit[1]
+    if (had && (had.width !== width || had.height !== height)) forgetSizes()
     marks.set(id, {
       sign, since: same ? had.since : now, width, height, veil, lit, done: false,
       from: had && !data.still ? (sameLit ? had.from : had.lit) : lit, litSince: sameLit ? had!.litSince : now,

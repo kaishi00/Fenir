@@ -45,6 +45,13 @@ function leave(ended: boolean): void {
   // The next person starts at home, not where this one was. An invitation that is open stays.
   if (location.pathname !== "/join") go({ id: "home" })
   getting.set({ at: "out", setUp: true, ended })
+  void house().then(here).catch(() => {}) // it may be a new one
+}
+const house = async (): Promise<boolean> => object(await ask("GET", "/v1/house"), "house").setUp === true
+/** Whether this Fenir is set up. It matters only while nobody is in. */
+function here(setUp: boolean): void {
+  const now = getting.get()
+  if (now.at === "looking" || (now.at === "out" && now.setUp !== setUp)) getting.set({ at: "out", setUp, ended: now.at === "out" && now.ended && setUp })
 }
 
 /** The server is the only one that ends a session. A lost connection doesn't. */
@@ -91,14 +98,11 @@ export async function look(): Promise<void> {
       if (m && getting.get() === from) enter(m)
       return
     }
-    const asked = ask("GET", "/v1/house").then((x) => object(x, "house").setUp === true)
-    asked.catch(() => {}) // it matters only if nobody is signed in
+    const asked = house()
+    asked.catch(() => {}) // counts only if nobody is signed in
     const m = await mine
-    if (getting.get().at === "in") return // they signed in meanwhile
-    if (m) return enter(m)
-    const house = await asked
-    if (getting.get().at === "in") return
-    if (from.at === "looking" || from.setUp !== house) getting.set({ at: "out", setUp: house, ended: false })
+    if (m && getting.get().at !== "in") return enter(m)
+    here(await asked)
   } catch {
     if (getting.get().at === "looking") getting.set({ at: "looking", lost: true })
   } finally { looking = false }

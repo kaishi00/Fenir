@@ -2,7 +2,7 @@
 // the upper one is your turn, the lower one is Fenir at work.
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { inkOf, look } from "../look/look.ts"
-import { calm } from "../motion.ts"
+import { useCalm } from "../motion.ts"
 
 export type Sign = "idle" | "think" | "speak" | "done" | "need" | "halt"
 export type Asked =
@@ -44,13 +44,14 @@ export function Mark({ sign, width, height, veil = false, lit = both }: { sign: 
     })
     return () => { places.delete(mine); w.postMessage({ ask: "stop", id: mine } satisfies Asked) }
   }, [])
+  const still = useCalm()
   useEffect(() => {
-    const dense = Math.min(2, devicePixelRatio || 1), still = calm()
+    const dense = Math.min(2, devicePixelRatio || 1)
     worker()?.postMessage({
       ask: "draw", id: id.current, sign: still && sign !== "need" && sign !== "halt" ? "idle" : sign, veil, lit: [upper, lower], still,
       width: Math.round(width * dense), height: Math.round(height * dense),
     } satisfies Asked)
-  }, [sign, width, height, veil, upper, lower])
+  }, [sign, width, height, veil, upper, lower, still])
   return <span className="mark" data-sign={sign} style={{ width, height, "--upper": upper, "--lower": lower }}>
     <svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#logo" /></svg>
     <canvas ref={canvas} aria-hidden="true" />

@@ -375,6 +375,8 @@ function renderMark(cv, m, how, units = 256, high = false) {
   return cv
 }
 const surfaces = new Map()
+/** Drops what was kept for sizes that may never come again. */
+export const forgetSizes = () => surfaces.clear()
 function buffer(key, w, h = w) {
   let z = surfaces.get(key)
   if (!z || z.width !== w || z.height !== h) {

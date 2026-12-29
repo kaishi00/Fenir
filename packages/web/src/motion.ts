@@ -1,11 +1,13 @@
 // How things move. They come from where they were touched, and leave faster than they arrive.
 // A press takes 140 ms, menus and selections 200 to 260, panels and pages 260 to 340.
-import { useLayoutEffect, useRef, type RefObject } from "react"
+import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react"
 
 export const out = "cubic-bezier(.2,.9,.25,1)", away = "cubic-bezier(.5,0,.8,.4)", spring = "cubic-bezier(.25,1.25,.4,1)"
 
 const still = matchMedia("(prefers-reduced-motion: reduce)")
 export const calm = () => still.matches
+/** The same, for what has to change when the person turns it on or off. */
+export const useCalm = () => useSyncExternalStore((f) => { still.addEventListener("change", f); return () => still.removeEventListener("change", f) }, calm)
 const phone = matchMedia("(max-width: 760px)")
 export const onPhone = () => phone.matches
 

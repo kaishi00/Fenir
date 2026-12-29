@@ -15,6 +15,7 @@ export function inkOf(l: Look): { turn: string; work: string } | undefined {
 let owner = ""
 /** Puts on this person's look, or Fenir's own if nobody is signed in. */
 export function wear(person: string | undefined): void {
+  if (owner === (person ?? "") && owner) return // it is on already, also where it couldn't be saved
   owner = person ?? ""
   look.set(owner ? readLook(kept.get(`fenir.look.${owner}`)) : firstLook)
   put()
