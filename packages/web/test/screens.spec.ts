@@ -44,13 +44,13 @@ for (const [name, open] of Object.entries(screens)) {
   })
 }
 
-test("everything works by keyboard alone, and one always sees where one is", async ({ page, open }) => {
+test("everything works by keyboard alone, and one always sees where one is", async ({ page, open, browserName }) => {
   await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   /** Goes on with Tab until it is there. */
   async function to(role: "link" | "button" | "tab" | "radio", name: RegExp) {
     for (let i = 0; i < 20; i++) {
-      await page.keyboard.press("Tab")
+      await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab") // Safari goes to links only so
       // After the last one the browser itself has it, and then it starts over.
       await expect.poll(() => page.evaluate(() => {
         const e = document.activeElement!, mark = e.querySelector("i")

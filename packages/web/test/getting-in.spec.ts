@@ -163,6 +163,15 @@ test("someone let in whose name got lost on the way isn't asked for the code aga
   expect(server.asked.filter((a) => a === "POST /v1/join")).toHaveLength(1)
 })
 
+test("a code that worked counts when only the answer to it was lost", async ({ page, open }) => {
+  const server = await open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-1" })
+  server.lost = ["POST /v1/join"]
+  await secret(page, "Choose a password").fill("Ben's own password")
+  await button(page, "Join").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
+  expect(server.asked.filter((a) => a === "POST /v1/join")).toHaveLength(1)
+})
+
 test("an invitation stays open when whoever was signed in here no longer is", async ({ page, open }) => {
   const server = await open("invite-and-join", { signedIn: true })
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()

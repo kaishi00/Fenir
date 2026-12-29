@@ -76,7 +76,13 @@ export function device(agent = navigator.userAgent): string {
 /** Signs in one way or another, and gives who it is. */
 export async function come(path: "/v1/set-up" | "/v1/sign-in" | "/v1/join", what: Record<string, string>): Promise<Me> {
   const now = JSON.stringify([path, what])
-  if (through !== now) await ask("POST", path, { ...what, device: device(), keep: "cookie" })
+  if (through !== now) try { await ask("POST", path, { ...what, device: device(), keep: "cookie" }) } catch (e) {
+    // Only the answer may be lost, and a code works once. If nobody was in and now someone is, it went through.
+    if (!(e instanceof NoAnswer) || me()) throw e
+    const m = await ask("GET", "/v1/me").then(parseMe, () => undefined)
+    if (m) return m
+    throw e
+  }
   through = now
   const m = parseMe(await ask("GET", "/v1/me"))
   through = ""
