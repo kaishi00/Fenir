@@ -7,9 +7,11 @@
   "packageManager": "pnpm@12.31.0",
   "scripts": {
     "test": "node --test \"packages/*/test/*.test.ts\" \"gate/*.test.ts\"",
+    "gate": "node --test \"gate/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@fenir/protocol": "workspace:*",
     "@types/node": "26.6.12",
     "typescript": "7.1.2"
   }

@@ -38,6 +38,14 @@ route("runners", "GET", "/v1/runners", (c) => ({
   runners: c.server.db.prepare("SELECT id, name, platform FROM runners WHERE person = ? AND fingerprint IS NOT NULL").all(c.person())
     .map((r) => ({ ...r, connection: c.commands.connection(r.id as string) })),
 }))
+route("space-runners", "GET", "/v1/spaces/:space/runners", (c) => {
+  const a = c.server.access(c.person(), c.params.space!)
+  return {
+    runners: c.server.db.prepare("SELECT id, name, platform FROM runners WHERE fingerprint IS NOT NULL ORDER BY name, id").all()
+      .filter((r) => c.server.runnerSpaces(r.id as string).includes(a.space))
+      .map((r) => ({ ...r, connection: c.commands.connection(r.id as string), unusable: c.commands.unusable(r.id as string, a.space) })),
+  }
+})
 route("runner-code", "POST", "/v1/runners/code", (c) => ({ code: c.pairing.newCode(c.person()) }))
 route("runner-remove", "DELETE", "/v1/runners/:runner", (c) => {
   c.pairing.own(c.person(), c.params.runner!)

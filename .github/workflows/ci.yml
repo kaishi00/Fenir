@@ -62,10 +62,28 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  # One person's things never reach another. This is never skipped, and no
+  # release goes out while it is red (CONTRIBUTING.md).
+  crossing:
+    name: Cross-person gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ^26.15.0
+      - run: npm install --global pnpm@12.31.0
+      - run: pnpm install --frozen-lockfile
+      - run: sudo sh scripts/setup/linux.sh
+      - run: pnpm gate
+
   gate:
     name: CI Gate
     if: always()
-    needs: [config, test]
+    needs: [config, test, crossing]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

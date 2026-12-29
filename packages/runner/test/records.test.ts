@@ -65,7 +65,8 @@ test("a write killed at any moment leaves the old file or the new one", async (t
   const round = async (i: number) => {
     const file = path.join(dir, `file-${i}`)
     const p = spawn(process.execPath, [child, "loop", file], { stdio: ["ignore", "pipe", "inherit"] })
-    await once(p.stdout, "data") // the first write is done
+    // Every other round waits for the second write, so a slow disk is killed on both contents too.
+    for (let written = 0; written < 1 + (i % 2);) written += (await once(p.stdout, "data"))[0].length
     await new Promise((r) => setTimeout(r, Math.random() * 20))
     p.kill("SIGKILL")
     await once(p, "close")

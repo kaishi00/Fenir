@@ -59,8 +59,17 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     })
   }
 
+  /** Why this space's commands can't run there, if they can't. */
+  function unusable(runner: string, space: string): string | undefined {
+    // All contained commands on a Windows computer run as one account, whose own folders and settings they share.
+    const { platform, person } = db.prepare("SELECT platform, person FROM runners WHERE id = ?").get(runner)!
+    if (platform === "win32" && db.prepare("SELECT 1 FROM members WHERE space = ? AND person <> ?").get(space, person!))
+      return "A Windows computer can't keep two people's commands apart yet, so a project they share can't use it"
+  }
+
   return {
     connection,
+    unusable,
 
     queue(a: Access, runner: string, c: Omit<Command, "id" | "space">): string {
       const s = server.space(a)
@@ -68,10 +77,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       // Anything less than contained can reach all its owner can, so only they may ask for it, and only for themselves.
       if (c.level !== "contained" && (a.person !== person || server.personalSpace(person) !== a.space))
         throw new Refused("Only the computer's owner can run this without containment, in their own space")
-      // All contained commands on a Windows computer run as one account, whose own folders and settings they share.
-      const { platform } = db.prepare("SELECT platform FROM runners WHERE id = ?").get(runner)!
-      if (platform === "win32" && db.prepare("SELECT 1 FROM members WHERE space = ? AND person <> ?").get(a.space, person))
-        throw new Refused("A Windows computer can't keep two people's commands apart yet, so a project they share can't use it")
+      const why = unusable(runner, a.space)
+      if (why) throw new Refused(why)
       const command: Command = { ...c, id: randomUUID(), space: a.space }
       s.prepare("INSERT INTO commands (id, runner, person, created, command) VALUES (?, ?, ?, ?, ?)")
         .run(command.id, runner, a.person, now(), JSON.stringify(command))
