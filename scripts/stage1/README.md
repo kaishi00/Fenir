@@ -19,6 +19,14 @@ Set up containment once, then run everything:
 | Windows | `powershell -ExecutionPolicy Bypass -File scripts\setup\windows.ps1`, which asks for an administrator's approval |
 | Mac | nothing. For the Swift and iPhone checks, Xcode |
 
+A Linux computer that is itself a container has to allow nesting. On Proxmox,
+where Tailscale also needs a network device in it, run this on the host:
+
+    pct set <number> --features nesting=1 --dev0 /dev/net/tun
+    pct reboot <number>
+
+Then, on each computer:
+
     pnpm fenir-runner check
     node scripts/stage1/run-all.ts
 

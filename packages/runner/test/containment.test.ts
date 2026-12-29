@@ -48,6 +48,14 @@ test("this computer is set up for containment", async () => {
   if (windows) assert.ok(windowsPorts[1] < Number(/:\s*(\d+)/.exec(execFileSync("netsh", ["int", "ipv4", "show", "dynamicport", "tcp"], { encoding: "utf8" }))![1]))
 })
 
+test("a computer whose sandbox can't start says so", { skip: !linux }, async (t) => {
+  const bin = folder(t)
+  fs.writeFileSync(path.join(bin, "bwrap"), "#!/bin/sh\necho 'bwrap: Creating new namespace failed: Permission denied' >&2; exit 1\n", { mode: 0o755 })
+  const { status, stdout } = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "check"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+  assert.equal(status, 1)
+  assert.match(stdout, /can't contain commands yet:\n.*Permission denied.*nesting/)
+})
+
 describe("escapes", { concurrency: 3 }, () => {
   test("reading outside the job", async (t) => {
     const c = computer(t)
