@@ -61,6 +61,14 @@ export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: nu
     /** Another bot of theirs, with the stand-in as its model. */
     bot: (d: Device, name: string): Bot => { const a = server.access(d.person, d.space), chats = openChats(server); return chats.changeBot(a, chats.addBot(a, name).id, { model }) },
     bots: async (d: Device): Promise<Bot[]> => parseBots(await ok(d, "GET", "/v1/bots")),
+    /** A new session that uses a ChatGPT plan, which they are signed in to. Its answers come from openai.ts. */
+    async planChat(d: Device): Promise<string> {
+      const sealed = server.secrets.seal(JSON.stringify({ type: "oauth", access: "access-secret", refresh: "refresh-secret", expires: Date.now() + 1e9, clientId: "c" }), `sign-in/${d.space}/openai`)
+      server.space(server.access(d.person, d.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(sealed)
+      const chat = await self.chat(d)
+      await ok(d, "PATCH", `/v1/chats/${chat}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
+      return chat
+    },
     /** A new session, with their first bot unless another is named. */
     async chat(d: Device, bot?: string): Promise<string> { return (await ok(d, "POST", "/v1/chats", { id: randomUUID(), bot: bot ?? (await self.bots(d))[0]!.id, model })).chat.id },
     send: (d: Device, chat: string, text: string, id: string = randomUUID()): Promise<any> => ok(d, "POST", `/v1/chats/${chat}/messages`, { id, text }),

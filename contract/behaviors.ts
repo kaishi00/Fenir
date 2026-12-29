@@ -58,6 +58,16 @@ export const behaviors: Record<string, Behavior> = {
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },
+  "chat.reply": {
+    promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
+    joined: true,
+    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
+  },
+  "chat.recover": {
+    promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
+    joined: true,
+    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
+  },
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],

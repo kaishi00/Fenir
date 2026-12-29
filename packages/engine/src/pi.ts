@@ -67,7 +67,8 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       const model = models.getModel(provider, r.model)
       if (!model) throw new EngineError("unknown-model", `There is no model called ${r.model}.`)
       const secret = await token(r.signal)
-      const stream = models.streamSimple(model, context(r, model), { signal: r.signal, maxRetries: 0 })
+      let until: number | undefined
+      const stream = models.streamSimple(model, context(r, model), { signal: r.signal, maxRetries: 0, onResponse: ({ headers }) => { until = retryAt(headers["retry-after"]) } })
       const tell = listener(r)
       for await (const e of stream) {
         tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
@@ -78,7 +79,8 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? "The model stopped without saying why."
       if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ChatGPT plan doesn't offer ${r.model}. Choose another model.`)
-      return wait(problem) ?? fail(plain(problem).replaceAll(secret, "[token]"))
+      const later = wait(problem)
+      return later ? { ...later, ...(until === undefined ? {} : { until }) } : fail(plain(problem).replaceAll(secret, "[token]"))
     },
 
     async signIn(s) {
@@ -126,6 +128,12 @@ function wait(problem: string): Wait | undefined {
   if (problem.includes("subscription_sharing_usage_limit_exceeded")) return { wait: "plan-limit" }
   if (/subscription_sharing_(usage|user)_unavailable/.test(problem)) return { wait: "plan-unavailable" }
   return undefined
+}
+
+/** From a Retry-After header, which is a number of seconds or a date. */
+function retryAt(said: string | undefined): number | undefined {
+  const at = said === undefined ? NaN : /^\d+$/.test(said) ? Date.now() + Number(said) * 1000 : Date.parse(said)
+  return at > Date.now() && Number.isSafeInteger(at) ? at : undefined
 }
 
 const statusOf = (e: unknown) => Number(/request failed \((\d{3})\)/.exec((e as Error | undefined)?.message ?? "")?.[1]) || undefined

@@ -326,6 +326,38 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
       await ana.updates(done)
     }
   },
+  // Stopped after a few pieces, with a question waiting behind it, and then asked again.
+  "stop": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    await say(ana, one, `slow ${long}`)
+    await ana.updates(kind("text"))
+    await h.more(2)
+    await ana.updates((u) => u.kind === "text" && u.at >= 10)
+    const { messages: [asked, answer] } = await ana.ask("GET", `${one}/messages`)
+    await say(ana, one, "say The next one")
+    await ana.updates(kind("chat"))
+    await ana.ask("POST", `${one}/stop`, { message: answer.id })
+    await ana.updates(done, 2)
+    await ana.ask("POST", `${one}/stop`, { message: answer.id }) // another device was quicker
+    await ana.ask("POST", `${one}/stop`, { message: asked.id })
+    await ana.ask("POST", `${one}/again`, { message: answer.id }) // too late
+  },
+  // Each kind of answer that didn't get to its end, and asking again.
+  "interrupted": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    const last = async () => (await ana.ask("GET", `${one}/messages`)).messages.at(-1).id
+    await say(ana, one, "break once The canoe story, from the start to the end")
+    await ana.updates(done)
+    const broken = await last()
+    await ana.ask("POST", `${one}/again`, { message: broken })
+    await ana.updates(done)
+    await ana.ask("POST", `${one}/again`, { message: broken }) // the same press again, after a lost connection
+    await ana.ask("POST", `${one}/again`, { message: await last() }) // it is finished
+    await say(ana, one, `limit ${h.clock.now + 3 * 3_600_000}`)
+    await ana.updates(done)
+    await ana.ask("POST", `${one}/again`, { message: await last() })
+    await ana.updates(done)
+  },
   // They live in one house and use it at once. Ana gets nothing of Ben's.
   "two-people": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], { person } = await ana.ask("GET", "/v1/me"), ben = h.browser()

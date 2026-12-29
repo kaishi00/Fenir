@@ -6,7 +6,8 @@
 //   fail            an error before anything came
 //   end early       some text, and then the connection breaks
 //   input early     the same, after it said how long the input was
-//   limit           the plan's limit
+//   break once <text>  breaks off halfway the first time, and answers when it is asked again
+//   limit           the plan's limit, or with a time after it, until then
 //   no count <text> an answer without token counts
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type AskRequest, type Engine } from "@fenir/engine"
@@ -21,11 +22,12 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void> } = 
     async ask(r) {
       asked.push(r)
       const last = r.messages.findLast((m) => m.from === "person")?.text ?? "", { signal } = r
-      const [, how = "say", given] = /^(?:(say|slow|hang|fail|end early|input early|limit|no count)\b ?)?([^]*)$/.exec(last)!
+      const [, how = "say", given] = /^(?:(say|slow|hang|fail|end early|input early|break once|limit|no count)\b ?)?([^]*)$/.exec(last)!
       if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")
-      if (how === "limit") return { wait: "plan-limit" }
+      if (how === "limit") return { wait: "plan-limit", ...(given ? { until: Number(given) } : {}) }
       if (how === "hang") await pause(2 ** 31 - 1, undefined, { signal, ref: false }).catch(() => signal.throwIfAborted())
-      const early = how === "end early" || how === "input early", text = early ? given || "This breaks off" : given!, letters = [...text]
+      const once = how === "break once" && asked.filter((r) => r.messages.findLast((m) => m.from === "person")?.text === last).length === 1
+      const early = how === "end early" || how === "input early" || once, all = early ? given || "This breaks off" : given!, text = once ? all.slice(0, Math.ceil(all.length / 2)) : all, letters = [...text]
       if (how !== "no count") r.heard({ id: `standin-${asked.length}` })
       if (how === "input early") r.heard({ tokens: { input: 5, cached: 0 } })
       for (let i = 0; i < letters.length; i += 5) {

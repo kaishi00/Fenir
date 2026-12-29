@@ -17,17 +17,17 @@ const waits: Record<Wait["wait"], string> = {
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
 }
 
-function close(db: Db, message: string, o: { text: string; state: State; problem?: string | undefined; count?: Count | undefined; kept?: string | undefined }): boolean {
-  return db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, count = ?, kept = ? WHERE id = ?")
-    .run(nextN(db), o.text, o.state, o.problem ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, message).changes > 0
+function close(db: Db, message: string, o: { text: string; state: State; problem?: string | undefined; until?: number | undefined; count?: Count | undefined; kept?: string | undefined }): boolean {
+  return db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, until = ?, count = ?, kept = ? WHERE id = ?")
+    .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, message).changes > 0
 }
 const noTools = async () => { throw new Error("A chat has no tools") }
 
 export function openAnswers(chats: Chats, models: Models, updates: Updates, now: () => number = Date.now) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
-  /** By `key`: what stops the chat's answer. */
-  const running = new Map<string, AbortController>()
+  /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
+  const running = new Map<string, { writing: Begun | undefined; stop: AbortController }>()
   let closed = false
 
   // Whatever was being written when the server stopped is as far as it got.
@@ -60,8 +60,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     let saving: NodeJS.Timeout | undefined
     const save = () => { saving = undefined; db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(b.text, b.message) }
     const { model: _, ...request } = b.request
+    const stopped = Promise.withResolvers<never>()
+    signal.addEventListener("abort", () => stopped.reject(signal.reason), { once: true })
     try {
-      return await models.ask(a, b.ref, {
+      // Whoever stops it can go on at once, however long the provider takes to let go.
+      return await Promise.race([stopped.promise, models.ask(a, b.ref, {
         ...request, id: b.id, signal,
         write(text) {
           if (closed || signal.aborted || !text) return
@@ -73,11 +76,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
           saving ??= setTimeout(save, saveEveryMs)
         },
         heard({ id: theirs, tokens: t }) {
-          if (closed) return
+          if (closed || signal.aborted) return
           db.prepare("UPDATE requests SET provider_id = coalesce(?, provider_id), input = coalesce(?, input), output = coalesce(?, output), cached = coalesce(?, cached) WHERE id = ?")
             .run(theirs ?? null, t?.input ?? null, t?.output ?? null, t?.cached ?? null, b.id)
         },
-      })
+      })])
     } finally { clearTimeout(saving) }
   }
 
@@ -88,48 +91,61 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     chats.saved(a.space)
   }
 
-  function failed(db: Db, a: Access, chat: string, b: Begun, e: unknown, stopped: boolean): void {
+  function failed(db: Db, a: Access, chat: string, b: Begun, e: unknown): void {
     const known = e instanceof EngineError || e instanceof Refused
-    if (!known && !stopped) console.error(`An answer failed: ${(e as Error).name}`)
-    const problem = known ? e.message : stopped ? "This was stopped." : "Something went wrong on the server."
-    const state = b.text || stopped ? "interrupted" : "failed"
+    if (!known) console.error(`An answer failed: ${(e as Error).name}`)
+    const problem = known ? e.message : "Something went wrong on the server."
+    const state = b.text ? "interrupted" : "failed"
     // Only "failed" comes after something was sent.
     finish(db, a, chat, b, { state, ended: now(), refused: e instanceof Refused || (e instanceof EngineError && e.reason !== "failed") }, { text: b.text, state, problem })
   }
 
+  /** Ends the answer that is on its way as stopped, whatever the provider still sends. */
+  function halt(db: Db, a: Access, chat: string): void {
+    const r = running.get(key(a.space, chat)), b = r?.writing
+    if (!r || !b) return
+    finish(db, a, chat, b, { state: "stopped", ended: now() }, { text: b.text, state: "stopped" })
+    r.writing = undefined
+    r.stop.abort()
+  }
+
   /** Answers until nothing in the chat waits for one. `first` is saved already. */
   async function answerAll(db: Db, a: Access, chat: string, first: Begun): Promise<void> {
-    const { signal } = running.get(key(a.space, chat))!
-    let next: Begun | undefined = first, writing: Begun | undefined
-    const turn: Turn = {
+    const r = { writing: undefined as Begun | undefined, stop: new AbortController() }
+    let next: Begun | undefined = first
+    running.set(key(a.space, chat), r)
+    const turn = ({ signal }: AbortController): Turn => ({
       async build() {
-        writing = next ?? transaction(db, () => begin(db, a, chat))
+        const b = next ?? transaction(db, () => begin(db, a, chat))
         next = undefined
-        chats.live.set(writing.message, { space: a.space, chat, text: "" })
+        r.writing = b
+        chats.live.set(b.message, { space: a.space, chat, text: "" })
         chats.saved(a.space)
-        return writing.request
+        return b.request
       },
-      ask: () => ask(db, a, chat, writing!, signal),
+      ask: () => ask(db, a, chat, r.writing!, signal),
       async save(said) {
-        if (closed) return "done" // the next start finds it as it was saved
-        finish(db, a, chat, writing!, { state: "done", ended: now(), tokens: said.tokens }, { text: said.text, state: said.cut ? "too-long" : "done", kept: said.kept })
-        writing = undefined
+        if (closed || signal.aborted) return "done" // it is saved already, or the next start finds it as it was
+        const b = r.writing!
+        finish(db, a, chat, b, { state: "done", ended: now(), tokens: said.tokens }, { text: said.text, state: said.cut ? "too-long" : "done", kept: said.kept })
+        r.writing = undefined
         return waiting(db, chat) ? "more" : "done"
       },
       runTool: noTools, saveResult: noTools,
-    }
+    })
     try {
       do {
+        const stop = r.stop = new AbortController()
         try {
-          const end = await runTurn(turn, signal)
-          if (end !== "done" && !closed) finish(db, a, chat, writing!, { state: "failed", ended: now(), refused: true }, { text: writing!.text, state: "failed", problem: waits[end.wait] })
+          const end = await runTurn(turn(stop), stop.signal), b = r.writing
+          if (end !== "done" && b && !closed) finish(db, a, chat, b, { state: "failed", ended: now(), refused: true }, { text: b.text, state: "failed", problem: waits[end.wait], until: end.until })
         } catch (e) {
           if (closed) return
-          if (!writing) throw e
-          failed(db, a, chat, writing, e, signal.aborted)
+          if (r.writing) failed(db, a, chat, r.writing, e)
+          else if (!stop.signal.aborted) throw e
         }
-        writing = undefined
-      } while (!closed && !signal.aborted && waiting(db, chat))
+        r.writing = undefined
+      } while (!closed && waiting(db, chat))
     } catch (e) {
       if (!closed && !(e instanceof NotFound)) console.error(`An answer couldn't be saved: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
     } finally {
@@ -156,20 +172,39 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
         if (!running.has(at)) first = begin(db, a, chat)
         return { n, created }
       })
-      if (first) {
-        running.set(at, new AbortController())
-        void answerAll(db, a, chat, first)
-      } else chats.saved(a.space)
+      if (first) void answerAll(db, a, chat, first)
+      else chats.saved(a.space)
       return { id, chat, ...sent, text, from: "person" }
     },
-    /** Stops what is being written in a chat that is about to be deleted. */
-    drop(a: Access, chat: string): void {
-      running.get(key(a.space, chat))?.abort()
-      for (const [message, l] of chats.live) if (l.space === a.space && l.chat === chat) chats.live.delete(message)
+    /** Ends an answer where it is. One that has ended stays as it is, so that a stop that came late does no harm to the next. */
+    stop(a: Access, chat: string, message: string): Message {
+      const db = chats.open(a), m = chats.message(a, chat, message)
+      if (m.from !== "model") throw new Refused("Only an answer can be stopped.")
+      if (running.get(key(a.space, chat))?.writing?.message === message) halt(db, a, chat)
+      return chats.message(a, chat, message)
     },
+    /**
+     * Asks again after `message`, the last in its chat: an answer that didn't get to its end, or
+     * something the person said that was never answered. Gives the new answer. If there is one
+     * already, because the same was asked twice, it gives that and does nothing more.
+     */
+    again(a: Access, chat: string, message: string): Message {
+      const db = chats.open(a), m = chats.message(a, chat, message)
+      const after = db.prepare("SELECT id, sender FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, m.created) as { id: string; sender: Message["from"] } | undefined
+      if (after?.sender === "model") return chats.message(a, chat, after.id)
+      if (after) throw new Refused("The chat has gone on since.")
+      if (m.from === "model" && !["stopped", "interrupted", "failed"].includes(m.state)) throw new Refused(m.state === "writing" ? "This answer is still being written." : "This answer is finished.")
+      if (running.has(key(a.space, chat))) throw new Refused("Fenir is answering this now.")
+      if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
+      const first = transaction(db, () => begin(db, a, chat))
+      void answerAll(db, a, chat, first)
+      return chats.message(a, chat, first.message)
+    },
+    /** Stops what is being written in a chat that was just deleted. */
+    drop: (a: Access, chat: string): void => halt(chats.open(a), a, chat),
     close(): void {
       closed = true
-      for (const stop of running.values()) stop.abort()
+      for (const r of running.values()) r.stop.abort()
     },
   }
 }

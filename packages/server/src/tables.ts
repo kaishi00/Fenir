@@ -81,4 +81,7 @@ CREATE INDEX requests_message ON requests (message);
   { name: "starts", sql: `
 CREATE TABLE starts (nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, n INTEGER NOT NULL) STRICT; -- each start of the server, and the counter then
 ` },
+  { name: "until", sql: `
+ALTER TABLE messages ADD COLUMN until INTEGER;  -- when a model that is at its limit can work again
+` },
 ]

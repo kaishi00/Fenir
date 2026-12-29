@@ -327,7 +327,7 @@ export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 
 ## B2: Stop, crash and failure
 
-`POST /chats/:chat/stop` ends the answer and keeps the text so far. `POST /chats/:chat/again` asks again after `stopped`, `interrupted` or `failed`. A already turns requests that were still `sent` at a start into `lost`, and their messages into `interrupted`. Nothing is asked again by itself: only `again` does it, as a new request with a row of its own.
+`POST /chats/:chat/stop` ends the answer and keeps the text so far. `POST /chats/:chat/again` asks again after `stopped`, `interrupted` or `failed`. Both take `{ message }` and answer with `{ message }`. `stop` names the answer to stop, so one that comes late doesn't stop the next. `again` names the last message of the chat, and asking twice about the same one asks the model once. What the first answer had stays above the new one. A already turns requests that were still `sent` at a start into `lost`, and their messages into `interrupted`. Nothing is asked again by itself: only `again` does it, as a new request with a row of its own.
 
 **Behaviors:** `chat.reply`, `chat.recover`, both joined.
 
@@ -335,7 +335,7 @@ export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 - [ ] A message that was waiting behind an answer when the server stopped has no request yet. It shows as unanswered, and `again` asks for it.
 - [ ] A connection that ends early without an error gives `interrupted`, never `done`.
 - [ ] Two devices stop the same answer at once. Both see `stopped`.
-- [ ] A plan's limit gives `failed` with when it can work again, if the provider says so.
+- [ ] A plan's limit gives `failed` with `until`, when it can work again, if the provider says so.
 - [ ] Joined: the server is killed while one browser's answer is written. Both browsers come back by themselves, the first shows what was saved, the second's chat is untouched, and the provider was asked once.
 
 ## B3: Switching models and a full chat
