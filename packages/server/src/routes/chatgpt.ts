@@ -14,6 +14,7 @@ route("chatgpt-others", "PUT", "/v1/chatgpt/others", (c) => {
   const a = own(c), { on } = object(c.body, "body")
   if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
   c.chatgpt.allowOthers(a, on)
+  c.models.again(undefined, "chatgpt")
   c.updates.tell("models")
   return { others: c.chatgpt.others(), note: termsNote }
 })
@@ -22,12 +23,13 @@ route("chatgpt-check", "POST", "/v1/chatgpt/check", (c) => c.chatgpt.check(own(c
 route("chatgpt-sign-in", "POST", "/v1/chatgpt/sign-in", async (c) => {
   const a = own(c), { url, done } = await c.chatgpt.startSignIn(a)
   // Their browser can also finish it without them pasting anything.
-  done.then(() => c.updates.tell("models", a.person), () => {})
+  done.then(() => { c.models.again(a, "chatgpt"); c.updates.tell("models", a.person) }, () => {})
   return { url }
 })
 route("chatgpt-finish", "POST", "/v1/chatgpt/sign-in/finish", (c) => c.chatgpt.finishSignIn(own(c), text(object(c.body, "body").address, "address")))
 route("chatgpt-sign-out", "DELETE", "/v1/chatgpt", async (c) => {
   const a = own(c), { revoked } = await c.chatgpt.signOut(a)
+  c.models.forget(a, "chatgpt")
   c.updates.tell("models", a.person)
   return { revoked, ...(revoked ? {} : { note: "Fenir forgot the sign-in but couldn't tell ChatGPT. Remove Fenir in ChatGPT's settings too." }) }
 })

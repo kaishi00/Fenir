@@ -1,34 +1,35 @@
-// A household as it really runs: the server as its own process with its own data, the built web app, and
-// a browser of their own for each person. Nothing in here is a stand-in.
-import { spawn } from "node:child_process"
-import { once } from "node:events"
-import fs from "node:fs"
-import os from "node:os"
+// A household as it really runs: the server as a process of its own with its own data, the built web app
+// in a browser of its own for each person, and clients that know nothing but packages/protocol.
+import assert from "node:assert/strict"
+import { spawn, type ChildProcess } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import path from "node:path"
 import type { TestContext } from "node:test"
 import { chromium, devices, expect, type Browser, type Page } from "@playwright/test"
+import { apply, emptyState, loaded, parseMessage, parseMessages, readUpdates, type AppState, type Message, type Update } from "@fenir/protocol"
+import { folder, kill, until } from "../packages/runner/test/helpers.ts"
 
-const root = path.join(import.meta.dirname, "..")
 export { expect }
 
 export async function house(t: TestContext) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-e2e-"))
-  const server = spawn(process.execPath, [path.join(root, "packages/server/src/main.ts"), "serve", "--dir", dir, "--port", "0", "--web", path.join(root, "packages/web/dist")], { stdio: ["ignore", "pipe", "inherit"] })
-  let said = "", browser: Browser | undefined
-  const closed = once(server, "close")
-  t.after(async () => {
-    await browser?.close()
-    server.kill()
-    await closed
-    fs.rmSync(dir, { recursive: true, force: true })
-  })
-  const url = await new Promise<string>((ready, fail) => {
-    server.stdout.on("data", (d) => { said += d; const at = /Listening on (\S+)\n/.exec(said); if (at) ready(at[1]!) })
-    server.once("close", () => fail(new Error("The server stopped before it listened")))
-  })
-  return {
-    url,
-    setUpCode: () => /Set-up code: (\S+)/.exec(said)![1]!,
+  const dir = folder(t)
+  let p: ChildProcess | undefined, port = 0, code = "", log = "", browser: Browser | undefined
+  const packages = path.join(import.meta.dirname, "..", "packages")
+  const h = {
+    dir,
+    /** All that the server printed. */
+    log: () => log,
+    get base() { return `http://127.0.0.1:${port}` },
+    /** On the same port each time, so clients find it again. */
+    async start(): Promise<void> {
+      let out = ""
+      const mine = p = spawn(process.execPath, [path.join(packages, "server", "src", "main.ts"), "serve", "--dir", dir, "--port", String(port), "--web", path.join(packages, "web", "dist")], { stdio: ["ignore", "pipe", "pipe"] })
+      for (const s of [mine.stdout, mine.stderr]) s.on("data", (d) => { out += d; log += d })
+      await until("the server", () => { assert.equal(mine.exitCode, null, out); return /Listening on \S+\s/.test(out) })
+      port = Number(/Listening on http:\S+:(\d+)/.exec(out)![1])
+      code = /code: (\S+)/.exec(out)?.[1] ?? code
+    },
+    setUpCode: () => code,
     /** Another device: a browser that shares nothing with the others. */
     async device(kind: "computer" | "phone" = "computer"): Promise<Page> {
       browser ??= await chromium.launch()
@@ -36,8 +37,74 @@ export async function house(t: TestContext) {
       context.setDefaultTimeout(10_000)
       return context.newPage()
     },
+    kill: async () => { if (p && p.exitCode === null && p.signalCode === null) await kill(p) },
+    /** Sets Fenir up as its owner. */
+    async owner(name: string): Promise<Client> {
+      const c = client(() => h.base)
+      c.secret = (await c.ok("POST", "/v1/set-up", { code, name, password: `${name}'s own password`, device: "A script", keep: "secret" })).secret
+      return c
+    },
+    async join(by: Client, name: string, role: "member" | "guest" = "member"): Promise<Client> {
+      const invite = await by.ok("POST", "/v1/invites", { name, role }), c = client(() => h.base)
+      c.secret = (await c.ok("POST", "/v1/join", { code: invite.code, password: `${name}'s own password`, device: "A script", keep: "secret" })).secret
+      return c
+    },
   }
+  t.after(async () => { await browser?.close(); await h.kill() })
+  await h.start()
+  return h
 }
+
+/** An app that isn't a browser. It keeps up from `listen` on, and connects again by itself with its place. */
+function client(base: () => string) {
+  let place: string | undefined
+  const c = {
+    secret: "", state: emptyState as AppState, got: [] as Update[],
+    async call(method: string, at: string, body?: unknown): Promise<{ status: number; body: any }> {
+      const res = await fetch(base() + at, { method, headers: { connection: "close", ...(c.secret ? { authorization: `Bearer ${c.secret}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+      return { status: res.status, body: await res.json() }
+    },
+    async ok(method: string, at: string, body?: unknown): Promise<any> {
+      const r = await c.call(method, at, body)
+      assert.equal(r.status, 200, `${method} ${at}: ${JSON.stringify(r.body)}`)
+      return r.body
+    },
+    async listen(t: TestContext): Promise<void> {
+      const stop = new AbortController()
+      const over = (async () => {
+        while (!stop.signal.aborted) {
+          try {
+            const res = await fetch(`${base()}/v1/updates${place === undefined ? "" : `?after=${encodeURIComponent(place)}`}`, { headers: { authorization: `Bearer ${c.secret}` }, signal: stop.signal })
+            for await (const u of readUpdates(res.body!)) {
+              c.state = apply(c.state, u.update)
+              place = u.place ?? place
+              c.got.push(u.update)
+            }
+          } catch { /* the server went away, or the test is over */ }
+          if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, 100))
+        }
+      })()
+      t.after(() => { stop.abort(); return over })
+      await until("the updates", () => place !== undefined)
+    },
+    /** Shows what it sent at once, as an app does. */
+    async say(chat: string, text: string): Promise<void> {
+      const { message } = await c.ok("POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text })
+      c.state = apply(c.state, { kind: "message", message: parseMessage(message) })
+    },
+    /** What it shows as the last message of a chat, once nothing is being written there. */
+    async answered(chat: string): Promise<Extract<Message, { from: "model" }>> {
+      let last: Message | undefined
+      await until("the answer", () => { last = c.state.messages[chat]?.at(-1); return last?.from === "model" && last.state !== "writing" })
+      // What it kept up with is what the server has.
+      const all = parseMessages(await c.ok("GET", `/v1/chats/${chat}/messages`))
+      assert.deepEqual(c.state.messages[chat], loaded(emptyState, chat, all).messages[chat])
+      return last as Extract<Message, { from: "model" }>
+    },
+  }
+  return c
+}
+export type Client = ReturnType<typeof client>
 
 /** Asks the server as the person who is signed in on this page. */
 export const asked = (page: Page, method: string, where: string, body?: unknown): Promise<{ status: number; answer: any }> =>

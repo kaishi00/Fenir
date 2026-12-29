@@ -63,23 +63,31 @@ export type SignIn = {
   pasted: Promise<string>
 }
 
-export type Reason = "not-signed-in" | "sign-in-ended" | "sign-in-failed" | "port-busy" | "unknown-model" | "failed"
+/** "refused": it never reached a model, because nobody was there or the answer was a clear no. "no-list": it doesn't say which models it has. "failed": it may have reached one. */
+export type Reason = "not-signed-in" | "sign-in-ended" | "sign-in-failed" | "port-busy" | "unknown-model" | "refused" | "no-list" | "failed"
 /** Its message never holds a token. */
 export class EngineError extends Error {
   readonly reason: Reason
-  constructor(reason: Reason, message: string) {
+  /** What a provider answered with, if it did. */
+  readonly status: number | undefined
+  constructor(reason: Reason, message: string, status?: number) {
     super(message)
     this.reason = reason
+    this.status = status
   }
 }
 
-export type Model = { id: string; name: string }
+/** `context`: how many tokens fit into a request and its answer. Left out if nobody said. */
+export type Model = { id: string; name: string; context?: number }
 
-export interface Engine {
-  /** What the person's plan offers now, the provider's first choice first. */
+export interface Asker {
+  /** What there is now, the provider's first choice first. */
   models(signal: AbortSignal): Promise<Model[]>
   /** Sends one request, and never the same one again. */
   ask(r: AskRequest): Promise<Answer | Wait>
+}
+/** One person's sign-in to a plan. */
+export interface Engine extends Asker {
   signIn(s: SignIn): Promise<void>
   /** Forgets the sign-in here, then tells the provider. False if the provider couldn't be told. */
   signOut(): Promise<{ revoked: boolean }>

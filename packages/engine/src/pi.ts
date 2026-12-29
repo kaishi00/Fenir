@@ -1,11 +1,16 @@
 // The only file that knows the model library, Pi's `pi-ai`.
 import {
-  createModels, type Api, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type Model as PiModel, type ToolCall as PiToolCall,
+  createModels, createProvider, type Api, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type Models, type Model as PiModel,
+  type SimpleStreamOptions, type ToolCall as PiToolCall,
 } from "@earendil-works/pi-ai"
+import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy"
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
-import { EngineError, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
+import { guarded, listed, said, unreachedIn, whyIn, type Endpoint } from "./providers.ts"
+import { EngineError, type Answer, type Asker, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
+export { styles, tidyAddress, type Endpoint, type Style } from "./providers.ts"
 export * from "./types.ts"
 
 const provider = "openai"
@@ -56,7 +61,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
         })
         if (!r.ok) throw failed(` (${r.status})`)
         const offered = (await r.json() as { models: { slug: string; display_name?: string; visibility: string }[] }).models
-        return offered.filter((m) => m.visibility === "list" && models.getModel(provider, m.slug)).map((m) => ({ id: m.slug, name: m.display_name ?? m.slug }))
+        return offered.filter((m) => m.visibility === "list" && models.getModel(provider, m.slug)).map((m) => ({ id: m.slug, name: m.display_name ?? m.slug, context: models.getModel(provider, m.slug)!.contextWindow }))
       } catch (e) {
         signal.throwIfAborted()
         throw e instanceof EngineError ? e : failed("")
@@ -67,18 +72,12 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       const model = models.getModel(provider, r.model)
       if (!model) throw new EngineError("unknown-model", `There is no model called ${r.model}.`)
       const secret = await token(r.signal)
-      const stream = models.streamSimple(model, context(r, model), { signal: r.signal, maxRetries: 0 })
-      const tell = listener(r)
-      for await (const e of stream) {
-        tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
-        if (e.type === "text_delta") r.write(e.delta)
-      }
-      const m = await stream.result()
-      r.signal.throwIfAborted()
+      let status = 0
+      const m = await run(models, model, r, { onResponse: (res) => { status = res.status } })
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? "The model stopped without saying why."
       if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ChatGPT plan doesn't offer ${r.model}. Choose another model.`)
-      return wait(problem) ?? fail(plain(problem).replaceAll(secret, "[token]"))
+      return wait(problem) ?? fail(plain(problem).replaceAll(secret, "[token]"), status ? status >= 400 && status < 500 : unreachedIn(problem)) // once it has answered, what it says about a connection isn't about ours
     },
 
     async signIn(s) {
@@ -109,17 +108,54 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
   }
 }
 
-function fail(problem: string): never {
-  throw new EngineError("failed", problem)
+/** An address of someone's own, or a provider's. */
+export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: number } = {}): Asker {
+  return {
+    models: (signal) => listed(to, signal, o.listMs),
+    async ask(r) {
+      const { fetch, found } = guarded(to, o.quietMs), openai = to.style === "openai"
+      const models = createModels({ authContext: { env: async () => undefined, fileExists: async () => false }, identity: { userAgent: { custom: "fenir" } } })
+      // Anthropic's format has to say how long an answer may get, and older models take no more than this.
+      const model: PiModel<Api> = {
+        id: r.model, name: r.model, api: openai ? "openai-completions" : "anthropic-messages", provider: to.id, baseUrl: to.address, reasoning: false, input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: 8192,
+        ...(openai ? { compat: { supportsStore: new URL(to.address).host === "api.openai.com" } } : {}), // a small server may refuse what it doesn't know
+      }
+      models.setProvider(createProvider<Api>({
+        id: to.id, baseUrl: to.address, models: [model], api: openai ? openAICompletionsApi() : anthropicMessagesApi(),
+        // The library insists on a key. Without one, `guarded` takes it out again.
+        auth: { apiKey: { name: "Key", resolve: async () => ({ auth: { apiKey: to.key ?? "none" } }) } },
+      }))
+      const m = await run(models, model, r, {
+        fetch,
+        ...(openai ? { onPayload: (p) => { const { max_tokens: _, max_completion_tokens: __, ...rest } = p as Record<string, unknown>; return rest } } : {}),
+      })
+      if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
+      throw found() ?? new EngineError("failed", /ended (without|before)/.test(m.errorMessage ?? "") ? `${to.name} ended the connection before the answer was finished.` : said(to, undefined, m.errorMessage ?? ""))
+    },
+  }
+}
+
+/** One request, and what became of it. */
+async function run(models: Models, model: PiModel<Api>, r: AskRequest, o: SimpleStreamOptions): Promise<AssistantMessage> {
+  const stream = models.streamSimple(model, context(r, model), { ...o, signal: r.signal, maxRetries: 0 }), tell = listener(r)
+  for await (const e of stream) {
+    tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
+    if (e.type === "text_delta") r.write(e.delta)
+  }
+  const m = await stream.result()
+  r.signal.throwIfAborted()
+  return m
+}
+
+function fail(problem: string, refused: boolean): never {
+  throw new EngineError(refused ? "refused" : "failed", problem)
 }
 
 /** What OpenAI said went wrong, without the JSON it came in. */
 function plain(problem: string): string {
-  try {
-    const given = JSON.parse(problem.slice(problem.indexOf("{"))), said = given.message ?? given.error?.message ?? given.detail
-    if (typeof said === "string") return `ChatGPT answered with an error: ${said}`
-  } catch {}
-  return problem
+  const why = whyIn(problem)
+  return why === undefined ? problem : `ChatGPT answered with an error: ${why}`
 }
 
 function wait(problem: string): Wait | undefined {

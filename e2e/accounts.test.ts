@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { asked, expect, home, house } from "./house.ts"
 
 test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { tags: ["account.sign-in"] }, async (t) => {
-  const { url, setUpCode, device } = await house(t)
+  const { base: url, setUpCode, device } = await house(t)
   const ana = await device(), ben = await device("phone")
   await ana.goto(url)
   await ana.getByLabel("Set-up code").fill(setUpCode())

@@ -89,6 +89,12 @@ export const behaviors: Record<string, Behavior> = {
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
+  "models.custom": {
+    promise: "The owner can use models at an address of their own, in OpenAI's or Anthropic's format, and hears why when one doesn't answer.",
+    real: ["Server"],
+    joined: true,
+    open: "Not tried with a real model on a real server yet. Comes with the end of stage 2.",
+  },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],
