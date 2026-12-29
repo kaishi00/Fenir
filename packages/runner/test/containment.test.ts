@@ -258,6 +258,15 @@ test("on Windows, a command that can't open its job's folder doesn't run elsewhe
   } finally { execFileSync("icacls", [closed, "/remove:d", "*S-1-1-0"]) }
 })
 
+test("on Windows, a script such as pnpm's runs where the account's own setting allows none", { skip: !windows }, (t) => {
+  const dir = folder(t), script = path.join(dir, "tool.ps1")
+  fs.writeFileSync(script, "'ran'")
+  const run = (before: string) => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Restricted", "-Command", `${before}\n& '${script}'`], { encoding: "utf8" })
+  assert.match(run("").stderr, /disabled on this system/)
+  const { stdout, stderr } = run(ownFolders(dir, path.join(dir, "home"), dir))
+  assert.equal(stdout.trim(), "ran", stderr)
+})
+
 test("on Windows, changing a folder above doesn't close a job's folder", { skip: !windows }, async (t) => {
   const c = computer(t), jobs = Array.from({ length: 16 }, (_, i) => `j${i}`), run = promisify(execFile)
   for (const job of jobs) for (let n = 0; n < 100; n++) fs.writeFileSync(path.join(c.work(job), `f${n}`), "")
