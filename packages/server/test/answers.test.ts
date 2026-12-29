@@ -203,3 +203,17 @@ test("the server is killed before, after and in the middle of asking", { tags: [
   assert.deepEqual([times("before it"), times("after it"), times("halfway through"), times("say I waited behind it")], [1, 2, 1, 1])
   assert.equal((await messages(halfway)).at(-1)!.text, "I waited behind it")
 })
+
+test("a tool that nobody offered isn't called, and the chat goes on without it", { tags: ["chat.recover"] }, async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  await a.send(ana, chat, "call Let me look")
+  const said = await a.answered(ana, chat)
+  assert.deepEqual([said.state, said.text], ["done", "Let me look"])
+  await a.send(ana, chat, "call")
+  const none = await a.answered(ana, chat)
+  assert.deepEqual([none.state, none.text, none.problem, none.count!.kind], ["failed", "", "The model tried to use a tool instead of answering, and there are none here.", "final"])
+  await a.send(ana, chat, "say And now?")
+  assert.equal((await a.answered(ana, chat)).text, "And now?")
+  // What it said is still there, and neither call is.
+  assert.deepEqual(a.ai.asked[2]!.messages, [{ from: "person", text: "call Let me look" }, { from: "model", text: "Let me look" }, { from: "person", text: "call" }, { from: "person", text: "say And now?" }])
+})

@@ -127,7 +127,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
       async save(said) {
         if (closed || signal.aborted) return "done" // it is saved already, or the next start finds it as it was
         const b = r.writing!
-        finish(db, a, chat, b, { state: "done", ended: now(), tokens: said.tokens }, { text: said.text, state: said.cut ? "too-long" : "done", kept: said.kept })
+        // Chats have no tools, and a provider refuses a chat with a call that nobody answered. So a call isn't kept, only what was said beside it.
+        const called = said.calls.length > 0, how: How = { state: "done", ended: now(), tokens: said.tokens }
+        if (called && !said.text) finish(db, a, chat, b, { ...how, state: "failed" }, { text: "", state: "failed", problem: "The model tried to use a tool instead of answering, and there are none here." })
+        else finish(db, a, chat, b, how, { text: said.text, state: said.cut ? "too-long" : "done", ...(called ? {} : { kept: said.kept }) })
         r.writing = undefined
         return waiting(db, chat) ? "more" : "done"
       },
