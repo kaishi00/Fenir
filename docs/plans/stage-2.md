@@ -94,7 +94,7 @@ A table `steps (name TEXT PRIMARY KEY)` says what has run. The first step of eac
 ```typescript
 export type Session = { id: string; person: string }
 export interface People {
-  /** Printed at start while there is no owner. New at every start. */
+  /** Printed at start while no owner has a password. New at every start. */
   setUpCode(): string | undefined
   setUp(code: string, name: string, password: string, device: string): Promise<{ session: Session; secret: string }>
   signIn(name: string, password: string, device: string): Promise<{ session: Session; secret: string }>
@@ -105,21 +105,24 @@ export interface People {
   invite(owner: string, name: string, role: "member" | "guest"): { id: string; code: string; expires: number }
   invites(owner: string): { id: string; name: string; role: Role; expires: number }[]
   withdraw(owner: string, invite: string): void
+  /** The code is an invite, or one from `reset-password`. Then it sets that person's password and makes nobody. */
   join(code: string, password: string, device: string): Promise<{ session: Session; secret: string }>
+  /** Called with each session that ends, however it ended. */
+  onEnd(f: (session: string) => void): void
 }
 ```
 
 | Route | Who | What |
 | --- | --- | --- |
 | `GET /v1/house` | Anyone | `{ setUp: boolean }` |
-| `POST /v1/set-up` | Anyone with the code | Makes the owner and signs in |
+| `POST /v1/set-up` | Anyone with the code | Makes the owner, or gives stage 1's owner a name and password, and signs in |
 | `POST /v1/sign-in`, `DELETE /v1/sign-in` | Anyone, a session | Starts one, ends this one |
 | `GET /v1/me` | A session | `{ person, name, role, space, session }` |
 | `PUT /v1/me/password` | A session | Ends every other session of that person |
 | `GET /v1/devices`, `DELETE /v1/devices/:session` | A session | Their own only |
 | `GET /v1/people` | A session | Names and roles |
 | `GET`, `POST /v1/invites`, `DELETE /v1/invites/:invite` | The owner | |
-| `POST /v1/join` | Anyone with the code | Makes the person and signs in |
+| `POST /v1/join` | Anyone with the code | Makes the person, or sets the new password of an existing one, and signs in |
 
 **Values:**
 
@@ -129,17 +132,19 @@ export interface People {
 - Sign-in takes `keep: "cookie" | "secret"`. `cookie` sets `fenir` with `HttpOnly; SameSite=Strict; Path=/; Max-Age=7776000`, plus `Secure` when the request came over HTTPS (`X-Forwarded-Proto`), and the answer leaves the secret out. `secret` returns it for apps that aren't browsers, which send it as `Authorization: Bearer`.
 - A request that uses the cookie and isn't a `GET` needs `Sec-Fetch-Site: same-origin`, or an `Origin` whose host is the request's `Host`. Otherwise 403.
 - Invites: 7 days, one use. The code goes behind `#` in the link, `/join#<code>`, so no server log holds it.
-- Forgotten password: `fenir-server reset-password <name>` on the server prints a code for `/join` and ends that person's sessions. The app offers the owner no reset, because that would open another person's space.
+- Forgotten password: `fenir-server reset-password <name>` on the server prints a code for `/join` that works once within an hour. Using it sets that person's password and ends their other sessions. The person, their space and all in it stay. The app offers the owner no reset, because that would open another person's space.
 - `add-person` and the `keys` table go away. `scripts/stage1` signs in with a session instead.
-- Ending a session closes its open update connections.
+- People from a stage 1 folder have no password. The owner gets in with the set-up code, everyone else with `reset-password`. Two people with one name: the command lists them and takes an id.
 
 **Behaviors:** `account.sign-in`, `account.end-session`.
 
 **Tests:**
 
 - [ ] The set-up code makes one owner. A second use, a wrong code and a code from before a restart are refused.
-- [ ] Two people sign in on two devices each. Ending one session refuses its next request and closes its update connection, and the other three carry on.
+- [ ] Two people sign in on two devices each. Ending one session refuses its next request, and the other three carry on.
 - [ ] A changed password ends the other sessions of that person and nobody else's.
+- [ ] A reset sets a new password for the same person in the same space, and the old password no longer works. Its code works once.
+- [ ] A stage 1 folder with an owner, a member and a paired computer: both sign in, no person is added, and the computer still works.
 - [ ] An invite works once. Used, withdrawn, expired and made-up ones read the same.
 - [ ] 50 wrong passwords at once for Ana: Ben signs in within 5 seconds, and memory stays under 512 MB.
 - [ ] A form on another site can't change anything with the cookie. The app's own request can.
@@ -187,6 +192,7 @@ export type AppState = { chats: Record<string, Chat>; messages: Record<string, M
 - With a place, the server first sends what changed since, oldest first, then what happens from then on. Without one, it sends `start`, and the app loads the lists after that.
 - `text` has no place of its own. `at` is where it goes in the message's text, and it replaces whatever was there and after. For an answer being written, a new connection first gets the text so far, with `at: 0`.
 - `apply` keeps the message or chat with the higher `n`. A `text` beyond the end of what it has puts the chat in `reload`.
+- When a session ends, its update connections close. `onEnd` does that in the same process. Each connection also checks its session with every comment line, for one ended by `reset-password` in another process.
 - Text being written is saved at least every second. A comment line every 20 seconds keeps the connection open. A client that reads too slowly is disconnected at 1 MB waiting, and catches up.
 
 **Routes,** all under `/v1/spaces/:space`: `GET` and `POST /chats`, `GET`, `PATCH` (title, model) and `DELETE /chats/:chat`, `GET /chats/:chat/messages?before=` (50 at a time), `POST /chats/:chat/messages` with `{ id, text }`. The app makes the message's `id`. The same id again answers with what was saved, and a different text under it is refused.
@@ -225,6 +231,7 @@ export interface Models {
 - [ ] A chat read before an update and applied after it doesn't undo the update.
 - [ ] A chat deleted while a client is away disappears there, and no table still holds its text.
 - [ ] A place from another server, or a made-up one, gets `start-over`.
+- [ ] A session ended from another device, and one ended by `reset-password` while the server runs, get no more updates. That person's other connections and everyone else's carry on.
 - [ ] A client that stops reading is disconnected, and the others get everything meanwhile.
 - [ ] An answer without token counts is `estimated`, and no column or answer holds a 0 for it.
 - [ ] For a refused connection, a 429, a 500, a socket closed before the answer and one closed halfway: the provider was asked exactly once.
