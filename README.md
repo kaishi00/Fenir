@@ -4,8 +4,11 @@ Fenir is a self-hosted assistant that one person installs and a whole
 household uses. It chats, does real coding work on your own computers, and
 keeps each person's life separate.
 
-**Status: just starting.** The architecture is settled and the first stage is
-being planned. There is nothing to install yet.
+**Status: early.** The first stage is built: a server that runs commands on
+your own computers, contained, and picks up safely after a crash, and the
+owner's ChatGPT plan answering from it. It is now being
+[tried on real computers](scripts/stage1/README.md). There is no app and
+nothing to install yet.
 
 ## What it will be
 

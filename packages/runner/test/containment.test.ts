@@ -1,5 +1,6 @@
 // Each escape has to fail for the command and leave no trace.
 import assert from "node:assert/strict"
+import { execFile, execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import { randomBytes } from "node:crypto"
@@ -8,8 +9,9 @@ import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import { describe, test, type TestContext } from "node:test"
+import { promisify } from "node:util"
 import { askToStop } from "../src/holder.ts"
-import { checkContainment } from "../src/containment.ts"
+import { checkContainment, ownFolders, permissionTurn, windowsPorts } from "../src/containment.ts"
 import { computer } from "./contained.ts"
 import { fixture, folder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
 
@@ -42,6 +44,8 @@ const lan = () => Object.values(os.networkInterfaces()).flat().find((i) => i && 
 
 test("this computer is set up for containment", async () => {
   assert.deepEqual(await checkContainment(), { ok: true, missing: [] })
+  // Contained commands can reach these ports, so no program may be given one by chance.
+  if (windows) assert.ok(windowsPorts[1] < Number(/:\s*(\d+)/.exec(execFileSync("netsh", ["int", "ipv4", "show", "dynamicport", "tcp"], { encoding: "utf8" }))![1]))
 })
 
 describe("escapes", { concurrency: 3 }, () => {
@@ -73,7 +77,7 @@ describe("escapes", { concurrency: 3 }, () => {
     const c = computer(t)
     fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")
     const bens = await c.end(c.start(windows ? "Get-Content file" : "cat file", { space: "s-ben" }))
-    assert.match(bens.printed, /marker/)
+    assert.match(bens.printed, /marker/, JSON.stringify(bens.outcome))
     const tries: Record<string, [string, unknown]> = { file: ["read", path.join(c.work("j1", "s-ben"), "file")], folder: ["list", c.work("j1", "s-ben")] }
     allFailed(await probe(c, tries))
     allFailed(await probe(c, tries)) // and once Ana's own folder is open already
@@ -109,7 +113,7 @@ describe("escapes", { concurrency: 3 }, () => {
       "by name": ["site", "https://example.com/"],
       "by address": ["tcp", ["1.1.1.1", 443]],
       "by address, proxied": ["proxied", "http://1.1.1.1/"],
-      "this computer": ["tcp", ["127.0.0.1", s.port]],
+      [`this computer, port ${s.port}`]: ["tcp", ["127.0.0.1", s.port]],
       "this computer, proxied": ["proxied", `http://127.0.0.1:${s.port}/`],
       "this computer by name, proxied": ["proxied", `http://localhost:${s.port}/`],
       ...(lan() ? { "the home network": ["tcp", [lan(), s.port]], "the home network, proxied": ["proxied", `http://${lan()}:${s.port}/`] } as Record<string, [string, unknown]> : {}),
@@ -169,9 +173,10 @@ test("two commands at once keep their own limits, and one ending doesn't disturb
   await until("the slow one", () => c.records.stage(slow) === "claimed")
   fs.writeFileSync(path.join(c.work("j2"), "go"), "")
   await c.end(slow)
-  const result = (job: string) => Object.entries(JSON.parse(fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
-  assert.deepEqual(result("j1"), [["npm", true], ["github", false]])
-  assert.deepEqual(result("j2"), [["npm", false], ["github", true]])
+  const result = (job: string) => fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")
+  const reached = (job: string) => Object.entries(JSON.parse(result(job)) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
+  assert.deepEqual(reached("j1"), [["npm", true], ["github", false]], result("j1"))
+  assert.deepEqual(reached("j2"), [["npm", false], ["github", true]], result("j2"))
 })
 
 test("on Windows, commands of two people never run at once", { skip: !windows }, async (t) => {
@@ -239,4 +244,37 @@ test("a job folder with spaces and accents works", async (t) => {
   assert.deepEqual(outcome, { kind: "ended", exitCode: 0 }, printed)
   assert.match(printed, /Zoë's projects/)
   assert.equal(fs.existsSync(path.join(c.work("j1"), "out.txt")), true)
+})
+
+test("on Windows, a command that can't open its job's folder doesn't run elsewhere", { skip: !windows }, (t) => {
+  const dir = folder(t), closed = path.join(dir, "closed"), work = path.join(closed, "work")
+  fs.mkdirSync(work, { recursive: true })
+  execFileSync("icacls", [closed, "/deny", "*S-1-1-0:(OI)(CI)F"])
+  try {
+    const r = spawnSync("powershell", ["-NoProfile", "-Command", `${ownFolders(work, path.join(dir, "home"), dir)}\n'ran'`], { encoding: "utf8" })
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /Nothing ran/)
+    assert.doesNotMatch(r.stdout, /ran/)
+  } finally { execFileSync("icacls", [closed, "/remove:d", "*S-1-1-0"]) }
+})
+
+test("on Windows, changing a folder above doesn't close a job's folder", { skip: !windows }, async (t) => {
+  const c = computer(t), jobs = Array.from({ length: 16 }, (_, i) => `j${i}`), run = promisify(execFile)
+  for (const job of jobs) for (let n = 0; n < 100; n++) fs.writeFileSync(path.join(c.work(job), `f${n}`), "")
+  let going = true
+  t.after(() => { going = false })
+  const above = (async () => {
+    for (let n = 0; going; n++) {
+      const end = await permissionTurn()
+      await run("icacls", [c.dir, ...(n % 2 ? ["/remove", "*S-1-5-32-546"] : ["/grant", "*S-1-5-32-546:(S,RA)"])])
+      end()
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  })()
+  const all = []
+  for (let i = 0; i < jobs.length; i += 4)
+    all.push(...await Promise.all(jobs.slice(i, i + 4).map((job) => c.end(c.start("'ran' > here.txt ; Get-Content here.txt", { job })))))
+  going = false
+  await above
+  assert.deepEqual(all.filter((r) => r.printed.trim() !== "ran"), [])
 })

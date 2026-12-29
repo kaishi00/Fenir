@@ -141,7 +141,9 @@ export async function chatgpt(l: Live, model: string): Promise<string> {
     l.tell(`Open this on ${device} and agree:\n\n${url}\n\nThe page it ends on may not load. That is expected.`)
     const address = await l.ask("Copy the whole address of that last page and paste it here (or press Enter if it said you are signed in): ")
     // The page may have reached the server by itself, and then it is done already.
-    if (address.trim() && !(await signedIn())) await l.api("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() })
+    if (address.trim() && !(await signedIn())) {
+      try { await l.api("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(await signedIn())) throw e }
+    }
     must(await signedIn(), "The sign-in wasn't saved")
     l.tell(await chatgptAnswers(l, model))
   }
