@@ -75,6 +75,16 @@ checks. To contain commands, a computer is set up once with
 
 `pnpm dev` starts a server to try an app on, with canned answers, two people
 and two bots for each.
+The web app is in `packages/web`. To work on it, run `pnpm dev` and, beside it,
+`pnpm --filter @fenir/web dev`. Its places are listed once, in `src/places.ts`,
+and its colors are named once, in `src/look/colors.css`. A new screen goes on
+the list in `test/screens.spec.ts`, which tries each one with a screen
+reader's rules, on a narrow screen and with large text. The first time,
+`pnpm exec playwright install chromium` gets the browser for:
+
+    pnpm test:web       # the app in a browser, against recorded answers
+    pnpm test:joined    # e2e/: the real server and the real app together
+
 What clients are tested against is recorded from the server, in
 `contract/recordings/`. A change that alters it on purpose runs `pnpm record`
 and brings the new files.

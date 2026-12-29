@@ -21,3 +21,5 @@ behaviors.jsonl
 *.sqlite-wal
 
 .DS_Store
+behaviors-web.jsonl
+behaviors-joined.jsonl
