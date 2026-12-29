@@ -30,6 +30,13 @@ what it is for.
   the gate's `needs`, which makes it required.
 - Say in the PR what you tested and what you couldn't.
 
+Fenir runs on Node 26 and needs no build step. CI runs these on Linux, Mac and
+Windows:
+
+    pnpm install
+    pnpm typecheck
+    pnpm test
+
 To check the workflows before pushing:
 
     go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

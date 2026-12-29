@@ -1,0 +1,129 @@
+// What this computer knows about each command, as plain files that survive a
+// crash or a power cut at any point:
+//
+//   record.json                 which record this is, and how often it changed
+//   <command id>/order.json     received
+//   <command id>/claim.json     about to start; made once, so it starts once
+//   <command id>/output.log     everything it printed
+//   <command id>/end.json       how it ended
+//   <command id>/confirmed.json the server has saved how it ended
+import { randomBytes, randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { isId, parseCommand, parseOutcome, parseOutput, type Command, type Outcome, type Output } from "@fenir/protocol"
+
+export type Stage = "none" | "received" | "claimed" | "ended"
+
+export interface Records {
+  /** Random, made once. A different one means the old record is gone. */
+  readonly id: string
+  /** Only ever goes up. A lower one means an older copy was put back. */
+  readonly changes: number
+  receive(c: Command): "new" | "known"
+  /** Call before starting a holder. */
+  noteStart(id: string): void
+  stage(id: string): Stage
+  command(id: string): Command
+  folder(id: string): string
+  /** False if it was settled before; the first outcome stays. */
+  settle(id: string, outcome: Outcome, output?: Output): boolean
+  outcome(id: string): { outcome: Outcome; output?: Output } | undefined
+  /** Commands the server hasn't confirmed yet. */
+  open(): string[]
+  confirm(ids: string[]): void
+}
+
+function syncFolder(dir: string): void {
+  if (process.platform === "win32") return // Windows can't, and NTFS journals the names itself
+  const fd = fs.openSync(dir, "r")
+  try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+}
+
+/** On Windows a virus scanner can hold a new file for a moment. */
+function retry(f: () => void): void {
+  for (let left = 20; ; left--) {
+    try { return f() } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (process.platform !== "win32" || left === 0 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw e
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
+    }
+  }
+}
+
+/**
+ * Writes a whole file and returns once it is on the disk. Nobody ever sees part
+ * of it. With `exclusive`, returns false and changes nothing if the file exists.
+ */
+export function writeDurable(file: string, data: string, o: { exclusive?: boolean } = {}): boolean {
+  const temporary = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`
+  try {
+    const fd = fs.openSync(temporary, "wx", 0o600)
+    try {
+      const bytes = Buffer.from(data)
+      for (let at = 0; at < bytes.length;) at += fs.writeSync(fd, bytes, at)
+      fs.fsyncSync(fd)
+    } finally { fs.closeSync(fd) }
+    if (o.exclusive) {
+      // Unlike a rename, a link fails if the name is taken.
+      try { retry(() => fs.linkSync(temporary, file)) } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") return false
+        throw e
+      }
+    } else retry(() => fs.renameSync(temporary, file))
+    syncFolder(path.dirname(file))
+    return true
+  } finally { fs.rmSync(temporary, { force: true, maxRetries: 5 }) }
+}
+
+function read(file: string): unknown {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")) } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined
+    throw e
+  }
+}
+
+export function openRecords(dir: string): Records {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  syncFolder(path.dirname(path.resolve(dir)))
+  const recordFile = path.join(dir, "record.json")
+  writeDurable(recordFile, JSON.stringify({ id: randomUUID(), changes: 0 }), { exclusive: true })
+  const record = read(recordFile) as { id: string; changes: number }
+  if (!isId(record.id) || !Number.isSafeInteger(record.changes)) throw new Error(`${recordFile} is damaged`)
+
+  const folder = (id: string) => (isId(id) ? path.join(dir, id) : (() => { throw new Error("Not a command id") })())
+  const has = (id: string, name: string) => fs.existsSync(path.join(folder(id), name))
+  const change = () => {
+    writeDurable(recordFile, JSON.stringify({ id: record.id, changes: record.changes + 1 }))
+    record.changes++
+  }
+
+  return {
+    get id() { return record.id },
+    get changes() { return record.changes },
+    folder,
+    stage: (id) => has(id, "end.json") ? "ended" : has(id, "claim.json") ? "claimed" : has(id, "order.json") ? "received" : "none",
+    receive(c) {
+      if (has(c.id, "order.json")) return "known"
+      change()
+      fs.mkdirSync(folder(c.id), { recursive: true, mode: 0o700 })
+      syncFolder(dir)
+      return writeDurable(path.join(folder(c.id), "order.json"), JSON.stringify(c), { exclusive: true }) ? "new" : "known"
+    },
+    noteStart(id) {
+      if (!has(id, "order.json")) throw new Error("This command was never received")
+      change()
+    },
+    command: (id) => parseCommand(read(path.join(folder(id), "order.json"))),
+    settle: (id, outcome, output) =>
+      writeDurable(path.join(folder(id), "end.json"), JSON.stringify({ outcome, output }), { exclusive: true }),
+    outcome(id) {
+      const end = read(path.join(folder(id), "end.json")) as { outcome: unknown; output?: unknown } | undefined
+      if (!end) return undefined
+      return { outcome: parseOutcome(end.outcome), ...(end.output === undefined ? {} : { output: parseOutput(end.output) }) }
+    },
+    open: () => fs.readdirSync(dir).filter((name) => isId(name) && has(name, "order.json") && !has(name, "confirmed.json")),
+    confirm(ids) {
+      for (const id of ids) if (has(id, "end.json")) writeDurable(path.join(folder(id), "confirmed.json"), "{}", { exclusive: true })
+    },
+  }
+}

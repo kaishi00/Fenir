@@ -1,0 +1,16 @@
+{
+  "name": "fenir",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=26.15.0" },
+  "packageManager": "pnpm@12.31.0",
+  "scripts": {
+    "test": "node --test \"packages/*/test/*.test.ts\" \"gate/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}
