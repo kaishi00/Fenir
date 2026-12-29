@@ -47,6 +47,8 @@ export interface People {
   withdraw(owner: string, invite: string): void
   /** A code for `join` that sets this person's password. For the server's own command, never for the app. */
   reset(person: string): string
+  /** What a code is for, without using it. `by`: who invited. */
+  look(code: string): { kind: "invite"; name: string; by: string } | { kind: "reset"; name: string }
   /** The code is an invite, or one from `reset`. Then it sets that person's password and makes nobody. */
   join(code: string, password: string, device: string): Promise<SignedIn>
   /** Called with each session that ends, however it ended. */
@@ -114,6 +116,10 @@ export function openPeople(server: Server, now: () => number = Date.now): People
   const passwordOf = (person: string) => db.prepare("SELECT password FROM people WHERE id = ?").get(person)?.password as string | null | undefined
   const ready = () => db.prepare("SELECT 1 FROM people WHERE role = 'owner' AND password IS NOT NULL").get() !== undefined
   const badLink = () => new WrongCode("This link was used, withdrawn or has expired. Ask for a new one.")
+
+  const typed = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "")
+  const inviteOf = (code: string) => db.prepare("SELECT id, name, role FROM invites WHERE fingerprint = ? AND expires > ?").get(fingerprint(code), now()) as Omit<Invite, "expires"> | undefined
+  const forgotOf = (code: string) => db.prepare("SELECT person FROM resets WHERE fingerprint = ? AND expires > ?").get(fingerprint(typed(code)), now())?.person as string | undefined
 
   function mustOwn(person: string): void {
     if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can invite people.")
@@ -259,14 +265,20 @@ export function openPeople(server: Server, now: () => number = Date.now): People
     },
 
     reset(person) {
-      const code = newSecret()
+      // Typed by hand, maybe. There are 31^12 of them, far too many to guess one within its hour.
+      const code = typedCode(12).replace(/.{4}(?=.)/g, "$&-")
       db.prepare("INSERT INTO resets (person, fingerprint, expires) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET fingerprint = excluded.fingerprint, expires = excluded.expires")
-        .run(person, fingerprint(code), now() + resetMs)
+        .run(person, fingerprint(typed(code)), now() + resetMs)
       return code
     },
+    look(code) {
+      const invite = inviteOf(code), person = forgotOf(code), name = (which: (p: Person) => boolean) => rows().find(which)!.name
+      if (invite) return { kind: "invite", name: invite.name, by: name((p) => p.role === "owner") } // only the owner invites
+      if (!person) throw badLink()
+      return { kind: "reset", name: name((p) => p.id === person) }
+    },
     async join(code, password, device) {
-      const invited = () => db.prepare("SELECT id, name, role FROM invites WHERE fingerprint = ? AND expires > ?").get(fingerprint(code), now()) as Omit<Invite, "expires"> | undefined
-      const forgot = () => db.prepare("SELECT person FROM resets WHERE fingerprint = ? AND expires > ?").get(fingerprint(code), now())?.person as string | undefined
+      const invited = () => inviteOf(code), forgot = () => forgotOf(code)
       if (!invited() && !forgot()) throw badLink()
       device = label(device, "device's name")
       suitable(password)
