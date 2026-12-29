@@ -178,8 +178,8 @@ test("turning it off ends what others are asking and signing in to, and leaves t
   await two.promise
   chatgpt.allowOthers(ana, false)
   await given
+  await bens // while its answer is still to come
   for (const answer of waiting) answer(says([words("Hello")]))
-  await bens
   assert.equal(((await anas) as any).text, "Hello")
   await assert.rejects(chatgpt.ask(ben, asks()), /hasn't turned on/)
   assert.equal(ai.asks().length, 2)

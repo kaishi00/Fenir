@@ -41,7 +41,11 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
         expires_in: 3600, scope: "openid chatgpt.tokens.use.direct",
       })
     }
-    if (url === "https://api.openai.com/v1/responses") return change.model?.(body, ++asked) ?? says([words("Hello")])
+    if (url === "https://api.openai.com/v1/responses") {
+      const { signal } = request, given = Promise.withResolvers<never>()
+      signal.addEventListener("abort", () => given.reject(signal.reason))
+      return Promise.race([change.model?.(body, ++asked) ?? says([words("Hello")]), given.promise])
+    }
     assert.fail(`The test has no answer for ${url}`)
   })
   return { sent, renewals, asks: () => sent.filter((s) => s.url.endsWith("/responses")) }
