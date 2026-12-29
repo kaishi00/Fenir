@@ -35,12 +35,8 @@ function allFailed(results: Record<string, Result>): void {
 async function site(t: TestContext) {
   let reached = 0
   const s = http.createServer((_, res) => { reached++; res.end("reached") })
-  // On Windows the sandbox keeps a few ports of this computer open for its own use.
-  for (let port = 0; !port || (windows && port >= windowsPorts[0] && port <= windowsPorts[1]); port = (s.address() as AddressInfo).port) {
-    if (s.listening) await new Promise((r) => s.close(r))
-    s.listen(0, "0.0.0.0")
-    await once(s, "listening")
-  }
+  s.listen(0, "0.0.0.0")
+  await once(s, "listening")
   t.after(() => { s.closeAllConnections(); s.close() })
   return { port: (s.address() as AddressInfo).port, reached: () => reached }
 }
@@ -48,6 +44,8 @@ const lan = () => Object.values(os.networkInterfaces()).flat().find((i) => i && 
 
 test("this computer is set up for containment", async () => {
   assert.deepEqual(await checkContainment(), { ok: true, missing: [] })
+  // Contained commands can reach these ports, so no program may be given one by chance.
+  if (windows) assert.ok(windowsPorts[1] < Number(/:\s*(\d+)/.exec(execFileSync("netsh", ["int", "ipv4", "show", "dynamicport", "tcp"], { encoding: "utf8" }))![1]))
 })
 
 describe("escapes", { concurrency: 3 }, () => {
@@ -175,9 +173,10 @@ test("two commands at once keep their own limits, and one ending doesn't disturb
   await until("the slow one", () => c.records.stage(slow) === "claimed")
   fs.writeFileSync(path.join(c.work("j2"), "go"), "")
   await c.end(slow)
-  const result = (job: string) => Object.entries(JSON.parse(fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
-  assert.deepEqual(result("j1"), [["npm", true], ["github", false]])
-  assert.deepEqual(result("j2"), [["npm", false], ["github", true]])
+  const result = (job: string) => fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")
+  const reached = (job: string) => Object.entries(JSON.parse(result(job)) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
+  assert.deepEqual(reached("j1"), [["npm", true], ["github", false]], result("j1"))
+  assert.deepEqual(reached("j2"), [["npm", false], ["github", true]], result("j2"))
 })
 
 test("on Windows, commands of two people never run at once", { skip: !windows }, async (t) => {

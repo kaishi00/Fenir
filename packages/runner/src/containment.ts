@@ -30,8 +30,11 @@ export type Contained = {
   close(): Promise<void>
 }
 
-/** Set up by scripts/setup/windows.ps1. One for each command at once: 10 by default, 65 at most. */
-export const windowsPorts: [number, number] = [60080, 60144]
+/**
+ * Set up by scripts/setup/windows.ps1. One for each command at once, 65 at most.
+ * They are below 49152, where Windows starts handing out ports to any program.
+ */
+export const windowsPorts: [number, number] = [47200, 47264]
 
 /** Addresses in the home network and on Tailscale. A site's name can't be used to reach them. */
 const localNetworks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "fec0::/10"]
