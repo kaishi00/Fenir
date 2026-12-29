@@ -1,6 +1,7 @@
 // fenir-server: serves one household from one data folder.
 //   node main.ts serve
 //   node main.ts reset-password <name or id>     prints a link's end that sets a new password, once
+import fs from "node:fs"
 import path from "node:path"
 import os from "node:os"
 import type { AddressInfo } from "node:net"
@@ -37,6 +38,7 @@ if (action === "reset-password") {
 } else if (action === "serve") {
   const goneAfterMs = Number(values["gone-after"]) * 1000
   if (!(goneAfterMs > 0 && goneAfterMs <= 86_400_000)) throw new Error("--gone-after takes a number of seconds, up to a day")
+  if (values.web !== undefined && !fs.existsSync(path.join(values.web, "index.html"))) throw new Error(`There is no index.html in ${values.web}`)
   const server = openServer(values.dir), people = openPeople(server)
   const web = serve(server, { people, goneAfterMs, ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => {
