@@ -28,6 +28,8 @@ if (action === "add-person") {
   console.log(openPairing(server).newKey(server.addPerson(name, role as Role)))
   server.close()
 } else if (action === "serve") {
-  const web = serve(openServer(values.dir), { goneAfterMs: Number(values["gone-after"]) * 1000 })
+  const goneAfterMs = Number(values["gone-after"]) * 1000
+  if (!(goneAfterMs > 0 && goneAfterMs <= 86_400_000)) throw new Error("--gone-after takes a number of seconds, up to a day")
+  const web = serve(openServer(values.dir), { goneAfterMs })
   web.listen(Number(values.port), values.host, () => console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`))
 } else throw new Error("Usage: serve | add-person <name> <role>")

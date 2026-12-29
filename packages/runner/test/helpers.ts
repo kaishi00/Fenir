@@ -9,6 +9,7 @@ import type { Command } from "@fenir/protocol"
 import { openRecords, type Records } from "../src/records.ts"
 
 export const windows = process.platform === "win32"
+process.env.FENIR_TEST_MANY_RUNNERS = "1" // tests have a runner each, and Windows allows one
 export const holderFile = path.join(import.meta.dirname, "..", "src", "holder.ts")
 export const fixture = (name: string) => path.join(import.meta.dirname, "fixtures", name)
 
@@ -18,7 +19,9 @@ process.on("exit", () => {
   for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* the system clears its temporary files */ }
 })
 export function folder(_t: TestContext): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-"))
+  let dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-"))
+  // CI's is spelled C:\Users\RUNNER~1, which another account can't look up. A refusal for that reason would prove nothing.
+  if (windows) dir = fs.realpathSync.native(dir)
   folders.push(dir)
   return dir
 }
@@ -28,7 +31,14 @@ export const tally = (file: string) => (windows ? `Add-Content -LiteralPath '${f
 /** A shell line that runs one of the fixtures with Node. */
 export const node = (script: string, ...args: string[]) =>
   `${windows ? "& " : ""}${[process.execPath, fixture(script), ...args].map((a) => `'${a}'`).join(" ")}`
-export const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split(/\s+/).filter(Boolean) : [])
+export function lines(file: string): string[] {
+  for (let tries = 1; ; tries++) try { return fs.readFileSync(file, "utf8").trim().split(/\s+/).filter(Boolean) } catch (e) {
+    const { code } = e as NodeJS.ErrnoException
+    if (code === "ENOENT") return []
+    if (code !== "EBUSY" || tries === 50) throw e // Windows refuses for as long as a command is writing it
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  }
+}
 
 export function received(dir: string, id: string, command: string, change: Partial<Command> = {}): { records: Records; at: string } {
   const records = openRecords(path.join(dir, "records"))
@@ -46,7 +56,7 @@ export async function until(what: string, check: () => unknown, ms = 60_000): Pr
   }
 }
 
-export type Point = "after-receive" | "after-claim" | "before-save"
+export type Point = "after-receive" | "before-claim" | "after-claim" | "preparing" | "before-save"
 /** The environment in which our own processes stop at a point and leave a file named "paused" in the command's folder. */
 export const pausing = (point?: Point): NodeJS.ProcessEnv => ({
   ...process.env, NODE_OPTIONS: `--import ${pathToFileURL(fixture("pause.ts")).href}`, FENIR_TEST_PAUSE: point ?? "",

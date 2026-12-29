@@ -173,6 +173,16 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     assert.equal(count(r), 1, "only the one that never started ran")
   })
 
+  test("a shutdown while a slow holder hasn't claimed its command: it can't start afterwards", async (t) => {
+    const r = await rig(t)
+    await r.startRunner("before-claim")
+    const id = await r.queue(tally(r.tally))
+    await r.has(id, "paused")
+    await r.shutRunner()
+    assert.deepEqual(await outcome(r, id), { kind: "unknown", why: "shutdown" })
+    assert.equal(count(r), 0)
+  })
+
   test("a shutdown the server can't hear: waiting, and unknown at the next start", async (t) => {
     const { r, id } = await running(t, () => pause(60))
     r.cut()

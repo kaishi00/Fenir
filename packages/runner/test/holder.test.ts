@@ -27,6 +27,18 @@ test("a command finishes after the process that started it is killed", async (t)
   await until("the holder to leave", async () => (await probe(at)) === "gone")
 })
 
+test("ending a command leaves one with the same id in another runner's folder alone", async (t) => {
+  const [first, second] = [folder(t), folder(t)].map((dir) => received(dir, "c1", pause(60)))
+  for (const c of [first!, second!]) startHolder(c.at)
+  await until("both", () => [first!, second!].every((c) => fs.existsSync(path.join(c.at, "output.log"))))
+  await askToStop(first!.at, "person")
+  await until("the first to end", () => first!.records.stage("c1") === "ended")
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(second!.records.stage("c1"), "claimed")
+  await askToStop(second!.at, "person")
+  await until("the second to end", () => second!.records.stage("c1") === "ended")
+})
+
 test("two holders for one command run it once", async (t) => {
   const dir = folder(t)
   const file = path.join(dir, "tally")
@@ -155,14 +167,12 @@ test("the exit code comes through", async (t) => {
   assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 7 })
 })
 
-test("a command that needs containment is refused while there is none", async (t) => {
+test("a command that needs an approval is refused while there is none", async (t) => {
   const dir = folder(t)
   const file = path.join(dir, "tally")
-  for (const level of ["contained", "ask"] as const) {
-    const { records, at } = received(dir, level, tally(file), { level })
-    startHolder(at)
-    await until("the end", () => records.stage(level) === "ended")
-    assert.equal(records.outcome(level)!.outcome.kind, "refused")
-  }
+  const { records, at } = received(dir, "c1", tally(file), { level: "ask" })
+  startHolder(at)
+  await until("the end", () => records.stage("c1") === "ended")
+  assert.equal(records.outcome("c1")!.outcome.kind, "refused")
   assert.equal(lines(file).length, 0)
 })

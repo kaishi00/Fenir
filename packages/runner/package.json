@@ -2,5 +2,8 @@
   "name": "@fenir/runner",
   "private": true,
   "type": "module",
-  "dependencies": { "@fenir/protocol": "workspace:*" }
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
+    "@fenir/protocol": "workspace:*"
+  }
 }

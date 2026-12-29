@@ -1,0 +1,38 @@
+// The runner's side of the conversation, against a stand-in for the server.
+import assert from "node:assert/strict"
+import http from "node:http"
+import { once } from "node:events"
+import type { AddressInfo } from "node:net"
+import { test } from "node:test"
+import type { Command, SyncRequest, SyncResponse } from "@fenir/protocol"
+import { runLoop } from "../src/loop.ts"
+import { computer } from "./contained.ts"
+import { until, windows } from "./helpers.ts"
+
+test("contained commands of two people both run, on Windows one after the other", async (t) => {
+  const c = computer(t)
+  const queue: Command[] = ["ana", "ben"].map((who) => ({
+    id: who, space: `s-${who}`, job: "j1", command: `${windows ? "Start-Sleep" : "sleep"} 2`, shell: windows ? "powershell" : "bash", level: "contained", hosts: [], timeoutMs: 100_000,
+  }))
+  const ended = new Map<string, unknown>()
+  let together = false
+  const server = http.createServer(async (req, res) => {
+    const { reports } = JSON.parse(Buffer.concat(await req.toArray()).toString()) as SyncRequest
+    if (reports.filter((r) => r.state === "running").length > 1) together = true
+    for (const r of reports) if (r.state === "settled") ended.set(r.id, r.outcome)
+    const busy = reports.filter((r) => r.state === "running").map((r) => r.id)
+    const answer: SyncResponse = { run: queue.filter((q) => !ended.has(q.id) && !busy.includes(q.id)), stop: [], settled: [...ended.keys()], notFound: [] }
+    await new Promise((r) => setTimeout(r, 100))
+    res.end(JSON.stringify(answer))
+  }).listen(0, "127.0.0.1")
+  await once(server, "listening")
+  const closing = new AbortController()
+  const loop = runLoop({ address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, secret: "s", records: c.records, closing: closing.signal, log: () => {} })
+  try { await until("both to end", () => ended.size === 2) } finally {
+    closing.abort()
+    await loop
+    server.close()
+  }
+  assert.deepEqual([...ended.values()], [{ kind: "ended", exitCode: 0 }, { kind: "ended", exitCode: 0 }])
+  assert.equal(together, !windows)
+})

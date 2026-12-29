@@ -2,7 +2,7 @@
 // because an answer from the server lists it, never from the record alone.
 import { randomUUID } from "node:crypto"
 import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
-import { askToStop, probe, startHolder } from "./holder.ts"
+import { askToStop, inTheWay, probe, startHolder } from "./holder.ts"
 import type { Records } from "./records.ts"
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -29,6 +29,8 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   let n = 0
   /** Commands that couldn't be written down, so they never started. */
   const refused = new Map<string, Report>()
+  /** Commands that were given a holder. A slow one may not have claimed its command yet. */
+  const started = new Set<string>()
 
   /** What became of every unconfirmed command, by its record and its holder. */
   async function survey(): Promise<Report[]> {
@@ -88,27 +90,32 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       refused.set(c.id, { id: c.id, space: c.space, state: "settled", outcome: { kind: "refused", why: `This computer couldn't save the command: ${(e as Error).message}` } })
       return
     }
+    started.add(c.id)
     startHolder(records.folder(c.id))
     await until(5000, () => records.stage(c.id) !== "received")
   }
 
   async function follow(a: SyncResponse): Promise<void> {
     records.confirm(a.settled)
-    for (const id of a.settled) refused.delete(id)
+    for (const id of a.settled) { refused.delete(id); started.delete(id) }
     for (const id of [...a.stop, ...a.notFound]) {
       if (records.stage(id) === "none") continue
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }
     }
     records.confirm(a.notFound) // those that have ended. The rest are asked about again
+    let later = false
     for (const c of a.run) {
       if (o.closing.aborted) return
-      await begin(c)
+      // Not taken yet, so the server lists it again.
+      if (inTheWay(records, c, started).length) later = true
+      else await begin(c)
     }
+    if (later) await wait(1000)
   }
 
   async function stopAll(by: "person" | "shutdown"): Promise<boolean> {
-    // One that was received but not claimed can safely start later, so it is left alone.
-    const held = records.open().filter((id) => records.stage(id) === "claimed")
+    // One that was received and given no holder can safely start later, so it is left alone.
+    const held = records.open().filter((id) => records.stage(id) === "claimed" || (started.has(id) && records.stage(id) === "received"))
     await Promise.all(held.map((id) => askToStop(records.folder(id), by).catch(() => {})))
     return until(10_000, () => held.every((id) => records.stage(id) === "ended"))
   }
