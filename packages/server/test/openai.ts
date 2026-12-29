@@ -15,6 +15,25 @@ export function says(output: any[], usage = { input_tokens: 30, output_tokens: 5
   events.push({ type: "response.completed", response: { id: "r1", status: "completed", output, usage } })
   return new Response(events.map((e, sequence_number) => `event: ${e.type}\ndata: ${JSON.stringify({ ...e, sequence_number })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
 }
+/** An answer that arrives in these pieces. With `breaks`, the connection ends after them, as an error or as if nothing was wrong. */
+export function streams(pieces: string[], breaks?: "error" | "quietly"): Response {
+  const item = words(pieces.join(""))
+  const events: any[] = [
+    { type: "response.created", response: { id: "r1", status: "in_progress" } },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", content: [] } },
+    { type: "response.content_part.added", output_index: 0, content_index: 0, item_id: "m1", part: { type: "output_text", text: "", annotations: [] } },
+    ...pieces.map((delta) => ({ type: "response.output_text.delta", output_index: 0, content_index: 0, item_id: "m1", delta })),
+  ]
+  if (!breaks) events.push({ type: "response.output_item.done", output_index: 0, item }, { type: "response.completed", response: { id: "r1", status: "completed", output: [item], usage: { input_tokens: 30, output_tokens: 5, total_tokens: 35, input_tokens_details: { cached_tokens: 20 } } } })
+  const lines = events.map((e, sequence_number) => `event: ${e.type}\ndata: ${JSON.stringify({ ...e, sequence_number })}\n\n`)
+  const body = new ReadableStream({ pull(c) {
+    const next = lines.shift()
+    if (next) c.enqueue(new TextEncoder().encode(next))
+    else if (breaks === "error") c.error(new TypeError("terminated"))
+    else c.close()
+  } })
+  return new Response(body, { headers: { "content-type": "text/event-stream" } })
+}
 export const words = (text: string) => ({ type: "message", id: "m1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] })
 export const thought = { type: "reasoning", id: "rs1", summary: [], encrypted_content: "sealed-thought" }
 export const call = (name: string, input: object) => ({ type: "function_call", id: "fc1", call_id: "call1", name, arguments: JSON.stringify(input), status: "completed" })

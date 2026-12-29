@@ -1,0 +1,167 @@
+// What an app and the server say to each other about chats, and how every app
+// keeps up. Times are milliseconds since 1970.
+import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
+
+export type ModelRef = { account: string; model: string }
+/** `cached`: how much of the input the provider had seen before. Null if nobody said. */
+export type Tokens = { input: number; output: number; cached: number | null }
+export type Count =
+  /** The provider's own, at the end of the answer. */
+  | { kind: "final"; tokens: Tokens }
+  /** The answer broke off, or the provider sends no counts. */
+  | { kind: "estimated"; tokens: Tokens }
+  /** It isn't known whether the provider got the request. Our estimate of what was sent. */
+  | { kind: "unknown"; input: number }
+/**
+ * A profile that a person talks to. `model` is what its conversations use, unless one has a model of its own.
+ * `chat` is its Bot Chat, the one that keeps going. `n` rises with every change in the person's account, so
+ * of two copies the one with the higher `n` is newer.
+ */
+export type Bot = { id: string; n: number; name: string; model: ModelRef | null; chat: string }
+const kinds = ["bot-chat", "session"] as const
+/** One conversation with a bot. A Bot Chat has no title: it goes by its bot's name. `model`: null for the bot's. */
+export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: ModelRef | null; created: number; active: number }
+/** No two in a chat have the same `created`, so it orders them. */
+export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
+  | { from: "person" }
+  /** No `count`: the provider refused the request, or never got one. */
+  | { from: "model"; model: ModelRef; state: State; problem?: string; count?: Count }
+)
+export type State = (typeof states)[number]
+const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
+const asked = ["me", "devices", "people", "models"] as const
+
+export type Update =
+  /** Connected from now on. Load the lists. */
+  | { kind: "start" }
+  /** The place in the list isn't known here. Load everything again. */
+  | { kind: "start-over" }
+  | { kind: "bot"; bot: Bot }
+  | { kind: "chat"; chat: Chat }
+  | { kind: "message"; message: Message }
+  /** Goes into the message's text at `at`, in place of all that was there and after. */
+  | { kind: "text"; chat: string; message: string; at: number; text: string }
+  | { kind: "gone"; chat: string }
+  /** Ask for it again. */
+  | { kind: "changed"; what: (typeof asked)[number] }
+
+function parseModel(x: unknown): ModelRef {
+  const m = object(x, "model")
+  return { account: id(m.account, "account"), model: text(m.model, "model") }
+}
+export { parseModel as parseModelRef }
+
+function parseCount(x: unknown): Count {
+  const c = object(x, "count"), kind = oneOf(c.kind, "count's kind", ["final", "estimated", "unknown"])
+  if (kind === "unknown") return { kind, input: integer(c.input, "input") }
+  const t = object(c.tokens, "tokens")
+  return { kind, tokens: { input: integer(t.input, "input"), output: integer(t.output, "output"), cached: t.cached === null ? null : integer(t.cached, "cached") } }
+}
+
+export function parseBot(x: unknown): Bot {
+  const b = object(x, "bot")
+  return { id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseModel(b.model), chat: id(b.chat, "chat") }
+}
+
+export function parseChat(x: unknown): Chat {
+  const c = object(x, "chat")
+  return {
+    id: id(c.id), bot: id(c.bot, "bot"), kind: oneOf(c.kind, "kind", kinds), n: integer(c.n, "n"), title: text(c.title, "title"),
+    model: c.model === null ? null : parseModel(c.model), created: integer(c.created, "created"), active: integer(c.active, "active"),
+  }
+}
+
+export function parseMessage(x: unknown): Message {
+  const m = object(x, "message")
+  const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
+  if (oneOf(m.from, "from", ["person", "model"]) === "person") return { ...all, from: "person" }
+  return {
+    ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
+    ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }),
+    ...(m.count === undefined ? {} : { count: parseCount(m.count) }),
+  }
+}
+
+export function parseUpdate(x: unknown): Update {
+  const u = object(x, "update"), kind = oneOf(u.kind, "kind", ["start", "start-over", "bot", "chat", "message", "text", "gone", "changed"])
+  switch (kind) {
+    case "start": case "start-over": return { kind }
+    case "bot": return { kind, bot: parseBot(u.bot) }
+    case "chat": return { kind, chat: parseChat(u.chat) }
+    case "message": return { kind, message: parseMessage(u.message) }
+    case "text": return { kind, chat: id(u.chat, "chat"), message: id(u.message, "message"), at: integer(u.at, "at"), text: text(u.text, "text") }
+    case "gone": return { kind, chat: id(u.chat, "chat") }
+    case "changed": return { kind, what: oneOf(u.what, "what", asked) }
+  }
+}
+export const parseBots = (x: unknown): Bot[] => list(object(x, "answer").bots, "bots", parseBot)
+export const parseChats = (x: unknown): Chat[] => list(object(x, "answer").chats, "chats", parseChat)
+export const parseMessages = (x: unknown): Message[] => list(object(x, "answer").messages, "messages", parseMessage)
+
+/** `reload`: chats whose messages have to be loaded again. `gone`: deleted ones, so that an older copy doesn't bring them back. */
+export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; gone: string[] }
+export const emptyState: AppState = { bots: {}, chats: {}, messages: {}, reload: [], gone: [] }
+
+const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
+
+/**
+ * How every client applies an update. What it loaded goes through here too, each chat and
+ * message as an update of its own, so that a copy that was on its way doesn't undo a newer one.
+ */
+export function apply(state: AppState, u: Update): AppState {
+  switch (u.kind) {
+    case "start": case "changed": return state
+    case "start-over": return emptyState
+    case "bot": {
+      const have = state.bots[u.bot.id]
+      return have && have.n >= u.bot.n ? state : { ...state, bots: { ...state.bots, [u.bot.id]: u.bot } }
+    }
+    case "gone": return {
+      ...state,
+      chats: without(state.chats, u.chat), messages: without(state.messages, u.chat),
+      reload: state.reload.filter((c) => c !== u.chat), gone: [...state.gone.filter((c) => c !== u.chat), u.chat],
+    }
+    case "chat": {
+      const { chat } = u, have = state.chats[chat.id]
+      if (state.gone.includes(chat.id) || (have && have.n >= chat.n)) return state
+      return { ...state, chats: { ...state.chats, [chat.id]: chat } }
+    }
+    case "message": {
+      const { message } = u, all = state.messages[message.chat] ?? [], have = all.find((m) => m.id === message.id)
+      if (state.gone.includes(message.chat) || (have && (have.n > message.n || (have.n === message.n && have.text.length >= message.text.length)))) return state
+      const next = [...all.filter((m) => m !== have), message].sort((a, b) => a.created - b.created)
+      return { ...state, messages: { ...state.messages, [message.chat]: next } }
+    }
+    case "text": {
+      if (state.gone.includes(u.chat)) return state
+      const all = state.messages[u.chat] ?? [], have = all.find((m) => m.id === u.message)
+      if (!have || u.at > have.text.length) return state.reload.includes(u.chat) ? state : { ...state, reload: [...state.reload, u.chat] }
+      return { ...state, messages: { ...state.messages, [u.chat]: all.map((m) => (m === have ? { ...m, text: m.text.slice(0, u.at) + u.text } : m)) } }
+    }
+  }
+}
+
+/** Puts in a chat's messages that were loaded, after which it needs no loading again. */
+export function loaded(state: AppState, chat: string, messages: Message[]): AppState {
+  const next = messages.reduce((s, message) => apply(s, { kind: "message", message }), state)
+  return { ...next, reload: next.reload.filter((c) => c !== chat) }
+}
+
+/** The updates in the body of GET /v1/updates. `place` is what to ask for next time as `after`. */
+export async function* readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ place?: string; update: Update }> {
+  const decoder = new TextDecoder()
+  let rest = ""
+  for await (const part of body) {
+    rest += decoder.decode(part, { stream: true })
+    for (let end; (end = rest.indexOf("\n\n")) >= 0;) {
+      const lines = rest.slice(0, end).split("\n")
+      rest = rest.slice(end + 2)
+      const field = (name: string) => lines.find((l) => l.startsWith(`${name}: `))?.slice(name.length + 2)
+      const data = field("data"), place = field("id")
+      if (data === undefined) continue // a comment, which only keeps the connection open
+      let update: unknown
+      try { update = JSON.parse(data) } catch { bad("update") }
+      yield { ...(place === undefined ? {} : { place }), update: parseUpdate(update) }
+    }
+  }
+}

@@ -1,0 +1,118 @@
+// A server with the stand-in model, and apps that keep up with it as a real one does.
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { once } from "node:events"
+import type http from "node:http"
+import type { AddressInfo } from "node:net"
+import type { TestContext } from "node:test"
+import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Message, type Update } from "@fenir/protocol"
+import { folder, until } from "../../runner/test/helpers.ts"
+import { openChats } from "../src/chats.ts"
+import { openPeople, type People } from "../src/people.ts"
+import { serve } from "../src/routes.ts"
+import { openServer, type Role, type Server } from "../src/storage.ts"
+import { signedIn } from "./session.ts"
+import { standin } from "./standin.ts"
+
+export const model = { account: "stand-in", model: "stand-in" }
+export type Device = { person: string; space: string; session: string; secret: string }
+
+export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number } = {}) {
+  const dir = folder(t), ai = standin(o)
+  let server!: Server, web!: http.Server, people!: People, base = ""
+  async function start(): Promise<void> {
+    server = openServer(dir)
+    people = openPeople(server)
+    web = serve(server, { people, standin: ai, ...o })
+    web.listen(0, "127.0.0.1")
+    await once(web, "listening")
+    base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
+  }
+  async function stop(): Promise<void> {
+    const closed = once(web, "close")
+    web.close()
+    web.closeAllConnections()
+    await closed
+    server.close()
+  }
+  await start()
+  t.after(stop)
+
+  async function call(d: Device | undefined, method: string, at: string, body?: unknown): Promise<{ status: number; body: any }> {
+    const res = await fetch(base + at, { method, headers: { connection: "close", ...(d ? { authorization: `Bearer ${d.secret}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    return { status: res.status, body: await res.json() }
+  }
+  async function ok(d: Device, method: string, at: string, body?: unknown): Promise<any> {
+    const r = await call(d, method, at, body)
+    assert.equal(r.status, 200, `${method} ${at}: ${JSON.stringify(r.body)}`)
+    return r.body
+  }
+  const device = (person: string): Device => {
+    const { id, secret } = signedIn(server, person)
+    return { person, space: server.personalSpace(person), session: id, secret }
+  }
+
+  const self = {
+    dir, ai, call, ok, device, start, stop,
+    get server() { return server },
+    get people() { return people },
+    get base() { return base },
+    person: (name: string, role: Role = "member") => device(server.addPerson(name, role)),
+    /** Another bot of theirs, with the stand-in as its model. */
+    bot: (d: Device, name: string): Bot => { const a = server.access(d.person, d.space), chats = openChats(server); return chats.changeBot(a, chats.addBot(a, name).id, { model }) },
+    bots: async (d: Device): Promise<Bot[]> => parseBots(await ok(d, "GET", "/v1/bots")),
+    /** A new session, with their first bot unless another is named. */
+    async chat(d: Device, bot?: string): Promise<string> { return (await ok(d, "POST", "/v1/chats", { id: randomUUID(), bot: bot ?? (await self.bots(d))[0]!.id, model })).chat.id },
+    send: (d: Device, chat: string, text: string, id: string = randomUUID()): Promise<any> => ok(d, "POST", `/v1/chats/${chat}/messages`, { id, text }),
+    messages: async (d: Device, chat: string): Promise<Message[]> => parseMessages(await ok(d, "GET", `/v1/chats/${chat}/messages`)),
+    /** Waits until nothing in the chat is being written, and gives its last message. */
+    async answered(d: Device, chat: string): Promise<Extract<Message, { from: "model" }>> {
+      let last: Message | undefined
+      await until("the answer", async () => { last = (await self.messages(d, chat)).at(-1); return last?.from === "model" && last.state !== "writing" })
+      return last as Extract<Message, { from: "model" }>
+    },
+    /** All that a newly opened app shows. */
+    async fresh(d: Device): Promise<AppState> {
+      let s = emptyState
+      for (const bot of await self.bots(d)) s = apply(s, { kind: "bot", bot })
+      for (const chat of parseChats(await ok(d, "GET", "/v1/chats"))) {
+        s = apply(s, { kind: "chat", chat })
+        s = loaded(s, chat.id, await self.messages(d, chat.id))
+      }
+      return s
+    },
+    follow: (d: Device, o: { after?: string; state?: AppState; seen?: (u: Update) => void } = {}) => follow(base, d, o),
+  }
+  return self
+}
+export type App = Awaited<ReturnType<typeof app>>
+
+/** One connection of an app. It keeps its state and its place, for the next one. */
+export function follow(base: string, d: Device, o: { after?: string; state?: AppState; seen?: (u: Update) => void } = {}) {
+  const stop = new AbortController()
+  const f = {
+    state: o.state ?? emptyState, place: o.after, got: [] as Update[], status: 0, open: true,
+    cut: () => { stop.abort(); return f.over },
+    over: Promise.resolve(),
+    has: (kind: Update["kind"]) => until(kind, () => {
+      if (f.got.some((u) => u.kind === kind)) return true
+      assert.ok(f.open, `the connection ended without: ${kind}`)
+      return false
+    }),
+  }
+  f.over = (async () => {
+    try {
+      const res = await fetch(`${base}/v1/updates${o.after === undefined ? "" : `?after=${encodeURIComponent(o.after)}`}`, { headers: { authorization: `Bearer ${d.secret}` }, signal: stop.signal })
+      f.status = res.status
+      if (res.ok) for await (const { place, update } of readUpdates(res.body!)) {
+        if (stop.signal.aborted) break
+        f.state = apply(f.state, update)
+        if (place !== undefined) f.place = place
+        f.got.push(update)
+        o.seen?.(update)
+      }
+    } catch { /* cut off, by the test or the server */ }
+    f.open = false
+  })()
+  return f
+}

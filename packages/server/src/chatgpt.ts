@@ -172,7 +172,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       const word = randomBytes(4).toString("hex")
       const messages: Message[] = [{ from: "person", text: "Call the tool `word`, then answer with the word it gives you and nothing else." }]
       const tools = [{ name: "word", description: "Gives a word.", input: { type: "object", properties: {}, additionalProperties: false } }]
-      const request = { model, system: "Do exactly what is asked.", messages, tools, signal }
+      const request = { model, system: "Do exactly what is asked.", messages, tools, signal, write() {}, heard() {} }
       const first = await pi.ask(request)
       if ("wait" in first) return first
       const call = first.calls[0]

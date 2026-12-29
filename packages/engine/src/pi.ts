@@ -3,7 +3,7 @@ import {
   createModels, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type ToolCall as PiToolCall,
 } from "@earendil-works/pi-ai"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
-import { EngineError, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Wait } from "./types.ts"
+import { EngineError, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
 
 export * from "./types.ts"
 
@@ -66,7 +66,13 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       const model = models.getModel(provider, r.model)
       if (!model) throw new EngineError("unknown-model", `There is no model called ${r.model}.`)
       const secret = await token(r.signal)
-      const m = await models.completeSimple(model, context(r), { signal: r.signal })
+      const stream = models.streamSimple(model, context(r), { signal: r.signal, maxRetries: 0 })
+      const tell = listener(r)
+      for await (const e of stream) {
+        tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
+        if (e.type === "text_delta") r.write(e.delta)
+      }
+      const m = await stream.result()
       r.signal.throwIfAborted()
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? "The model stopped without saying why."
@@ -149,6 +155,25 @@ async function revoke(c: Extract<Credential, { type: "oauth" }>): Promise<boolea
   }
 }
 
+/** The library starts each count at 0 and leaves it there when the provider says nothing. */
+function counted({ usage: u }: AssistantMessage): Partial<Tokens> | undefined {
+  // Pi counts cached tokens apart from the rest of the input.
+  const input = u.input + u.cacheRead + u.cacheWrite
+  if (!input && !u.output) return undefined
+  return { ...(input ? { input, cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
+}
+
+/** Passes on the id and the counts whenever they change. */
+function listener(r: AskRequest): (m: AssistantMessage) => void {
+  let last = "{}"
+  return (m) => {
+    const tokens = counted(m), h = { ...(m.responseId ? { id: m.responseId } : {}), ...(tokens ? { tokens } : {}) }
+    if (JSON.stringify(h) === last) return
+    last = JSON.stringify(h)
+    r.heard(h)
+  }
+}
+
 function context(r: AskRequest): Context {
   return {
     systemPrompt: r.system,
@@ -164,12 +189,12 @@ function message(m: Message): Context["messages"][number] {
 }
 
 function answer(m: AssistantMessage): Answer {
+  const tokens = counted(m)
   return {
     text: m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""),
     calls: m.content.filter((b): b is PiToolCall => b.type === "toolCall")
       .map((b) => ({ id: b.id, name: b.name, input: b.arguments, ...(b.argumentsError ? { problem: b.argumentsError } : {}) })),
-    // Pi counts cached tokens apart from the rest of the input.
-    tokens: { input: m.usage.input + m.usage.cacheRead + m.usage.cacheWrite, output: m.usage.output, cached: m.usage.cacheRead },
+    tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null },
     cut: m.stopReason === "length",
     kept: JSON.stringify(m),
   }

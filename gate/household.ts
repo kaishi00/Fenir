@@ -2,19 +2,24 @@
 // route, cases/ holds the ways someone else could try to get at it.
 import assert from "node:assert/strict"
 import { once } from "node:events"
-import { randomBytes } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
 import type { Report, SyncResponse } from "@fenir/protocol"
-import { folder } from "../packages/runner/test/helpers.ts"
+import { folder, until } from "../packages/runner/test/helpers.ts"
+import { openChats } from "../packages/server/src/chats.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer, type Role } from "../packages/server/src/storage.ts"
-import { openai } from "../packages/server/test/openai.ts"
+import { follow, model as standinModel } from "../packages/server/test/app.ts"
+import { openai, streams } from "../packages/server/test/openai.ts"
 import { signedIn } from "../packages/server/test/session.ts"
+import { standin } from "../packages/server/test/standin.ts"
+import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as commands from "./cases/commands.ts"
+import * as models from "./cases/models.ts"
 import * as people from "./cases/people.ts"
 import * as runners from "./cases/runners.ts"
 
@@ -28,21 +33,25 @@ export type Person = {
   runner: string; secret: string; code: string
   /** One that has finished, and one that is running. */
   done: string; running: string
+  /** A bot, and a session with it. That and its Bot Chat each have a question and its answer. */
+  bot: string; botChat: string; chat: string
 }
 export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chatgpt]
+const areas = () => [runners, people, commands, chats, models, chatgpt] // the last one signs people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
   const logs: string[] = []
   for (const kind of ["log", "error", "warn", "info"] as const) t.mock.method(console, kind, (...x: unknown[]) => { logs.push(x.join(" ")) })
 
-  const ai = openai(t)
+  // ChatGPT says back what it was asked, so that an answer holds a marker as well.
+  const ai = openai(t, { model: (body) => streams([`You said: ${body.input.findLast((i: any) => i.role === "user").content.map((c: any) => c.text).join("")}`]) })
+  const canned = standin()
   const server = openServer(path.join(folder(t), "server"))
-  const house = openPeople(server), web = serve(server, { people: house })
+  const house = openPeople(server), web = serve(server, { people: house, standin: canned })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -132,6 +141,26 @@ export async function household(t: TestContext) {
   await ok(people.ana.key, "PUT", `/v1/runners/${people.ana.runner}/spaces/${project}`)
   const shared = await run(people.ben, people.ana, project, "project", true)
 
+  /** Each one's place in the updates from before there was anything in them. */
+  const places = new Map<string, string>()
+  for (const p of Object.values(people)) {
+    const f = follow(base, { person: p.id, space: p.space, session: p.session, secret: p.key })
+    await f.has("start")
+    places.set(p.name, f.place!)
+    await f.cut()
+  }
+  // A bot, its Bot Chat and a session, with a marker in every name, title, question and answer.
+  for (const p of Object.values(people)) {
+    const bot = openChats(server).addBot(server.access(p.id, p.space), mark(p.name, "bot's name"))
+    Object.assign(p, { bot: bot.id, botChat: bot.chat, chat: randomUUID() })
+    await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
+    await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
+    for (const chat of [p.botChat, p.chat]) {
+      await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
+      await until("the answer", async () => (await ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).state === "done")
+    }
+  }
+
   /** A refused try has to look just like one for something that doesn't exist. */
   async function same(as: string, method: string, at: string, madeUpAt: string, body?: unknown): Promise<void> {
     const real = await call(as, method, at, body), none = await call(as, method, madeUpAt, body)
@@ -140,12 +169,21 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, house, again, ai, people, project, shared, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, again, ai, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    /** What every model was sent. */
+    asked: () => [...canned.asked.map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */
     spaces: [project, ...Object.values(people).map((p) => p.space)],
     /** All that each person can get out of the server, and what each one's computer was told. */
     async everything(): Promise<Captured[]> {
       for (const p of Object.values(people)) for (const at of areas().flatMap((a) => a.reads(h))) await call(p.key, "GET", at)
+      // All that ever changed, as an app that was away from the start gets it.
+      for (const p of Object.values(people)) {
+        const f = follow(base, { person: p.id, space: p.space, session: p.session, secret: p.key }, { after: places.get(p.name)! })
+        await until(`${p.name}'s updates`, () => f.state.messages[p.botChat]?.length && f.state.messages[p.chat]?.length)
+        answers.push({ person: p.name, from: "/v1/updates", text: JSON.stringify(f.got) })
+        await f.cut()
+      }
       return [...answers]
     },
   }

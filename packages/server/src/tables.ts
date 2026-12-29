@@ -45,4 +45,37 @@ CREATE TABLE IF NOT EXISTS commands (
 CREATE INDEX IF NOT EXISTS commands_open ON commands (runner) WHERE state <> 'settled';
 CREATE TABLE IF NOT EXISTS sign_ins (provider TEXT PRIMARY KEY, sealed TEXT NOT NULL) STRICT;
 ` },
+  { name: "chats", sql: `
+CREATE TABLE counter (n INTEGER NOT NULL) STRICT;   -- one row. Every change of a bot, chat or message takes the next number
+INSERT INTO counter VALUES (0);
+CREATE TABLE bots (id TEXT PRIMARY KEY, n INTEGER NOT NULL, name TEXT NOT NULL, account TEXT, model TEXT, created INTEGER NOT NULL) STRICT;
+CREATE TABLE chats (
+  id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots, kind TEXT NOT NULL CHECK (kind IN ('bot-chat', 'session')),
+  n INTEGER NOT NULL, title TEXT NOT NULL, account TEXT, model TEXT, -- no model: its bot's
+  created INTEGER NOT NULL, active INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX bot_chat ON chats (bot) WHERE kind = 'bot-chat';
+CREATE INDEX chats_n ON chats (n);
+CREATE TABLE gone (chat TEXT PRIMARY KEY, n INTEGER NOT NULL) STRICT; -- deleted chats
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, n INTEGER NOT NULL, created INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  sender TEXT NOT NULL CHECK (sender IN ('person', 'model')),
+  account TEXT, model TEXT, state TEXT, problem TEXT,
+  count TEXT,                                 -- a Count, as JSON
+  kept TEXT,                                  -- the whole answer as its provider wants it back
+  UNIQUE (chat, created)
+) STRICT;
+CREATE INDEX messages_n ON messages (n);
+CREATE TABLE requests (
+  id TEXT PRIMARY KEY, chat TEXT NOT NULL, message TEXT NOT NULL,
+  account TEXT NOT NULL, model TEXT NOT NULL, purpose TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'sent',         -- then done, failed, interrupted or lost
+  counted TEXT NOT NULL DEFAULT 'unknown',    -- then final, estimated or none
+  estimate INTEGER NOT NULL,                  -- ours, of the input
+  input INTEGER, output INTEGER, cached INTEGER, -- empty until somebody said
+  provider_id TEXT, started INTEGER NOT NULL, ended INTEGER
+) STRICT;
+CREATE INDEX requests_message ON requests (message);
+` },
 ]
