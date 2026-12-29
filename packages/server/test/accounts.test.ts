@@ -149,6 +149,11 @@ for (const style of styles) describe(`an address in ${style}'s format`, { tags: 
     await assert.rejects(openEndpoint(at(flood)).models(none), because("failed", /more than an answer can hold/))
   })
 
+  test("a clear no stays one when its reason breaks off", async (t) => {
+    const address = await other(t, (req, res) => { req.resume(); res.writeHead(401, { "content-type": "application/json", "content-length": "500" }); res.write("{"); setTimeout(() => res.destroy(), 50) })
+    await assert.rejects(openEndpoint(at(address)).ask(request("say Hi")), because("refused", /\(401\)/))
+  })
+
   test("the list has names and sizes, and what isn't a list is said to be none", async (t) => {
     const p = await models(t)
     assert.deepEqual(await openEndpoint(at(p.address)).models(AbortSignal.timeout(5000)), [{ id: "small", name: "Small", context: 32_000 }, { id: "large", name: "Large", context: 200_000 }])
@@ -187,6 +192,17 @@ describe("accounts", { tags: ["models.custom"] }, () => {
     }
     await a.send(ana, c, "say Still here")
     assert.equal((await a.answered(ana, c)).text, "Still here")
+    // A field that was left empty takes no key away.
+    assert.equal((await a.ok(ana, "PUT", at, { key: " " })).account.key, "abcd")
+    // Two changes at once: one of them is told, and nothing is lost without a word.
+    p.listMs = 300
+    const both = await Promise.all([change({ models: ["one"] }), new Promise((r) => setTimeout(r, 100)).then(() => { p.listMs = 0; return change({ models: ["two"] }) })])
+    assert.deepEqual(both.map((r) => r.status), [409, 200])
+    assert.deepEqual((await accounts(a, ana))[0]!.models, ["two"])
+    p.listMs = 300
+    const typed = await Promise.all([change({ models: ["three"] }), new Promise((r) => setTimeout(r, 100)).then(() => { p.listMs = 0; return change({ models: ["four"] }) })])
+    assert.deepEqual(typed.map((r) => r.status), [409, 200])
+    await a.ok(ana, "PUT", at, { models: null })
     // Another place, in the other format and without a key.
     const moved = await a.ok(ana, "PUT", at, { address: q.address, provider: "anthropic", key: null })
     assert.deepEqual(moved.account, { id, kind: "address", provider: "anthropic", name: "The big one", address: q.address.replace("/v1", ""), key: null, models: null })
@@ -224,6 +240,14 @@ describe("accounts", { tags: ["models.custom"] }, () => {
     for (const none of [[], [" "], ["x".repeat(201)]]) assert.equal((await a.call(ana, "PUT", `/v1/accounts/${known.id}`, { models: none })).status, 409)
   })
 
+  test("a key that can't be opened any more is asked for again, and a name can still be changed", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), p = await models(t, { key }), { id } = await add(a, ana, { address: p.address, key }), at = `/v1/accounts/${id}`
+    a.server.space(a.server.access(ana.person, ana.space)).prepare("UPDATE accounts SET sealed = 'damaged'").run()
+    assert.equal((await a.ok(ana, "PUT", at, { name: "Cellar" })).account.name, "Cellar")
+    assert.deepEqual(await a.call(ana, "PUT", at, { models: null }), { status: 409, body: { error: "The key of Cellar can't be opened any more. Type it in again." } })
+    assert.equal((await a.ok(ana, "PUT", at, { key })).account.key, "abcd")
+  })
+
   test("nobody else can add an address, and Fenir's own isn't one", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), p = await models(t)
     for (const role of ["member", "guest"] as const) {
@@ -235,6 +259,7 @@ describe("accounts", { tags: ["models.custom"] }, () => {
       const r = await a.call(ana, "POST", "/v1/accounts", { id: randomUUID(), kind: "address", address: `http://${host}:${new URL(a.base).port}`, models: ["x"] })
       assert.deepEqual(r, { status: 409, body: { error: "That is Fenir's own address. Use the one where the model runs." } }, host)
     }
+    assert.equal((await a.call(ana, "POST", "/v1/accounts", { id: "chatgpt", kind: "address", address: p.address })).status, 409)
     for (const x of [{ kind: "other" }, { kind: "address", provider: "nobody", address: "x" }, { kind: "address", address: 7 }, { kind: "address", address: "x", models: "all" }])
       assert.equal((await a.call(ana, "POST", "/v1/accounts", { id: randomUUID(), ...x })).status, 400)
   })
@@ -276,8 +301,8 @@ describe("the list of models", { tags: ["models.custom", "app.saved-copy"] }, ()
     p.listMs = 3000
     assert.deepEqual(names(await atOnce(a, ana)), ["Small", "Large"])
     assert.deepEqual(names(await atOnce(a, ana)), ["Small", "Large"])
-    assert.equal(p.looks, looks + 2) // the second doesn't ask as well
     await until("the new list", () => heard() === 1)
+    assert.equal(p.looks, looks + 2) // the second didn't ask as well
     p.listMs = 0
     assert.deepEqual(names(await atOnce(a, ana)), ["new"])
 
@@ -286,7 +311,7 @@ describe("the list of models", { tags: ["models.custom", "app.saved-copy"] }, ()
     await until("the problem", async () => /ECONNREFUSED/.test((await atOnce(a, ana)).problems[0]?.why ?? ""))
     const down = await atOnce(a, ana)
     assert.deepEqual([names(down), down.problems, down.loading], [["new"], [{ account: id, why: "Home server can't be reached (ECONNREFUSED)." }], []])
-    assert.ok(heard() > 1)
+    await until("the news of it", () => heard() > 1)
     assert.deepEqual(his.got.map((u) => u.kind), ["start"])
     await mine.cut()
     await his.cut()

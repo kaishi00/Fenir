@@ -12,8 +12,8 @@ export interface Models {
   list(a: Access): Promise<Listed>
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. */
   ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
-  /** The account was changed, so the next look at the list asks it again. */
-  again(a: Access, account: string): void
+  /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
+  again(a: Access | undefined, account: string): void
   /** The person signed out of it, so its list goes too. */
   forget(a: Access, account: string): void
   close(): void
@@ -68,7 +68,10 @@ export function openModels(server: Server, accounts: Accounts, chatgpt: ChatGPT,
       if (ref.account === "stand-in" && o.standin) return o.standin.ask(request)
       return accounts.ask(a, ref.account, request)
     },
-    again: (a, account) => { looks.delete(key(a, account)) },
+    again(a, account) {
+      if (a) looks.delete(key(a, account))
+      else for (const at of looks.keys()) if (at.endsWith(`/${account}`)) looks.delete(at)
+    },
     forget(a, account) {
       looks.delete(key(a, account))
       server.space(a).prepare("DELETE FROM lists WHERE account = ?").run(account)

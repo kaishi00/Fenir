@@ -7,8 +7,9 @@ import { provider } from "./provider.ts"
 
 for (const style of ["openai", "anthropic"] as const)
   test(`a client chats with a model at an address in ${style}'s format, also when the socket closes halfway`, { tags: ["models.custom"] }, async (t) => {
-    const p = await provider({ key: "sk-secret-of-the-home-server" }), h = await house(t)
+    const p = await provider({ key: "sk-secret-of-the-home-server" })
     t.after(() => p.close())
+    const h = await house(t)
     const ana = await h.owner("Ana")
     await ana.listen(t)
 

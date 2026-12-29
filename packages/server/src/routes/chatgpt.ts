@@ -14,6 +14,7 @@ route("chatgpt-others", "PUT", "/v1/chatgpt/others", (c) => {
   const a = own(c), { on } = object(c.body, "body")
   if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
   c.chatgpt.allowOthers(a, on)
+  c.models.again(undefined, "chatgpt")
   c.updates.tell("models")
   return { others: c.chatgpt.others(), note: termsNote }
 })

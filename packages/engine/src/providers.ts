@@ -108,8 +108,8 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
     })
     if (res.ok) return new Response(body ?? null, res)
     const why = await new Response(body ?? null).text().catch(() => "")
-    // A clear no. After an error of its own, nobody knows how far it got.
-    throw wrong(new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status))
+    // A clear no, also when its reason breaks off. After an error of its own, nobody knows how far it got.
+    throw (found = new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status))
   }
   return { fetch: guardedFetch as typeof fetch, found: () => found }
 }

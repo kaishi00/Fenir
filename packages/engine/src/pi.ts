@@ -76,7 +76,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? "The model stopped without saying why."
       if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ChatGPT plan doesn't offer ${r.model}. Choose another model.`)
-      return wait(problem) ?? fail(plain(problem).replaceAll(secret, "[token]"), (status >= 400 && status < 500) || unreachedIn(problem))
+      return wait(problem) ?? fail(plain(problem).replaceAll(secret, "[token]"), status ? status >= 400 && status < 500 : unreachedIn(problem)) // once it has answered, what it says about a connection isn't about ours
     },
 
     async signIn(s) {

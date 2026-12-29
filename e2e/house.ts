@@ -25,7 +25,7 @@ export async function house(t: TestContext) {
       port = Number(/Listening on http:\S+:(\d+)/.exec(out)![1])
       code = /code: (\S+)/.exec(out)?.[1] ?? code
     },
-    kill: () => kill(p!),
+    kill: async () => { if (p && p.exitCode === null && p.signalCode === null) await kill(p) },
     /** Sets Fenir up as its owner. */
     async owner(name: string): Promise<Client> {
       const c = client(() => h.base)
@@ -38,8 +38,8 @@ export async function house(t: TestContext) {
       return c
     },
   }
-  await h.start()
   t.after(() => h.kill())
+  await h.start()
   return h
 }
 

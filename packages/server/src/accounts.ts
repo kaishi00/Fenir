@@ -9,6 +9,7 @@ import { Refused } from "./commands.ts"
 import { NotFound, transaction, type Access, type Db, type Role, type Server } from "./storage.ts"
 
 /** What an app sends. What is left out stays as it is. `key`: null takes it away. `models`: null asks the address for its list. */
+/** An empty `key`, as from a field that was left alone, is left out too. */
 export type Given = { name?: string; provider?: Style; address?: string; key?: string | null; models?: string[] | null }
 export interface Accounts {
   list(a: Access): Account[]
@@ -67,11 +68,12 @@ export function openAccounts(server: Server, o: { port?: () => number | undefine
   function endpoint(row: Omit<Row, "sealed">, key: string | undefined): Endpoint {
     return { id: row.id, name: row.name, style: row.provider, address: row.address, check, ...(key === undefined ? {} : { key }) }
   }
-  function open(a: Access, row: Row): Asker {
-    let key: string | undefined
-    try { key = keyOf(a, row) } catch { throw new EngineError("refused", `The key of ${row.name} can't be opened any more. Type it in again.`) }
-    return openEndpoint(endpoint(row, key), o)
+  function opened(a: Access, row: Row): string | undefined {
+    try { return keyOf(a, row) } catch { throw new EngineError("refused", `The key of ${row.name} can't be opened any more. Type it in again.`) }
   }
+  const open = (a: Access, row: Row): Asker => openEndpoint(endpoint(row, opened(a, row)), o)
+  /** All of it, for seeing whether it was changed. A list that nobody typed in changes by itself. */
+  const whole = (a: Access, id: string) => { const row = get(a, id); return JSON.stringify([row, row.typed && savedList(server.space(a), id)]) }
 
   function shown(a: Access, row: Row): Account {
     let key: string | null = null
@@ -93,11 +95,11 @@ export function openAccounts(server: Server, o: { port?: () => number | undefine
     const name = (given.name ?? was?.name ?? "").trim() || new URL(address).host
     if (name.length > 60) throw new Refused("This name is too long. Use 60 characters at most.")
     let key: string | undefined
-    if (given.key === undefined) {
+    const same = given.key === undefined || (given.key !== null && !given.key.trim())
+    if (same) {
       // Otherwise a key could be read by sending it somewhere else.
       if (was?.sealed && new URL(was.address).origin !== new URL(address).origin) throw new Refused("This is another address, so type in its key again.")
-      if (was) key = keyOf(a, was)
-    } else if (given.key?.trim()) {
+    } else if (given.key) {
       key = given.key.trim()
       if (!/^[\x21-\x7e]{1,2000}$/.test(key)) throw new Refused("That isn't a key. Check that you copied only the key.")
       if (key.includes("sk-ant-oat")) throw new Refused("That is the sign-in of a Claude plan, not a key.")
@@ -107,9 +109,10 @@ export function openAccounts(server: Server, o: { port?: () => number | undefine
     const typed = names === undefined ? !!was?.typed : names !== null
     const row: Row = {
       id, kind: "address", provider, name, address, typed: Number(typed),
-      sealed: given.key === undefined ? was?.sealed ?? null : key === undefined ? null : server.secrets.seal(key, about(a, id)),
+      sealed: same ? was?.sealed ?? null : key === undefined ? null : server.secrets.seal(key, about(a, id)),
     }
-    if (was && was.provider === provider && was.address === address && given.key === undefined && names === undefined) return { row }
+    if (was && was.provider === provider && was.address === address && same && names === undefined) return { row }
+    if (same && was) key = opened(a, was)
     let models: Model[] | undefined
     try { models = await openEndpoint(endpoint(row, key), o).models(signal) } catch (e) {
       if (!(typed && e instanceof EngineError && e.reason === "no-list")) throw e
@@ -128,6 +131,7 @@ export function openAccounts(server: Server, o: { port?: () => number | undefine
       return (server.space(a).prepare("SELECT * FROM accounts ORDER BY created, id").all() as Row[]).map((row) => shown(a, row))
     },
     async add(a, id, given, signal) {
+      if (["chatgpt", "stand-in"].includes(id)) throw new Refused("This ID belongs to something else.")
       const known = find(a, id)
       if (known) return shown(a, known)
       const { row, models } = await tried(a, id, undefined, given, signal), db = server.space(a)
@@ -140,9 +144,9 @@ export function openAccounts(server: Server, o: { port?: () => number | undefine
       return shown(a, get(a, id))
     },
     async change(a, id, given, signal) {
-      const was = get(a, id), { row, models } = await tried(a, id, was, given, signal), db = server.space(a)
+      const was = get(a, id), before = whole(a, id), { row, models } = await tried(a, id, was, given, signal), db = server.space(a)
       transaction(db, () => {
-        if (JSON.stringify(get(a, id)) !== JSON.stringify(was)) throw new Refused("This account was changed somewhere else meanwhile. Look at it again.")
+        if (whole(a, id) !== before) throw new Refused("This account was changed somewhere else meanwhile. Look at it again.")
         db.prepare("UPDATE accounts SET provider = ?, name = ?, address = ?, sealed = ?, typed = ? WHERE id = ?").run(row.provider, row.name, row.address, row.sealed, row.typed, id)
         if (models) saveList(db, id, models)
       })
