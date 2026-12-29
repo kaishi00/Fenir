@@ -34,11 +34,12 @@ test("anything else is refused", () => {
     report({ state: "lost" }),
     report({ state: "settled" }),                                          // no outcome
     report({ state: "running", outcome: { kind: "ended", exitCode: 0 } }), // an outcome too early
+    report({ state: "running", output: { bytes: 0, head: "", tail: "" } }),
     report({ state: "settled", outcome: { kind: "unknown", why: "because" } }),
     report({ state: "settled", outcome: { kind: "ended", exitCode: 1.5 } }),
     report({ id: "../../etc", state: "running" }),
   ]
   for (const x of bad) assert.throws(() => parseSyncRequest(x), JSON.stringify(x))
-  for (const change of [{ id: "a/b" }, { shell: "zsh" }, { level: "all" }, { hosts: [1] }, { timeoutMs: 0 }, { command: 5 }, { space: ".." }])
+  for (const change of [{ id: "a/b" }, { shell: "zsh" }, { level: "all" }, { hosts: [1] }, { timeoutMs: 0 }, { timeoutMs: 2 ** 31 }, { command: 5 }, { space: ".." }])
     assert.throws(() => parseSyncResponse({ run: [{ ...command, ...change }], stop: [], settled: [] }), JSON.stringify(change))
 })

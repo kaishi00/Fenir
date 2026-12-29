@@ -30,6 +30,20 @@ test("receiving the same command twice keeps one", (t) => {
   assert.deepEqual(openRecords(dir).open(), ["command-1"])
 })
 
+test("an id that comes back with another command is refused", (t) => {
+  const records = openRecords(folder(t))
+  records.receive(command("command-1"))
+  assert.throws(() => records.receive({ ...command("command-1"), command: "echo other" }), /another command/)
+  assert.equal(records.command("command-1").command, "echo hi")
+})
+
+test("a damaged record says which file it is", (t) => {
+  const dir = folder(t)
+  openRecords(dir)
+  fs.writeFileSync(path.join(dir, "record.json"), "{\"id\":")
+  assert.throws(() => openRecords(dir), /record\.json is damaged/)
+})
+
 test("one of 20 processes gets the claim", async (t) => {
   const file = path.join(folder(t), "claim.json")
   const results = await Promise.all(Array.from({ length: 20 }, async (_, i) => {

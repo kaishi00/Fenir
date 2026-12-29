@@ -1,0 +1,73 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import type { TestContext } from "node:test"
+import { pathToFileURL } from "node:url"
+import type { Command } from "@fenir/protocol"
+import { openRecords, type Records } from "../src/records.ts"
+
+export const windows = process.platform === "win32"
+export const holderFile = path.join(import.meta.dirname, "..", "src", "holder.ts")
+export const fixture = (name: string) => path.join(import.meta.dirname, "fixtures", name)
+
+export function folder(t: TestContext): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))
+  return dir
+}
+
+/** A shell line that adds one line to a file. */
+export const tally = (file: string) => (windows ? `Add-Content -LiteralPath '${file}' -Value x` : `echo x >> '${file}'`)
+/** A shell line that runs one of the fixtures with Node. */
+export const node = (script: string, ...args: string[]) =>
+  `${windows ? "& " : ""}${[process.execPath, fixture(script), ...args].map((a) => `'${a}'`).join(" ")}`
+export const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split(/\s+/).filter(Boolean) : [])
+
+export function received(dir: string, id: string, command: string, change: Partial<Command> = {}): { records: Records; at: string } {
+  const records = openRecords(path.join(dir, "records"))
+  records.receive({
+    id, space: "s-ana", job: "j1", command, shell: windows ? "powershell" : "bash",
+    level: "trusted", hosts: [], timeoutMs: 120_000, ...change,
+  })
+  return { records, at: records.folder(id) }
+}
+
+export async function until(what: string, check: () => unknown, ms = 60_000): Promise<void> {
+  for (const end = Date.now() + ms; !(await check());) {
+    if (Date.now() > end) throw new Error(`Waited too long for: ${what}`)
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
+export type Point = "after-receive" | "after-claim" | "before-save"
+/** The environment in which our own processes stop at a point and leave a file named "paused" in the command's folder. */
+export const pausing = (point?: Point): NodeJS.ProcessEnv => ({
+  ...process.env, NODE_OPTIONS: `--import ${pathToFileURL(fixture("pause.ts")).href}`, FENIR_TEST_PAUSE: point ?? "",
+})
+
+/** Starts a holder that stops at the named point, and returns once it is there. */
+export async function pausedHolder(at: string, point: Point): Promise<ChildProcess> {
+  const p = spawn(process.execPath, [holderFile, at], { stdio: "inherit", env: pausing(point) })
+  await until(point, () => fs.existsSync(path.join(at, "paused")))
+  return p
+}
+
+export async function kill(p: ChildProcess): Promise<void> {
+  const closed = once(p, "close")
+  p.kill("SIGKILL")
+  await closed
+}
+
+export function running(pid: number): boolean {
+  if (windows) return execFileSync("tasklist", ["/FI", `PID eq ${pid}`, "/NH"], { encoding: "utf8" }).includes(String(pid))
+  try { return !execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z") } catch { return false }
+}
+
+export function memoryMb(pid: number): number {
+  const out = windows
+    ? execFileSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).WorkingSet64 / 1KB`], { encoding: "utf8" })
+    : execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" })
+  return Number(out.trim()) / 1024
+}

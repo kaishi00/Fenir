@@ -45,8 +45,8 @@ function id(x: unknown, what = "id"): string {
 function text(x: unknown, what: string): string {
   return typeof x === "string" ? x : bad(what)
 }
-function integer(x: unknown, what: string, least = 0): number {
-  return Number.isSafeInteger(x) && (x as number) >= least ? (x as number) : bad(what)
+function integer(x: unknown, what: string, least = 0, most = Number.MAX_SAFE_INTEGER): number {
+  return Number.isSafeInteger(x) && (x as number) >= least && (x as number) <= most ? (x as number) : bad(what)
 }
 function oneOf<const T extends string>(x: unknown, what: string, values: readonly T[]): T {
   return values.includes(x as T) ? (x as T) : bad(what)
@@ -60,7 +60,7 @@ export function parseCommand(x: unknown): Command {
     shell: oneOf(c.shell, "shell", ["bash", "powershell"]),
     level: oneOf(c.level, "level", ["contained", "ask", "trusted"]),
     hosts: list(c.hosts, "hosts", (h) => text(h, "host")),
-    timeoutMs: integer(c.timeoutMs, "timeoutMs", 1),
+    timeoutMs: integer(c.timeoutMs, "timeoutMs", 1, 2 ** 31 - 1), // the longest a timer can wait, 24 days
   }
 }
 
@@ -85,6 +85,7 @@ function parseReport(x: unknown): Report {
   const r = object(x, "report")
   const state = oneOf(r.state, "state", ["received", "running", "settled"])
   if ((state === "settled") !== (r.outcome !== undefined)) bad("an outcome goes with a settled command only")
+  if (state !== "settled" && r.output !== undefined) bad("output goes with a settled command only")
   return {
     id: id(r.id), space: id(r.space, "space"), state,
     ...(r.outcome === undefined ? {} : { outcome: parseOutcome(r.outcome) }),

@@ -10,6 +10,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { isId, parseCommand, parseOutcome, parseOutput, type Command, type Outcome, type Output } from "@fenir/protocol"
 
 export type Stage = "none" | "received" | "claimed" | "ended"
@@ -17,7 +18,7 @@ export type Stage = "none" | "received" | "claimed" | "ended"
 export interface Records {
   /** Random, made once. A different one means the old record is gone. */
   readonly id: string
-  /** Only ever goes up. A lower one means an older copy was put back. */
+  /** Only ever goes up, and only the runner moves it: a holder that opens the same record never does. A lower one means an older copy was put back. */
   readonly changes: number
   receive(c: Command): "new" | "known"
   /** Call before starting a holder. */
@@ -76,10 +77,12 @@ export function writeDurable(file: string, data: string, o: { exclusive?: boolea
 }
 
 function read(file: string): unknown {
-  try { return JSON.parse(fs.readFileSync(file, "utf8")) } catch (e) {
+  let text: string
+  try { text = fs.readFileSync(file, "utf8") } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined
     throw e
   }
+  try { return JSON.parse(text) } catch { throw new Error(`${file} is damaged`) }
 }
 
 export function openRecords(dir: string): Records {
@@ -103,7 +106,10 @@ export function openRecords(dir: string): Records {
     folder,
     stage: (id) => has(id, "end.json") ? "ended" : has(id, "claim.json") ? "claimed" : has(id, "order.json") ? "received" : "none",
     receive(c) {
-      if (has(c.id, "order.json")) return "known"
+      if (has(c.id, "order.json")) {
+        if (!isDeepStrictEqual(read(path.join(folder(c.id), "order.json")), c)) throw new Error("This id already belongs to another command")
+        return "known"
+      }
       change()
       fs.mkdirSync(folder(c.id), { recursive: true, mode: 0o700 })
       syncFolder(dir)
