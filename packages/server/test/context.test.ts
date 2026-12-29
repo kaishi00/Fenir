@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { Bot } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
+import { contextOf } from "../src/context.ts"
 import { estimate } from "../src/tokens.ts"
 import { app, type App, type Device } from "./app.ts"
 import { openai, says, streams, thought, words } from "./openai.ts"
@@ -60,8 +61,16 @@ test("an answer that broke off goes into the next request as far as the person s
   ])
 })
 
+test("an answer with nothing to read doesn't take the place of one that has", async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), db = a.server.space(a.server.access(ana.person, ana.space))
+  const put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, kept) VALUES (?, ?, 0, ?, ?, ?, 'stand-in', 'stand-in', 'done', ?)")
+  for (const [i, [sender, text, kept]] of ([["person", "Hi", null], ["model", "Half an", null], ["model", "", "only thoughts"], ["person", "And?", null], ["model", "", "more thoughts"], ["person", "Well?", null]] as const).entries()) put.run(`m${i}`, chat, i, text, sender, kept)
+  assert.deepEqual(contextOf(db, chat, "Fenir").messages, [{ from: "person", text: "Hi" }, { from: "model", text: "Half an" }, { from: "person", text: "And?" }, { from: "model", kept: "more thoughts" }, { from: "person", text: "Well?" }])
+})
+
 test("messages sent while an answer is written are answered in order, after it", async (t) => {
-  const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  const a = await app(t, { slowMs: 500 }), // long enough for both to get there
+    ana = a.person("Ana", "owner"), chat = await a.chat(ana)
   await a.send(ana, chat, "slow one two three four")
   await a.send(ana, chat, "say second")
   await a.send(ana, chat, "say third")

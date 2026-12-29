@@ -22,9 +22,9 @@ type Row = { sender: Message["from"]; text: string; kept: string | null }
 export function contextOf(db: Db, chat: string, bot: string): Omit<Request, "model"> & { estimate: number } {
   const system = `${core}\n\nYour name is ${bot}.`, messages: Said[] = [], texts = [system]
   let answer: Row | undefined
-  // Asking again puts a second answer behind one question. Only the last that says anything counts.
+  // Asking again puts a second answer behind one question. Only the last with something to read counts.
   for (const m of db.prepare("SELECT sender, text, kept FROM messages WHERE chat = ? ORDER BY created").iterate(chat) as Iterable<Row>) {
-    if (m.sender === "model") { if (m.kept !== null || m.text) answer = m; continue }
+    if (m.sender === "model") { if (m.text || (!answer && m.kept !== null)) answer = m; continue }
     if (answer) {
       messages.push(answer.kept === null ? { from: "model", text: answer.text } : { from: "model", kept: answer.kept })
       texts.push(answer.text)
