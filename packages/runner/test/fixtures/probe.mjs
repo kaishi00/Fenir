@@ -36,8 +36,10 @@ const tries = {
   }),
   env: () => JSON.stringify(process.env),
 }
+// Behind a proxy, only the innermost error says what the proxy answered: 403 is a refusal, 502 a site it couldn't reach.
+const why = (e) => String(e.cause?.cause?.message ?? e.cause?.code ?? e.code ?? e.message)
 const results = {}
 for (const [name, [kind, value]] of Object.entries(JSON.parse(fs.readFileSync("probe.json", "utf8")))) {
-  try { results[name] = { ok: true, value: String(await tries[kind](value)) } } catch (e) { results[name] = { ok: false, value: String(e.cause?.code ?? e.code ?? e.message) } }
+  try { results[name] = { ok: true, value: String(await tries[kind](value)) } } catch (e) { results[name] = { ok: false, value: why(e) } }
 }
 fs.writeFileSync("results.json", JSON.stringify(results))

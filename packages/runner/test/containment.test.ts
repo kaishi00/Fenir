@@ -168,23 +168,25 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
 
 test("two commands at once keep their own limits, and one ending doesn't disturb the other", async (t) => {
   const c = computer(t)
-  const [npm, github] = ["https://registry.npmjs.org/-/ping", "https://api.github.com/zen"]
-  const wait = windows ? "while (-not (Test-Path go)) { Start-Sleep -Milliseconds 100 }\n" : "while [ ! -f go ]; do sleep 0.1; done\n"
-  const tries = { npm: ["site", npm], github: ["site", github] } as Record<string, [string, unknown]>
+  // Two names for one site on this computer, so nothing here depends on the internet. A computer's
+  // own addresses are closed too, unless a command was given them by name, as these are.
+  const s = await site(t)
+  const wait = windows ? "Set-Content started 1\nwhile (-not (Test-Path go)) { Start-Sleep -Milliseconds 100 }\n" : "echo > started\nwhile [ ! -f go ]; do sleep 0.1; done\n"
+  const tries = { first: ["proxied", `http://127.0.0.1:${s.port}/`], second: ["proxied", `http://localhost:${s.port}/`] }
   for (const job of ["j1", "j2"]) {
     fs.copyFileSync(fixture("probe.mjs"), path.join(c.work(job), "probe.mjs"))
     fs.writeFileSync(path.join(c.work(job), "probe.json"), JSON.stringify(tries))
   }
-  const quick = c.start(quote("probe.mjs"), { job: "j1", hosts: ["registry.npmjs.org"] })
-  const slow = c.start(`${wait}${quote("probe.mjs")}`, { job: "j2", hosts: ["api.github.com"] })
+  const slow = c.start(`${wait}${quote("probe.mjs")}`, { job: "j2", hosts: ["localhost"] })
+  await until("the slow one", () => fs.existsSync(path.join(c.work("j2"), "started")))
+  const quick = c.start(quote("probe.mjs"), { job: "j1", hosts: ["127.0.0.1"] })
   await c.end(quick)
-  await until("the slow one", () => c.records.stage(slow) === "claimed")
   fs.writeFileSync(path.join(c.work("j2"), "go"), "")
   await c.end(slow)
-  const result = (job: string) => fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")
-  const reached = (job: string) => Object.entries(JSON.parse(result(job)) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
-  assert.deepEqual(reached("j1"), [["npm", true], ["github", false]], result("j1"))
-  assert.deepEqual(reached("j2"), [["npm", false], ["github", true]], result("j2"))
+  const results = (job: string) => Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")) as Record<string, Result>).map(([k, r]) => [k, r.value]))
+  assert.deepEqual(results("j1"), { first: "200 reached", second: "refused 403" })
+  assert.deepEqual(results("j2"), { first: "refused 403", second: "200 reached" })
+  assert.equal(s.reached(), 2)
 })
 
 test("on Windows, commands of two people never run at once", { skip: !windows }, async (t) => {
