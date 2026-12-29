@@ -57,17 +57,18 @@ describe("checks by hand", { concurrency: 2 }, () => {
 
 test("the ChatGPT check signs in twice and out in between", async () => {
   const said: string[] = []
-  let signedIn = false, revoked = true
-  const api = async (method: string, at: string) => {
-    said.push(`${method} ${at}`)
+  let signedIn = false, revoked = true, lists = 0
+  const api = async (method: string, at: string, body?: any) => {
+    said.push(`${method} ${at}${body?.model ? ` ${body.model}` : ""}`)
     if (at.endsWith("/finish")) signedIn = true
     if (method === "DELETE") { signedIn = false; return { revoked } }
-    return { signedIn, url: "https://example.com", usedTool: true, models: [{ id: "m1" }, { id: "m2" }] }
+    return { signedIn, url: "https://example.com", usedTool: true, models: at.endsWith("/models") && ++lists > 1 ? [{ id: "m2" }] : [{ id: "m1" }, { id: "m2" }] }
   }
   const l: Live = { api, space: "s", runner: { id: "r", platform: "linux" }, tell() {}, ask: async () => " http://127.0.0.1:1455/x " }
   assert.match(await chatgpt(l), /from a computer and from a phone, m1 answered.*ended it at ChatGPT too/)
   assert.equal(said.filter((s) => s.startsWith("DELETE")).length, 1)
-  assert.equal(said.filter((s) => s.endsWith("/check")).length, 2)
+  // The same model both times, also when the plan's list has changed in between.
+  assert.deepEqual(said.filter((s) => s.includes("/check")), ["POST /v1/chatgpt/check m1", "POST /v1/chatgpt/check m1"])
 
   // Signed out both times although ChatGPT couldn't be told, and nothing sent after the browser finished by itself.
   signedIn = true
