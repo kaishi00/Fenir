@@ -6,6 +6,7 @@ it says how to run it. No names of people or computers go in here.
 
 | System | Part | Check | Result | When |
 | --- | --- | --- | --- | --- |
+| Linux | By hand | Power cut mid-command | waiting while away, then unknown, ran once, never again | 2026-12-29 |
 | Linux | By hand | Restarted mid-command | its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again | 2026-12-29 |
 | Linux | Commands | 2 GB of output doesn't fill the holder's memory | passed | 2026-12-29 |
 | Linux | Commands | a command finishes after the process that started it is killed | passed | 2026-12-29 |

@@ -88,6 +88,9 @@ computer was never away.
 `power <computer>` has you pull the plug in the middle of a command. That can
 cost unsaved work and, rarely, damage files, so only do it on a computer you
 are willing to do that to.
+For a Proxmox container, `pct stop <number>` on the host does it without that
+risk. It ends every program without a word, but doesn't lose what Linux hasn't
+written to the disk yet, as a real power cut can.
 
 After `restart` or `power` on the computer the server runs on, start the server
 first and the runner two minutes later, so that the wait can be seen.
