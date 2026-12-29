@@ -50,6 +50,12 @@ export const behaviors: Record<string, Behavior> = {
   "household.isolation": {
     promise: "One person's files, credentials and commands never reach another person.",
   },
+  "account.sign-in": {
+    promise: "A person signs in on a new device, and nobody gets in without a password or an unused link.",
+  },
+  "account.end-session": {
+    promise: "A device that is signed out loses access at once, from any other device.",
+  },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],

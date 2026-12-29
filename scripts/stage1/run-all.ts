@@ -1,9 +1,10 @@
 // Tries stage 1 on a real computer and writes down what happened.
 //   node scripts/stage1/run-all.ts                         every test, on this computer
+//   node scripts/stage1/run-all.ts code                    a code that pairs a computer
 //   node scripts/stage1/run-all.ts computers               the paired computers and their state
 //   node scripts/stage1/run-all.ts <check> <computer>      restart, power, sleep or network, with its name or id
 //   node scripts/stage1/run-all.ts chatgpt | later         the ChatGPT plan, now and hours later
-// The last three need FENIR_SERVER (its address) and FENIR_KEY (your key).
+// All but the first need FENIR_SERVER (its address), FENIR_NAME and FENIR_PASSWORD.
 // The tests' results go in docs/stage-1-results.md, the others' in contract/checks.json.
 import { execFileSync } from "node:child_process"
 import path from "node:path"
@@ -71,14 +72,21 @@ async function tests(): Promise<void> {
 }
 
 async function live(): Promise<void> {
-  const { FENIR_SERVER: address, FENIR_KEY: key } = process.env
-  if (!address || !key) throw new Error("Set FENIR_SERVER to the server's address and FENIR_KEY to your key first")
+  const { FENIR_SERVER: address, FENIR_NAME: name, FENIR_PASSWORD: password } = process.env
+  if (!address || !name || !password) throw new Error("Set FENIR_SERVER to the server's address, and FENIR_NAME and FENIR_PASSWORD to yours first")
+  let secret = ""
   const api: Api = async (method, at, body) => {
-    const r = await fetch(new URL(at, address), { method, headers: { authorization: `Bearer ${key}` }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const r = await fetch(new URL(at, address), { method, headers: secret ? { authorization: `Bearer ${secret}` } : {}, ...(body ? { body: JSON.stringify(body) } : {}) })
     const answer = await r.json() as any
     if (!r.ok) throw new Error(answer.error ?? `The server answered ${r.status}`)
     return answer
   }
+  secret = (await api("POST", "/v1/sign-in", { name, password, device: "Stage 1 checks", keep: "secret" })).secret
+  try { await checkWith(api) } finally { await api("DELETE", "/v1/sign-in").catch(() => console.log("This check is still signed in. End \"Stage 1 checks\" under your devices.")) }
+}
+
+async function checkWith(api: Api): Promise<void> {
+  if (check === "code") return console.log((await api("POST", "/v1/runners/code")).code)
   const { space } = await api("GET", "/v1/me"), { runners } = await api("GET", "/v1/runners")
   if (check === "computers") {
     for (const r of runners) console.log(`${r.name} (${systems[r.platform] ?? r.platform}): ${r.connection}, id ${r.id}`)
@@ -121,5 +129,5 @@ async function live(): Promise<void> {
 }
 
 if (!check) await tests()
-else if (["computers", "restart", "power", "sleep", "network", "chatgpt", "later"].includes(check)) await live()
+else if (["code", "computers", "restart", "power", "sleep", "network", "chatgpt", "later"].includes(check)) await live()
 else throw new Error(`Unknown check ${check}. See the top of ${path.relative(process.cwd(), import.meta.filename)}`)

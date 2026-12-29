@@ -99,6 +99,8 @@ const checks = {
   "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
   "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
+  "whose device it is": ["people.ts", "device-end", "id = ? AND person = ?", "id = ? AND ? <> ''"],
+  "who may invite": ["people.ts", "invites", "if (db.prepare(\"SELECT role", "if (false && db.prepare(\"SELECT role"],
   "who may turn that on": ["chatgpt.ts", "chatgpt-others", "if (!ownSpace(a)) throw", "if (false) throw"],
 } as const
 if (!process.env.FENIR_GATE_COPY)
@@ -115,7 +117,7 @@ if (!process.env.FENIR_GATE_COPY)
       for (const [p, ...library] of [["runner", "@anthropic-ai", "sandbox-runtime"], ["engine", "@earendil-works", "pi-ai"]] as const)
         link(fs.realpathSync(path.join(root, "packages", p, "node_modules", ...library)), path.join(copy, "node_modules", ...library))
       const { NODE_TEST_CONTEXT: _, ...env } = process.env // set in here, it would keep the inner run from testing
-      const run = () => spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-name-pattern=each route", "gate/crossing.test.ts"], { cwd: copy, encoding: "utf8", env: { ...env, FENIR_GATE_COPY: "1" } })
+      const run = () => spawnSync(process.execPath, ["--test", "--test-reporter=tap", `--test-name-pattern=each route ${crossing}$`, "gate/crossing.test.ts"], { cwd: copy, encoding: "utf8", env: { ...env, FENIR_GATE_COPY: "1" } })
       const before = run()
       assert.equal(before.status, 0, before.stdout)
       assert.match(before.stdout, new RegExp(`ok \\d+ - ${crossing}`))

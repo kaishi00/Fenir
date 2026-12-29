@@ -20,6 +20,17 @@ CREATE TABLE IF NOT EXISTS runners (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS offers (runner TEXT NOT NULL REFERENCES runners, space TEXT NOT NULL REFERENCES spaces, PRIMARY KEY (runner, space)) STRICT;
 ` },
+  // A person without a password can't sign in: the set-up code or reset-password gives them one.
+  { name: "sign-in", sql: `
+ALTER TABLE people ADD COLUMN password TEXT;
+DROP TABLE keys;
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people, fingerprint TEXT NOT NULL UNIQUE,
+  device TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL
+) STRICT;
+CREATE TABLE invites (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, expires INTEGER NOT NULL) STRICT;
+CREATE TABLE resets (person TEXT PRIMARY KEY REFERENCES people, fingerprint TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL) STRICT;
+` },
 ]
 
 /** Each space.db */

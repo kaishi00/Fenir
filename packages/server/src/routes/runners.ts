@@ -10,7 +10,7 @@ route("runner-sync", "POST", "/v1/runner/sync", (c) => {
   const runner = c.runner()
   const allowed = () => { try { return c.runner() === runner } catch { return false } }
   return c.commands.syncHeld(runner, parseSyncRequest(c.body), { gone: c.gone, allowed })
-})
+}, 32 << 20) // it can bring the output of many commands
 route("runners", "GET", "/v1/runners", (c) => ({
   runners: c.server.db.prepare("SELECT id, name, platform FROM runners WHERE person = ? AND fingerprint IS NOT NULL").all(c.person())
     .map((r) => ({ ...r, connection: c.commands.connection(r.id as string) })),

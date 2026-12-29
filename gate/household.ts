@@ -8,10 +8,11 @@ import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
 import type { Report, SyncResponse } from "@fenir/protocol"
 import { folder } from "../packages/runner/test/helpers.ts"
-import { openPairing } from "../packages/server/src/pairing.ts"
+import { openPeople } from "../packages/server/src/people.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer, type Role } from "../packages/server/src/storage.ts"
 import { openai } from "../packages/server/test/openai.ts"
+import { signedIn } from "../packages/server/test/session.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as commands from "./cases/commands.ts"
 import * as people from "./cases/people.ts"
@@ -21,7 +22,9 @@ export type Marker = { owner: string; where: string; text: string }
 export type Captured = { person: string; from: string; text: string }
 export type Reply = { status: number; body: any }
 export type Person = {
-  name: string; id: string; key: string; space: string
+  name: string; role: Role; id: string; space: string
+  /** A signed-in device: its secret, and its id. */
+  key: string; session: string
   runner: string; secret: string; code: string
   /** One that has finished, and one that is running. */
   done: string; running: string
@@ -39,7 +42,7 @@ export async function household(t: TestContext) {
 
   const ai = openai(t)
   const server = openServer(path.join(folder(t), "server"))
-  const web = serve(server)
+  const house = openPeople(server), web = serve(server, { people: house })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -91,10 +94,17 @@ export async function household(t: TestContext) {
   }
   const open = new Map<string, Report[]>()
 
+  /** Signs a person in on another device, which they use from then on. */
+  function again(p: Person): void {
+    const { id, secret } = signedIn(server, p.id, mark(p.name, "device's name"))
+    Object.assign(p, { session: id, key: secret })
+    who.set(secret, p.name)
+    markers.push({ owner: p.name, where: "session's secret", text: secret })
+  }
   async function person(name: string, role: Role): Promise<Person> {
     const id = server.addPerson(name, role)
-    const p = { name, id, key: openPairing(server).newKey(id), space: server.personalSpace(id) } as Person
-    who.set(p.key, name)
+    const p = { name, role, id, space: server.personalSpace(id) } as Person
+    again(p)
     const { code } = await ok(p.key, "POST", "/v1/runners/code")
     who.set(code, name)
     const pair = await ok(undefined, "POST", "/v1/pair", { code, name: mark(name, "computer's name"), platform: "linux" })
@@ -102,7 +112,7 @@ export async function household(t: TestContext) {
     who.set(p.secret, name)
     p.code = (await ok(p.key, "POST", "/v1/runners/code")).code
     who.set(p.code, name)
-    for (const [where, text] of [["key", p.key], ["runner's secret", p.secret], ["pairing code", p.code]] as const) markers.push({ owner: name, where, text })
+    for (const [where, text] of [["runner's secret", p.secret], ["pairing code", p.code]] as const) markers.push({ owner: name, where, text })
     return p
   }
   const people = { ana: await person("ana", "owner"), ben: await person("ben", "member"), gia: await person("gia", "guest") }
@@ -130,7 +140,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, ai, people, project, shared, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, again, ai, people, project, shared, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** Every space there is, the project first. */
     spaces: [project, ...Object.values(people).map((p) => p.space)],
     /** All that each person can get out of the server, and what each one's computer was told. */

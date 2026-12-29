@@ -26,8 +26,8 @@ export interface Server {
   /** A value of the whole server, made the first time it is asked for. */
   setting(name: string, make: () => string): string
   changeSetting(name: string, value: string): void
-  /** Also makes their own space. */
-  addPerson(name: string, role: Role): string
+  /** Also makes their own space. What `also` does is saved with it, or neither is. */
+  addPerson(name: string, role: Role, also?: (person: string) => void): string
   addProject(name: string, members: string[]): string
   personalSpace(person: string): string
   access(person: string, space: string): Access
@@ -120,12 +120,13 @@ export function openServer(dir: string): Server {
     changeSetting(name, value) {
       db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(name, value)
     },
-    addPerson(name, role) {
+    addPerson(name, role, also) {
       const id = randomUUID(), space = randomUUID()
       transaction(db, () => {
         makeSpace(space, "personal", name)
         db.prepare("INSERT INTO people (id, name, role, space) VALUES (?, ?, ?, ?)").run(id, name, role, space)
         join(space, id)
+        also?.(id)
       })
       return id
     },

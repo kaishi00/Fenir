@@ -1,0 +1,289 @@
+// Who lives here and how they get in: a password, a session for each device,
+// and links that work once. Only fingerprints of secrets are saved.
+import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto"
+import { Refused } from "./commands.ts"
+import { typedCode, WrongCode } from "./pairing.ts"
+import { fingerprint, newSecret, NotFound, transaction, type Role, type Server } from "./storage.ts"
+
+const hour = 3600_000, day = 24 * hour
+const sessionMs = 90 * day, inviteMs = 7 * day, resetMs = hour
+const freeTries = 5, longestWaitMs = 60_000
+
+export type Session = { id: string; person: string }
+export type SignedIn = { session: Session; secret: string }
+export type Person = { id: string; name: string; role: Role }
+export type Device = { id: string; device: string; created: number; seen: number }
+export type Invite = { id: string; name: string; role: Role; expires: number }
+
+/** The same for a wrong name. */
+export class WrongPassword extends Error {
+  constructor(message = "The name or password is wrong.") { super(message) }
+}
+/** What was sent can't be used. */
+export class Unsuitable extends Error {}
+export class TooSoon extends Error {
+  readonly seconds: number
+  constructor(ms: number, why: string) {
+    const seconds = Math.ceil(ms / 1000)
+    super(`${why} Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`)
+    this.seconds = seconds
+  }
+}
+
+export interface People {
+  /** Printed at start while no owner has a password. New at every start. */
+  setUpCode(): string | undefined
+  /** Makes the owner, or gives an owner without a password a name and one. */
+  setUp(code: string, name: string, password: string, device: string): Promise<SignedIn>
+  signIn(name: string, password: string, device: string): Promise<SignedIn>
+  check(secret: string): Session | undefined
+  sessions(person: string): Device[]
+  end(person: string, session: string): void
+  /** Ends every other session of that person. */
+  changePassword(s: Session, now: string, next: string): Promise<void>
+  all(): Person[]
+  invite(owner: string, name: string, role: "member" | "guest"): { id: string; code: string; expires: number }
+  invites(owner: string): Invite[]
+  withdraw(owner: string, invite: string): void
+  /** A code for `join` that sets this person's password. For the server's own command, never for the app. */
+  reset(person: string): string
+  /** The code is an invite, or one from `reset`. Then it sets that person's password and makes nobody. */
+  join(code: string, password: string, device: string): Promise<SignedIn>
+  /** Called with each session that ends, however it ended. */
+  onEnd(f: (session: string) => void): void
+}
+
+/** Two names that a person would call the same. */
+const plain = (name: string) => name.trim().normalize("NFC").toLowerCase()
+
+function label(x: string, what: string): string {
+  const name = x.trim().normalize("NFC")
+  if (!name || name.length > 100 || /\p{Cc}/u.test(name)) throw new Unsuitable(`The ${what} needs 1 to 100 characters on one line.`)
+  return name
+}
+function suitable(password: string): void {
+  if (password.length < 10 || password.length > 1000) throw new Unsuitable("A password needs at least 10 characters, and at most 1,000.")
+}
+
+/** Working out a password takes 128 MB, so two at a time, and only so many wait. */
+function openPasswords() {
+  const atOnce = 2, mostWaiting = 20
+  const cost = { N: 2 ** 17, r: 8, p: 1 }
+  let running = 0
+  const waiting: (() => void)[] = []
+
+  async function work(password: string, salt: Buffer, { N, r, p }: typeof cost): Promise<Buffer> {
+    if (running === atOnce) await new Promise<void>((go) => waiting.push(go))
+    else running++
+    try {
+      return await new Promise((resolve, reject) => scrypt(password.normalize("NFC"), salt, 32, { N, r, p, maxmem: 256 * N * r }, (e, key) => (e ? reject(e) : resolve(key))))
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else running--
+    }
+  }
+  const nobody = randomBytes(16)
+  return {
+    /** Throws if too many wait already. */
+    room(): void {
+      if (waiting.length >= mostWaiting) throw new TooSoon(5000, "Too many people are signing in at once.")
+    },
+    async hash(password: string): Promise<string> {
+      const salt = randomBytes(16), key = await work(password, salt, cost)
+      return ["scrypt", cost.N, cost.r, cost.p, salt.toString("base64"), key.toString("base64")].join("$")
+    },
+    /** Takes as long when there is nothing to compare with. */
+    async matches(password: string, saved: string | undefined): Promise<boolean> {
+      if (!saved) { await work(password, nobody, cost); return false }
+      const [, N, r, p, salt, key] = saved.split("$"), want = Buffer.from(key!, "base64")
+      return timingSafeEqual(await work(password, Buffer.from(salt!, "base64"), { N: Number(N), r: Number(r), p: Number(p) }), want)
+    },
+  }
+}
+
+export function openPeople(server: Server, now: () => number = Date.now): People {
+  const { db } = server
+  const passwords = openPasswords()
+  const code = typedCode(12) // for as long as this server runs
+  const listeners: ((session: string) => void)[] = []
+  /** Wrong tries by name, also of people who don't exist. */
+  const wrong = new Map<string, { tries: number; until: number }>()
+
+  const rows = () => db.prepare("SELECT id, name, role, password FROM people ORDER BY rowid").all() as (Person & { password: string | null })[]
+  const passwordOf = (person: string) => db.prepare("SELECT password FROM people WHERE id = ?").get(person)?.password as string | null | undefined
+  const ready = () => db.prepare("SELECT 1 FROM people WHERE role = 'owner' AND password IS NOT NULL").get() !== undefined
+  const badLink = () => new WrongCode("This link was used, withdrawn or has expired. Ask for a new one.")
+
+  function mustOwn(person: string): void {
+    if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can invite people.")
+  }
+  function mustBeFree(name: string, except?: string): void {
+    if (rows().some((p) => p.id !== except && plain(p.name) === plain(name))) throw new Refused(`Someone here is already called ${name}.`)
+  }
+
+  /** Ends the sessions that a query deletes. */
+  function ending(where: string, ...values: (string | number)[]): number {
+    const gone = db.prepare(`DELETE FROM sessions WHERE ${where} RETURNING id`).all(...values)
+    for (const { id } of gone) for (const f of listeners) f(id as string)
+    return gone.length
+  }
+
+  function start(person: string, device: string): SignedIn {
+    const id = randomUUID(), secret = newSecret()
+    db.prepare("INSERT INTO sessions (id, person, fingerprint, device, created, seen) VALUES (?, ?, ?, ?, ?, ?)").run(id, person, fingerprint(secret), device, now(), now())
+    return { session: { id, person }, secret }
+  }
+  function setPassword(person: string, hashed: string): void {
+    db.prepare("UPDATE people SET password = ? WHERE id = ?").run(hashed, person)
+    // A code that was made before could undo this.
+    db.prepare("DELETE FROM resets WHERE person = ?").run(person)
+  }
+
+  /**
+   * Whose password this is, among those who might be meant. A try counts before it is worked
+   * out, so many at once get no more tries than one after the other.
+   */
+  async function whose(name: string, password: string, meant: { id: string; password: string | null }[]): Promise<{ id: string; password: string }> {
+    const key = plain(name), before = wrong.get(key)
+    if (before && now() < before.until) throw new TooSoon(before.until - now(), "Too many wrong passwords.")
+    passwords.room()
+    const tries = (before?.tries ?? 0) + 1
+    wrong.delete(key) // so that the newest is last
+    wrong.set(key, { tries, until: tries < freeTries ? 0 : now() + Math.min(1000 * 2 ** (tries - freeTries), longestWaitMs) })
+    if (wrong.size > 10_000) wrong.delete(wrong.keys().next().value!)
+
+    const able = meant.filter((p) => p.password !== null) as { id: string; password: string }[], found: typeof able = []
+    if (password.length > 1000) password = ""
+    if (!able.length) await passwords.matches(password, undefined)
+    for (const p of able) if (await passwords.matches(password, p.password)) found.push(p)
+    // Stage 1 let two people have one name. With one password too, there is no telling whose space to open.
+    if (found.length !== 1) throw new WrongPassword()
+    wrong.delete(key)
+    return found[0]!
+  }
+
+  return {
+    setUpCode: () => (ready() ? undefined : code),
+
+    async setUp(given, name, password, device) {
+      const check = () => {
+        if (ready() || fingerprint(given.trim().toUpperCase()) !== fingerprint(code)) throw new WrongCode("This code is wrong or was used. The server shows a new one each time it starts.")
+      }
+      check()
+      name = label(name, "name")
+      device = label(device, "device's name")
+      suitable(password)
+      const owner = () => rows().find((p) => p.role === "owner")
+      mustBeFree(name, owner()?.id)
+      passwords.room()
+      const hashed = await passwords.hash(password)
+      check()
+      const old = owner()
+      let made: SignedIn
+      const finish = (id: string) => { setPassword(id, hashed); made = start(id, device) }
+      if (!old) server.addPerson(name, "owner", finish)
+      else transaction(db, () => {
+        db.prepare("UPDATE people SET name = ? WHERE id = ?").run(name, old.id)
+        db.prepare("UPDATE spaces SET name = ? WHERE id = ?").run(name, server.personalSpace(old.id))
+        finish(old.id)
+      })
+      return made!
+    },
+
+    async signIn(name, password, device) {
+      device = label(device, "device's name")
+      const p = await whose(name, password, rows().filter((p) => plain(p.name) === plain(name)))
+      // It may have been changed while this was worked out.
+      if (passwordOf(p.id) !== p.password) throw new WrongPassword()
+      return start(p.id, device)
+    },
+
+    check(secret) {
+      const s = db.prepare("SELECT id, person, seen FROM sessions WHERE fingerprint = ?").get(fingerprint(secret)) as (Session & { seen: number }) | undefined
+      if (!s) return undefined
+      if (now() - s.seen >= sessionMs) { ending("id = ?", s.id); return undefined }
+      if (now() - s.seen >= hour) db.prepare("UPDATE sessions SET seen = ? WHERE id = ?").run(now(), s.id)
+      return { id: s.id, person: s.person }
+    },
+    sessions(person) {
+      ending("seen <= ?", now() - sessionMs)
+      return db.prepare("SELECT id, device, created, seen FROM sessions WHERE person = ? ORDER BY created, rowid").all(person) as Device[]
+    },
+    end(person, session) {
+      if (!ending("id = ? AND person = ?", session, person)) throw new NotFound()
+    },
+
+    async changePassword(s, given, next) {
+      suitable(next)
+      const p = rows().find((p) => p.id === s.person)
+      if (!p) throw new NotFound()
+      const { password } = await whose(p.name, given, [p]).catch((e) => { throw e instanceof WrongPassword ? new WrongPassword("Your current password is wrong.") : e })
+      const hashed = await passwords.hash(next)
+      transaction(db, () => {
+        // Another device may have changed it or ended this session meanwhile.
+        if (passwordOf(p.id) !== password || !db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(s.id)) throw new WrongPassword("Your current password is wrong.")
+        setPassword(p.id, hashed)
+      })
+      ending("person = ? AND id <> ?", p.id, s.id)
+    },
+
+    all: () => rows().map(({ id, name, role }) => ({ id, name, role })),
+
+    invite(owner, name, role) {
+      mustOwn(owner)
+      name = label(name, "name")
+      mustBeFree(name)
+      if (this.invites(owner).some((i) => plain(i.name) === plain(name))) throw new Refused(`There is already an invite for ${name}.`)
+      const id = randomUUID(), code = newSecret(), expires = now() + inviteMs
+      db.prepare("INSERT INTO invites (id, fingerprint, name, role, expires) VALUES (?, ?, ?, ?, ?)").run(id, fingerprint(code), name, role, expires)
+      return { id, code, expires }
+    },
+    invites(owner) {
+      mustOwn(owner)
+      db.prepare("DELETE FROM invites WHERE expires <= ?").run(now())
+      return db.prepare("SELECT id, name, role, expires FROM invites ORDER BY rowid").all() as Invite[]
+    },
+    withdraw(owner, invite) {
+      mustOwn(owner)
+      if (!db.prepare("DELETE FROM invites WHERE id = ?").run(invite).changes) throw new NotFound()
+    },
+
+    reset(person) {
+      const code = newSecret()
+      db.prepare("INSERT INTO resets (person, fingerprint, expires) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET fingerprint = excluded.fingerprint, expires = excluded.expires")
+        .run(person, fingerprint(code), now() + resetMs)
+      return code
+    },
+    async join(code, password, device) {
+      const invited = () => db.prepare("SELECT id, name, role FROM invites WHERE fingerprint = ? AND expires > ?").get(fingerprint(code), now()) as Omit<Invite, "expires"> | undefined
+      const forgot = () => db.prepare("SELECT person FROM resets WHERE fingerprint = ? AND expires > ?").get(fingerprint(code), now())?.person as string | undefined
+      if (!invited() && !forgot()) throw badLink()
+      device = label(device, "device's name")
+      suitable(password)
+      passwords.room()
+      const hashed = await passwords.hash(password)
+      let made: SignedIn
+      // Looked up again, since the same link may have been used meanwhile.
+      const invite = invited(), person = forgot()
+      if (invite) {
+        mustBeFree(invite.name)
+        server.addPerson(invite.name, invite.role, (id) => {
+          if (!db.prepare("DELETE FROM invites WHERE id = ?").run(invite.id).changes) throw badLink()
+          setPassword(id, hashed)
+          made = start(id, device)
+        })
+        return made!
+      }
+      if (!person) throw badLink()
+      transaction(db, () => {
+        setPassword(person, hashed)
+        made = start(person, device)
+      })
+      ending("person = ? AND id <> ?", person, made!.session.id)
+      wrong.delete(plain(rows().find((p) => p.id === person)!.name))
+      return made!
+    },
+    onEnd: (f) => { listeners.push(f) },
+  }
+}
