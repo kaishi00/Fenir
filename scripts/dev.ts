@@ -16,6 +16,7 @@ import { standin } from "../packages/server/test/standin.ts"
 const { values } = parseArgs({ options: { port: { type: "string", default: "8421" }, web: { type: "string" } } })
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-dev-")), password = "fenir on trial"
 const server = openServer(dir), people = openPeople(server)
+process.once("exit", () => { server.close(); fs.rmSync(dir, { recursive: true, force: true }) }) // also when it couldn't start
 const { session } = await people.setUp(people.setUpCode()!, "Ana", password, "The start")
 people.end(session.person, session.id)
 const ben = await people.join(people.invite(session.person, "Ben", "member").code, password, "The start")
@@ -27,16 +28,15 @@ for (const { person } of [session, ben.session]) {
   chats.changeBot(a, chats.addBot(a, "Kiko").id, { model: { account: "stand-in", model: "stand-in" } })
 }
 
-const clean = () => { server.close(); fs.rmSync(dir, { recursive: true, force: true }) }
 const web = serve(server, { people, standin: standin(), ...(values.web === undefined ? {} : { web: values.web }) })
 web.listen(Number(values.port), "127.0.0.1")
-await once(web, "listening").catch((e: Error) => { clean(); throw e })
+await once(web, "listening")
 console.log(`Listening on http://127.0.0.1:${(web.address() as AddressInfo).port}
 Sign in as Ana, the owner, or Ben, a member. The password of both is: ${password}
 Each has two bots: Fenir, who has no model yet, and Kiko.
 The model does what a message says: "say Hello", "slow Hello", "hang", "fail", "end early Hello", "limit" or "no count Hello".`)
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => {
-  web.close(clean)
+  web.close(() => process.exit())
   web.closeAllConnections()
 })
