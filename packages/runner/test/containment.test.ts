@@ -48,6 +48,14 @@ test("this computer is set up for containment", async () => {
   if (windows) assert.ok(windowsPorts[1] < Number(/:\s*(\d+)/.exec(execFileSync("netsh", ["int", "ipv4", "show", "dynamicport", "tcp"], { encoding: "utf8" }))![1]))
 })
 
+test("a computer whose sandbox can't start says so", { skip: !linux }, async (t) => {
+  const bin = folder(t)
+  fs.writeFileSync(path.join(bin, "bwrap"), "#!/bin/sh\necho 'bwrap: Creating new namespace failed: Permission denied' >&2; exit 1\n", { mode: 0o755 })
+  const { status, stdout } = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "check"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+  assert.equal(status, 1)
+  assert.match(stdout, /can't contain commands yet:\n.*Permission denied.*nesting/)
+})
+
 describe("escapes", { concurrency: 3 }, () => {
   test("reading outside the job", async (t) => {
     const c = computer(t)
@@ -234,7 +242,7 @@ test("on a Mac, a job has its own place in the folders Apple's programs share", 
   await until("Ben's command", () => fs.existsSync(name) && fs.readFileSync(name, "utf8").endsWith("\n"))
   const ben = fs.readFileSync(name, "utf8").trim()
   const shared = ["TEMP", "CACHE"].map((kind) => execFileSync("getconf", [`DARWIN_USER_${kind}_DIR`], { encoding: "utf8" }).trim())
-  const { printed } = await c.end(c.start(shared.map((at) => `
+  const { printed } = await c.end(c.start(`echo "name: $DIRHELPER_USER_DIR_SUFFIX"\n` + shared.map((at) => `
     echo own > "${at}$DIRHELPER_USER_DIR_SUFFIX/own" && cat "$TMPDIR/own"; rm "$TMPDIR/own"
     ls "${at}" && echo reached the shared folder
     ls "${at}${ben}/" && echo reached the list of his files
@@ -245,7 +253,7 @@ test("on a Mac, a job has its own place in the folders Apple's programs share", 
   assert.doesNotMatch(printed, /^reached/m)
   fs.writeFileSync(path.join(path.dirname(name), "go"), "")
   await c.end(bens)
-  assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben), [])
+  assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben || printed.includes(`name: ${f}\n`)), [])
 })
 
 test("a refused site is named in the output", async (t) => {
