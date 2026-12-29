@@ -3,6 +3,7 @@ dist/
 coverage/
 *.tsbuildinfo
 *.log
+behaviors.jsonl
 
 # Local settings and secrets
 .env

@@ -40,7 +40,7 @@ function setup(t: TestContext, o: { giveUpAfterMs?: number } = {}) {
   }
 }
 
-test("signing in with a pasted address, asking, and signing out", async (t) => {
+test("signing in with a pasted address, asking, and signing out", { tags: ["chatgpt.sign-in"] }, async (t) => {
   const { chatgpt, ana, signIn, saved, server } = setup(t), ai = openai(t)
   await assert.rejects(chatgpt.ask(ana, asks()), because("not-signed-in"))
   assert.equal(chatgpt.signedIn(ana), false)
@@ -66,7 +66,7 @@ test("signing in with a pasted address, asking, and signing out", async (t) => {
   assert.equal(new URL(s.url).searchParams.get("ext_agent_host_id"), `urn:uuid:${server.setting("host", () => "")}`)
 })
 
-test("a browser on the server's own computer finishes it without pasting", async (t) => {
+test("a browser on the server's own computer finishes it without pasting", { tags: ["chatgpt.sign-in"] }, async (t) => {
   const { chatgpt, ana } = setup(t)
   openai(t)
   const s = await chatgpt.startSignIn(ana)
@@ -232,7 +232,7 @@ test("another program on the sign-in's port is said", async (t) => {
   try { await assert.rejects(chatgpt.startSignIn(ana), because("port-busy")) } finally { other.close(); await once(other, "close") }
 })
 
-test("two requests at once with an ended token renew it once", async (t) => {
+test("two requests at once with an ended token renew it once", { tags: ["chatgpt.sign-in"] }, async (t) => {
   const { chatgpt, ana, signIn, expire } = setup(t)
   const ai = openai(t)
   await signIn()

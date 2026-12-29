@@ -6,8 +6,8 @@ name: CI rerun
 # by Runner of type hosted even after multiple attempts").
 #
 # Such a job never ran anything, so rerunning it can't hide a flaky test: a run
-# with any job that did run and fail is left alone, except CI Gate, which only
-# reports the lost job. A run that no longer matters is left alone too, because
+# with any job that did run and fail is left alone, except Behaviors and CI Gate,
+# which only miss or report the lost job. A run that no longer matters is left alone too, because
 # rerunning it could cancel the newer one: the branch has a newer run of the
 # same kind, or the PR is closed. 12 attempts in all, about 3 hours.
 
@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs')
           lost=$(jq -c '[.[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0) | .name]' <<<"$jobs")
-          failed=$(jq -c --argjson lost "$lost" '[.[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] - $lost - ["CI Gate"]' <<<"$jobs")
+          failed=$(jq -c --argjson lost "$lost" '[.[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] - $lost - ["Behaviors", "CI Gate"]' <<<"$jobs")
           if [ "$lost" = '[]' ]; then
             echo "::notice::Attempt $ATTEMPT lost no job for want of a runner; nothing to rerun."
             exit 0

@@ -39,7 +39,7 @@ async function nothingMore(r: Rig, id: string, times: number): Promise<void> {
 }
 
 describe("crashes", { concurrency: 4 }, () => {
-  test("the runner, after it receives a command and before the claim: it starts once", async (t) => {
+  test("the runner, after it receives a command and before the claim: it starts once", { tags: ["work.recover.result-arrives"] }, async (t) => {
     const r = await rig(t)
     await r.startRunner("after-receive")
     const id = await r.queue(tally(r.tally))
@@ -52,7 +52,7 @@ describe("crashes", { concurrency: 4 }, () => {
     assert.equal(count(r), 1)
   })
 
-  test("the runner, while the command runs on: its result arrives", async (t) => {
+  test("the runner, while the command runs on: its result arrives", { tags: ["work.recover.result-arrives"] }, async (t) => {
     const { r, id } = await running(t, (r) => `${pause(3)}\n${tally(r.tally)}`)
     await r.killRunner()
     await r.startRunner()
@@ -62,7 +62,7 @@ describe("crashes", { concurrency: 4 }, () => {
   })
 
   for (const [point, times] of [["after-claim", 0], ["before-save", 1]] as const)
-    test(`the holder, ${point}: unknown, and never run again`, async (t) => {
+    test(`the holder, ${point}: unknown, and never run again`, { tags: ["work.recover.no-redispatch"] }, async (t) => {
       const r = await rig(t)
       await r.startRunner(point)
       const id = await r.queue(tally(r.tally))
@@ -74,7 +74,7 @@ describe("crashes", { concurrency: 4 }, () => {
       await nothingMore(r, id, times)
     })
 
-  test("the whole computer: waiting while it is away, then unknown", async (t) => {
+  test("the whole computer: waiting while it is away, then unknown", { tags: ["work.recover.no-redispatch"] }, async (t) => {
     const { r, id } = await running(t, (r) => `${windows ? "Set-Content -Value $PID -LiteralPath" : "echo $$ >"} '${path.join(r.dir, "pid")}'\n${pause(60)}\n${tally(r.tally)}`)
     await until("the command's process id", () => lines(path.join(r.dir, "pid")).length === 1)
     await r.killRunner()
@@ -92,7 +92,7 @@ describe("crashes", { concurrency: 4 }, () => {
     await nothingMore(r, id, 0)
   })
 
-  test("the server, while the command runs: the result arrives", async (t) => {
+  test("the server, while the command runs: the result arrives", { tags: ["work.recover.result-arrives"] }, async (t) => {
     const { r, id } = await running(t, (r) => `${pause(2)}\n${tally(r.tally)}`)
     await r.killServer()
     await r.has(id, "end.json")
@@ -103,7 +103,7 @@ describe("crashes", { concurrency: 4 }, () => {
   })
 
   for (const how of ["deleted", "put back from an old copy"])
-    test(`the runner's record, ${how}: unknown, and never run again`, async (t) => {
+    test(`the runner's record, ${how}: unknown, and never run again`, { tags: ["work.recover.no-redispatch"] }, async (t) => {
       const r = await rig(t)
       await r.startRunner()
       const first = await r.queue("echo first")
@@ -134,7 +134,7 @@ describe("crashes", { concurrency: 4 }, () => {
 })
 
 describe("disconnects and shutdowns", { concurrency: 4 }, () => {
-  test("a lost connection: waiting, nothing sent, and the result arrives after", async (t) => {
+  test("a lost connection: waiting, nothing sent, and the result arrives after", { tags: ["work.disconnect.waits", "work.disconnect.result-arrives"] }, async (t) => {
     const { r, id } = await running(t, (r) => `${pause(6)}\n${tally(r.tally)}`)
     r.cut()
     await until("the wait to show", async () => /may still be running/.test((await r.view(id)).waiting ?? ""))
@@ -150,7 +150,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     assert.equal(count(r), 2)
   })
 
-  test("the holder is lost during a lost connection: waiting until it is back, then unknown", async (t) => {
+  test("the holder is lost during a lost connection: waiting until it is back, then unknown", { tags: ["work.disconnect.waits"] }, async (t) => {
     const { r, id } = await running(t, () => pause(30))
     r.cut()
     await r.killHolder(id)
@@ -161,7 +161,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     assert.deepEqual(await outcome(r, id), { kind: "unknown", why: "holder-lost" })
   })
 
-  test("a confirmed shutdown mid-command: unknown at once", async (t) => {
+  test("a confirmed shutdown mid-command: unknown at once", { tags: ["work.shutdown.confirmed"] }, async (t) => {
     const { r, id } = await running(t, (r) => `${pause(60)}\n${tally(r.tally)}`)
     await r.shutRunner()
     const view = await r.view(id)
@@ -173,7 +173,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     assert.equal(count(r), 1, "only the one that never started ran")
   })
 
-  test("a shutdown while a slow holder hasn't claimed its command: it can't start afterwards", async (t) => {
+  test("a shutdown while a slow holder hasn't claimed its command: it can't start afterwards", { tags: ["work.shutdown.confirmed"] }, async (t) => {
     const r = await rig(t)
     await r.startRunner("before-claim")
     const id = await r.queue(tally(r.tally))
@@ -183,7 +183,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     assert.equal(count(r), 0)
   })
 
-  test("a shutdown the server can't hear: waiting, and unknown at the next start", async (t) => {
+  test("a shutdown the server can't hear: waiting, and unknown at the next start", { tags: ["work.shutdown.confirmed"] }, async (t) => {
     const { r, id } = await running(t, () => pause(60))
     r.cut()
     await r.shutRunner()
@@ -195,7 +195,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     assert.deepEqual(await outcome(r, id), { kind: "unknown", why: "shutdown" })
   })
 
-  test("a person's stop reaches the command", async (t) => {
+  test("a person's stop reaches the command", { tags: ["work.stop"] }, async (t) => {
     const { r, id } = await running(t, () => pause(60))
     await r.api("POST", `/v1/spaces/${r.space}/commands/${id}/stop`)
     await r.state(id, "settled")
@@ -210,7 +210,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
   })
 })
 
-test("50 kills at random moments: every command ends as ended or unknown, and none runs twice", async (t) => {
+test("50 kills at random moments: every command ends as ended or unknown, and none runs twice", { tags: ["work.recover.no-redispatch"] }, async (t) => {
   const r = await rig(t)
   await r.startRunner()
   const ids: string[] = []

@@ -1,0 +1,99 @@
+[
+  {
+    "system": "Linux",
+    "check": "Cut off mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "waiting while away, then unknown, ran once, never again",
+    "shows": {
+      "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed"
+    }
+  },
+  {
+    "system": "Linux",
+    "check": "Restarted mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again",
+    "shows": {
+      "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed",
+      "work.shutdown.restart": "failed"
+    }
+  },
+  {
+    "system": "Mac",
+    "check": "Asleep mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "finished, and its result arrived after the computer was out of reach",
+    "shows": {
+      "work.disconnect.result-arrives": "passed"
+    }
+  },
+  {
+    "system": "Mac",
+    "check": "Moved to another network mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "finished, and its result arrived",
+    "shows": {
+      "work.disconnect.result-arrives": "passed"
+    }
+  },
+  {
+    "system": "Mac",
+    "check": "Restarted mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again",
+    "shows": {
+      "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed",
+      "work.shutdown.restart": "failed"
+    }
+  },
+  {
+    "system": "Server",
+    "check": "ChatGPT plan sign-in",
+    "date": "2026-12-29",
+    "commit": "e221963 and 025cad0",
+    "saw": "signed in from a computer and from a phone, gpt-6.3-astra answered and called a tool each time, and signing out ended it at ChatGPT too",
+    "shows": {
+      "chatgpt.sign-in": "passed"
+    }
+  },
+  {
+    "system": "Server",
+    "check": "ChatGPT plan, hours after the sign-in",
+    "date": "2026-12-29",
+    "commit": "025cad0",
+    "saw": "gpt-6.3-astra answered and called a tool",
+    "shows": {
+      "chatgpt.sign-in": "passed"
+    }
+  },
+  {
+    "system": "Windows",
+    "check": "Asleep mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "finished, and its result arrived after the computer was out of reach",
+    "shows": {
+      "work.disconnect.result-arrives": "passed"
+    }
+  },
+  {
+    "system": "Windows",
+    "check": "Restarted mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again",
+    "shows": {
+      "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed",
+      "work.shutdown.restart": "failed"
+    }
+  }
+]
