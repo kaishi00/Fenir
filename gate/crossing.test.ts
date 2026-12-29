@@ -6,7 +6,7 @@ import path from "node:path"
 import { describe, test } from "node:test"
 import { computer } from "../packages/runner/test/contained.ts"
 import { askToStop } from "../packages/runner/src/holder.ts"
-import { folder, windows } from "../packages/runner/test/helpers.ts"
+import { folder, until, windows } from "../packages/runner/test/helpers.ts"
 import { cases, household, type Captured, type Marker } from "./household.ts"
 
 describe("each route", () => {
@@ -27,7 +27,7 @@ function leaks(seen: Captured[], markers: Marker[]): string[] {
 
 test("nothing a person can get holds another's marker, and the logs hold none", async (t) => {
   const h = await household(t)
-  for (const crossing of Object.values(cases).slice(1)) await crossing(h) // all but the one that uses up a code
+  for (const [name, crossing] of Object.entries(cases)) if (name !== "pair") await crossing(h) // that one uses up a code
   const seen = await h.everything()
   // Ana named the computer she shares, and the project's people see that name.
   const shared = h.markers.find((m) => m.owner === "ana" && m.where === "computer's name")!
@@ -40,8 +40,8 @@ test("nothing a person can get holds another's marker, and the logs hold none", 
 })
 
 test("the search finds a marker in every form", () => {
-  const m = { owner: "ana", where: "output", text: "mark-0123456789abcdef01" }
-  for (const text of [m.text, `"${m.text}"`, ...["", "a", "ab", "abc"].map((s) => Buffer.from(`${s}${m.text} and more`).toString("base64"))]) assert.ok(holds(text, m), text)
+  const m = { owner: "ana", where: "output", text: "mark/+0123456789abcdef01" }
+  for (const text of [m.text, `"${m.text}"`, `/v1/x?q=${encodeURIComponent(m.text)}`, ...["", "a", "ab", "abc"].map((s) => Buffer.from(`${s}${m.text} and more`).toString("base64"))]) assert.ok(holds(text, m), text)
   assert.ok(!holds("mark-ffffffffffffffffff", m))
 })
 
@@ -62,7 +62,7 @@ test("a computer taken out of a project loses it at once, even while its request
   assert.deepEqual((await h.sync(ana, mine)).run.map((c) => c.id), [id])
   const report = { id, space: h.project, state: "running" } as const
   const held = h.sync(ana, [...mine, report])
-  await new Promise((r) => setTimeout(r, 200))
+  await until("the report", async () => (await h.ok(ben.key, "GET", `/v1/spaces/${h.project}/commands/${id}`)).state === "running")
   await h.ok(ana.key, "DELETE", `/v1/runners/${ana.runner}/spaces/${h.project}`)
   const answer = await held
   assert.deepEqual([answer.run, answer.notFound], [[], [id]])
@@ -88,7 +88,7 @@ test("a contained project command can't read a personal one's folder on the same
   // With the personal command over, and with one still running beside it. Windows refuses to run the second then.
   await tryBoth()
   const beside = c.start(windows ? "Start-Sleep 60" : "sleep 60", { space: "s-ana" })
-  await new Promise((r) => setTimeout(r, windows ? 5000 : 1000))
+  await until("the personal command", () => c.records.stage(beside) === "claimed" && fs.existsSync(path.join(c.records.folder(beside), "output.log")))
   await tryBoth()
   await askToStop(c.records.folder(beside), "person")
   await c.end(beside)

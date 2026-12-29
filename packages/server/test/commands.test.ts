@@ -64,6 +64,7 @@ test("a Windows computer runs contained commands for its owner alone", (t) => {
   commands.queue(mine, runner, work)
   commands.queue(server.access(ana, alone), runner, work)
   for (const person of [ana, ben]) assert.throws(() => commands.queue(server.access(person, shared), runner, work), Refused)
+  assert.deepEqual([mine.space, alone, shared].map((s) => commands.unusable(runner, s) !== undefined), [false, false, true])
 })
 
 test("silence changes what is shown, not what is saved", (t) => {

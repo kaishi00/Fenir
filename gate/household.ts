@@ -38,16 +38,23 @@ export async function household(t: TestContext) {
 
   const markers: Marker[] = []
   const mark = (owner: string, where: string) => {
-    const text = `mark-${randomBytes(9).toString("hex")}`
+    const text = `mark/+${randomBytes(9).toString("hex")}`
     markers.push({ owner, where, text })
     return text
   }
 
+  /** Every answer the server gave, and whose key, secret or code asked for it. */
+  const answers: Captured[] = []
+  const who = new Map<string, string>()
   async function call(as: string | undefined, method: string, at: string, body?: unknown, signal?: AbortSignal): Promise<Reply> {
     const res = await fetch(base + at, {
       method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-    return { status: res.status, body: await res.json() }
+    const text = await res.text()
+    // A pairing code stands for the person it was made for.
+    const person = who.get(as ?? "") ?? who.get((body as { code?: string } | undefined)?.code ?? "") ?? "nobody"
+    answers.push({ person, from: at, text: `${JSON.stringify([...res.headers])} ${text}` })
+    return { status: res.status, body: JSON.parse(text) }
   }
   async function ok(as: string | undefined, method: string, at: string, body?: unknown): Promise<any> {
     const r = await call(as, method, at, body)
@@ -56,10 +63,8 @@ export async function household(t: TestContext) {
   }
 
   let n = 0
-  const answers: Captured[] = []
   async function sync(p: Person, reports: Report[]): Promise<SyncResponse> {
     const body = await ok(p.secret, "POST", "/v1/runner/sync", { protocol: 1, record: { id: `record-${p.name}`, changes: 1 }, turn: { start: "t", n: n++ }, reports })
-    answers.push({ person: p.name, from: "runner-sync", text: JSON.stringify(body) })
     return body
   }
   const command = (runner: string, text: string) => ({ runner, job: "j1", command: text, shell: "bash", level: "contained", hosts: [], timeoutMs: 60_000 })
@@ -80,9 +85,14 @@ export async function household(t: TestContext) {
   async function person(name: string, role: Role): Promise<Person> {
     const id = server.addPerson(name, role)
     const p = { name, id, key: openPairing(server).newKey(id), space: server.personalSpace(id) } as Person
-    const pair = await ok(undefined, "POST", "/v1/pair", { code: (await ok(p.key, "POST", "/v1/runners/code")).code, name: mark(name, "computer's name"), platform: "linux" })
+    who.set(p.key, name)
+    const { code } = await ok(p.key, "POST", "/v1/runners/code")
+    who.set(code, name)
+    const pair = await ok(undefined, "POST", "/v1/pair", { code, name: mark(name, "computer's name"), platform: "linux" })
     Object.assign(p, pair)
+    who.set(p.secret, name)
     p.code = (await ok(p.key, "POST", "/v1/runners/code")).code
+    who.set(p.code, name)
     for (const [where, text] of [["key", p.key], ["runner's secret", p.secret], ["pairing code", p.code]] as const) markers.push({ owner: name, where, text })
     return p
   }
@@ -107,15 +117,12 @@ export async function household(t: TestContext) {
     server, people, project, shared, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** All that each person can get out of the server, and what each one's computer was told. */
     async everything(): Promise<Captured[]> {
-      const seen: Captured[] = [...answers]
       const spaces = [project, ...Object.values(people).map((p) => p.space)]
       const ids = [shared, ...Object.values(people).flatMap((p) => [p.done, p.running])]
       for (const p of Object.values(people))
-        for (const at of ["/v1/me", "/v1/runners", ...spaces.flatMap((s) => [`/v1/spaces/${s}/runners`, ...ids.map((id) => `/v1/spaces/${s}/commands/${id}`)])]) {
-          const r = await call(p.key, "GET", at)
-          seen.push({ person: p.name, from: at, text: JSON.stringify(r.body) })
-        }
-      return seen
+        for (const at of ["/v1/me", "/v1/runners", ...spaces.flatMap((s) => [`/v1/spaces/${s}/runners`, ...ids.map((id) => `/v1/spaces/${s}/commands/${id}`)])])
+          await call(p.key, "GET", at)
+      return [...answers]
     },
   }
 }
@@ -159,6 +166,13 @@ export const cases: Record<string, (h: Household) => Promise<void>> = {
     await h.same(h.people.gia.key, "GET", `/v1/spaces/${h.project}/runners`, `/v1/spaces/${h.madeUp}/runners`)
     const { runners } = await h.ok(h.people.ben.key, "GET", `/v1/spaces/${h.project}/runners`)
     assert.deepEqual(runners.map((r: any) => r.id), [h.people.ana.runner])
+    // A Windows computer can't work for two people. The list says so, and the queue refuses.
+    const { ana, ben } = h.people
+    const pc = await h.ok(undefined, "POST", "/v1/pair", { code: (await h.ok(ana.key, "POST", "/v1/runners/code")).code, name: "pc", platform: "win32" })
+    await h.ok(ana.key, "PUT", `/v1/runners/${pc.runner}/spaces/${h.project}`)
+    const listed = (await h.ok(ben.key, "GET", `/v1/spaces/${h.project}/runners`)).runners
+    assert.deepEqual(listed.map((r: any) => [r.id === pc.runner, r.unusable !== undefined]).sort(), [[false, false], [true, true]])
+    assert.equal((await h.call(ben.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(pc.runner, "echo x"))).status, 409)
   },
   "runner-code": async (h) => {
     assert.equal((await h.call(h.people.ana.secret, "POST", "/v1/runners/code")).status, 401)

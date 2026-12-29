@@ -43,7 +43,7 @@ route("space-runners", "GET", "/v1/spaces/:space/runners", (c) => {
   return {
     runners: c.server.db.prepare("SELECT id, name, platform FROM runners WHERE fingerprint IS NOT NULL ORDER BY name, id").all()
       .filter((r) => c.server.runnerSpaces(r.id as string).includes(a.space))
-      .map((r) => ({ ...r, connection: c.commands.connection(r.id as string) })),
+      .map((r) => ({ ...r, connection: c.commands.connection(r.id as string), unusable: c.commands.unusable(r.id as string, a.space) })),
   }
 })
 route("runner-code", "POST", "/v1/runners/code", (c) => ({ code: c.pairing.newCode(c.person()) }))
