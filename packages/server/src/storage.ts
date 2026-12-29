@@ -6,6 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { isId } from "@fenir/protocol"
+import { openSecrets, type Secrets } from "./secrets.ts"
 
 export type Db = DatabaseSync
 export type Role = "owner" | "member" | "guest"
@@ -20,6 +21,9 @@ export class NotFound extends Error {
 
 export interface Server {
   readonly db: Db
+  readonly secrets: Secrets
+  /** A value of the whole server, made the first time it is asked for. */
+  setting(name: string, make: () => string): string
   /** Also makes their own space. */
   addPerson(name: string, role: Role): string
   addProject(name: string, members: string[]): string
@@ -57,6 +61,7 @@ function open(file: string, schema: string): Db {
 }
 
 const serverSchema = `
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS spaces (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, space TEXT NOT NULL REFERENCES spaces) STRICT;
 CREATE TABLE IF NOT EXISTS members (space TEXT NOT NULL REFERENCES spaces, person TEXT NOT NULL REFERENCES people, PRIMARY KEY (space, person)) STRICT;
@@ -79,10 +84,12 @@ CREATE TABLE IF NOT EXISTS commands (
   outcome TEXT, output TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS commands_open ON commands (runner) WHERE state <> 'settled';
+CREATE TABLE IF NOT EXISTS sign_ins (provider TEXT PRIMARY KEY, sealed TEXT NOT NULL) STRICT;
 `
 
 export function openServer(dir: string): Server {
   fs.mkdirSync(path.join(dir, "spaces"), { recursive: true, mode: 0o700 })
+  const secrets = openSecrets(dir)
   const db = open(path.join(dir, "server.db"), serverSchema)
   const spaces = new Map<string, Db>()
   /** Checked again at every use, so access that was taken away stops at once. */
@@ -107,7 +114,11 @@ export function openServer(dir: string): Server {
   const join = (space: string, person: string) => db.prepare("INSERT INTO members (space, person) VALUES (?, ?)").run(space, person)
 
   return {
-    db,
+    db, secrets,
+    setting(name, make) {
+      db.prepare("INSERT INTO settings (name, value) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = ?)").run(name, make(), name)
+      return db.prepare("SELECT value FROM settings WHERE name = ?").get(name)!.value as string
+    },
     addPerson(name, role) {
       const id = randomUUID(), space = randomUUID()
       transaction(db, () => {

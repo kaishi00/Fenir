@@ -1,0 +1,151 @@
+// The only file that knows the model library, Pi's `pi-ai`.
+import {
+  createModels, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type ToolCall as PiToolCall,
+} from "@earendil-works/pi-ai"
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
+import { EngineError, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Wait } from "./types.ts"
+
+export * from "./types.ts"
+
+const provider = "openai"
+const issuer = "https://auth.openai.com"
+
+/** The owner's ChatGPT plan. */
+export function openChatGPTEngine(signIns: SignIns): Engine {
+  const parse = (s: string | undefined) => (s === undefined ? undefined : (JSON.parse(s) as Credential))
+  const credentials: CredentialStore = {
+    read: async (id) => parse(await signIns.read(id)),
+    list: async () => (await signIns.saved()).map((providerId) => ({ providerId, type: "oauth" })),
+    modify: async (id, f, o) => parse(await signIns.change(id, async (now) => {
+      const next = await f(parse(now))
+      return next && JSON.stringify(next)
+    }, o?.signal)),
+    delete: async (id) => { await signIns.remove(id) },
+  }
+  const models = createModels({
+    credentials,
+    // Without this, a request with no sign-in would use a key from the server's environment.
+    authContext: { env: async () => undefined, fileExists: async () => false },
+    identity: { userAgent: { custom: "fenir" } },
+  })
+  models.setProvider(openaiProvider())
+
+  /** Renews the token if it is about to end. A renewal that has started isn't cut off by `signal`. */
+  async function token(signal: AbortSignal): Promise<string> {
+    try {
+      const found = (await models.getAuth(provider, { signal }))?.auth.apiKey
+      if (found) return found
+    } catch (e) {
+      signal.throwIfAborted()
+      const status = statusOf((e as Error).cause)
+      if (status === 400 || status === 401) throw new EngineError("sign-in-ended", "ChatGPT ended this sign-in. Sign in again.")
+      throw new EngineError("failed", `The ChatGPT sign-in couldn't be renewed${status ? ` (${status})` : ""}. Try again later.`)
+    }
+    throw new EngineError("not-signed-in", "Not signed in to ChatGPT.")
+  }
+
+  return {
+    models: () => models.getModels(provider).map((m) => m.id),
+
+    async ask(r) {
+      const model = models.getModel(provider, r.model)
+      if (!model) throw new EngineError("unknown-model", `There is no model called ${r.model}.`)
+      const secret = await token(r.signal)
+      const m = await models.completeSimple(model, context(r), { signal: r.signal })
+      r.signal.throwIfAborted()
+      if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
+      const problem = m.errorMessage ?? "The model stopped without saying why."
+      return wait(problem) ?? fail(problem.replaceAll(secret, "[token]"))
+    },
+
+    async signIn(s) {
+      try {
+        await models.login(provider, "oauth", {
+          signal: s.signal,
+          notify: (e: AuthEvent) => { if (e.type === "auth_url") s.open(e.url) },
+          prompt: (p) => {
+            if (p.type !== "manual_code") throw new Error("Unexpected question during sign-in")
+            const { promise, resolve, reject } = Promise.withResolvers<string>()
+            p.signal?.addEventListener("abort", () => reject(new Error("No longer needed")), { once: true })
+            s.pasted.then(resolve, reject)
+            return promise
+          },
+        }, { agentName: "Fenir", getDeviceId: () => s.host })
+      } catch (e) {
+        s.signal.throwIfAborted()
+        throw signInProblem(e as Error)
+      }
+    },
+
+    async signOut() {
+      const removed = await signIns.remove(provider)
+      if (removed === null) return { revoked: false }
+      const c = parse(removed)
+      return { revoked: c?.type === "oauth" ? await revoke(c) : true }
+    },
+  }
+}
+
+function fail(problem: string): never {
+  throw new EngineError("failed", problem)
+}
+
+function wait(problem: string): Wait | undefined {
+  if (problem.includes("subscription_sharing_usage_limit_exceeded")) return { wait: "plan-limit" }
+  if (/subscription_sharing_(usage|user)_unavailable/.test(problem)) return { wait: "plan-unavailable" }
+  return undefined
+}
+
+const statusOf = (e: unknown) => Number(/request failed \((\d{3})\)/.exec((e as Error | undefined)?.message ?? "")?.[1]) || undefined
+
+/** Pi's messages can hold the whole answer of the sign-in service, so only what is known to be safe goes on. */
+function signInProblem(e: Error): EngineError {
+  if (e.message.includes("is in use")) return new EngineError("port-busy", "Another program on the server is using port 1455, which a ChatGPT sign-in needs.")
+  const status = statusOf(e)
+  const refused = /authorization failed: ([a-z_]{1,40})$/.exec(e.message)?.[1]
+  const why = refused ? `ChatGPT refused it (${refused})`
+    : status ? `ChatGPT answered with an error (${status})`
+    : /callback URL|state|authorization code|client ID/.test(e.message) ? "that isn't the address this sign-in ended at"
+    : "ChatGPT couldn't be reached or gave an unexpected answer"
+  return new EngineError("sign-in-failed", `The sign-in didn't work: ${why}. Start again.`)
+}
+
+async function revoke(c: Extract<Credential, { type: "oauth" }>): Promise<boolean> {
+  try {
+    const signal = AbortSignal.timeout(15_000)
+    const found = await fetch(`${issuer}/.well-known/openid-configuration`, { signal })
+    const { revocation_endpoint: at } = (await found.json()) as { revocation_endpoint: string }
+    // The token goes to the service that made it and nowhere else.
+    if (new URL(at).origin !== issuer) return false
+    const body = new URLSearchParams({ token: c.refresh, token_type_hint: "refresh_token", client_id: String(c.clientId) })
+    return (await fetch(at, { method: "POST", body, signal, redirect: "error" })).ok
+  } catch {
+    return false
+  }
+}
+
+function context(r: AskRequest): Context {
+  return {
+    systemPrompt: r.system,
+    messages: r.messages.map(message),
+    tools: r.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.input })),
+  }
+}
+
+function message(m: Message): Context["messages"][number] {
+  if (m.from === "person") return { role: "user", content: m.text, timestamp: 0 }
+  if (m.from === "model") return JSON.parse(m.kept) as AssistantMessage
+  return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }], isError: m.failed ?? false, timestamp: 0 }
+}
+
+function answer(m: AssistantMessage): Answer {
+  return {
+    text: m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""),
+    calls: m.content.filter((b): b is PiToolCall => b.type === "toolCall")
+      .map((b) => ({ id: b.id, name: b.name, input: b.arguments, ...(b.argumentsError ? { problem: b.argumentsError } : {}) })),
+    // Pi counts cached tokens apart from the rest of the input.
+    tokens: { input: m.usage.input + m.usage.cacheRead + m.usage.cacheWrite, output: m.usage.output, cached: m.usage.cacheRead },
+    cut: m.stopReason === "length",
+    kept: JSON.stringify(m),
+  }
+}

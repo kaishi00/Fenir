@@ -1,0 +1,54 @@
+// OpenAI's sign-in and model service, played by the test. Every token it gives
+// out holds the word "secret", so a test can look for one anywhere.
+import assert from "node:assert/strict"
+import type { TestContext } from "node:test"
+
+export type Sent = { url: string; body: any; token?: string }
+type Reply = Response | Promise<Response>
+
+export const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+
+/** One whole answer of the model, in the pieces it is streamed in. */
+export function says(output: any[], usage = { input_tokens: 30, output_tokens: 5, total_tokens: 35, input_tokens_details: { cached_tokens: 20 } }): Response {
+  const events: any[] = [{ type: "response.created", response: { id: "r1", status: "in_progress" } }]
+  for (const [output_index, item] of output.entries()) events.push({ type: "response.output_item.added", output_index, item }, { type: "response.output_item.done", output_index, item })
+  events.push({ type: "response.completed", response: { id: "r1", status: "completed", output, usage } })
+  return new Response(events.map((e, sequence_number) => `event: ${e.type}\ndata: ${JSON.stringify({ ...e, sequence_number })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
+}
+export const words = (text: string) => ({ type: "message", id: "m1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] })
+export const thought = { type: "reasoning", id: "rs1", summary: [], encrypted_content: "sealed-thought" }
+export const call = (name: string, input: object) => ({ type: "function_call", id: "fc1", call_id: "call1", name, arguments: JSON.stringify(input), status: "completed" })
+
+export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; revoke?: () => Reply; endpoint?: string } = {}) {
+  const sent: Sent[] = []
+  const renewals: string[] = []
+  let made = 0, asked = 0
+  const real = globalThis.fetch
+  t.mock.method(globalThis, "fetch", async (input: any, init: any) => {
+    const request = new Request(input, init), url = request.url
+    if (new URL(url).hostname === "127.0.0.1") return real(input, init)
+    const raw = await request.text()
+    const token = request.headers.get("authorization")?.replace("Bearer ", "")
+    const body = url.includes("/oauth/") ? Object.fromEntries(new URLSearchParams(raw)) : raw ? JSON.parse(raw) : undefined
+    sent.push({ url, body, ...(token ? { token } : {}) })
+    if (url.endsWith("/openid-configuration")) return json({ revocation_endpoint: change.endpoint ?? "https://auth.openai.com/api/accounts/oauth/revoke" })
+    if (url.endsWith("/oauth/revoke")) return change.revoke?.() ?? json({})
+    if (url.endsWith("/oauth/token")) {
+      if (body.grant_type === "refresh_token") renewals.push(body.refresh_token)
+      const n = ++made
+      return change.token?.(new URLSearchParams(raw), n) ?? json({
+        access_token: `access-secret-${n}`, refresh_token: `refresh-secret-${n}`, id_token: `id-secret-${n}`,
+        expires_in: 3600, scope: "openid chatgpt.tokens.use.direct",
+      })
+    }
+    if (url === "https://api.openai.com/v1/responses") return change.model?.(body, ++asked) ?? says([words("Hello")])
+    assert.fail(`The test has no answer for ${url}`)
+  })
+  return { sent, renewals, asks: () => sent.filter((s) => s.url.endsWith("/responses")) }
+}
+
+/** Where the browser ends up after the person agreed. */
+export function agreed(url: string, change: Record<string, string> = {}): string {
+  const at = new URL(url).searchParams
+  return `${at.get("redirect_uri")}?${new URLSearchParams({ code: "code-secret", state: at.get("state")!, client_id: "client-1", ...change })}`
+}

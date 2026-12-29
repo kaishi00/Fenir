@@ -1,9 +1,11 @@
 // Every address the server answers. The cross-person gate goes through this list.
 import http from "node:http"
 import { id, object, parseCommand, parseSyncRequest, text } from "@fenir/protocol"
+import { EngineError } from "@fenir/engine"
+import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
-import { NotFound, type Server } from "./storage.ts"
+import { NotFound, type Access, type Server } from "./storage.ts"
 
 const largestBody = 32 << 20
 
@@ -11,7 +13,7 @@ class BadRequest extends Error {}
 class NotSignedIn extends Error {}
 
 export type Context = {
-  server: Server; commands: Commands; pairing: Pairing
+  server: Server; commands: Commands; pairing: Pairing; chatgpt: ChatGPT
   params: Record<string, string>; body: unknown; gone: AbortSignal
   /** The signed-in person. Throws if there is none. */
   person(): string
@@ -71,6 +73,16 @@ route("command", "GET", "/v1/spaces/:space/commands/:id", (c) =>
 route("command-stop", "POST", "/v1/spaces/:space/commands/:id/stop", (c) =>
   c.commands.requestStop(c.server.access(c.person(), c.params.space!), c.params.id!))
 
+// A sign-in belongs to one person, so these work on whoever asks and name nobody.
+const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
+route("chatgpt", "GET", "/v1/chatgpt", (c) => ({ signedIn: c.chatgpt.signedIn(own(c)) }))
+route("chatgpt-sign-in", "POST", "/v1/chatgpt/sign-in", async (c) => ({ url: (await c.chatgpt.startSignIn(own(c))).url }))
+route("chatgpt-finish", "POST", "/v1/chatgpt/sign-in/finish", (c) => c.chatgpt.finishSignIn(own(c), text(object(c.body, "body").address, "address")))
+route("chatgpt-sign-out", "DELETE", "/v1/chatgpt", async (c) => {
+  const { revoked } = await c.chatgpt.signOut(own(c))
+  return { revoked, ...(revoked ? {} : { note: "Fenir forgot the sign-in but couldn't tell ChatGPT. Remove Fenir in ChatGPT's settings too." }) }
+})
+
 function match(pattern: string, path: string): Record<string, string> | undefined {
   const want = pattern.split("/"), have = path.split("/")
   if (want.length !== have.length) return undefined
@@ -95,7 +107,7 @@ async function read(req: http.IncomingMessage): Promise<unknown> {
 }
 
 export function serve(server: Server, o: { goneAfterMs?: number } = {}): http.Server {
-  const pairing = openPairing(server), commands = openCommands(server, o)
+  const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server)
 
   async function answer(req: http.IncomingMessage, gone: AbortSignal): Promise<[number, unknown]> {
     try {
@@ -109,20 +121,20 @@ export function serve(server: Server, o: { goneAfterMs?: number } = {}): http.Se
           if (!found) throw new NotSignedIn("not signed in")
           return found
         }
-        const c = { server, commands, pairing, params, gone, person: signedIn(pairing.checkKey), runner: signedIn(pairing.checkSecret) }
+        const c = { server, commands, pairing, chatgpt, params, gone, person: signedIn(pairing.checkKey), runner: signedIn(pairing.checkSecret) }
         return [200, (await r.handler({ ...c, body: await read(req) })) ?? {}]
       }
       return [404, { error: "not found" }]
     } catch (e) {
       const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode ? 403
-        : e instanceof Refused ? 409 : e instanceof BadRequest || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
+        : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
       if (status === 500) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
       return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message }]
     }
   }
 
-  return http.createServer(async (req, res) => {
+  const web = http.createServer(async (req, res) => {
     const gone = new AbortController()
     res.on("close", () => gone.abort())
     const [status, body] = await answer(req, gone.signal)
@@ -130,4 +142,6 @@ export function serve(server: Server, o: { goneAfterMs?: number } = {}): http.Se
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" })
     res.end(JSON.stringify(body))
   })
+  web.on("close", () => chatgpt.close())
+  return web
 }
