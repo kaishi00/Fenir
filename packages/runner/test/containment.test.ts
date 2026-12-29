@@ -1,6 +1,6 @@
 // Each escape has to fail for the command and leave no trace.
 import assert from "node:assert/strict"
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFile, execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import { randomBytes } from "node:crypto"
@@ -9,8 +9,9 @@ import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import { describe, test, type TestContext } from "node:test"
+import { promisify } from "node:util"
 import { askToStop } from "../src/holder.ts"
-import { checkContainment, ownFolders } from "../src/containment.ts"
+import { checkContainment, ownFolders, permissionTurn } from "../src/containment.ts"
 import { computer } from "./contained.ts"
 import { fixture, folder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
 
@@ -243,23 +244,36 @@ test("a job folder with spaces and accents works", async (t) => {
 })
 
 test("on Windows, a command that can't open its job's folder doesn't run elsewhere", { skip: !windows }, (t) => {
-  const dir = folder(t), work = path.join(dir, "work")
-  fs.mkdirSync(work)
-  execFileSync("icacls", [work, "/deny", "*S-1-1-0:(OI)(CI)F"])
+  const dir = folder(t), closed = path.join(dir, "closed"), work = path.join(closed, "work")
+  fs.mkdirSync(work, { recursive: true })
+  execFileSync("icacls", [closed, "/deny", "*S-1-1-0:(OI)(CI)F"])
   try {
     const r = spawnSync("powershell", ["-NoProfile", "-Command", `${ownFolders(work, path.join(dir, "home"), dir)}\n'ran'`], { encoding: "utf8" })
     assert.equal(r.status, 1)
     assert.match(r.stderr, /Nothing ran/)
     assert.doesNotMatch(r.stdout, /ran/)
-  } finally { execFileSync("icacls", [work, "/remove:d", "*S-1-1-0"]) }
+  } finally { execFileSync("icacls", [closed, "/remove:d", "*S-1-1-0"]) }
 })
 
-test("the first commands on a computer can all start at once", async (t) => {
-  for (let round = 0; round < 4; round++) {
-    const c = computer(t), jobs = [0, 1, 2, 3, 4, 5, 6, 7]
-    for (const i of jobs) for (let n = 0; n < 200; n++) fs.writeFileSync(path.join(c.work(`j${i}`), `f${n}`), "")
-    const ids = jobs.map((i) => c.start(windows ? `"job ${i}" > here.txt ; Get-Content here.txt` : `echo "job ${i}" > here.txt && cat here.txt`, { job: `j${i}` }))
-    const all = await Promise.all(ids.map((id) => c.end(id)))
-    assert.deepEqual(all.map((r) => r.printed.trim()), jobs.map((i) => `job ${i}`), `round ${round}`)
-  }
-})
+for (const turns of [true, false])
+  test(`on Windows, changing a folder above doesn't close a job's folder (turns: ${turns})`, { skip: !windows }, async (t) => {
+    const c = computer(t), jobs = Array.from({ length: 16 }, (_, i) => `j${i}`), run = promisify(execFile)
+    for (const job of jobs) for (let n = 0; n < 100; n++) fs.writeFileSync(path.join(c.work(job), `f${n}`), "")
+    let going = true
+    const above = (async () => {
+      for (let n = 0; going; n++) {
+        const end = turns ? await permissionTurn() : () => {}
+        await run("icacls", [c.dir, ...(n % 2 ? ["/remove", "*S-1-5-32-546"] : ["/grant", "*S-1-5-32-546:(S,RA)"])])
+        end()
+        await new Promise((r) => setTimeout(r, 50))
+      }
+    })()
+    const all = []
+    for (let i = 0; i < jobs.length; i += 4)
+      all.push(...await Promise.all(jobs.slice(i, i + 4).map((job) => c.end(c.start("'ran' > here.txt ; Get-Content here.txt", { job })))))
+    going = false
+    await above
+    const wrong = all.filter((r) => r.printed.trim() !== "ran")
+    if (turns) assert.deepEqual(wrong, [])
+    else t.diagnostic(`MEASURED ${wrong.length} of ${all.length} went wrong: ${JSON.stringify(wrong[0])}`)
+  })

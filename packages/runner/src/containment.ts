@@ -3,11 +3,14 @@
 // calls `contain` once, so two commands never share limits.
 import { execFile } from "node:child_process"
 import { randomBytes } from "node:crypto"
+import { once } from "node:events"
 import fs from "node:fs"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { setTimeout as pause } from "node:timers/promises"
 import { checkWindowsDependenciesAsync, getWindowsSandboxUserStatusAsync, resolveSrtWin, SandboxManager, VENDORED_SRT_WIN_EXE } from "@anthropic-ai/sandbox-runtime"
 import type { Command } from "@fenir/protocol"
 import { writeDurable } from "./records.ts"
@@ -83,6 +86,22 @@ async function closeOtherSpaces(runner: string, space: string): Promise<string> 
 }
 
 /**
+ * On Windows, changing who may use a folder also writes down again what
+ * everything inside it had a moment ago, and that can undo what another command
+ * was just given there. So these changes take turns on the whole computer. The
+ * turn is a name that only one process can hold, and it goes when that ends.
+ */
+export async function permissionTurn(): Promise<() => void> {
+  // Not forever: another program could sit on the name, and going on is wrong only rarely.
+  for (const end = Date.now() + 120_000; Date.now() < end; await pause(20 + Math.random() * 40)) {
+    const turn = net.createServer((c) => c.destroy())
+    turn.listen("\\\\.\\pipe\\fenir-permissions")
+    if (await once(turn, "listening").then(() => true, () => false)) return () => { turn.close() }
+  }
+  return () => {}
+}
+
+/**
  * Node and PowerShell look at every folder on the way to a file, and stop at
  * one they may know nothing about. So the account may ask what those folders
  * are. It still can't list them or open anything in them. Each is changed once.
@@ -125,12 +144,14 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   const own = os.homedir(), id = randomBytes(16).toString("base64url")
   const closed = windows ? [] : closedFolders(own, runner) // there it runs as another account, which can read none of this to begin with
 
+  let endTurn = () => {}
   if (windows) {
     // Elsewhere a folder is often open to every account of the computer.
     const ownersHome = fs.realpathSync.native(own)
     if (!runner.toLowerCase().startsWith(ownersHome.toLowerCase() + "\\")) throw new Error("On Windows the runner's folder has to be inside your own user folder")
     const account = await closeOtherSpaces(runner, fs.realpathSync.native(l.space))
-    await openTheWay(ownersHome, [path.dirname(work), ...l.readable.map((p) => fs.realpathSync.native(p))], account)
+    endTurn = await permissionTurn()
+    try { await openTheWay(ownersHome, [path.dirname(work), ...l.readable.map((p) => fs.realpathSync.native(p))], account) } catch (e) { endTurn(); throw e }
   }
 
   // The sandbox's own sockets go here, in a short path, since a socket's can't be long.
@@ -162,7 +183,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       // One folder the sandbox opens to every command, whoever it is for. Only a rule for secrets closes it.
       ...(windows ? {} : { credentials: { files: [{ path: "/tmp/claude", mode: "deny" }] } }),
       ...(windows ? { windows: { proxyPortRange: windowsPorts, srtWin: { path: VENDORED_SRT_WIN_EXE } } } : {}),
-    }, undefined, process.platform === "darwin")
+    }, undefined, process.platform === "darwin").finally(() => endTurn())
     const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(work, home, temporary)}\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
     return {
       file: argv[0]!, args: argv.slice(1), cwd: work,
