@@ -49,7 +49,9 @@ const records: Record<string, { command: string; hosts?: string[] }> = windows ?
 for (const [name, { command, hosts = [] }] of Object.entries(records))
   test(`records: ${name}`, async (t) => {
     const tool = command.replace(/^(\S+=\S+ )+/, "").split(" ")[0]!
-    if (spawnSync(windows ? "where" : "which", [tool]).status !== 0) return t.diagnostic(`${name}: {"kind":"missing"}`)
+    const { status, error } = spawnSync(windows ? "where" : "which", [tool])
+    if (error) throw error
+    if (status !== 0) return t.diagnostic(`${name}: {"kind":"missing"}`)
     const c = computer(t)
     if (/xcode|swift/.test(name)) fs.cpSync(fixture("ios"), c.work("j1"), { recursive: true })
     const { outcome, printed } = await c.end(c.start(command, { hosts, timeoutMs: 180_000 }), 240_000)
