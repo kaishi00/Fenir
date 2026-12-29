@@ -42,7 +42,8 @@ const records: Record<string, { command: string; hosts?: string[] }> = windows ?
   ...(process.platform === "darwin" ? {
     "pnpm 12": { command: "echo '{\"dependencies\":{\"typescript\":\"7.1.2\"}}' > package.json && pnpm install", hosts: ["registry.npmjs.org"] },
     xcodebuild: { command: "xcodebuild test -scheme Try -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build", hosts: [] },
-    "swift build": { command: "swift build --disable-sandbox", hosts: [] },
+    // Its caches are in the home folder, which is closed, and it can't start a sandbox of its own inside this one.
+    "swift build": { command: "SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.modules CLANG_MODULE_CACHE_PATH=$PWD/.modules swift build --disable-sandbox --cache-path .cache --config-path .config --security-path .security", hosts: [] },
   } : {}),
 }
 for (const [name, { command, hosts = [] }] of Object.entries(records))
@@ -50,5 +51,5 @@ for (const [name, { command, hosts = [] }] of Object.entries(records))
     const c = computer(t)
     if (/xcode|swift/.test(name)) fs.cpSync(fixture("ios"), c.work("j1"), { recursive: true })
     const { outcome, printed } = await c.end(c.start(command, { hosts, timeoutMs: 180_000 }), 240_000)
-    t.diagnostic(`${name}: ${JSON.stringify(outcome)}\n${printed.slice(-1500)}`)
+    t.diagnostic(`${name}: ${JSON.stringify(outcome)}\n${printed.length > 6000 ? `${printed.slice(0, 4500)}\n…\n${printed.slice(-1500)}` : printed}`)
   })

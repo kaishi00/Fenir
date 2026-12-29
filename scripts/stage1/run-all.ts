@@ -1,0 +1,107 @@
+// Tries stage 1 on a real computer and writes down what happened.
+//   node scripts/stage1/run-all.ts                         every test, on this computer
+//   node scripts/stage1/run-all.ts computers               the paired computers and their state
+//   node scripts/stage1/run-all.ts <check> <computer>      restart, power, sleep or network, with its name or id
+//   node scripts/stage1/run-all.ts chatgpt | later         the ChatGPT plan, now and hours later
+// The last three need FENIR_SERVER (its address) and FENIR_KEY (your key).
+import path from "node:path"
+import { run } from "node:test"
+import { parseArgs } from "node:util"
+import readline from "node:readline/promises"
+import { chatgpt, chatgptAnswers, goesOff, outOfReach, type Api, type Live } from "./live.ts"
+import { save, type Row } from "./results.ts"
+
+const root = path.join(import.meta.dirname, "..", "..")
+const { values, positionals: [check, computer] } = parseArgs({ allowPositionals: true, options: { model: { type: "string", default: "gpt-5.4" }, results: { type: "string", default: path.join(root, "docs", "stage-1-results.md") } } })
+const when = new Date().toISOString().slice(0, 10)
+const systems: Record<string, string> = { linux: "Linux", darwin: "Mac", win32: "Windows" }
+
+const parts: Record<string, string[]> = {
+  "Commands": ["packages/runner/test/holder.test.ts", "packages/runner/test/processes.test.ts", "packages/runner/test/records.test.ts"],
+  "Crashes": ["packages/server/test/crash.test.ts"],
+  "Escapes": ["packages/runner/test/containment.test.ts", "gate/crossing.test.ts"],
+  "Real work": ["packages/runner/test/builds.test.ts"],
+}
+
+async function tests(): Promise<void> {
+  const system = systems[process.platform]!, rows: Row[] = [], worked = new Map<string, string>()
+  console.log(`Trying everything on this ${system} computer. This takes several minutes.\n`)
+  let failed = 0
+  for (const [part, files] of Object.entries(parts)) {
+    const events = run({ files: files.map((f) => path.join(root, f)), concurrency: true })
+    events.on("test:diagnostic", ({ message }) => {
+      const found = /^(.+?): (\{"kind".*\})$/m.exec(message)
+      if (!found) return
+      const o = JSON.parse(found[2]!)
+      const works = o.kind === "ended" && o.exitCode === 0
+      worked.set(found[1]!, works ? "works" : "doesn't work yet")
+      console.log(works ? `works: ${found[1]}` : `doesn't work yet: ${message}`)
+    })
+    const broken = new Set<string | undefined>()
+    const note = (result: string) => (e: { name: string; file?: string; skip?: string | boolean; details: { type?: string; error?: Error } }) => {
+      if (e.details.type === "suite") return
+      // A file fails with its tests. Alone, it never got to them.
+      if (e.name.endsWith(".ts") && (result === "passed" || broken.has(path.resolve(e.name)))) return
+      if (result === "failed") broken.add(e.file)
+      const said = e.skip ? "not for this system" : result
+      const name = e.name.endsWith(".ts") ? path.basename(e.name) : e.name
+      rows.push({ system, part, check: name, result: said, when })
+      if (said !== "passed" || !name.startsWith("records: ")) console.log(`${said}: ${name}`)
+      if (said !== "failed") return
+      failed++
+      console.log(e.details.error?.cause ?? e.details.error)
+    }
+    events.on("test:pass", note("passed"))
+    events.on("test:fail", note("failed"))
+    for await (const _ of events); // until all have run
+  }
+  for (const r of rows) {
+    const name = /^records: (.+)$/.exec(r.check)?.[1]
+    if (name) Object.assign(r, { check: name, result: r.result === "passed" ? worked.get(name) ?? "unclear" : r.result })
+  }
+  save(values.results, rows)
+  console.log(`\n${rows.length} checks, ${failed} failed. Written to ${path.relative(process.cwd(), values.results)}`)
+  process.exitCode = failed ? 1 : 0
+}
+
+async function live(): Promise<void> {
+  const { FENIR_SERVER: address, FENIR_KEY: key } = process.env
+  if (!address || !key) throw new Error("Set FENIR_SERVER to the server's address and FENIR_KEY to your key first")
+  const api: Api = async (method, at, body) => {
+    const r = await fetch(new URL(at, address), { method, headers: { authorization: `Bearer ${key}` }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const answer = await r.json() as any
+    if (!r.ok) throw new Error(answer.error ?? `The server answered ${r.status}`)
+    return answer
+  }
+  const { space } = await api("GET", "/v1/me"), { runners } = await api("GET", "/v1/runners")
+  if (check === "computers") {
+    for (const r of runners) console.log(`${r.name} (${systems[r.platform] ?? r.platform}): ${r.connection}, id ${r.id}`)
+    return
+  }
+  const plan = check === "chatgpt" || check === "later"
+  const [runner, another] = runners.filter((r: any) => r.name === computer || r.id === computer)
+  if (another) throw new Error(`Several paired computers are called ${computer}. Use the id that \`computers\` shows`)
+  if (!plan && !runner) throw new Error(`No paired computer is called ${computer ?? "that"}. Paired: ${runners.map((r: any) => r.name).join(", ") || "none"}`)
+  const input = readline.createInterface({ input: process.stdin, output: process.stdout })
+  const l: Live = { api, space, runner, tell: (line) => console.log(`\n${line}`), ask: (q) => input.question(q) }
+  const checks: Record<string, [string, () => Promise<string>]> = {
+    restart: ["Restarted mid-command", () => goesOff(l, "restart")],
+    power: ["Power cut mid-command", () => goesOff(l, "power")],
+    sleep: ["Asleep mid-command", () => outOfReach(l, "sleep")],
+    network: ["Moved to another network mid-command", () => outOfReach(l, "network")],
+    chatgpt: ["ChatGPT plan sign-in", () => chatgpt(l, values.model)],
+    later: ["ChatGPT plan, hours after the sign-in", () => chatgptAnswers(l, values.model)],
+  }
+  const [name, go] = checks[check!]!
+  let result: string
+  try { result = await go() } catch (e) {
+    process.exitCode = 1
+    result = `failed: ${(e as Error).message}`
+  } finally { input.close() }
+  console.log(`\n${name}: ${result}`)
+  save(values.results, [{ system: plan ? "Server" : systems[runner.platform] ?? runner.platform, part: "By hand", check: name, result, when }])
+}
+
+if (!check) await tests()
+else if (["computers", "restart", "power", "sleep", "network", "chatgpt", "later"].includes(check)) await live()
+else throw new Error(`Unknown check ${check}. See the top of ${path.relative(process.cwd(), import.meta.filename)}`)
