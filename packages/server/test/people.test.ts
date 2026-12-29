@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
 import fs from "node:fs"
-import type { AddressInfo } from "node:net"
+import net, { type AddressInfo } from "node:net"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { describe, test, type TestContext } from "node:test"
@@ -233,6 +233,51 @@ test("the routes for setting up, joining and signing in", { tags: ["account.sign
   assert.equal((await call("POST", "/v1/sign-in", { body: { ...wrong, device: "x".repeat(2 << 20) } })).status, 400)
 })
 
+test("what is too large is answered while it is still on its way, and the connection stays good", async (t) => {
+  const { base } = await house(t), socket = net.connect(Number(new URL(base).port), "127.0.0.1")
+  let got = ""
+  socket.on("data", (d) => { got += d })
+  const part = Buffer.alloc(2 << 20, "x"), whole = 10
+  socket.write(`POST /v1/sign-in HTTP/1.1\r\nHost: x\r\nContent-Length: ${whole * part.length}\r\n\r\n`)
+  socket.write(part)
+  await until("the answer", () => got.includes("too large"))
+  assert.match(got, /^HTTP\/1.1 400 /)
+  for (let i = 1; i < whole; i++) socket.write(part)
+  got = ""
+  socket.write("GET /v1/house HTTP/1.1\r\nHost: x\r\n\r\n")
+  await until("the next answer", () => got.includes("setUp"))
+  socket.destroy()
+})
+
+test("a wait after wrong passwords starts when the last one was found wrong", { tags: ["account.sign-in"] }, async (t) => {
+  const { people, ana, clock } = setup(t)
+  await ana()
+  for (let i = 0; i < 4; i++) await assert.rejects(people.signIn("Ana", "not the password", "x"))
+  const last = people.signIn("Ana", "not the password", "x")
+  clock.now += 5000 // it takes that long to work out
+  await assert.rejects(last, { name: "Error", message: /wrong/ })
+  await assert.rejects(people.signIn("Ana", password("Ana"), "x"), { seconds: 1 })
+})
+
+test("a new password and the end of the other sessions are saved together or not at all", { tags: ["account.sign-in"] }, async (t) => {
+  const { people, server, ana, ended } = setup(t), { session, secret } = await ana(), other = await people.signIn("Ana", password("Ana"), "Phone")
+  server.db.exec("CREATE TRIGGER broken BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'broken'); END")
+  await assert.rejects(people.changePassword(session, password("Ana"), password("Eve")), /broken/)
+  await assert.rejects(people.join(people.reset(session.person), password("Eve"), "x"), /broken/)
+  server.db.exec("DROP TRIGGER broken")
+  assert.deepEqual(ended, [])
+  for (const s of [secret, other.secret]) assert.ok(people.check(s))
+  await assert.rejects(people.signIn("Ana", password("Eve"), "x"))
+  await people.signIn("Ana", password("Ana"), "x")
+})
+
+test("a reset code that was replaced while it was used changes nothing", { tags: ["account.sign-in"] }, async (t) => {
+  const { people, ana } = setup(t), { session } = await ana(), old = people.join(people.reset(session.person), password("Eve"), "x")
+  const code = people.reset(session.person)
+  await assert.rejects(old, /used, withdrawn or has expired/)
+  assert.equal((await people.join(code, password("Cal"), "x")).session.person, session.person)
+})
+
 test("a form on another site can't change anything with the cookie, and the app can", { tags: ["account.sign-in"] }, async (t) => {
   const { ana, call, base, people } = await house(t)
   await ana()
@@ -301,6 +346,7 @@ test("50 wrong passwords at once for one person don't keep another out or fill t
   const { code } = await (await s.post("/v1/invites", { name: "Ben", role: "member" }, secret)).json() as any
   assert.equal((await s.post("/v1/join", { code, password: password("Ben") })).status, 200)
   let most = 0, over = false
+  t.after(() => { over = true })
   const watching = (async () => { while (!over) { most = Math.max(most, memoryMb(s.pid)); await new Promise((r) => setTimeout(r, 50)) } })()
   const wrong = Promise.all(Array.from({ length: 50 }, async () => (await s.post("/v1/sign-in", { name: "Ana", password: "not the password" })).status))
   const start = Date.now()
@@ -318,7 +364,7 @@ test("people and computers of a stage 1 folder come along", { tags: ["account.si
   const dir = folder(t), db = new DatabaseSync(path.join(dir, "server.db"))
   db.exec(fs.readFileSync(path.join(import.meta.dirname, "fixtures", "stage-1-server.sql"), "utf8"))
   db.exec(`INSERT INTO spaces VALUES ('s-ana', 'personal', 'eric'), ('s-ben', 'personal', 'Ben'), ('s-ben2', 'personal', 'ben');
-    INSERT INTO people VALUES ('p-ana', 'eric', 'owner', 's-ana'), ('p-ben', 'Ben', 'member', 's-ben'), ('p-ben2', 'ben', 'guest', 's-ben2');
+    INSERT INTO people VALUES ('p-ana', 'eric', 'owner', 's-ana'), ('p-ben', 'Ben', 'member', 's-ben'), ('p-ben2', ' ben ', 'guest', 's-ben2');
     INSERT INTO members VALUES ('s-ana', 'p-ana'), ('s-ben', 'p-ben'), ('s-ben2', 'p-ben2');
     INSERT INTO keys VALUES ('f', 'p-ana');`)
   db.close()
@@ -339,7 +385,7 @@ test("people and computers of a stage 1 folder come along", { tags: ["account.si
   await people.join(people.reset("p-ben2"), password("Ben"), "x")
   await assert.rejects(people.signIn("Ben", password("Ben"), "x"))
 
-  assert.deepEqual(people.all().map((p) => [p.id, p.name]), [["p-ana", "Ana"], ["p-ben", "Ben"], ["p-ben2", "ben"]])
+  assert.deepEqual(people.all().map((p) => [p.id, p.name]), [["p-ana", "Ana"], ["p-ben", "Ben"], ["p-ben2", " ben "]])
   assert.equal(server.personalSpace("p-ana"), "s-ana")
   assert.equal(pairing.checkSecret(secret), runner)
   assert.deepEqual(server.runnerSpaces(runner), ["s-ben"])

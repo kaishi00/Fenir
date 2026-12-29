@@ -55,15 +55,20 @@ function none(): never {
 }
 
 async function read(req: http.IncomingMessage, largest: number): Promise<unknown> {
-  const parts: Buffer[] = []
-  let size = 0
-  for await (const part of req) {
-    size += part.length
-    if (size > largest) throw new BadRequest("too large")
-    parts.push(part)
-  }
-  if (size === 0) return undefined
-  try { return JSON.parse(Buffer.concat(parts).toString("utf8")) } catch { throw new BadRequest("not JSON") }
+  const all = await new Promise<Buffer>((resolve, reject) => {
+    const parts: Buffer[] = []
+    let size = 0
+    // What is too large is read to its end but not kept. Cutting it off would lose the answer that says so.
+    req.on("data", (part: Buffer) => {
+      if ((size += part.length) <= largest) return void parts.push(part)
+      parts.length = 0
+      reject(new BadRequest("too large"))
+    })
+    req.on("end", () => resolve(Buffer.concat(parts)))
+    req.on("error", reject)
+  })
+  if (all.length === 0) return undefined
+  try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
 /** `web`: a folder of built files, the web app. */

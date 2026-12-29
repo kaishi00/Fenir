@@ -6,7 +6,7 @@ import path from "node:path"
 import os from "node:os"
 import type { AddressInfo } from "node:net"
 import { parseArgs } from "node:util"
-import { openPeople } from "./people.ts"
+import { openPeople, plain } from "./people.ts"
 import { serve } from "./routes.ts"
 import { openServer } from "./storage.ts"
 
@@ -30,7 +30,7 @@ if (action === "reset-password") {
   const server = openServer(values.dir), people = openPeople(server)
   try {
     const all = people.all(), byId = all.filter((p) => p.id === who)
-    const found = byId.length ? byId : all.filter((p) => p.name.toLowerCase() === who.toLowerCase())
+    const found = byId.length ? byId : all.filter((p) => plain(p.name) === plain(who))
     if (!found.length) throw new Error(`Nobody here is called ${who}`)
     if (found.length > 1) console.log(`Several people are called ${who}. Use the id:\n${found.map((p) => `${p.id} ${p.name}, ${p.role}`).join("\n")}`)
     else console.log(`Open this at Fenir's address within an hour to set a new password for ${found[0]!.name}. It works once:\n/join#${people.reset(found[0]!.id)}`)
