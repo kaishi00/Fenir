@@ -1,10 +1,10 @@
 // The plan's crash table and its disconnect and shutdown table, with real processes.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { lines, tally, until, windows } from "../../runner/test/helpers.ts"
+import { lines, running as processRuns, tally, until, windows } from "../../runner/test/helpers.ts"
 import { rig } from "./rig.ts"
 
 type Rig = Awaited<ReturnType<typeof rig>>
@@ -80,8 +80,10 @@ describe("crashes", { concurrency: 4 }, () => {
     await r.killRunner()
     await r.killHolder(id)
     const pid = Number(lines(path.join(r.dir, "pid"))[0])
-    if (windows) execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"])
+    // On Windows the command ends with its holder, so it can be gone already.
+    if (windows) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"])
     else process.kill(-pid, "SIGKILL")
+    await until("the command to be gone", () => !processRuns(pid))
     await until("the wait to show", async () => /may still be running/.test((await r.view(id)).waiting ?? ""))
     assert.equal((await r.view(id)).state, "running")
     await r.startRunner()
