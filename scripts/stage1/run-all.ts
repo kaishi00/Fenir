@@ -1,20 +1,25 @@
 // Tries stage 1 on a real computer and writes down what happened.
 //   node scripts/stage1/run-all.ts                         every test, on this computer
 //   node scripts/stage1/run-all.ts computers               the paired computers and their state
-//   node scripts/stage1/run-all.ts <check> <computer>      restart, power, sleep or network, with its name or id
+//   node scripts/stage1/run-all.ts <check> <computer>      restart, power, hard-stop, sleep or network, with its name or id
 //   node scripts/stage1/run-all.ts chatgpt | later         the ChatGPT plan, now and hours later
 // The last three need FENIR_SERVER (its address) and FENIR_KEY (your key).
+// The tests' results go in docs/stage-1-results.md, the others' in contract/checks.json.
+import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { run } from "node:test"
 import { parseArgs } from "node:util"
 import readline from "node:readline/promises"
-import { chatgpt, chatgptAnswers, goesOff, outOfReach, type Api, type Live } from "./live.ts"
+import type { System } from "../../contract/behaviors.ts"
+import { record, type Check } from "../../contract/checks.ts"
+import { chatgpt, chatgptAnswers, goesOff, outOfReach, unconfirmed, type Api, type Live } from "./live.ts"
 import { save, type Row } from "./results.ts"
 
 const root = path.join(import.meta.dirname, "..", "..")
-const { values, positionals: [check, computer] } = parseArgs({ allowPositionals: true, options: { model: { type: "string" }, results: { type: "string", default: path.join(root, "docs", "stage-1-results.md") } } })
+const { values, positionals: [check, computer] } = parseArgs({ allowPositionals: true, options: { model: { type: "string" }, results: { type: "string" } } })
 const when = new Date().toISOString().slice(0, 10)
-const systems: Record<string, string> = { linux: "Linux", darwin: "Mac", win32: "Windows" }
+const results = values.results ?? path.join(root, ...(check ? ["contract", "checks.json"] : ["docs", "stage-1-results.md"]))
+const systems: Record<string, System> = { linux: "Linux", darwin: "Mac", win32: "Windows" }
 
 const parts: Record<string, string[]> = {
   "Commands": ["packages/runner/test/holder.test.ts", "packages/runner/test/processes.test.ts", "packages/runner/test/records.test.ts"],
@@ -60,8 +65,8 @@ async function tests(): Promise<void> {
     const name = /^records: (.+)$/.exec(r.check)?.[1]
     if (name) Object.assign(r, { check: name, result: r.result === "passed" ? worked.get(name) ?? "unclear" : r.result })
   }
-  save(values.results, rows)
-  console.log(`\n${rows.length} checks, ${failed} failed. Written to ${path.relative(process.cwd(), values.results)}`)
+  save(results, rows)
+  console.log(`\n${rows.length} checks, ${failed} failed. Written to ${path.relative(process.cwd(), results)}`)
   process.exitCode = failed ? 1 : 0
 }
 
@@ -85,24 +90,32 @@ async function live(): Promise<void> {
   if (!plan && !runner) throw new Error(`No paired computer is called ${computer ?? "that"}. Paired: ${runners.map((r: any) => r.name).join(", ") || "none"}`)
   const input = readline.createInterface({ input: process.stdin, output: process.stdout })
   const l: Live = { api, space, runner, tell: (line) => console.log(`\n${line}`), ask: (q) => input.question(q) }
-  const checks: Record<string, [string, () => Promise<string>]> = {
-    restart: ["Restarted mid-command", () => goesOff(l, "restart")],
-    power: ["Power cut mid-command", () => goesOff(l, "power")],
-    sleep: ["Asleep mid-command", () => outOfReach(l, "sleep")],
-    network: ["Moved to another network mid-command", () => outOfReach(l, "network")],
-    chatgpt: ["ChatGPT plan sign-in", () => chatgpt(l, values.model)],
-    later: ["ChatGPT plan, hours after the sign-in", () => chatgptAnswers(l, values.model)],
+  // The name, what to do, and the behaviors it shows.
+  const checks: Record<string, [string, () => Promise<string>, string[]]> = {
+    restart: ["Restarted mid-command", () => goesOff(l, "restart"), ["work.recover.no-redispatch", "work.shutdown.restart"]],
+    power: ["Power cut mid-command", () => goesOff(l, "power"), ["work.recover.no-redispatch", "work.recover.power-loss"]],
+    "hard-stop": ["Stopped hard mid-command", () => goesOff(l, "hard-stop"), ["work.recover.no-redispatch"]],
+    sleep: ["Asleep mid-command", () => outOfReach(l, "sleep"), ["work.disconnect.waits"]],
+    network: ["Moved to another network mid-command", () => outOfReach(l, "network"), ["work.disconnect.waits"]],
+    chatgpt: ["ChatGPT plan sign-in", () => chatgpt(l, values.model), ["chatgpt.sign-in"]],
+    later: ["ChatGPT plan, hours after the sign-in", () => chatgptAnswers(l, values.model), ["chatgpt.sign-in"]],
   }
-  const [name, go] = checks[check!]!
-  let result: string
-  try { result = await go() } catch (e) {
+  const [name, go, ids] = checks[check!]!
+  let saw: string, shows: Check["shows"]
+  try {
+    saw = await go()
+    shows = Object.fromEntries(ids.map((id) => [id, id === "work.shutdown.restart" && saw.startsWith(unconfirmed) ? "failed" : "passed"]))
+  } catch (e) {
     process.exitCode = 1
-    result = `failed: ${(e as Error).message}`
+    saw = `failed: ${(e as Error).message}`
+    shows = Object.fromEntries(ids.map((id) => [id, "failed"]))
   } finally { input.close() }
-  console.log(`\n${name}: ${result}`)
-  save(values.results, [{ system: plan ? "Server" : systems[runner.platform] ?? runner.platform, part: "By hand", check: name, result, when }])
+  console.log(`\n${name}: ${saw}`)
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim()
+  const commit = `${git("rev-parse", "--short=7", "HEAD")}${git("status", "--porcelain", "--", "packages") ? " with changes" : ""}`
+  record(results, { system: plan ? "Server" : systems[runner.platform]!, check: name, date: when, commit, saw, shows })
 }
 
 if (!check) await tests()
-else if (["computers", "restart", "power", "sleep", "network", "chatgpt", "later"].includes(check)) await live()
+else if (["computers", "restart", "power", "hard-stop", "sleep", "network", "chatgpt", "later"].includes(check)) await live()
 else throw new Error(`Unknown check ${check}. See the top of ${path.relative(process.cwd(), import.meta.filename)}`)

@@ -9,7 +9,7 @@ import { askToStop } from "../packages/runner/src/holder.ts"
 import { folder, until, windows } from "../packages/runner/test/helpers.ts"
 import { cases, household, type Captured, type Marker } from "./household.ts"
 
-describe("each route", () => {
+describe("each route", { tags: ["household.isolation"] }, () => {
   for (const [name, crossing] of Object.entries(cases)) test(name, async (t) => crossing(await household(t)))
 })
 
@@ -25,7 +25,7 @@ function leaks(seen: Captured[], markers: Marker[]): string[] {
   return seen.flatMap((c) => markers.filter((m) => !allowed(c.person, m.owner) && holds(c.text, m)).map((m) => `${c.person} got ${m.owner}'s ${m.where} from ${c.from}`))
 }
 
-test("nothing a person can get holds another's marker, and the logs hold none", async (t) => {
+test("nothing a person can get holds another's marker, and the logs hold none", { tags: ["household.isolation"] }, async (t) => {
   const h = await household(t)
   for (const [name, crossing] of Object.entries(cases)) if (name !== "pair") await crossing(h) // that one uses up a code
   const seen = await h.everything()
@@ -45,7 +45,7 @@ test("the search finds a marker in every form", () => {
   assert.ok(!holds("mark-ffffffffffffffffff", m))
 })
 
-test("each person's things are in a database of their own", async (t) => {
+test("each person's things are in a database of their own", { tags: ["household.isolation"] }, async (t) => {
   const h = await household(t)
   for (const p of Object.values(h.people)) {
     const rows = h.server.space(h.server.access(p.id, p.space)).prepare("SELECT * FROM commands").all()
@@ -54,7 +54,7 @@ test("each person's things are in a database of their own", async (t) => {
   }
 })
 
-test("a computer taken out of a project loses it at once, even while its request waits", async (t) => {
+test("a computer taken out of a project loses it at once, even while its request waits", { tags: ["household.isolation"] }, async (t) => {
   const h = await household(t)
   const { ana, ben } = h.people
   const { id } = await h.ok(ben.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(ana.runner, "echo x"))
@@ -70,7 +70,7 @@ test("a computer taken out of a project loses it at once, even while its request
   assert.equal((await h.call(ben.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(ana.runner, "echo x"))).status, 404)
 })
 
-test("a contained project command can't read a personal one's folder on the same computer", async (t) => {
+test("a contained project command can't read a personal one's folder on the same computer", { tags: ["household.isolation"] }, async (t) => {
   const c = computer(t)
   const marker = "mark-in-anas-own-file"
   const show = windows ? "Get-Content" : "cat"

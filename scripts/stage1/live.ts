@@ -75,18 +75,25 @@ function commands(l: Live) {
   }
 }
 
+type Off = "restart" | "power" | "hard-stop"
+const todo: Record<Off, string> = {
+  restart: "Restart that computer now, the normal way. When it is back, start the runner again.",
+  power: "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again.",
+  "hard-stop": "Stop that container or virtual machine hard now, from its host. After 2 minutes start it, and start the runner again.",
+}
+export const unconfirmed = "its shutdown wasn't confirmed, so "
+
 /** The computer goes off while the command runs. What the server may say meanwhile depends on whether it confirmed its shutdown. */
-export const goesOff = (l: Live, how: "restart" | "power"): Promise<string> => {
+export const goesOff = (l: Live, how: Off): Promise<string> => {
   const c = commands(l)
   return c.check(() => off(l, c, how))
 }
-async function off(l: Live, c: ReturnType<typeof commands>, how: "restart" | "power"): Promise<string> {
+async function off(l: Live, c: ReturnType<typeof commands>, how: Off): Promise<string> {
   const id = await c.start(l.seconds ?? 3600)
-  l.tell(`${how === "restart" ? "Restart that computer now, the normal way. When it is back, start the runner again."
-    : "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again."} If the server is on it too, start the server first and the runner 2 minutes later.`)
+  l.tell(`${todo[how]} If the server is on it too, start the server first and the runner 2 minutes later.`)
   const away = await until(15, "the computer to go away", async () => { const v = await c.view(id); return v.connection !== "connected" && v })
   const confirmed = away.connection === "shut-down"
-  must(how === "restart" || !confirmed, "The computer confirmed a shutdown, so its power wasn't cut")
+  must(how === "restart" || !confirmed, "The computer confirmed a shutdown, so it wasn't cut off")
   if (confirmed) {
     must(away.state === "settled" && away.outcome.kind === "unknown", `After the shutdown the command was ${away.state}`)
   } else must(away.state === "running" && /may still be running/.test(away.waiting), `While the computer was away the command was ${away.state}`)
@@ -100,7 +107,7 @@ async function off(l: Live, c: ReturnType<typeof commands>, how: "restart" | "po
   must(first <= 1 && second === first, `It ran ${first} times, then ${second}`)
   must(JSON.stringify(after.outcome) === JSON.stringify(back.outcome), "The outcome changed afterwards")
   const meanwhile = confirmed ? "unknown before it was back" : "waiting while away, then unknown"
-  return `${how === "restart" && !confirmed ? "its shutdown wasn't confirmed, so " : ""}${meanwhile}, ran ${first === 1 ? "once" : "not at all"}, never again`
+  return `${how === "restart" && !confirmed ? unconfirmed : ""}${meanwhile}, ran ${first === 1 ? "once" : "not at all"}, never again`
 }
 
 /** The computer is out of reach for a while, and the command carries on or picks up. */

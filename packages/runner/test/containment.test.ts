@@ -56,7 +56,7 @@ test("a computer whose sandbox can't start says so", { skip: !linux }, async (t)
   assert.match(stdout, /can't contain commands yet:\n.*Permission denied.*nesting/)
 })
 
-describe("escapes", { concurrency: 3 }, () => {
+describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
   test("reading outside the job", async (t) => {
     const c = computer(t)
     const secret = path.join(os.homedir(), `.fenir-test-${randomBytes(6).toString("hex")}`)

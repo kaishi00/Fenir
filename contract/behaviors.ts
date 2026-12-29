@@ -1,0 +1,53 @@
+// What Fenir promises: one id and one sentence for each behavior that a person
+// or a client can see. The ids never change. The tests that carry an id say
+// what happens in each case, and matrix.ts works out what is complete.
+export type System = "Linux" | "Mac" | "Windows" | "Server"
+export type Behavior = {
+  promise: string
+  /** Where it also has to be seen on a real computer, because a test can't show it. */
+  real?: System[]
+  /** Why it isn't complete yet. */
+  open?: string
+}
+
+export const behaviors: Record<string, Behavior> = {
+  "work.recover.no-redispatch": {
+    promise: "A command whose outcome is in doubt is shown as unknown, and Fenir never runs it again by itself.",
+    real: ["Linux", "Mac", "Windows"],
+  },
+  "work.recover.result-arrives": {
+    promise: "When the runner or the server stops and comes back, a command still runs once and its result arrives.",
+  },
+  "work.recover.power-loss": {
+    promise: "After a power cut, the server and the computer still know every command they had saved, and none runs again.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "No power was cut yet. The hard stop of a Linux container ended every program, but the host kept what Linux hadn't written to the disk.",
+  },
+  "work.disconnect.waits": {
+    promise: "While a computer is out of reach its command is shown as waiting and nothing is sent. Once it is back, the result arrives.",
+    real: ["Mac", "Windows"],
+  },
+  "work.shutdown.confirmed": {
+    promise: "Closing a runner tells the server. What it was running is unknown at once, and what it hadn't started waits for the computer.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "On a real computer it was only seen with nothing running, when the runner's window was closed on a Mac and on Windows.",
+  },
+  "work.shutdown.restart": {
+    promise: "Restarting a computer the normal way counts as closing its runner.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "The runner isn't told in time on any system, so its command waits until the computer is back. Comes with the runner as a system service.",
+  },
+  "work.stop": {
+    promise: "A person can stop a command and all it started.",
+  },
+  "work.contain": {
+    promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
+  },
+  "household.isolation": {
+    promise: "One person's files, credentials and commands never reach another person.",
+  },
+  "chatgpt.sign-in": {
+    promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
+    real: ["Server"],
+  },
+}

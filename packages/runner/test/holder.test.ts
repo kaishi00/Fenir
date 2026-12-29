@@ -67,7 +67,7 @@ for (const [point, count] of [["after-claim", 0], ["before-save", 1]] as const)
     assert.equal(await probe(at), "gone")
   })
 
-test("a person can stop a command, and all it started", async (t) => {
+test("a person can stop a command, and all it started", { tags: ["work.stop"] }, async (t) => {
   const dir = folder(t)
   const pids = path.join(dir, "pids")
   const { records, at } = received(dir, "c1", node("family.ts", pids, "2", "polite"))

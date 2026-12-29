@@ -1,8 +1,10 @@
 # Trying stage 1 on real computers
 
 These checks show whether commands, crashes, containment and the ChatGPT plan
-work outside of CI. Each one writes its row to
-[docs/stage-1-results.md](../../docs/stage-1-results.md).
+work outside of CI. The tests write their rows to
+[docs/stage-1-results.md](../../docs/stage-1-results.md). The checks that need
+you are saved in [contract/checks.json](../../contract/checks.json), with the
+commit and the behaviors they show, so have every computer on the same commit.
 
 You need a Linux computer for the server, and a Mac, a Windows PC and a Linux
 computer to run commands on. The Linux computer can do both. Every computer
@@ -75,6 +77,8 @@ Run these from a computer that stays on. Each one says what to do and when.
     node scripts/stage1/run-all.ts restart <computer>
     node scripts/stage1/run-all.ts sleep <computer>
     node scripts/stage1/run-all.ts network <computer>
+    node scripts/stage1/run-all.ts power <computer>
+    node scripts/stage1/run-all.ts hard-stop <computer>    a container or virtual machine
     node scripts/stage1/run-all.ts chatgpt                 needs ChatGPT Plus or Pro
     node scripts/stage1/run-all.ts later                   2 hours after the last one
 
@@ -85,14 +89,14 @@ Unplug a MacBook's charger for `sleep`. While it charges, it wakes itself for
 up to a minute at a time, so the command runs on and the check fails, because the
 computer was never away.
 
-`power <computer>` has you pull the plug in the middle of a command. That can
-cost unsaved work and, rarely, damage files, so only do it on a computer you
-are willing to do that to.
-For a Proxmox container, `pct stop <number>` on the host does it without that
-risk. It ends every program without a word, but doesn't lose what Linux hasn't
-written to the disk yet, as a real power cut can.
+`power` has you pull the plug in the middle of a command. That can cost unsaved
+work and, rarely, damage files, so only do it on a computer you are willing to
+do that to. `hard-stop` does without that risk: for a Proxmox container, it is
+`pct stop <number>` on the host. It ends every program without a word, but
+doesn't lose what Linux hasn't written to the disk yet, as a real power cut can.
+So it doesn't count as one.
 
-After `restart` or `power` on the computer the server runs on, start the server
+After `restart`, `power` or `hard-stop` on the computer the server runs on, start the server
 first and the runner two minutes later, so that the wait can be seen.
 
 A restart of Windows doesn't tell the runner about it, so there the result says
