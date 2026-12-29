@@ -1,0 +1,271 @@
+import assert from "node:assert/strict"
+import { once } from "node:events"
+import fs from "node:fs"
+import http from "node:http"
+import path from "node:path"
+import { inspect } from "node:util"
+import { test, type TestContext } from "node:test"
+import type { AskRequest, Message, Reason } from "@fenir/engine"
+import { folder } from "../../runner/test/helpers.ts"
+import { openChatGPT } from "../src/chatgpt.ts"
+import { openServer, type Access } from "../src/storage.ts"
+import { agreed, call, json, openai, says, thought, words } from "./openai.ts"
+
+const model = "gpt-5.4"
+const asks = (change: Partial<AskRequest> = {}): AskRequest =>
+  ({ model, system: "Be brief.", messages: [{ from: "person", text: "Hi" }], tools: [], signal: AbortSignal.timeout(30_000), ...change })
+const because = (reason: Reason) => (e: any) => e.reason === reason
+
+function setup(t: TestContext, o: { giveUpAfterMs?: number } = {}) {
+  const dir = folder(t), server = openServer(dir), chatgpt = openChatGPT(server, o)
+  t.after(() => { chatgpt.close(); server.close() })
+  const person = (name: string, role: "owner" | "member" | "guest") => {
+    const id = server.addPerson(name, role)
+    return server.access(id, server.personalSpace(id))
+  }
+  const ana = person("Ana", "owner")
+  return {
+    dir, server, chatgpt, ana, ben: person("Ben", "member"), gia: person("Gia", "guest"),
+    async signIn(a: Access = ana) {
+      const s = await chatgpt.startSignIn(a)
+      await s.finish(agreed(s.url))
+    },
+    saved: (a: Access) => server.space(a).prepare("SELECT provider, sealed FROM sign_ins").all(),
+    /** Makes the saved token one that has ended. */
+    expire() {
+      const about = `sign-in/${ana.space}/openai`, row = server.space(ana).prepare("SELECT sealed FROM sign_ins").get()!
+      const now = JSON.parse(server.secrets.unseal(row.sealed as string, about))
+      server.space(ana).prepare("UPDATE sign_ins SET sealed = ?").run(server.secrets.seal(JSON.stringify({ ...now, expires: 1 }), about))
+    },
+  }
+}
+
+test("signing in with a pasted address, asking, and signing out", async (t) => {
+  const { chatgpt, ana, signIn, saved, server } = setup(t), ai = openai(t)
+  await assert.rejects(chatgpt.ask(ana, asks()), because("not-signed-in"))
+  assert.equal(chatgpt.signedIn(ana), false)
+  const s = await chatgpt.startSignIn(ana)
+  const at = new URL(s.url).searchParams
+  assert.equal(new URL(s.url).origin, "https://auth.openai.com")
+  assert.equal(at.get("agent_name_hint"), "Fenir")
+  assert.equal(at.get("ext_agent_host_id"), `urn:uuid:${server.setting("host", () => "")}`)
+  await s.finish(agreed(s.url))
+  assert.equal(chatgpt.signedIn(ana), true)
+
+  const a = await chatgpt.ask(ana, asks())
+  assert.ok("text" in a)
+  assert.equal(a.text, "Hello")
+  assert.deepEqual(a.tokens, { input: 30, output: 5, cached: 20 })
+  assert.equal(ai.asks()[0]!.token, "access-secret-1")
+
+  assert.deepEqual(await chatgpt.signOut(ana), { revoked: true })
+  assert.deepEqual(ai.sent.at(-1), { url: "https://auth.openai.com/api/accounts/oauth/revoke", body: { token: "refresh-secret-1", token_type_hint: "refresh_token", client_id: "client-1" } })
+  assert.deepEqual(saved(ana), [])
+  await assert.rejects(chatgpt.ask(ana, asks()), because("not-signed-in"))
+  await signIn()
+  assert.equal(new URL(s.url).searchParams.get("ext_agent_host_id"), `urn:uuid:${server.setting("host", () => "")}`)
+})
+
+test("a browser on the server's own computer finishes it without pasting", async (t) => {
+  const { chatgpt, ana } = setup(t)
+  openai(t)
+  const s = await chatgpt.startSignIn(ana)
+  assert.equal((await fetch(agreed(s.url), { headers: { connection: "close" } })).status, 200)
+  await s.done
+  assert.equal(chatgpt.signedIn(ana), true)
+})
+
+test("a wrong address saves nothing", async (t) => {
+  const { chatgpt, ana, saved } = setup(t), ai = openai(t)
+  const wrong: ((url: string) => string)[] = [
+    (url) => agreed(url, { state: "someone-elses" }),
+    (url) => agreed(url).replace("http://127.0.0.1:1455", "https://example.com"),
+    (url) => `${new URL(url).searchParams.get("redirect_uri")}?error=access_denied&state=${new URL(url).searchParams.get("state")}`,
+    () => "not an address",
+  ]
+  for (const address of wrong) {
+    const s = await chatgpt.startSignIn(ana)
+    await assert.rejects(s.finish(address(s.url)), because("sign-in-failed"))
+    assert.deepEqual(saved(ana), [])
+  }
+  assert.deepEqual(ai.sent, [])
+  await assert.rejects(chatgpt.finishSignIn(ana, "x"), /No sign-in is running/)
+})
+
+test("only the owner can sign in, and only in their own space", async (t) => {
+  const { chatgpt, server, ana, ben, gia, signIn } = setup(t)
+  openai(t)
+  await signIn()
+  const project = server.addProject("Garden", [ana.person, ben.person])
+  for (const a of [ben, gia, server.access(ana.person, project), server.access(ben.person, project)]) {
+    await assert.rejects(chatgpt.startSignIn(a), /^Refused: owner-only$|^Error: owner-only$/)
+    await assert.rejects(chatgpt.finishSignIn(a, "x"), /owner-only/)
+    await assert.rejects(chatgpt.signOut(a), /owner-only/)
+    await assert.rejects(chatgpt.ask(a, asks()), /owner-only/)
+    assert.throws(() => chatgpt.signedIn(a), /owner-only/)
+  }
+  assert.equal(chatgpt.signedIn(ana), true)
+})
+
+test("a new sign-in ends the person's earlier one, a second owner waits, and one left open is given up", async (t) => {
+  const { chatgpt, server, ana, saved } = setup(t, { giveUpAfterMs: 1500 })
+  openai(t)
+  const first = await chatgpt.startSignIn(ana), second = await chatgpt.startSignIn(ana)
+  await assert.rejects(first.done, /cancelled/)
+  const id = server.addPerson("Olga", "owner"), olga = server.access(id, server.personalSpace(id))
+  await assert.rejects(chatgpt.startSignIn(olga), /Someone else/)
+  await assert.rejects(chatgpt.finishSignIn(olga, agreed(second.url)), /No sign-in is running/)
+  second.cancel()
+  await assert.rejects(second.done, /cancelled/)
+  const third = await chatgpt.startSignIn(olga)
+  await assert.rejects(third.done, { name: "TimeoutError" })
+  assert.deepEqual([...saved(ana), ...saved(olga)], [])
+  await (await chatgpt.startSignIn(ana)).done.catch(() => {}) // the port is free again
+})
+
+test("another program on the sign-in's port is said", async (t) => {
+  const { chatgpt, ana } = setup(t)
+  openai(t)
+  const other = http.createServer().listen(1455, "127.0.0.1")
+  await once(other, "listening")
+  try { await assert.rejects(chatgpt.startSignIn(ana), because("port-busy")) } finally { other.close(); await once(other, "close") }
+})
+
+test("two requests at once with an ended token renew it once", async (t) => {
+  const { chatgpt, ana, signIn, expire } = setup(t)
+  const ai = openai(t)
+  await signIn()
+  expire()
+  await Promise.all([chatgpt.ask(ana, asks()), chatgpt.ask(ana, asks()), chatgpt.ask(ana, asks())])
+  assert.deepEqual(ai.renewals, ["refresh-secret-1"])
+  assert.deepEqual(ai.asks().map((s) => s.token), Array(3).fill("access-secret-2"))
+})
+
+test("a request given up while the token is renewed doesn't lose the new token", async (t) => {
+  const { chatgpt, ana, signIn, expire } = setup(t)
+  const started = Promise.withResolvers<void>(), go = Promise.withResolvers<void>()
+  const ai = openai(t, {
+    token: async (_, n) => {
+      if (n === 2) { started.resolve(); await go.promise }
+      return json({ access_token: `access-secret-${n}`, refresh_token: `refresh-secret-${n}`, id_token: "id-secret", expires_in: 3600, scope: "chatgpt.tokens.use.direct" })
+    },
+  })
+  await signIn()
+  expire()
+  const stop = new AbortController(), given = chatgpt.ask(ana, asks({ signal: stop.signal }))
+  await started.promise
+  stop.abort()
+  await assert.rejects(given, { name: "AbortError" })
+  go.resolve()
+  await chatgpt.ask(ana, asks())
+  assert.deepEqual(ai.renewals, ["refresh-secret-1"])
+  assert.equal(ai.asks().at(-1)!.token, "access-secret-2")
+})
+
+test("a sign-in that ended says so, and one that can't be renewed now is kept", async (t) => {
+  let status = 503
+  const { chatgpt, ana, signIn, expire } = setup(t)
+  openai(t, { token: (b, n) => b.get("grant_type") === "refresh_token" ? json({ error: "invalid_grant", echo: b.get("refresh_token") }, status)
+    : json({ access_token: `access-secret-${n}`, refresh_token: "refresh-secret", id_token: "id-secret", expires_in: 3600, scope: "chatgpt.tokens.use.direct" }) })
+  await signIn()
+  expire()
+  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "failed" && /503/.test(e.message))
+  assert.equal(chatgpt.signedIn(ana), true)
+  status = 400
+  await assert.rejects(chatgpt.ask(ana, asks()), because("sign-in-ended"))
+  await signIn()
+  await chatgpt.ask(ana, asks())
+})
+
+test("a full round trip with a tool", async (t) => {
+  const { chatgpt, ana, signIn } = setup(t)
+  const ai = openai(t, { model: (_, n) => says(n === 1 ? [thought, call("time", { city: "Oslo" })] : [words("It is noon in Oslo.")]) })
+  await signIn()
+  const tools = [{ name: "time", description: "The time in a city", input: { type: "object", properties: { city: { type: "string" } }, required: ["city"] } }]
+  const messages: Message[] = [{ from: "person", text: "What time is it in Oslo?" }]
+  const first = await chatgpt.ask(ana, asks({ messages, tools }))
+  assert.ok("calls" in first)
+  assert.equal(first.calls.length, 1)
+  const [c] = first.calls
+  assert.deepEqual([c!.name, c!.input, c!.problem], ["time", { city: "Oslo" }, undefined])
+  messages.push({ from: "model", kept: first.kept }, { from: "tool", call: c!.id, name: c!.name, text: "12:00" })
+  const second = await chatgpt.ask(ana, asks({ messages, tools }))
+  assert.ok("text" in second)
+  assert.equal(second.text, "It is noon in Oslo.")
+  assert.deepEqual(second.calls, [])
+
+  const input = ai.asks()[1]!.body.input as any[]
+  assert.equal(ai.asks()[0]!.body.tools[0].name, "time")
+  assert.ok(input.some((i) => i.type === "function_call" && i.call_id === "call1"))
+  assert.ok(input.some((i) => i.type === "function_call_output" && i.call_id === "call1" && JSON.stringify(i.output).includes("12:00")))
+  assert.ok(input.some((i) => i.type === "reasoning" && i.encrypted_content === "sealed-thought"), "its reasoning goes back to it")
+})
+
+test("the plan's limit is a wait, other errors are not", async (t) => {
+  const { chatgpt, ana, signIn } = setup(t)
+  let code = ""
+  openai(t, { model: () => json({ error: { message: "Bad access-secret-1", code, type: code } }, 429) })
+  await signIn()
+  code = "subscription_sharing_usage_limit_exceeded"
+  assert.deepEqual(await chatgpt.ask(ana, asks()), { wait: "plan-limit" })
+  code = "subscription_sharing_usage_unavailable"
+  assert.deepEqual(await chatgpt.ask(ana, asks()), { wait: "plan-unavailable" })
+  code = "something_else"
+  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "failed" && e.message.includes("[token]"))
+  await assert.rejects(chatgpt.ask(ana, asks({ model: "gpt-none" })), because("unknown-model"))
+})
+
+test("a key in the server's environment is never used", async (t) => {
+  const { chatgpt, ana } = setup(t), ai = openai(t), before = process.env.OPENAI_API_KEY
+  process.env.OPENAI_API_KEY = "sk-secret"
+  try { await assert.rejects(chatgpt.ask(ana, asks()), because("not-signed-in")) } finally {
+    if (before === undefined) delete process.env.OPENAI_API_KEY
+    else process.env.OPENAI_API_KEY = before
+  }
+  assert.deepEqual(ai.sent, [])
+})
+
+test("signing out works when ChatGPT can't be told, and sends the token nowhere else", async (t) => {
+  for (const change of [{ revoke: () => json({}, 500) }, { endpoint: "https://example.com/revoke" }]) {
+    const { chatgpt, ana, signIn, saved } = setup(t), ai = openai(t, change)
+    await signIn()
+    assert.deepEqual(await chatgpt.signOut(ana), { revoked: false })
+    assert.deepEqual(saved(ana), [])
+    assert.ok(ai.sent.every((s) => new URL(s.url).hostname === "auth.openai.com"))
+    t.mock.restoreAll()
+  }
+})
+
+test("no token is in a file, the logs or an error", async (t) => {
+  const seen: string[] = []
+  for (const kind of ["log", "error", "warn", "info", "debug"] as const) t.mock.method(console, kind, (...x: unknown[]) => { seen.push(inspect(x)) })
+  const { dir, chatgpt, ana, signIn, expire } = setup(t)
+  let broken = false
+  openai(t, {
+    token: (b, n) => broken ? json({ echo: [...b.values()] }, 400)
+      : json({ access_token: `access-secret-${n}`, refresh_token: `refresh-secret-${n}`, id_token: "id-secret", expires_in: 3600, scope: "chatgpt.tokens.use.direct" }),
+    model: () => json({ error: { message: "Bad access-secret-1" } }, 401),
+  })
+  const failed = async (p: Promise<unknown>) => seen.push(inspect(await p.then(() => assert.fail("worked"), (e) => e), { depth: 9 }))
+  await signIn()
+  await failed(chatgpt.ask(ana, asks()))
+  broken = true
+  expire()
+  await failed(chatgpt.ask(ana, asks()))
+  const s = await chatgpt.startSignIn(ana)
+  await failed(s.finish(agreed(s.url)))
+  assert.equal(seen.length, 3)
+  assert.deepEqual(seen.filter((x) => x.includes("secret-") || x.includes("code-secret")), [])
+  const files = fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile())
+  assert.ok(files.some((f) => f.endsWith("space.db")))
+  for (const f of files) for (const word of ["access-secret", "refresh-secret", "id-secret", "code-secret"]) assert.ok(!fs.readFileSync(f).includes(word), `${word} in ${f}`)
+})
+
+test("a sign-in copied into another owner's space doesn't work there", async (t) => {
+  const { chatgpt, server, ana, signIn, saved } = setup(t), ai = openai(t)
+  await signIn()
+  const id = server.addPerson("Olga", "owner"), olga = server.access(id, server.personalSpace(id))
+  server.space(olga).prepare("INSERT INTO sign_ins (provider, sealed) VALUES (?, ?)").run("openai", saved(ana)[0]!.sealed as string)
+  await assert.rejects(chatgpt.ask(olga, asks()), because("not-signed-in"))
+  assert.deepEqual(ai.asks(), [])
+})

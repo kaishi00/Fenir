@@ -1,3 +1,6 @@
 packages:
   - packages/*
 saveExact: true
+allowBuilds:
+  # Comes with a provider we do not use. Its script only prints a version notice.
+  protobufjs: false

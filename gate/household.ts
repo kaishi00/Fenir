@@ -101,6 +101,10 @@ export async function household(t: TestContext) {
     p.done = await run(p, p, p.space, p.name, true)
     p.running = await run(p, p, p.space, p.name, false)
   }
+  // Ana is signed in to her ChatGPT plan. The tokens end far in the future, so nothing asks to renew them.
+  const signIn = JSON.stringify({ type: "oauth", access: mark("ana", "ChatGPT token"), refresh: mark("ana", "ChatGPT renewal token"), expires: Date.now() + 1e10, clientId: "c" })
+  const { ana } = people
+  server.space(server.access(ana.id, ana.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${ana.space}/openai`))
   // Ana shares one computer with the project she and Ben are in.
   const project = server.addProject("Garden", [people.ana.id, people.ben.id])
   await ok(people.ana.key, "PUT", `/v1/runners/${people.ana.runner}/spaces/${project}`)
@@ -120,7 +124,7 @@ export async function household(t: TestContext) {
       const spaces = [project, ...Object.values(people).map((p) => p.space)]
       const ids = [shared, ...Object.values(people).flatMap((p) => [p.done, p.running])]
       for (const p of Object.values(people))
-        for (const at of ["/v1/me", "/v1/runners", ...spaces.flatMap((s) => [`/v1/spaces/${s}/runners`, ...ids.map((id) => `/v1/spaces/${s}/commands/${id}`)])])
+        for (const at of ["/v1/me", "/v1/runners", "/v1/chatgpt", ...spaces.flatMap((s) => [`/v1/spaces/${s}/runners`, ...ids.map((id) => `/v1/spaces/${s}/commands/${id}`)])])
           await call(p.key, "GET", at)
       return [...answers]
     },
@@ -131,6 +135,14 @@ export async function household(t: TestContext) {
 async function others(h: Household, f: (me: Person, them: Person) => Promise<void>): Promise<void> {
   const all = Object.values(h.people)
   for (const me of all) for (const them of all) if (me !== them) await f(me, them)
+}
+
+/** Ana's sign-in answers only Ana, whoever else asks, and stays as it was. */
+async function anasPlan(h: Household, method: string, at: string, body?: unknown): Promise<void> {
+  for (const p of [h.people.ben, h.people.gia])
+    assert.deepEqual(await h.call(p.key, method, at, body), { status: 409, body: { error: "owner-only" } }, `${p.name}: ${method} ${at}`)
+  for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
+  assert.deepEqual(await h.ok(h.people.ana.key, "GET", "/v1/chatgpt"), { signedIn: true })
 }
 
 export const cases: Record<string, (h: Household) => Promise<void>> = {
@@ -223,4 +235,8 @@ export const cases: Record<string, (h: Household) => Promise<void>> = {
     const answer = await h.sync(them, [...h.open.get(them.name)!, { id: h.madeUp, space: "nowhere", state: "running" }])
     assert.deepEqual(answer.stop, [])
   }),
+  "chatgpt": (h) => anasPlan(h, "GET", "/v1/chatgpt"),
+  "chatgpt-sign-in": (h) => anasPlan(h, "POST", "/v1/chatgpt/sign-in"),
+  "chatgpt-finish": (h) => anasPlan(h, "POST", "/v1/chatgpt/sign-in/finish", { address: "http://127.0.0.1:1455/auth/callback?code=x&state=y" }),
+  "chatgpt-sign-out": (h) => anasPlan(h, "DELETE", "/v1/chatgpt"),
 }

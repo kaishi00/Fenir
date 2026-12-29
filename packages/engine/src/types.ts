@@ -1,0 +1,71 @@
+// Our own words for a conversation with a model. pi.ts turns them into the library's.
+
+export type ToolCall = {
+  id: string
+  name: string
+  input: Record<string, unknown>
+  /** Set when what the model sent wasn't valid. Then `input` is empty. */
+  problem?: string
+}
+export type Tool = {
+  name: string
+  description: string
+  /** A JSON Schema. */
+  input: object
+}
+export type Message =
+  | { from: "person"; text: string }
+  /** `kept` is Answer.kept, unchanged. */
+  | { from: "model"; kept: string }
+  | { from: "tool"; call: string; name: string; text: string; failed?: boolean }
+
+export type AskRequest = { model: string; system: string; messages: Message[]; tools: Tool[]; signal: AbortSignal }
+export type Answer = {
+  text: string
+  calls: ToolCall[]
+  tokens: { input: number; output: number; cached: number }
+  /** The answer stopped at the model's length limit. */
+  cut: boolean
+  /** The whole answer as the provider wants it back in the next request, its reasoning included. */
+  kept: string
+}
+/** Not a failure: the same request can work later. */
+export type Wait = { wait: "plan-limit" | "plan-unavailable" }
+
+/** Where sign-ins are saved. Each value is a secret. */
+export type SignIns = {
+  read(provider: string): Promise<string | undefined>
+  /** One at a time per provider: `f` may make a request with a token that works once. Nothing changes if it returns none. */
+  change(provider: string, f: (now: string | undefined) => Promise<string | undefined>, signal?: AbortSignal): Promise<string | undefined>
+  /** Gives back what it removed. */
+  remove(provider: string): Promise<string | undefined>
+  saved(): Promise<string[]>
+}
+
+export type SignIn = {
+  /** This server's own random UUID, always the same. */
+  host: string
+  signal: AbortSignal
+  /** Called once, with the address the person opens. */
+  open(url: string): void
+  /** The address their browser ended at, if they paste it. */
+  pasted: Promise<string>
+}
+
+export type Reason = "not-signed-in" | "sign-in-ended" | "sign-in-failed" | "port-busy" | "unknown-model" | "failed"
+/** Its message never holds a token. */
+export class EngineError extends Error {
+  readonly reason: Reason
+  constructor(reason: Reason, message: string) {
+    super(message)
+    this.reason = reason
+  }
+}
+
+export interface Engine {
+  models(): string[]
+  ask(r: AskRequest): Promise<Answer | Wait>
+  signIn(s: SignIn): Promise<void>
+  /** Forgets the sign-in here, then tells the provider. False if the provider couldn't be told. */
+  signOut(): Promise<{ revoked: boolean }>
+}

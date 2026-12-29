@@ -96,30 +96,32 @@ test("a contained project command can't read a personal one's folder on the same
 
 // A gate that can't fail proves nothing: with a check taken out of a copy, it has to go red.
 const checks = {
-  "whose computer it is": ["() => runnerSpaces(runner).includes(space)", "() => true"],
-  "who is in a space": ["() => isMember.get(person, space) !== undefined", "() => true"],
+  "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
+  "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
+  "whose ChatGPT plan it is": ["chatgpt.ts", "chatgpt-sign-out", 'if (p?.role !== "owner" || p.space !== a.space)', "if (!p)"],
 } as const
 if (!process.env.FENIR_GATE_COPY)
-  for (const [name, [check, off]] of Object.entries(checks))
+  for (const [name, [where, crossing, check, off]] of Object.entries(checks))
     test(`without the check of ${name}, the gate is red`, (t) => {
       const root = path.join(import.meta.dirname, ".."), copy = folder(t)
       fs.cpSync(path.join(root, "gate"), path.join(copy, "gate"), { recursive: true })
       fs.copyFileSync(path.join(root, "package.json"), path.join(copy, "package.json"))
-      for (const p of ["protocol", "server", "runner"]) {
+      for (const p of ["protocol", "engine", "server", "runner"]) {
         fs.cpSync(path.join(root, "packages", p), path.join(copy, "packages", p), { recursive: true, filter: (f) => path.basename(f) !== "node_modules" })
       }
       const link = (from: string, to: string) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.symlinkSync(from, to, "junction") }
-      link(path.join(copy, "packages", "protocol"), path.join(copy, "node_modules", "@fenir", "protocol"))
-      link(fs.realpathSync(path.join(root, "packages", "runner", "node_modules", "@anthropic-ai", "sandbox-runtime")), path.join(copy, "node_modules", "@anthropic-ai", "sandbox-runtime"))
+      for (const p of ["protocol", "engine"]) link(path.join(copy, "packages", p), path.join(copy, "node_modules", "@fenir", p))
+      for (const [p, ...library] of [["runner", "@anthropic-ai", "sandbox-runtime"], ["engine", "@earendil-works", "pi-ai"]] as const)
+        link(fs.realpathSync(path.join(root, "packages", p, "node_modules", ...library)), path.join(copy, "node_modules", ...library))
       const { NODE_TEST_CONTEXT: _, ...env } = process.env // set in here, it would keep the inner run from testing
       const run = () => spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-name-pattern=each route", "gate/crossing.test.ts"], { cwd: copy, encoding: "utf8", env: { ...env, FENIR_GATE_COPY: "1" } })
       const before = run()
       assert.equal(before.status, 0, before.stdout)
-      assert.match(before.stdout, /ok \d+ - command-queue/)
-      const file = path.join(copy, "packages", "server", "src", "storage.ts"), source = fs.readFileSync(file, "utf8")
+      assert.match(before.stdout, new RegExp(`ok \\d+ - ${crossing}`))
+      const file = path.join(copy, "packages", "server", "src", where), source = fs.readFileSync(file, "utf8")
       assert.ok(source.includes(check), "the check moved: update this test")
       fs.writeFileSync(file, source.replace(check, off))
       const after = run()
       assert.notEqual(after.status, 0)
-      assert.match(after.stdout, /not ok \d+ - command-queue/)
+      assert.match(after.stdout, new RegExp(`not ok \\d+ - ${crossing}`))
     })
