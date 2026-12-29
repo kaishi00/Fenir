@@ -1,0 +1,145 @@
+// Keeps the server and this computer's record in step. A command starts only
+// because an answer from the server lists it, never from the record alone.
+import { randomUUID } from "node:crypto"
+import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
+import { askToStop, probe, startHolder } from "./holder.ts"
+import type { Records } from "./records.ts"
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+async function until(ms: number, check: () => boolean): Promise<boolean> {
+  for (const end = Date.now() + ms; !check(); await wait(50)) if (Date.now() > end) return false
+  return true
+}
+
+/** The secret goes over the network, so only this computer may be reached without HTTPS. */
+export function checkAddress(address: string): URL {
+  const url = new URL(address)
+  if (url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) return url
+  throw new Error("The server's address must start with https://")
+}
+
+export class Removed extends Error {
+  constructor() { super("The server no longer knows this computer. Pair it again.") }
+}
+
+export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; log(line: string): void }): Promise<void> {
+  const { records } = o
+  const url = new URL("/v1/runner/sync", checkAddress(o.address))
+  const start = randomUUID()
+  let n = 0
+  /** Commands that couldn't be written down, so they never started. */
+  const refused = new Map<string, Report>()
+
+  /** What became of every unconfirmed command, by its record and its holder. */
+  async function survey(): Promise<Report[]> {
+    const reports: Report[] = [...refused.values()]
+    for (const id of records.open()) {
+      if (refused.has(id)) continue
+      const { space } = records.command(id)
+      let stage = records.stage(id)
+      if (stage === "claimed") {
+        // A holder that can't be asked is taken as running. Only "gone" is certain.
+        const holder = await probe(records.folder(id)).catch(() => "alive")
+        stage = records.stage(id)
+        if (stage === "claimed" && holder === "gone") {
+          records.settle(id, { kind: "unknown", why: "holder-lost" })
+          stage = "ended"
+        }
+      }
+      if (stage === "ended") reports.push({ id, space, state: "settled", ...records.outcome(id)! })
+      else reports.push({ id, space, state: stage === "claimed" ? "running" : "received" })
+    }
+    return reports
+  }
+
+  async function post(reports: Report[], signal: AbortSignal, closing?: true): Promise<SyncResponse> {
+    const body: SyncRequest = { protocol: 1, record: { id: records.id, changes: records.changes }, turn: { start, n: n++ }, reports, ...(closing ? { closing } : {}) }
+    const r = await fetch(url, {
+      method: "POST", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(closing ? 5000 : 40_000)]),
+      headers: { authorization: `Bearer ${o.secret}`, "content-type": "application/json" }, body: JSON.stringify(body),
+    })
+    if (r.status === 401) throw new Removed()
+    if (!r.ok) throw new Error(`The server answered ${r.status}`)
+    return parseSyncResponse(await r.json())
+  }
+
+  /** Aborts a waiting request as soon as there is something new to say. */
+  function watch(reports: Report[]): AbortController & { done(): void } {
+    const news = new AbortController() as AbortController & { done(): void }
+    const running = reports.filter((r) => r.state === "running").map((r) => r.id)
+    let round = 0
+    const timer = setInterval(async () => {
+      if (running.some((id) => records.stage(id) === "ended")) return news.abort()
+      if (++round % 10) return
+      for (const id of running) if ((await probe(records.folder(id)).catch(() => "alive")) === "gone") news.abort()
+    }, 300)
+    const close = () => news.abort()
+    o.closing.addEventListener("abort", close)
+    news.done = () => { clearInterval(timer); o.closing.removeEventListener("abort", close) }
+    return news
+  }
+
+  async function begin(c: Command): Promise<void> {
+    try {
+      records.receive(c)
+      if (records.stage(c.id) !== "received") return // it started before, so the next request says how it went
+      records.noteStart(c.id)
+    } catch (e) {
+      refused.set(c.id, { id: c.id, space: c.space, state: "settled", outcome: { kind: "refused", why: `This computer couldn't save the command: ${(e as Error).message}` } })
+      return
+    }
+    startHolder(records.folder(c.id))
+    await until(5000, () => records.stage(c.id) !== "received")
+  }
+
+  async function follow(a: SyncResponse): Promise<void> {
+    records.confirm(a.settled)
+    for (const id of a.settled) refused.delete(id)
+    for (const id of [...a.stop, ...a.notFound]) {
+      if (records.stage(id) === "none") continue
+      try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }
+    }
+    records.confirm(a.notFound) // those that have ended. The rest are asked about again
+    for (const c of a.run) {
+      if (o.closing.aborted) return
+      await begin(c)
+    }
+  }
+
+  async function stopAll(by: "person" | "shutdown"): Promise<boolean> {
+    // One that was received but not claimed can safely start later, so it is left alone.
+    const held = records.open().filter((id) => records.stage(id) === "claimed")
+    await Promise.all(held.map((id) => askToStop(records.folder(id), by).catch(() => {})))
+    return until(10_000, () => held.every((id) => records.stage(id) === "ended"))
+  }
+
+  let failures = 0
+  while (!o.closing.aborted) {
+    const reports = await survey()
+    const news = watch(reports)
+    try {
+      const answer = await post(reports, news.signal)
+      if (failures) o.log("Connected again")
+      failures = 0
+      news.done()
+      await follow(answer)
+      await wait(100)
+    } catch (e) {
+      news.done()
+      if (e instanceof Removed) {
+        await stopAll("person")
+        throw e
+      }
+      if (news.signal.aborted) continue
+      const seconds = Math.min(2 ** failures++, 30)
+      o.log(`No answer from the server, trying again in ${seconds} s`)
+      for (const end = Date.now() + seconds * 1000; Date.now() < end && !o.closing.aborted;) await wait(100)
+    }
+  }
+
+  await stopAll("shutdown")
+  const last = await survey()
+  if (last.some((r) => r.state === "running")) return // not a confirmed shutdown, so the server isn't told it is one
+  await post(last, new AbortController().signal, true).then((a) => { records.confirm(a.settled) })
+    .catch(() => o.log("The server didn't hear about this shutdown. It learns the rest at the next start"))
+}

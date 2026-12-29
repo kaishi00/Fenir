@@ -1,0 +1,63 @@
+// fenir-runner: lets a Fenir server run commands on this computer.
+//   node main.ts pair <address> <code>
+//   node main.ts run
+import { createHash } from "node:crypto"
+import { once } from "node:events"
+import fs from "node:fs"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { parseArgs } from "node:util"
+import { checkAddress, runLoop } from "./loop.ts"
+import { openRecords, writeDurable } from "./records.ts"
+
+const { values, positionals: [action, ...rest] } = parseArgs({
+  allowPositionals: true,
+  options: { dir: { type: "string", default: path.join(os.homedir(), ".fenir", "runner") } },
+})
+const dir = path.resolve(values.dir)
+const identityFile = path.join(dir, "identity.json")
+
+/** Two runners on one record would undo each other's count. */
+async function onlyOne(): Promise<void> {
+  const at = process.platform === "win32" ? `\\\\.\\pipe\\fenir-runner-${createHash("sha256").update(dir.toLowerCase()).digest("hex")}` : path.join(dir, "runner.sock")
+  const listen = async () => {
+    const s = net.createServer((c) => c.destroy())
+    s.listen(at)
+    await once(s, "listening")
+    s.unref()
+  }
+  try { return await listen() } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e }
+  const other = net.connect(at)
+  const alive = await once(other, "connect").then(() => true, () => false)
+  other.destroy()
+  if (alive) throw new Error("A runner already uses this folder")
+  fs.rmSync(at, { force: true }) // left by one that was killed
+  await listen()
+}
+
+if (action === "pair") {
+  const [address, code] = rest
+  if (!address || !code) throw new Error("Usage: pair <address> <code>")
+  if (fs.existsSync(identityFile)) throw new Error(`This computer is already paired. To pair it again, delete ${identityFile}`)
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const r = await fetch(new URL("/v1/pair", checkAddress(address)), {
+    method: "POST", redirect: "error", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, name: os.hostname(), platform: process.platform }),
+  })
+  const answer = await r.json() as { secret?: string; error?: string }
+  if (!r.ok || !answer.secret) throw new Error(answer.error ?? `The server answered ${r.status}`)
+  writeDurable(identityFile, JSON.stringify({ address, secret: answer.secret }))
+  console.log("Paired")
+} else if (action === "run") {
+  if (!fs.existsSync(identityFile)) throw new Error("Pair this computer first")
+  const { address, secret } = JSON.parse(fs.readFileSync(identityFile, "utf8"))
+  await onlyOne()
+  const closing = new AbortController()
+  // Killing the runner instead leaves its commands running, for a restart or an update.
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => closing.abort())
+  process.on("message", (m) => { if (m === "shutdown") closing.abort() }) // Windows has no signal for it
+  console.log("Running")
+  await runLoop({ address, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, log: (line) => console.log(line) })
+  process.exit(0)
+} else throw new Error("Usage: pair <address> <code> | run")

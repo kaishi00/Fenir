@@ -200,6 +200,12 @@ importers:
         specifier: workspace:*
         version: link:../protocol
 
+  packages/server:
+    dependencies:
+      '@fenir/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
 packages:
 
   '@types/node@26.6.12':

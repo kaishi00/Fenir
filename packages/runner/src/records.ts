@@ -108,6 +108,8 @@ export function openRecords(dir: string): Records {
     receive(c) {
       if (has(c.id, "order.json")) {
         if (!isDeepStrictEqual(read(path.join(folder(c.id), "order.json")), c)) throw new Error("This id already belongs to another command")
+        // The server asks again after it lost what it had saved: tell it again.
+        fs.rmSync(path.join(folder(c.id), "confirmed.json"), { force: true })
         return "known"
       }
       change()

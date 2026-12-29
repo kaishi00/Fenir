@@ -12,9 +12,14 @@ export const windows = process.platform === "win32"
 export const holderFile = path.join(import.meta.dirname, "..", "src", "holder.ts")
 export const fixture = (name: string) => path.join(import.meta.dirname, "fixtures", name)
 
-export function folder(t: TestContext): string {
+const folders: string[] = []
+// At the very end, since Windows refuses while a database or a program in it is still open.
+process.on("exit", () => {
+  for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* the system clears its temporary files */ }
+})
+export function folder(_t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-"))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }))
+  folders.push(dir)
   return dir
 }
 

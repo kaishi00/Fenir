@@ -24,14 +24,15 @@ const graceMs = 5000
 const saveAgainMs = 10_000
 
 /** Each holder listens on a new name and puts it in its claim, so no leftover can answer for it. */
-const newName = () => (windows ? `fenir-${randomBytes(16).toString("hex")}` : `s${randomBytes(3).toString("hex")}`)
-const address = (recordDir: string, name: string) => (windows ? `\\\\.\\pipe\\${name}` : path.join(recordDir, name))
+const newName = () => (windows ? `fenir-${randomBytes(16).toString("hex")}` : `s${randomBytes(6).toString("hex")}`)
+/** Beside the command's folder, not in it: a Mac allows only 103 characters for the whole path. */
+const address = (recordDir: string, name: string) => (windows ? `\\\\.\\pipe\\${name}` : path.join(path.dirname(recordDir), name))
 const claim = (recordDir: string, name: string) =>
   writeDurable(path.join(recordDir, "claim.json"), JSON.stringify({ listens: name }), { exclusive: true })
 
 /** Starts a holder that outlives this process. */
 export function startHolder(recordDir: string): void {
-  const child = spawn(process.execPath, [import.meta.filename, recordDir], {
+  const child = spawn(process.execPath, [import.meta.filename, path.resolve(recordDir)], {
     detached: true, stdio: "ignore", windowsHide: true, cwd: path.dirname(recordDir),
   })
   child.on("error", () => {}) // nothing was claimed, so it can be started again
@@ -45,9 +46,11 @@ async function connect(recordDir: string): Promise<net.Socket | undefined> {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined
     throw e
   }
-  const socket = net.connect(address(recordDir, name))
+  const at = address(recordDir, name), socket = net.connect(at)
   try { await once(socket, "connect") } catch (e) {
-    if (["ENOENT", "ECONNREFUSED"].includes((e as NodeJS.ErrnoException).code ?? "")) return undefined
+    const { code } = e as NodeJS.ErrnoException
+    if (code === "ECONNREFUSED" && !windows) fs.rmSync(at, { force: true }) // left by a holder that was killed
+    if (code === "ENOENT" || code === "ECONNREFUSED") return undefined
     throw e // too busy to answer, or not allowed: that doesn't mean it is gone
   }
   socket.on("error", () => {})
@@ -114,7 +117,11 @@ async function hold(recordDir: string): Promise<void> {
   })
   const name = newName()
   server.listen(address(recordDir, name))
-  await once(server, "listening")
+  try { await once(server, "listening") } catch (e) {
+    // Such as a folder whose path is too long. Trying again would fail the same way, so it is said.
+    if (claim(recordDir, name)) records.settle(id, { kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
+    return
+  }
   if (!claim(recordDir, name)) {
     server.close()
     return

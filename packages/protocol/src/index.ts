@@ -19,9 +19,17 @@ export type Report = {
   state: "received" | "running" | "settled"
   outcome?: Outcome; output?: Output
 }
-/** `closing` is a runner's last word before a normal shutdown. */
-export type SyncRequest = { protocol: 1; record: { id: string; changes: number }; reports: Report[]; closing?: true }
-export type SyncResponse = { run: Command[]; stop: string[]; settled: string[] }
+/**
+ * `reports` lists every command the server hasn't confirmed as settled.
+ * `turn` orders the requests of one run of the runner, so one that got stuck on
+ * the way can't undo a later one. `closing` is its last word before a normal shutdown.
+ */
+export type SyncRequest = {
+  protocol: 1; record: { id: string; changes: number }; turn: { start: string; n: number }
+  reports: Report[]; closing?: true
+}
+/** `notFound`: reported commands this runner has no access to, or that don't exist. It isn't told which. */
+export type SyncResponse = { run: Command[]; stop: string[]; settled: string[]; notFound: string[] }
 
 /** IDs become folder names, so they hold nothing a path could use. */
 export function isId(x: unknown): x is string {
@@ -33,16 +41,16 @@ type Fields = Record<string, unknown>
 function bad(what: string): never {
   throw new Error(`Not a valid message: ${what}`)
 }
-function object(x: unknown, what: string): Fields {
+export function object(x: unknown, what: string): Fields {
   return typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Fields) : bad(what)
 }
 function list<T>(x: unknown, what: string, each: (x: unknown) => T): T[] {
   return Array.isArray(x) ? x.map(each) : bad(what)
 }
-function id(x: unknown, what = "id"): string {
+export function id(x: unknown, what = "id"): string {
   return isId(x) ? x : bad(what)
 }
-function text(x: unknown, what: string): string {
+export function text(x: unknown, what: string): string {
   return typeof x === "string" ? x : bad(what)
 }
 function integer(x: unknown, what: string, least = 0, most = Number.MAX_SAFE_INTEGER): number {
@@ -98,9 +106,11 @@ export function parseSyncRequest(x: unknown): SyncRequest {
   if (r.protocol !== 1) bad("protocol")
   if (r.closing !== undefined && r.closing !== true) bad("closing")
   const record = object(r.record, "record")
+  const turn = object(r.turn, "turn")
   return {
     protocol: 1,
     record: { id: id(record.id, "record id"), changes: integer(record.changes, "changes") },
+    turn: { start: id(turn.start, "start"), n: integer(turn.n, "n") },
     reports: list(r.reports, "reports", parseReport),
     ...(r.closing ? { closing: true } : {}),
   }
@@ -112,5 +122,6 @@ export function parseSyncResponse(x: unknown): SyncResponse {
     run: list(r.run, "run", parseCommand),
     stop: list(r.stop, "stop", (i) => id(i)),
     settled: list(r.settled, "settled", (i) => id(i)),
+    notFound: list(r.notFound, "notFound", (i) => id(i)),
   }
 }

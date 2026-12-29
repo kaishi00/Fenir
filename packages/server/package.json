@@ -1,0 +1,6 @@
+{
+  "name": "@fenir/server",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@fenir/protocol": "workspace:*" }
+}

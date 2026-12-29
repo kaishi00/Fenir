@@ -88,6 +88,7 @@ test("the first outcome stays", (t) => {
   records.confirm(["command-1", "never-seen"])
   assert.deepEqual(records.open(), [])
   assert.equal(records.receive(command("command-1")), "known")
+  assert.deepEqual(records.open(), ["command-1"], "a server that asks again is told again")
 })
 
 test("a lost or older record can be told from the real one", (t) => {
