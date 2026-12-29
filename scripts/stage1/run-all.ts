@@ -1,7 +1,7 @@
 // Tries stage 1 on a real computer and writes down what happened.
 //   node scripts/stage1/run-all.ts                         every test, on this computer
 //   node scripts/stage1/run-all.ts computers               the paired computers and their state
-//   node scripts/stage1/run-all.ts <check> <computer>      restart, power, sleep or network
+//   node scripts/stage1/run-all.ts <check> <computer>      restart, power, sleep or network, with its name or id
 //   node scripts/stage1/run-all.ts chatgpt | later         the ChatGPT plan, now and hours later
 // The last three need FENIR_SERVER (its address) and FENIR_KEY (your key).
 import path from "node:path"
@@ -33,13 +33,20 @@ async function tests(): Promise<void> {
       const found = /^(.+?): (\{"kind".*\})$/m.exec(message)
       if (!found) return
       const o = JSON.parse(found[2]!)
-      worked.set(found[1]!, o.kind === "ended" && o.exitCode === 0 ? "works" : "doesn't work yet")
+      const works = o.kind === "ended" && o.exitCode === 0
+      worked.set(found[1]!, works ? "works" : "doesn't work yet")
+      console.log(works ? `works: ${found[1]}` : `doesn't work yet: ${message}`)
     })
-    const note = (result: string) => (e: { name: string; skip?: string | boolean; details: { type?: string; error?: Error } }) => {
-      if (e.details.type === "suite" || e.name.endsWith(".ts")) return
+    const broken = new Set<string | undefined>()
+    const note = (result: string) => (e: { name: string; file?: string; skip?: string | boolean; details: { type?: string; error?: Error } }) => {
+      if (e.details.type === "suite") return
+      // A file fails with its tests. Alone, it never got to them.
+      if (e.name.endsWith(".ts") && (result === "passed" || broken.has(path.resolve(e.name)))) return
+      if (result === "failed") broken.add(e.file)
       const said = e.skip ? "not for this system" : result
-      rows.push({ system, part, check: e.name, result: said, when })
-      console.log(`${said}: ${e.name}`)
+      const name = e.name.endsWith(".ts") ? path.basename(e.name) : e.name
+      rows.push({ system, part, check: name, result: said, when })
+      if (said !== "passed" || !name.startsWith("records: ")) console.log(`${said}: ${name}`)
       if (said !== "failed") return
       failed++
       console.log(e.details.error?.cause ?? e.details.error)
@@ -68,11 +75,12 @@ async function live(): Promise<void> {
   }
   const { space } = await api("GET", "/v1/me"), { runners } = await api("GET", "/v1/runners")
   if (check === "computers") {
-    for (const r of runners) console.log(`${r.name} (${systems[r.platform] ?? r.platform}): ${r.connection}`)
+    for (const r of runners) console.log(`${r.name} (${systems[r.platform] ?? r.platform}): ${r.connection}, id ${r.id}`)
     return
   }
   const plan = check === "chatgpt" || check === "later"
-  const runner = runners.find((r: any) => r.name === computer)
+  const [runner, another] = runners.filter((r: any) => r.name === computer || r.id === computer)
+  if (another) throw new Error(`Several paired computers are called ${computer}. Use the id that \`computers\` shows`)
   if (!plan && !runner) throw new Error(`No paired computer is called ${computer ?? "that"}. Paired: ${runners.map((r: any) => r.name).join(", ") || "none"}`)
   const input = readline.createInterface({ input: process.stdin, output: process.stdout })
   const l: Live = { api, space, runner, tell: (line) => console.log(`\n${line}`), ask: (q) => input.question(q) }

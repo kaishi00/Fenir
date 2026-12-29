@@ -68,5 +68,11 @@ Run these from a computer that stays on. Each one says what to do and when.
 
 `power <computer>` has you pull the plug in the middle of a command. That can
 cost unsaved work and, rarely, damage files, so only do it on a computer you
-are willing to do that to. If the server runs there too, start the server
+are willing to do that to.
+
+After `restart` or `power` on the computer the server runs on, start the server
 first and the runner two minutes later, so that the wait can be seen.
+
+A restart of Windows doesn't tell the runner about it, so there the result says
+that the shutdown wasn't confirmed and the command waited until the computer was
+back. Stopping the runner with Ctrl+C before the restart does confirm it.

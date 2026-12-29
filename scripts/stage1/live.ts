@@ -31,14 +31,31 @@ function must(ok: unknown, what: string): asserts ok {
   if (!ok) throw new Error(what)
 }
 
+/** The result goes in a public file. The rest of it can hold a person's folder, so that is only shown. */
+function said(l: Live, outcome: any): string {
+  l.tell(`In full: ${JSON.stringify(outcome)}`)
+  return `${outcome.kind}${outcome.exitCode === undefined ? "" : ` ${outcome.exitCode}`}`
+}
+
 function commands(l: Live) {
   const windows = l.runner.platform === "win32", at = `/v1/spaces/${l.space}/commands`
   const job = `stage1-${randomUUID().slice(0, 8)}`
-  const queue = async (command: string): Promise<string> =>
-    (await l.api("POST", at, { runner: l.runner.id, job, command, shell: windows ? "powershell" : "bash", level: "trusted", hosts: [], timeoutMs: 2 * 3600_000 })).id
+  const started: string[] = []
+  const queue = async (command: string): Promise<string> => {
+    const { id } = await l.api("POST", at, { runner: l.runner.id, job, command, shell: windows ? "powershell" : "bash", level: "trusted", hosts: [], timeoutMs: 2 * 3600_000 })
+    started.push(id)
+    return id
+  }
   const view = (id: string) => l.api("GET", `${at}/${id}`)
   return {
     view,
+    /** What the check says. If it can't finish, nothing it started stays behind. */
+    async check(f: () => Promise<string>): Promise<string> {
+      try { return await f() } catch (e) {
+        for (const id of started) await l.api("POST", `${at}/${id}/stop`).catch(() => l.tell("One of this check's commands may still be waiting or running on that computer."))
+        throw e
+      }
+    },
     /** Leaves one line in a file, then runs on for a while. */
     async start(seconds: number): Promise<string> {
       const id = await queue(windows ? `Add-Content tally x\n1..${seconds} | ForEach-Object { Start-Sleep 1 }\n'finished'`
@@ -52,47 +69,56 @@ function commands(l: Live) {
       const id = await queue(windows ? "@(Get-Content tally -ErrorAction SilentlyContinue).Count" : "cat tally 2>/dev/null | wc -l")
       const v = await until(5, "the computer to count the runs", async () => { const v = await view(id); return v.state === "settled" && v })
       const n = Number.parseInt(v.output?.head, 10)
-      must(Number.isInteger(n), `The runs couldn't be counted: ${JSON.stringify(v.outcome)}`)
+      must(Number.isInteger(n), `The runs couldn't be counted: ${said(l, v.outcome)}`)
       return n
     },
   }
 }
 
-/** The computer goes off while the command runs. `how` decides what the server may say meanwhile. */
-export async function goesOff(l: Live, how: "restart" | "power"): Promise<string> {
-  const c = commands(l), id = await c.start(3600)
-  l.tell(how === "restart" ? "Restart that computer now, the normal way. When it is back, start the runner again."
-    : "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again. If the server is on it too, start the server first and the runner 2 minutes later.")
+/** The computer goes off while the command runs. What the server may say meanwhile depends on whether it confirmed its shutdown. */
+export const goesOff = (l: Live, how: "restart" | "power"): Promise<string> => {
+  const c = commands(l)
+  return c.check(() => off(l, c, how))
+}
+async function off(l: Live, c: ReturnType<typeof commands>, how: "restart" | "power"): Promise<string> {
+  const id = await c.start(l.seconds ?? 3600)
+  l.tell(`${how === "restart" ? "Restart that computer now, the normal way. When it is back, start the runner again."
+    : "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again."} If the server is on it too, start the server first and the runner 2 minutes later.`)
   const away = await until(15, "the computer to go away", async () => { const v = await c.view(id); return v.connection !== "connected" && v })
-  if (how === "restart") {
-    must(away.connection === "shut-down", "The computer went away without confirming its shutdown")
+  const confirmed = away.connection === "shut-down"
+  must(how === "restart" || !confirmed, "The computer confirmed a shutdown, so its power wasn't cut")
+  if (confirmed) {
     must(away.state === "settled" && away.outcome.kind === "unknown", `After the shutdown the command was ${away.state}`)
   } else must(away.state === "running" && /may still be running/.test(away.waiting), `While the computer was away the command was ${away.state}`)
   l.tell("It is away. Waiting for it to come back.")
   const back = await until(30, "the computer to come back and settle the command", async () => { const v = await c.view(id); return v.connection === "connected" && v.state === "settled" && v })
-  must(back.outcome.kind === "unknown", `The command's outcome is ${JSON.stringify(back.outcome)}`)
+  must(back.outcome.kind === "unknown", `The command's outcome is ${said(l, back.outcome)}`)
   const first = await c.ran()
   l.tell("It is back. Watching for a second run.")
   await pause(l.watchMs ?? 90_000)
   const second = await c.ran(), after = await c.view(id)
   must(first <= 1 && second === first, `It ran ${first} times, then ${second}`)
   must(JSON.stringify(after.outcome) === JSON.stringify(back.outcome), "The outcome changed afterwards")
-  return `${how === "restart" ? "unknown before it was back" : "waiting while away, then unknown"}, ran ${first === 1 ? "once" : "not at all"}, never again`
+  const meanwhile = confirmed ? "unknown before it was back" : "waiting while away, then unknown"
+  return `${how === "restart" && !confirmed ? "its shutdown wasn't confirmed, so " : ""}${meanwhile}, ran ${first === 1 ? "once" : "not at all"}, never again`
 }
 
 /** The computer is out of reach for a while, and the command carries on or picks up. */
-export async function outOfReach(l: Live, how: "sleep" | "network"): Promise<string> {
-  const seconds = l.seconds ?? (how === "sleep" ? 120 : 240)
-  const c = commands(l), id = await c.start(seconds)
+export const outOfReach = (l: Live, how: "sleep" | "network"): Promise<string> => {
+  const c = commands(l)
+  return c.check(() => away(l, c, how))
+}
+async function away(l: Live, c: ReturnType<typeof commands>, how: "sleep" | "network"): Promise<string> {
+  const id = await c.start(l.seconds ?? (how === "sleep" ? 120 : 240))
   l.tell(how === "sleep" ? "Put that computer to sleep now. Wake it after 10 minutes."
     : "Move that computer from Wi-Fi to your phone's connection now, and leave it there.")
-  let away = false
-  const v = await until(60, "the result", async () => { const v = await c.view(id); away ||= v.connection !== "connected"; return v.state === "settled" && v })
-  must(v.outcome.kind === "ended" && v.outcome.exitCode === 0, `The command's outcome is ${JSON.stringify(v.outcome)}`)
-  must(how !== "sleep" || away, "The computer was never away, so this shows nothing. Try again with a longer sleep")
+  let gone = false
+  const v = await until(60, "the result", async () => { const v = await c.view(id); gone ||= v.connection !== "connected"; return v.state === "settled" && v })
+  must(v.outcome.kind === "ended" && v.outcome.exitCode === 0, `The command's outcome is ${said(l, v.outcome)}`)
+  must(how !== "sleep" || gone, "The computer was never away, so this shows nothing. Try again with a longer sleep")
   const n = await c.ran()
   must(n === 1, `It ran ${n} times`)
-  return `finished, and its result arrived${away ? " after the computer was out of reach" : ""}`
+  return `finished, and its result arrived${gone ? " after the computer was out of reach" : ""}`
 }
 
 export async function chatgptAnswers(l: Live, model: string): Promise<string> {
@@ -104,14 +130,19 @@ export async function chatgptAnswers(l: Live, model: string): Promise<string> {
 
 /** Signs in, asks, signs out, and does it again from a phone. */
 export async function chatgpt(l: Live, model: string): Promise<string> {
+  const signedIn = async (): Promise<boolean> => (await l.api("GET", "/v1/chatgpt")).signedIn
   let revoked = true
   for (const device of ["this computer", "your phone"]) {
-    if ((await l.api("GET", "/v1/chatgpt")).signedIn) revoked &&= (await l.api("DELETE", "/v1/chatgpt")).revoked
+    if (await signedIn()) {
+      const out = await l.api("DELETE", "/v1/chatgpt")
+      revoked &&= out.revoked
+    }
     const { url } = await l.api("POST", "/v1/chatgpt/sign-in")
     l.tell(`Open this on ${device} and agree:\n\n${url}\n\nThe page it ends on may not load. That is expected.`)
     const address = await l.ask("Copy the whole address of that last page and paste it here (or press Enter if it said you are signed in): ")
-    if (address.trim()) await l.api("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() })
-    must((await l.api("GET", "/v1/chatgpt")).signedIn, "The sign-in wasn't saved")
+    // The page may have reached the server by itself, and then it is done already.
+    if (address.trim() && !(await signedIn())) await l.api("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() })
+    must(await signedIn(), "The sign-in wasn't saved")
     l.tell(await chatgptAnswers(l, model))
   }
   return `signed in from a computer and from a phone, ${model} answered and called a tool each time, ${revoked ? "and signing out ended it at ChatGPT too" : "but ChatGPT couldn't be told about the sign-out"}`
