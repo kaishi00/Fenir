@@ -42,23 +42,32 @@ results from each computer.
 
 On the Linux computer:
 
-    pnpm --silent fenir-server add-person <your name> owner
     pnpm fenir-server serve
     tailscale serve status
 
-The first prints your key. Keep it: it is shown once. If the last shows that
+The first prints a set-up code until there is an owner. If the second shows that
 this computer serves nothing yet, run `tailscale serve --bg 8420`. If it does,
 that would replace it, so give Fenir a port of its own:
 `tailscale serve --bg --https=8444 8420`. Either prints the `https://` address
-your other computers use.
+your other computers use. Until the web app can do it, become the owner with that
+code, and choose a password of at least 10 characters:
+
+    curl https://<the address>/v1/set-up -d '{"code": "<the code>", "name": "<your name>", "password": "<a password>", "device": "Set-up", "keep": "secret"}'
+
+If you forget the password, `pnpm fenir-server reset-password <your name>` on the
+server prints a code. Send it to `/v1/join` the same way, without a name.
 
 ## 3. Pair the computers
 
-On the computer you work from, with your key:
+On the computer you work from:
 
     export FENIR_SERVER=https://<the address>
-    export FENIR_KEY=<your key>
-    curl -X POST -H "Authorization: Bearer $FENIR_KEY" $FENIR_SERVER/v1/runners/code
+    export FENIR_NAME=<your name>
+    read -rs FENIR_PASSWORD; export FENIR_PASSWORD
+    node scripts/stage1/run-all.ts code
+
+The second line waits for your password without showing it. In PowerShell, set
+the three with `$env:FENIR_NAME = "<your name>"` and so on.
 
 On each computer that runs commands, with a new code each time. On the Linux
 computer, use a second account:

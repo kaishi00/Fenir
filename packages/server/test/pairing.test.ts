@@ -46,13 +46,13 @@ test("a code stops working after 5 wrong tries", (t) => {
 
 test("the database holds no secret, only its fingerprint", (t) => {
   const { dir, server, pairing, ana } = setup(t)
-  const key = pairing.newKey(ana), code = pairing.newCode(ana), waiting = pairing.newCode(ana)
+  const code = pairing.newCode(ana), waiting = pairing.newCode(ana)
   const { secret } = pairing.pair(code, "mac", "darwin")
-  assert.equal(pairing.checkKey(key), ana)
+  assert.ok(pairing.checkSecret(secret))
   server.close()
   const saved = fs.readdirSync(dir).filter((f) => f.startsWith("server.db")).map((f) => fs.readFileSync(path.join(dir, f), "latin1")).join()
   assert.ok(saved.includes("mac"))
-  for (const s of [key, code, waiting, secret]) assert.ok(!saved.includes(s))
+  for (const s of [code, waiting, secret]) assert.ok(!saved.includes(s))
 })
 
 test("a space opens only to the people in it", (t) => {

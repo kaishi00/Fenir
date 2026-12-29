@@ -1,6 +1,6 @@
 // A server and a runner as real processes, with a line between them that can be cut.
 import assert from "node:assert/strict"
-import { execFileSync, spawn, type ChildProcess } from "node:child_process"
+import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import fs from "node:fs"
 import net from "node:net"
@@ -14,8 +14,7 @@ const src = (pkg: string) => path.join(import.meta.dirname, "..", "..", pkg, "sr
 export async function rig(t: TestContext) {
   const dir = folder(t)
   const serverDir = path.join(dir, "server"), runnerDir = path.join(dir, "r")
-  const node = (...args: string[]) => execFileSync(process.execPath, args, { encoding: "utf8" }).trim()
-  const key = node(src("server"), "add-person", "Ana", "owner", "--dir", serverDir)
+  let key = ""
   const live: { server?: ChildProcess; runner?: ChildProcess } = {}
   const killed = new Set<string>()
   let port = 0
@@ -47,7 +46,7 @@ export async function rig(t: TestContext) {
   }
 
   const r = {
-    dir, address, key,
+    dir, address,
     tally: path.join(dir, "tally"),
     log: () => log,
     startServer: () => start("server", ["serve", "--dir", serverDir, "--port", String(port), "--gone-after", "4"], process.env),
@@ -97,6 +96,8 @@ export async function rig(t: TestContext) {
   })
 
   await r.startServer()
+  const setUp = { code: /Set-up code: (\S+)/.exec(log)![1], name: "Ana", password: "Ana's own password", device: "Test", keep: "secret" }
+  key = (await r.api("POST", "/v1/set-up", setUp)).secret
   const { code } = await r.api("POST", "/v1/runners/code")
   await execute([src("runner"), "pair", address, code, "--dir", runnerDir])
   r.space = (await r.api("GET", "/v1/me")).space

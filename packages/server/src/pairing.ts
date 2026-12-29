@@ -1,4 +1,4 @@
-// Who is asking: people by their key, runners by the secret they got for a code.
+// Runners: the code that pairs one, and the secret it got for that. People are in people.ts.
 import { randomInt, randomUUID } from "node:crypto"
 import { fingerprint, newSecret, NotFound, transaction, type Server } from "./storage.ts"
 
@@ -6,24 +6,18 @@ const letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // none that look alike
 const codeMs = 10 * 60_000
 const tries = 5
 
+/** A code that a person types. */
+export const typedCode = (length: number) => Array.from({ length }, () => letters[randomInt(letters.length)]).join("")
+
 export class WrongCode extends Error {
-  constructor() { super("This code is wrong, used or expired. Make a new one.") }
+  constructor(message = "This code is wrong, used or expired. Make a new one.") { super(message) }
 }
 
 export function openPairing(server: Server, now: () => number = Date.now) {
   const { db } = server
   return {
-    /** A person's key for the API. Only its fingerprint is saved. */
-    newKey(person: string): string {
-      const key = newSecret()
-      db.prepare("INSERT INTO keys (fingerprint, person) VALUES (?, ?)").run(fingerprint(key), person)
-      return key
-    },
-    checkKey(key: string): string | undefined {
-      return db.prepare("SELECT person FROM keys WHERE fingerprint = ?").get(fingerprint(key))?.person as string | undefined
-    },
     newCode(person: string): string {
-      const code = Array.from({ length: 8 }, () => letters[randomInt(letters.length)]).join("")
+      const code = typedCode(8)
       db.prepare("DELETE FROM codes WHERE expires <= ?").run(now())
       db.prepare("INSERT INTO codes (fingerprint, person, expires) VALUES (?, ?, ?)").run(fingerprint(code), person, now() + codeMs)
       return code
