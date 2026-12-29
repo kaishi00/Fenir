@@ -190,6 +190,8 @@ jobs:
           # test's data ships or runs), agent instructions, and the files that
           # declare the build or dependencies. A rename counts by both names.
           # So does a file list that didn't load, so every reviewer runs.
+          files=$(gh api --paginate "$repo/pulls/$PR_NUMBER/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)') || files=''
           code_config='^\.github/|(^|/)(src|test|tests|skills|prompts|migrations)/|^opencode\.json$|(^|/)(CLAUDE|AGENTS|SKILL)\.md$|(^|/)(package(-lock)?\.json|[^/]*lock\.ya?ml|pnpm-workspace\.yaml|tsconfig[^/]*\.json|(docker-)?compose[^/]*\.ya?ml)$'
           if [ -z "$files" ] || grep -Eq "$code_config" <<<"$files" \
             || grep -Evq '\.(md|txt|json|ya?ml|toml)$' <<<"$files"; then
