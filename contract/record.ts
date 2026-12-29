@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Update } from "@fenir/protocol"
+import { provider } from "../e2e/provider.ts"
 import { openChats } from "../packages/server/src/chats.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { serve } from "../packages/server/src/routes.ts"
@@ -29,7 +30,7 @@ async function house(dir: string) {
   /** Slow answers that wait for `more` before their next piece. */
   const pieces: (() => void)[] = []
   const ai = standin({ between: () => new Promise((go) => pieces.push(go)) })
-  const server = openServer(dir), people = openPeople(server, now)
+  const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
   const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12 })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
@@ -45,12 +46,13 @@ async function house(dir: string) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", messages: "message", people: "person", invites: "invite", devices: "session" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
     if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, tidy(v, typeof v === "object" ? (single[k] ?? k) : kind, k)]))
     if (typeof x !== "string") return x
+    if (x.startsWith(home.address)) return x.replace(home.address, "http://homeserver:11434/v1")
     if (key === "code" && x !== "WRONG-CODE") return name(x, "code")
     return isId(x) ? name(x, key === "id" ? kind : key) : x
   }
@@ -119,6 +121,8 @@ async function house(dir: string) {
   }
   return {
     server, people, browser, clock,
+    /** A model service of their own. */
+    home,
     /** Another bot of a person's. Apps can't make one yet. */
     addBot: (person: string, name: string) => { openChats(server, now).addBot(server.access(person, server.personalSpace(person)), name) },
     /** Lets the slow answer go on by so many pieces. */
@@ -134,6 +138,7 @@ async function house(dir: string) {
       web.close()
       await closed
       server.close()
+      await home.close()
     },
   }
 }
@@ -325,6 +330,29 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
       await say(ana, one, how)
       await ana.updates(done)
     }
+  },
+  // A model service at home: refused with the wrong key, then added, chosen, renamed and removed.
+  "address": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], id = randomUUID(), given = { id, kind: "address", provider: "openai", name: "Home server", address: h.home.address }
+    await ana.ask("GET", "/v1/accounts")
+    await ana.ask("POST", "/v1/accounts", { ...given, address: "not an address" })
+    await ana.ask("POST", "/v1/accounts", { ...given, key: "not-the-key-at-all" })
+    await ana.ask("POST", "/v1/accounts", { ...given, key: h.home.key })
+    await ana.updates(changed("models"))
+    await ana.ask("GET", "/v1/accounts")
+    await ana.ask("GET", "/v1/models")
+    await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model: { account: id, model: "small" } })
+    await ana.updates(kind("bot"))
+    await say(ana, `/v1/chats/${fenir.chat}`, "say Hello from home")
+    await ana.updates(done)
+    await ana.ask("PUT", `/v1/accounts/${id}`, { name: "Cellar", models: ["large"] })
+    await ana.updates(changed("models"))
+    await ana.ask("GET", "/v1/models")
+    await ana.ask("DELETE", `/v1/accounts/${id}`)
+    await ana.updates(changed("models"))
+    await ana.ask("GET", "/v1/models")
+    await say(ana, `/v1/chats/${fenir.chat}`, "say Anyone there?")
+    await ana.updates(done)
   },
   // They live in one house and use it at once. Ana gets nothing of Ben's.
   "two-people": async (h, ana) => {
