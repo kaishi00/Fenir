@@ -1,0 +1,261 @@
+// Getting in: a new server, signing in, an invitation, and a new password. The logo rests while
+// you type and thinks while Fenir checks. On a new server its strokes light up as you go.
+import { object, text } from "@fenir/protocol"
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
+import { flushSync } from "react-dom"
+import { Icon } from "../icon.tsx"
+import { Mark, Word } from "../mark/mark.tsx"
+import { come, enter, look, me, names, type Getting, type Me } from "../me.ts"
+import { arrive, onPhone } from "../motion.ts"
+import { go } from "../places.ts"
+import { ask, Refused } from "../server.ts"
+import { Field, Password, shortest, Submit } from "./fields.tsx"
+import { lift } from "./fly.ts"
+
+/** What a code is for, as the server says it. */
+type Invited = { code: string; name: string; by?: string }
+type Screen =
+  | { at: "waiting" }
+  | { at: "who" }
+  /** `name`: undefined for someone who hasn't signed in here before. */
+  | { at: "password"; name: string | undefined }
+  | { at: "code" }
+  | { at: "join"; invited: Invited }
+  | { at: "dead" }
+  | { at: "new" }
+  | { at: "yourself" }
+
+async function lookAt(code: string): Promise<Invited> {
+  const x = object(await ask("POST", "/v1/join/look", { code }), "invitation")
+  return { code, name: text(x.name, "name"), ...(x.kind === "invite" ? { by: text(x.by, "by") } : {}) }
+}
+/** The code in a link such as /join#abc. It stays behind the #, so the server's logs never hold it. */
+export const codeInLink = () => (location.pathname === "/join" ? location.hash.slice(1) : "")
+
+const first = (now: Getting): Screen =>
+  codeInLink() ? { at: "waiting" } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
+
+export function Gate({ now }: { now: Getting }) {
+  const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false)
+  const [screen, setScreen] = useState(() => first(now)), [busy, setBusy] = useState<string>(), [problem, setProblem] = useState(""), [lost, setLost] = useState(false)
+  // What is typed on one step of the set-up is still there on the other.
+  const [setUp, setSetUp] = useState({ code: "", name: "" })
+  const show = (to: Screen, o: { back?: boolean; problem?: string } = {}) => { back.current = !!o.back; setProblem(o.problem ?? ""); setScreen(to) }
+
+  // The server said meanwhile who is here, or that nobody has set it up.
+  useEffect(() => { if (!codeInLink()) show(first(now)) }, [now.at === "out" ? now.setUp : now.at])
+  useEffect(() => {
+    const code = codeInLink()
+    if (!code) return
+    let over = false, again: ReturnType<typeof setTimeout>
+    const open = () => lookAt(code).then((invited) => { if (!over) { setLost(false); show({ at: "join", invited }) } }, (e) => {
+      if (over) return
+      if (e instanceof Refused && e.status < 500) return show({ at: "dead" })
+      setLost(true)
+      again = setTimeout(open, 3000)
+    })
+    void open()
+    return () => { over = true; clearTimeout(again) }
+  }, [])
+  const waits = now.at === "looking" && now.lost
+  useEffect(() => {
+    if (!waits) return
+    const t = setInterval(() => void look(), 3000)
+    return () => clearInterval(t)
+  }, [waits])
+
+  const was = useRef(screen)
+  useLayoutEffect(() => {
+    if (was.current !== screen) arrive(form.current!.firstElementChild, back.current ? -20 : 20)
+    was.current = screen
+    // On a phone the keyboard would cover what there is to read.
+    const input = onPhone() ? null : form.current!.querySelector<HTMLElement>("input:not([readonly])")
+    ;(input ?? form.current!.querySelector<HTMLElement>("h1"))?.focus({ preventScroll: true })
+  }, [screen])
+
+  /** Asks the server while the button says so. `f` gives who came in, if that's what it did. */
+  async function check(says: string, f: () => Promise<Me | void>): Promise<Refused | undefined> {
+    if (busy) return
+    setBusy(says)
+    setProblem("")
+    try {
+      const m = await f()
+      if (!m) return
+      const land = lift(gate.current!)
+      flushSync(() => {
+        if (codeInLink()) history.replaceState(null, "", "/")
+        go({ id: "home" })
+        enter(m)
+      })
+      land()
+    } catch (e) {
+      setProblem((e as Error).message)
+      return e instanceof Refused ? e : undefined
+    } finally { setBusy(undefined) }
+  }
+  const shared = { busy, problem, check, show }
+  const lit = screen.at === "new" ? ([0.13, 0.13] as const) : screen.at === "yourself" ? ([0.13, 1] as const) : ([1, 1] as const)
+
+  return <main className="gate" ref={gate}>
+    <div className="gate-word"><Word /></div>
+    <div className="gate-in">
+      <BigMark thinks={!!busy} lit={lit} />
+      <div className="form" ref={form}><div key={JSON.stringify(screen)}>
+        {screen.at === "waiting" ? null
+          : screen.at === "who" ? <Who {...shared} ended={now.at === "out" && now.ended} />
+          : screen.at === "password" ? <SignIn {...shared} name={screen.name} />
+          : screen.at === "code" ? <Code {...shared} />
+          : screen.at === "join" ? <Join {...shared} invited={screen.invited} />
+          : screen.at === "dead" ? <Dead show={show} />
+          : screen.at === "new" ? <NewServer {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} />
+          : <Yourself {...shared} code={setUp.code} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
+      </div></div>
+    </div>
+    <p className="gate-foot" role="status">{waits || lost ? <><b>No connection to Fenir.</b> This goes on when it’s back.</> : ""}</p>
+  </main>
+}
+
+const markWidth = () => Math.round(onPhone() ? Math.min(300, innerWidth * 0.74) : Math.min(innerHeight <= 700 ? 400 : 520, innerWidth * 0.44))
+function BigMark({ thinks, lit }: { thinks: boolean; lit: readonly [number, number] }) {
+  const width = useSyncExternalStore((f) => { addEventListener("resize", f); return () => removeEventListener("resize", f) }, markWidth)
+  return <Mark sign={thinks ? "think" : "idle"} veil width={width} height={Math.round(width * 0.667)} lit={lit} />
+}
+
+type Shared = { busy: string | undefined; problem: string; check: (says: string, f: () => Promise<Me | void>) => Promise<Refused | undefined>; show: (to: Screen, o?: { back?: boolean; problem?: string }) => void }
+const Title = ({ children }: { children: ReactNode }) => <h1 tabIndex={-1}>{children}</h1>
+const Problem = ({ children }: { children: string }) => <p className="problem" role="alert">{children}</p>
+/** For the browser's own list of passwords: whose it is. */
+const Whose = ({ name }: { name: string }) => <input className="unseen" type="text" autoComplete="username" value={name} readOnly tabIndex={-1} aria-hidden="true" />
+const submit = (f: () => void) => (e: FormEvent) => { e.preventDefault(); f() }
+
+function Who({ show, ended }: Shared & { ended: boolean }) {
+  return <>
+    <Title>Who’s here?</Title>
+    {ended && <p className="muted">This device was signed out. Your chats are safe in Fenir.</p>}
+    <ul className="who">
+      {names().map((n) => <li key={n}><button className="pick" onClick={() => show({ at: "password", name: n })}><span className="person large" data-letter={n[0]} /><b>{n}</b></button></li>)}
+      <li><button className="pick" onClick={() => show({ at: "password", name: undefined })}><span className="person large"><Icon name="plus" /></span>Someone else</button></li>
+    </ul>
+  </>
+}
+
+function SignIn({ busy, problem, check, show, name: known }: Shared & { name: string | undefined }) {
+  const [name, setName] = useState(known ?? ""), [password, setPassword] = useState(""), [until, setUntil] = useState(0), [now, setNow] = useState(0), [forgot, setForgot] = useState(false)
+  const nameInput = useRef<HTMLInputElement>(null), passwordInput = useRef<HTMLInputElement>(null)
+  const wait = Math.max(0, Math.ceil((until - now) / 1000))
+  useEffect(() => {
+    if (!wait) return
+    const t = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(t)
+  }, [wait > 0])
+  async function send() {
+    if (wait) return
+    if (!name.trim()) return nameInput.current?.focus()
+    if (!password) return passwordInput.current?.focus()
+    const no = await check("Checking", () => come("/v1/sign-in", { name: name.trim(), password }))
+    setNow(Date.now())
+    setUntil(no?.wait ? Date.now() + no.wait * 1000 : 0)
+    if (no) passwordInput.current?.select()
+  }
+  return <form onSubmit={submit(send)}>
+    <div className="heading">
+      {known === undefined ? <Title>Sign in</Title> : <><span className="person large" data-letter={known[0]} /><Title>{known}</Title></>}
+      {names().length > 0 && <button type="button" className="text-button" onClick={() => show({ at: "who" }, { back: true })}>{known === undefined ? "Back" : "Not you?"}</button>}
+    </div>
+    {known === undefined ? <Field label="Name" ref={nameInput} value={name} onChange={setName} autoComplete="username" autoCapitalize="words" spellCheck={false} /> : <Whose name={known} />}
+    <Password label="Password" ref={passwordInput} value={password} onChange={setPassword} />
+    <Problem>{until && !wait ? "" : problem}</Problem>
+    <Submit busy={busy} wait={wait} beside={<button type="button" className="text-button" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>Forgot your password?</button>}>Sign in</Submit>
+    {forgot && <div className="forgot">
+      <p className="muted">It can only be reset on the server itself. Whoever looks after it runs this there, and gives you the code it prints. The code works once, for one hour.</p>
+      <code tabIndex={0}>fenir-server reset-password {known ?? "your-name"}</code>
+      <button type="button" className="text-button" onClick={() => show({ at: "code" })}>I have a code</button>
+    </div>}
+  </form>
+}
+
+function Code({ busy, problem, check, show }: Shared) {
+  const [code, setCode] = useState(""), input = useRef<HTMLInputElement>(null)
+  async function send() {
+    if (!code.trim()) return input.current?.focus()
+    if (await check("Checking", async () => {
+      const invited = await lookAt(code.trim()).catch((e) => { throw e instanceof Refused && e.status === 403 ? new Refused(403, "That code doesn’t work. A code works once, within an hour.") : e })
+      show({ at: "join", invited })
+    })) input.current?.select()
+  }
+  return <form onSubmit={submit(send)}>
+    <Title>Your code</Title>
+    <p className="muted">The one the server printed for you.</p>
+    <Field label="Code" ref={input} value={code} onChange={setCode} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
+    <Problem>{problem}</Problem>
+    <Submit busy={busy} beside={<button type="button" className="text-button" onClick={() => show({ at: "password", name: undefined }, { back: true })}>Back to signing in</button>}>Continue</Submit>
+  </form>
+}
+
+/** Says what is still missing in a password that someone chooses. */
+const tooShort = (password: string) => (password.length >= shortest ? "" : password ? "Make it a little longer. A short sentence is easy to remember." : "Choose a password first.")
+
+function Join({ busy, problem, check, invited: { code, name, by } }: Shared & { invited: Invited }) {
+  const [password, setPassword] = useState(""), [missing, setMissing] = useState(""), input = useRef<HTMLInputElement>(null), here = me()
+  async function send() {
+    const no = tooShort(password)
+    setMissing(no)
+    if (no) return input.current?.focus()
+    await check(by ? "Joining" : "Saving", async () => {
+      if (here && here.name !== name) await ask("DELETE", "/v1/sign-in")
+      return come("/v1/join", { code, password })
+    })
+  }
+  return <form onSubmit={submit(send)}>
+    <Title>{by ? `${by} invited you, ${name}` : `A new password, ${name}`}</Title>
+    <p className="muted">{by ? `Fenir is the assistant for this household. You get bots and chats of your own, and in Fenir nobody else can open them, not even ${by}.` : "Your other devices are signed out when you save it. Your chats stay as they are."}</p>
+    {here && here.name !== name && <p className="muted">{here.name} is signed in here now, and is signed out when you go on.</p>}
+    <Whose name={name} />
+    <Password label={by ? "Choose a password" : "New password"} ref={input} value={password} onChange={setPassword} fresh />
+    <Problem>{missing || problem}</Problem>
+    <Submit busy={busy}>{by ? "Join" : "Save and sign in"}</Submit>
+  </form>
+}
+
+function Dead({ show }: Pick<Shared, "show">) {
+  const here = me()
+  const leave = () => { history.replaceState(null, "", "/"); if (here) location.reload(); else show(names().length ? { at: "who" } : { at: "password", name: undefined }, { back: true }) }
+  return <>
+    <Title>This link doesn’t work</Title>
+    <p className="muted">A link works once, and only for a while. Ask whoever sent it for a new one.</p>
+    <div className="submit"><button className="button" onClick={leave}>{here ? "Open Fenir" : "Sign in instead"}</button></div>
+  </>
+}
+
+const Step = ({ n }: { n: number }) => <span className="small muted">Step {n} of 2</span>
+
+function NewServer({ busy, problem, show, code, onCode }: Shared & { code: string; onCode: (code: string) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  return <form onSubmit={submit(() => (code.trim() ? show({ at: "yourself" }) : input.current?.focus()))}>
+    <Title>This Fenir is new</Title>
+    <p className="muted">The server shows a code in its window. Type it here, so only someone at the server can take it over.</p>
+    <Field label="Set-up code" ref={input} value={code} onChange={onCode} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
+    <Problem>{problem}</Problem>
+    <Submit busy={busy} beside={<Step n={1} />}>Continue</Submit>
+  </form>
+}
+
+function Yourself({ busy, problem, check, show, code, name, onName }: Shared & { code: string; name: string; onName: (name: string) => void }) {
+  const [password, setPassword] = useState(""), [missing, setMissing] = useState(""), nameInput = useRef<HTMLInputElement>(null), input = useRef<HTMLInputElement>(null)
+  async function send() {
+    if (!name.trim()) return nameInput.current?.focus()
+    const no = tooShort(password)
+    setMissing(no)
+    if (no) return input.current?.focus()
+    const refused = await check("Checking", () => come("/v1/set-up", { code: code.trim(), name: name.trim(), password }))
+    if (refused?.status === 403) show({ at: "new" }, { back: true, problem: refused.message }) // it was the code
+  }
+  return <form onSubmit={submit(send)}>
+    <Title>Who are you?</Title>
+    <p className="muted">You look after this Fenir: you add its models and invite people.</p>
+    <Field label="Name" ref={nameInput} value={name} onChange={onName} autoComplete="username" autoCapitalize="words" spellCheck={false} maxLength={40} />
+    <Password label="Choose a password" ref={input} value={password} onChange={setPassword} fresh />
+    <Problem>{missing || problem}</Problem>
+    <Submit busy={busy} beside={<Step n={2} />}>Finish</Submit>
+  </form>
+}

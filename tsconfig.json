@@ -2,6 +2,7 @@
   "compilerOptions": {
     "target": "esnext",
     "module": "nodenext",
+    "jsx": "react-jsx",
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -13,5 +14,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["contract", "packages/*/src", "packages/*/test", "gate", "scripts"]
+  "include": ["contract", "packages/*/src", "packages/*/test", "packages/*/*.config.ts", "gate", "e2e", "scripts"]
 }

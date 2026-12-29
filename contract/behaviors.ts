@@ -54,6 +54,7 @@ export const behaviors: Record<string, Behavior> = {
   },
   "account.sign-in": {
     promise: "A person signs in on a new device, and nobody gets in without a password or an unused link.",
+    joined: true,
   },
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
@@ -84,6 +85,9 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     joined: true,
     open: "There is no web app yet. Comes with its first screens.",
+  },
+  "app.colors": {
+    promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",

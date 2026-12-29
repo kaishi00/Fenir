@@ -1,0 +1,174 @@
+// What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
+import AxeBuilder from "@axe-core/playwright"
+import type { Page } from "@playwright/test"
+import { button, expect, password, secret, settings, signIn, test } from "./app.ts"
+
+type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
+const inside = { after: "PUT /v1/me/password", signedIn: true }
+const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
+  "a new server": (_, open) => open("set-up"),
+  "who you are": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click() },
+  "signing in": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click() },
+  "a code": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click(); await button(page, "I have a code").click() },
+  "who is here": async (page, open) => { await open("sign-in", inside); await settings(page).click(); await button(page, "Sign out").click() },
+  "an invitation": (_, open) => open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-1" }),
+  "a dead link": (_, open) => open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-3" }),
+  "Home": (_, open) => open("sign-in", inside),
+  "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
+  "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
+}
+
+/** Nothing sticks out at the side, and no text is cut off. */
+const sticksOut = (page: Page) => page.evaluate(() => {
+  const wide = [...document.querySelectorAll("main *, nav *")].filter((e) => {
+    const r = e.getBoundingClientRect()
+    return r.width > 1 && !e.closest(".mark, .unseen, code, .tabs") && (r.right > innerWidth + 1 || r.left < -1)
+  })
+  return [...wide.map((e) => e.outerHTML.slice(0, 120)), ...(document.documentElement.scrollWidth > innerWidth ? ["the page scrolls sideways"] : [])]
+})
+
+for (const [name, open] of Object.entries(screens)) {
+  test(`${name}: nothing serious for a screen reader, 360 pixels wide, and with text twice as large`, async ({ page, open: start }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await open(page, start)
+    await expect(page.locator("main h1:visible, main h2:visible").first()).toBeVisible()
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme })
+      const { violations } = await new AxeBuilder({ page }).analyze()
+      expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ")}`)).toEqual([])
+    }
+    await page.setViewportSize({ width: 360, height: 740 })
+    expect(await sticksOut(page)).toEqual([])
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+    expect(await sticksOut(page)).toEqual([])
+  })
+}
+
+test("everything works by keyboard alone, and one always sees where one is", async ({ page, open }) => {
+  await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  /** Goes on with Tab until it is there. */
+  async function to(role: "link" | "button" | "tab" | "radio", name: RegExp) {
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("Tab")
+      // After the last one the browser itself has it, and then it starts over.
+      await expect.poll(() => page.evaluate(() => {
+        const e = document.activeElement!, mark = e.querySelector("i")
+        return e === document.body || getComputedStyle(e).outlineStyle !== "none" || (mark && getComputedStyle(mark).opacity !== "0") ? "seen" : e.outerHTML.slice(0, 200)
+      })).toBe("seen")
+      if (await page.getByRole(role, { name }).evaluate((e) => e === document.activeElement)) return
+    }
+    throw new Error(`Tab never came to ${name}`)
+  }
+  await to("link", /Settings$/)
+  await page.keyboard.press("Enter")
+  await to("tab", /Account/)
+  await page.keyboard.press("ArrowRight")
+  await expect(page.getByRole("tab", { name: "Look" })).toBeFocused()
+  await expect(page.getByRole("radio", { name: "Fenir" })).toBeChecked()
+  await to("radio", /^Fenir$/)
+  await page.keyboard.press("ArrowRight")
+  await expect(page.getByRole("radio", { name: "Ember" })).toBeChecked()
+  await expect(page.getByRole("radio", { name: "Ember" })).toBeFocused()
+})
+
+test("each step puts the focus where one goes on", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "there the keyboard would cover the page, so the heading has it")
+  await open("set-up")
+  await expect(page.getByLabel("Set-up code")).toBeFocused()
+  await page.keyboard.type("code-1")
+  await page.keyboard.press("Enter")
+  await expect(page.getByLabel("Name")).toBeFocused()
+  await page.keyboard.type("Ana")
+  await page.keyboard.press("Enter")
+  await expect(secret(page, "Choose a password")).toBeFocused()
+  await page.keyboard.type(password)
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+})
+
+test("the list is as wide as one drags it, collapses, and stays so", async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "it has no list at the side")
+  await open("sign-in", inside)
+  const edge = page.getByRole("separator", { name: "Width of the list" }), width = async () => (await page.getByRole("navigation", { name: "Main" }).boundingBox())!.width
+  expect(await width()).toBe(252)
+  const box = (await edge.boundingBox())!
+  await page.mouse.move(box.x + 6, 300)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 66, 300, { steps: 4 })
+  await page.mouse.up()
+  expect(await width()).toBe(312)
+  await page.reload()
+  expect(await width()).toBe(312)
+  await page.keyboard.press("Control+b")
+  await expect.poll(width).toBe(88)
+  await page.getByRole("button", { name: "Open the list" }).click()
+  await expect.poll(width).toBe(312)
+  await edge.dblclick()
+  await expect.poll(width).toBe(252)
+  await edge.focus()
+  await page.keyboard.press("ArrowRight")
+  await expect.poll(width).toBe(276)
+})
+
+test("back goes back", async ({ page, open }) => {
+  await open("sign-in", inside)
+  await settings(page).click()
+  await page.getByRole("tab", { name: "Look" }).click()
+  expect(new URL(page.url()).pathname).toBe("/settings/look")
+  await page.goBack()
+  await expect(page.getByRole("tab", { name: "Account" })).toHaveAttribute("aria-selected", "true")
+  await page.goBack()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+})
+
+test("light and dark follow the system until someone picks one", { tag: "@app.colors" }, async ({ page, open }) => {
+  await open("sign-in", { ...inside, path: "/settings/look" })
+  const back = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" })
+  await expect.poll(back).toBe("rgb(243, 245, 252)")
+  await page.emulateMedia({ colorScheme: "dark" })
+  await expect.poll(back).toBe("rgb(8, 11, 20)")
+  await page.getByRole("radio", { name: "Light" }).click()
+  await expect.poll(back).toBe("rgb(243, 245, 252)")
+})
+
+test("everyone has their own colors, there from the first picture, and gone when they leave", { tag: "@app.colors" }, async ({ page, open }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" })
+  const server = await open("invite-and-join")
+  await signIn(page)
+  await settings(page).click()
+  await page.getByRole("tab", { name: "Look" }).click()
+  await page.getByRole("radio", { name: "Ember" }).click()
+  const turn = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--turn").trim())
+  const ember = await turn()
+  expect(ember).not.toBe("#9982ff")
+  // Before the app itself has even arrived.
+  await page.route("**/assets/*.js", (r) => r.abort())
+  await page.reload()
+  expect(await turn()).toBe(ember)
+  await page.unroute("**/assets/*.js")
+  await page.reload()
+
+  await page.getByRole("tab", { name: "Account" }).click()
+  await button(page, "Sign out").click()
+  await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+  expect(await turn()).not.toBe(ember)
+  await page.goto(`${server.url}/join#code-1`)
+  await secret(page, "Choose a password").fill("Ben's own password")
+  await button(page, "Join").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
+  expect(await turn()).not.toBe(ember)
+})
+
+test("a theme that someone sent is on once it is pasted whole", { tag: "@app.colors" }, async ({ page, open }) => {
+  await open("sign-in", { ...inside, path: "/settings/look" })
+  await page.getByText("Share this theme").click()
+  await page.getByLabel("Theme as text").fill('{"background":"#101010","yourTurn":"#ff0000"}')
+  await expect(page.getByText("isn’t a complete theme yet")).toBeVisible()
+  await expect(page.getByRole("radio", { name: "Fenir" })).toBeChecked()
+  await page.getByLabel("Theme as text").fill('{"background":"#101010","yourTurn":"#ff8800","working":"#00aaff","corners":"round"}')
+  await expect(page.getByText("That works.")).toBeVisible()
+  await expect(page.getByRole("radio", { name: "Your own" })).toBeChecked()
+  await expect(page.getByRole("radio", { name: "Round" })).toBeChecked()
+})

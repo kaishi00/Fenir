@@ -1,0 +1,101 @@
+/* What every screen is made of. Colors are in look/colors.css. */
+* { box-sizing: border-box; min-width: 0; }
+html, body, #app { height: 100%; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: 0.9375rem/1.5 "Red Hat Text Variable", system-ui, sans-serif;
+}
+h1, h2, h3, p, ul { margin: 0; padding: 0; font-weight: inherit; font-size: inherit; }
+ul { list-style: none; }
+a { color: inherit; text-decoration: none; }
+b, h2 { font-weight: 600; }
+button, input, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+code { font: 0.8125rem/1.7 ui-monospace, "Cascadia Mono", Menlo, monospace; }
+:focus-visible { outline: 2px solid var(--work); outline-offset: 2px; }
+h1:focus { outline: 0; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+
+.muted { color: var(--muted); }
+.small { font-size: 0.875rem; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; }
+.icon { flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.drawings { position: absolute; width: 0; height: 0; }
+.turn-1 { stop-color: var(--turn-1); } .turn-2 { stop-color: var(--turn-2); } .turn-3 { stop-color: var(--turn-3); }
+.work-1 { stop-color: var(--work-1); } .work-2 { stop-color: var(--work-2); } .work-3 { stop-color: var(--work-3); }
+.upper { fill: var(--logo-upper, url(#upper)); }
+.lower { fill: var(--logo-lower, url(#lower)); }
+.word { display: block; width: 58px; height: auto; color: var(--ink); }
+
+/* The plain logo stands there until the moving one is drawn. */
+.mark { position: relative; display: grid; place-items: center; flex: none; }
+.mark > * { grid-area: 1 / 1; }
+.mark svg { height: 100%; aspect-ratio: 1; }
+.mark .upper { opacity: var(--upper); }
+.mark .lower { opacity: var(--lower); }
+.mark canvas { width: 100%; height: 100%; opacity: 0; }
+.mark canvas[data-drawn] { opacity: 1; transition: opacity 0.2s; }
+.mark svg:has(+ canvas[data-drawn]) { opacity: 0; transition: opacity 0.2s 0.15s; }
+
+/* One way to show where you are or what is chosen, everywhere. The shape behind it travels (motion.ts). */
+.pick {
+  position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px;
+  border-radius: calc(9px * var(--k)); color: var(--muted); font-weight: 500; transition: color 0.14s, background-color 0.14s;
+}
+.pick:hover { color: var(--ink); background: var(--raised); }
+[data-chosen] { color: var(--ink); }
+.pick[data-chosen]:hover { background: none; }
+[data-chosen]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--raised-more); transform-origin: 0 0; }
+.list, .bar, .tabs, .choice, .schemes { isolation: isolate; }
+
+.button {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: calc(9px * var(--k));
+  background: var(--raised-more); font-weight: 600; font-size: 0.875rem; white-space: nowrap; transition: background-color 0.14s, scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.button:hover { background: var(--edge); }
+.button:active, .tool:active { scale: 0.95; }
+.button.first { background: var(--turn); color: var(--on-turn); }
+.button.first:hover { background: var(--turn-hover); }
+.button[aria-disabled="true"] { opacity: 0.75; cursor: default; }
+.tool { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: calc(9px * var(--k)); color: var(--muted); transition: background-color 0.14s, color 0.14s, scale 0.14s; }
+.tool:hover { background: var(--raised-more); color: var(--ink); }
+.text-button, summary { font-weight: 600; color: var(--turn-text); min-height: 28px; }
+.text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
+summary { list-style: none; width: max-content; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+
+.person[data-letter]::before { content: attr(data-letter); content: attr(data-letter) / ""; } /* a picture, so it is not read out */
+.person { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--raised-more); color: var(--ink); font-weight: 600; font-size: 0.8125rem; }
+.person.large { width: 44px; height: 44px; font-size: 1.125rem; }
+.person.huge { width: 64px; height: 64px; font-size: 1.5625rem; }
+
+.field { display: grid; gap: 6px; }
+.field label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+.input { width: 100%; height: 48px; padding: 0 15px; border: 0; border-radius: calc(12px * var(--k)); background: var(--field); font-size: 1.0625rem; }
+.input:focus { outline: 0; box-shadow: 0 0 0 2px var(--turn); }
+.password { position: relative; }
+.password .input { padding-right: 72px; }
+.password .text-button { position: absolute; right: 4px; top: 0; bottom: 0; padding: 0 11px; font-size: 0.875rem; }
+.ribbon { height: 6px; margin-top: 4px; border-radius: var(--ribbon); background: var(--raised-more); overflow: hidden; }
+.ribbon i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--turn-1), var(--turn-2) 60%, var(--turn-3)); transition: width 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+/* What went wrong is yours to settle, so it has that color. Nothing here is red. */
+.problem { color: var(--turn-text); font-weight: 500; }
+.problem:empty { display: none; }
+
+@media (max-width: 760px) {
+  body { font-size: 1rem; }
+  .pick, .button { min-height: 44px; }
+  .tool { width: 44px; height: 44px; }
+  .text-button, summary { min-height: 44px; }
+  summary { display: flex; align-items: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before { transition: none !important; animation: none !important; }
+}
+@media (forced-colors: active) {
+  [data-chosen]::before { border: 2px solid Highlight; }
+  .button, .input { border: 1px solid ButtonBorder; }
+}

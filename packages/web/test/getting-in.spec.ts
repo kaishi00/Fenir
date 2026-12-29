@@ -1,0 +1,152 @@
+import { button, expect, password, problem, secret, settings, signIn, test } from "./app.ts"
+
+test("a new server is set up with its code, and then its owner is in", { tag: "@account.sign-in" }, async ({ page, open }) => {
+  const server = await open("set-up")
+  await expect(page.getByRole("heading", { name: "This Fenir is new" })).toBeVisible()
+  await button(page, "Continue").click()
+  expect(server.asked.filter((a) => a.startsWith("POST"))).toEqual([]) // there is nothing to send yet
+
+  await page.getByLabel("Set-up code").fill("WRONG-CODE")
+  await button(page, "Continue").click()
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill("short")
+  await expect(page.getByText("5 of 10 characters")).toBeVisible()
+  await button(page, "Finish").click()
+  await expect(problem(page)).toContainText("a little longer")
+  await expect(secret(page, "Choose a password")).toBeFocused()
+  await secret(page, "Choose a password").fill(password)
+  await expect(page.getByText("Long enough")).toBeVisible()
+  await button(page, "Finish").click()
+
+  // It was the code, so that is where it goes back to. What was typed is still there.
+  await expect(problem(page)).toContainText("This code is wrong or was used")
+  await page.getByLabel("Set-up code").fill(" code-1 ")
+  await button(page, "Continue").click()
+  await expect(page.getByLabel("Name")).toHaveValue("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Finish").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+})
+
+test("wrong passwords say so, too many make one wait, and the right one is in", { tag: "@account.sign-in" }, async ({ page, open }) => {
+  await open("sign-in")
+  await page.getByLabel("Name").fill("Ana")
+  for (let i = 0; i < 5; i++) {
+    await secret(page).fill("not the password")
+    await page.keyboard.press("Enter")
+    await expect(problem(page)).toHaveText("The name or password is wrong.")
+    await expect(button(page, "Sign in")).toBeVisible()
+    await expect(secret(page)).toBeFocused()
+  }
+  await secret(page).fill(password)
+  await page.keyboard.press("Enter")
+  await expect(problem(page)).toContainText("Too many wrong passwords")
+  await expect(page.getByRole("button", { name: "Try again in 1 s" })).toBeVisible()
+  await expect(button(page, "Sign in")).toBeVisible()
+  await button(page, "Sign in").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await expect(page.locator(".leaving")).toHaveCount(0) // the copy that flew away is gone
+})
+
+test("who was here is in the first picture when Fenir opens again, however slow the server is", async ({ page, open }) => {
+  const server = await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  server.slowMs = 3000
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible({ timeout: 1000 })
+  // Nobody answering doesn't sign anyone out.
+  server.down = true
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+})
+
+test("signing out leaves only the name behind", { tag: "@account.end-session" }, async ({ page, open }) => {
+  await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
+  await settings(page).click()
+  await button(page, "Sign out").click()
+  await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+  expect(await page.evaluate(() => Object.entries(localStorage))).toEqual([["fenir.names", '["Ana"]']])
+  expect(new URL(page.url()).pathname).toBe("/")
+  await button(page, "Ana").click()
+  await expect(secret(page)).toBeVisible()
+  await button(page, "Not you?").click()
+  await button(page, "Someone else").click()
+  await expect(page.getByLabel("Name")).toBeVisible()
+})
+
+test("signing out without a connection doesn't claim that it happened", async ({ page, open }) => {
+  const server = await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
+  await settings(page).click()
+  server.down = true
+  await button(page, "Sign out").click()
+  await expect(problem(page)).toContainText("You’re still signed in")
+})
+
+test("a device that was signed out from another one says so when it is looked at", { tag: "@account.end-session" }, async ({ page, open }) => {
+  const server = await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  server.end()
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(page.getByText("This device was signed out.")).toBeVisible()
+  await expect(page.getByText("on your mind")).toHaveCount(0)
+})
+
+test("another tab of the same browser follows when someone else comes in", async ({ page, open, context }) => {
+  const server = await open("invite-and-join")
+  await signIn(page)
+  const other = await context.newPage()
+  await other.goto(server.url)
+  await expect(other.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await settings(page).click()
+  await button(page, "Sign out").click()
+  await expect(other.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+})
+
+test("an invitation greets by name and brings that person in", { tag: "@account.sign-in" }, async ({ page, open }) => {
+  await open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-1" })
+  await expect(page.getByRole("heading", { name: "Ana invited you, Ben" })).toBeVisible()
+  await button(page, "Join").click()
+  await expect(problem(page)).toHaveText("Choose a password first.")
+  await secret(page, "Choose a password").fill("Ben's own password")
+  await button(page, "Join").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
+  expect(page.url()).not.toContain("code-1") // it is of no more use, and nobody finds it in the address
+})
+
+test("a link that no longer works says so before anyone types", { tag: "@account.sign-in" }, async ({ page, open }) => {
+  await open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-3" })
+  await expect(page.getByRole("heading", { name: "This link doesn’t work" })).toBeVisible()
+  await button(page, "Sign in instead").click()
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible()
+})
+
+test("an invitation opened where someone else is signed in says who, and then only the new one is there", async ({ page, open }) => {
+  await open("invite-and-join", { signedIn: true })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await page.goto(`${page.url()}join#code-1`)
+  await expect(page.getByText("Ana is signed in here now")).toBeVisible()
+  await secret(page, "Choose a password").fill("Ben's own password")
+  await button(page, "Join").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
+})
+
+test("the button says at once that Fenir is checking, and a second press sends nothing", async ({ page, open }) => {
+  const server = await open("invite-and-join")
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page).fill(password)
+  server.slowMs = 700
+  await button(page, "Sign in").click()
+  await expect(button(page, "Checking")).toBeVisible({ timeout: 300 })
+  await button(page, "Checking").click({ force: true })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  expect(server.asked.filter((a) => a === "POST /v1/sign-in")).toHaveLength(1)
+})
+
+test("without a server the page says so, and goes on when it is back", async ({ page, open }) => {
+  const server = await open("sign-in")
+  server.down = true
+  await page.reload()
+  await expect(page.getByText("No connection to Fenir.")).toBeVisible()
+  server.down = false
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 8000 })
+})

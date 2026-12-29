@@ -1,0 +1,94 @@
+/* Every color in the app. A color scheme (schemes.ts) replaces these values and nothing else.
+   Two of them mean something, as the two strokes of the logo do: --turn is what waits for you
+   or is yours to press, --work is Fenir at work. */
+:root {
+  color-scheme: dark;
+  --bg: #080b14;
+  --raised: #111728;
+  --raised-more: #1a2239;
+  --edge: #323c60;
+  --ink: #eef2ff;
+  --muted: #9aa5c6;
+
+  --turn: #9982ff;
+  --turn-hover: #ada0fe;
+  --turn-text: #aa9cfe;
+  --on-turn: #080b14;
+  --work: #55caff;
+  --work-text: #6dcffe;
+  --on-work: #080b14;
+
+  /* The logo's two strokes, from dark to light. */
+  --turn-1: #6c69fa;
+  --turn-2: #9982ff;
+  --turn-3: #c3acff;
+  --work-1: #4289fa;
+  --work-2: #55caff;
+  --work-3: #8cf0ff;
+
+  /* What you type in, and what opens above the page. */
+  --field: #111728;
+  --menu: #1a2239;
+  --menu-pick: #323c60;
+  --veil: #05070dc4;
+  --shadow: 0 18px 50px #000a;
+}
+:root[data-brightness="light"] {
+  color-scheme: light;
+  --bg: #f3f5fc;
+  --raised: #e6eaf7;
+  --raised-more: #d8def1;
+  --edge: #bcc5df;
+  --ink: #0b1121;
+  --muted: #515c7b;
+
+  --turn-text: #5a3fd0;
+  --work-text: #07668a;
+
+  --field: #fff;
+  --menu: #fff;
+  --menu-pick: #e6eaf7;
+  --veil: #dfe4f4c9;
+  --shadow: 0 18px 50px #28335c40;
+}
+
+/* Corners come with a scheme too. The logo's ribbon is cut, so bots are. People are round. */
+:root {
+  --k: 1;
+  --leaf: 42% 9% 42% 9%;
+  --send: 14px 4px 14px 4px;
+  --bubble: 14px 3px 14px 14px;
+  --ribbon: 9px 0;
+}
+:root[data-corners="round"] {
+  --k: 1.7;
+  --leaf: 38%;
+  --send: 18px;
+  --bubble: 18px;
+  --ribbon: 9px;
+}
+:root[data-corners="square"] {
+  --k: 0.25;
+  --leaf: 12%;
+  --send: 4px;
+  --bubble: 4px;
+  --ribbon: 2px;
+}
+
+/* So that another scheme fades in. */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: #080b14; }
+@property --raised { syntax: "<color>"; inherits: true; initial-value: #111728; }
+@property --raised-more { syntax: "<color>"; inherits: true; initial-value: #1a2239; }
+@property --edge { syntax: "<color>"; inherits: true; initial-value: #323c60; }
+@property --ink { syntax: "<color>"; inherits: true; initial-value: #eef2ff; }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: #9aa5c6; }
+@property --turn { syntax: "<color>"; inherits: true; initial-value: #9982ff; }
+@property --work { syntax: "<color>"; inherits: true; initial-value: #55caff; }
+@property --turn-text { syntax: "<color>"; inherits: true; initial-value: #aa9cfe; }
+@property --work-text { syntax: "<color>"; inherits: true; initial-value: #6dcffe; }
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    transition: --bg 0.45s, --raised 0.45s, --raised-more 0.45s, --edge 0.45s, --ink 0.45s, --muted 0.45s,
+      --turn 0.45s, --work 0.45s, --turn-text 0.45s, --work-text 0.45s;
+  }
+}
