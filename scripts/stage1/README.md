@@ -17,7 +17,7 @@ Set up containment once, then run everything:
 | --- | --- |
 | Linux | `sudo sh scripts/setup/linux.sh` |
 | Windows | `powershell -ExecutionPolicy Bypass -File scripts\setup\windows.ps1`, which asks for an administrator's approval |
-| Mac | nothing. For the iOS check, Xcode with an iPhone 17 simulator |
+| Mac | nothing. For the Swift and iPhone checks, Xcode |
 
     pnpm fenir-runner check
     node scripts/stage1/run-all.ts

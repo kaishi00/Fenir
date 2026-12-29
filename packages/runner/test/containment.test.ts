@@ -228,6 +228,26 @@ test("a job that puts links in its folders opens nothing for its next command", 
   assert.deepEqual(fs.readdirSync(outside), [])
 })
 
+test("on a Mac, a job has its own place in the folders Apple's programs share", { skip: process.platform !== "darwin" }, async (t) => {
+  const c = computer(t), name = path.join(c.work("j1", "s-ben"), "name")
+  const bens = c.start(`echo mark > "$TMPDIR/mark"; echo "$DIRHELPER_USER_DIR_SUFFIX" > name; while [ ! -f go ]; do sleep 0.1; done`, { space: "s-ben" })
+  await until("Ben's command", () => fs.existsSync(name) && fs.readFileSync(name, "utf8").endsWith("\n"))
+  const ben = fs.readFileSync(name, "utf8").trim()
+  const shared = ["TEMP", "CACHE"].map((kind) => execFileSync("getconf", [`DARWIN_USER_${kind}_DIR`], { encoding: "utf8" }).trim())
+  const { printed } = await c.end(c.start(shared.map((at) => `
+    echo own > "${at}$DIRHELPER_USER_DIR_SUFFIX/own" && cat "$TMPDIR/own"; rm "$TMPDIR/own"
+    ls "${at}" && echo reached the shared folder
+    ls "${at}${ben}/" && echo reached the list of his files
+    cat "${at}${ben}/mark" && echo reached his file
+    echo x > "${at}${ben}/x" && echo reached his folder
+    rm "${at}$DIRHELPER_USER_DIR_SUFFIX" && echo reached its own link`).join("\n")))
+  assert.equal(printed.match(/^own$/gm)?.length, 2, printed)
+  assert.doesNotMatch(printed, /^reached/m)
+  fs.writeFileSync(path.join(path.dirname(name), "go"), "")
+  await c.end(bens)
+  assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben), [])
+})
+
 test("a refused site is named in the output", async (t) => {
   const c = computer(t)
   const work = c.work("j1")
