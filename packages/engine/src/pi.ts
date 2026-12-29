@@ -1,10 +1,11 @@
 // The only file that knows the model library, Pi's `pi-ai`.
 import {
-  createModels, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type ToolCall as PiToolCall,
+  createModels, type Api, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type Model as PiModel, type ToolCall as PiToolCall,
 } from "@earendil-works/pi-ai"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { EngineError, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
 
+export * from "./loop.ts"
 export * from "./types.ts"
 
 const provider = "openai"
@@ -66,7 +67,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       const model = models.getModel(provider, r.model)
       if (!model) throw new EngineError("unknown-model", `There is no model called ${r.model}.`)
       const secret = await token(r.signal)
-      const stream = models.streamSimple(model, context(r), { signal: r.signal, maxRetries: 0 })
+      const stream = models.streamSimple(model, context(r, model), { signal: r.signal, maxRetries: 0 })
       const tell = listener(r)
       for await (const e of stream) {
         tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
@@ -174,17 +175,20 @@ function listener(r: AskRequest): (m: AssistantMessage) => void {
   }
 }
 
-function context(r: AskRequest): Context {
+function context(r: AskRequest, model: PiModel<Api>): Context {
   return {
     systemPrompt: r.system,
-    messages: r.messages.map(message),
+    messages: r.messages.map((m) => message(m, model)),
     tools: r.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.input })),
   }
 }
 
-function message(m: Message): Context["messages"][number] {
+function message(m: Message, model: PiModel<Api>): Context["messages"][number] {
   if (m.from === "person") return { role: "user", content: m.text, timestamp: 0 }
-  if (m.from === "model") return JSON.parse(m.kept) as AssistantMessage
+  if (m.from === "model") return "kept" in m ? JSON.parse(m.kept) as AssistantMessage : {
+    role: "assistant", content: [{ type: "text", text: m.text }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 0,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, // the library wants one, and sends none of it
+  }
   return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }], isError: m.failed ?? false, timestamp: 0 }
 }
 
