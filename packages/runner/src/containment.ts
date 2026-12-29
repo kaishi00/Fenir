@@ -1,7 +1,7 @@
 // Runs a command where it can read and write its own job and reach the sites it
 // was given, and nothing else of this computer's owner. Each holder process
 // calls `contain` once, so two commands never share limits.
-import { execFile, spawnSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { once } from "node:events"
 import fs from "node:fs"
@@ -46,8 +46,8 @@ export async function checkContainment(): Promise<{ ok: boolean; missing: string
     : await SandboxManager.checkDependenciesAsync().then((c) => ({ errors: [...c.errors, ...c.warnings.filter((w) => /seccomp/i.test(w))] })) // without it, any socket can be reached
   // Having the programs isn't enough: a container such as Proxmox's can refuse the private spaces they need.
   if (!windows && !mac && errors.length === 0) {
-    const { status, stderr } = spawnSync("bwrap", ["--unshare-user", "--unshare-pid", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"], { encoding: "utf8", timeout: 10_000 })
-    if (status !== 0) errors.push(`the sandbox doesn't start: ${stderr?.trim() || "no answer"}. If this computer is a container itself, allow nesting for it`)
+    await promisify(execFile)("bwrap", ["--unshare-user", "--unshare-pid", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"], { timeout: 10_000 })
+      .catch((e) => errors.push(`the sandbox doesn't start: ${e.stderr?.trim() ? `${e.stderr.trim()}. If this computer is a container itself, allow nesting for it` : e.killed ? "no answer in 10 seconds" : e.message}`))
   }
   return { ok: errors.length === 0, missing: errors }
 }
