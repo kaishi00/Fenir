@@ -24,6 +24,7 @@ export interface Server {
   readonly secrets: Secrets
   /** A value of the whole server, made the first time it is asked for. */
   setting(name: string, make: () => string): string
+  changeSetting(name: string, value: string): void
   /** Also makes their own space. */
   addPerson(name: string, role: Role): string
   addProject(name: string, members: string[]): string
@@ -118,6 +119,9 @@ export function openServer(dir: string): Server {
     setting(name, make) {
       db.prepare("INSERT INTO settings (name, value) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = ?)").run(name, make(), name)
       return db.prepare("SELECT value FROM settings WHERE name = ?").get(name)!.value as string
+    },
+    changeSetting(name, value) {
+      db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(name, value)
     },
     addPerson(name, role) {
       const id = randomUUID(), space = randomUUID()

@@ -10,7 +10,7 @@ export * from "./types.ts"
 const provider = "openai"
 const issuer = "https://auth.openai.com"
 
-/** The owner's ChatGPT plan. */
+/** One person's ChatGPT plan. */
 export function openChatGPTEngine(signIns: SignIns): Engine {
   const parse = (s: string | undefined) => (s === undefined ? undefined : (JSON.parse(s) as Credential))
   const credentials: CredentialStore = {

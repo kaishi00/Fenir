@@ -2,7 +2,7 @@
 import http from "node:http"
 import { id, object, parseCommand, parseSyncRequest, text } from "@fenir/protocol"
 import { EngineError } from "@fenir/engine"
-import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
+import { openChatGPT, termsNote, type ChatGPT } from "./chatgpt.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
 import { NotFound, type Access, type Server } from "./storage.ts"
@@ -75,7 +75,16 @@ route("command-stop", "POST", "/v1/spaces/:space/commands/:id/stop", (c) =>
 
 // A sign-in belongs to one person, so these work on whoever asks and name nobody.
 const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
-route("chatgpt", "GET", "/v1/chatgpt", (c) => ({ signedIn: c.chatgpt.signedIn(own(c)), models: c.chatgpt.models(own(c)) }))
+route("chatgpt", "GET", "/v1/chatgpt", (c) => {
+  const a = own(c), allowed = c.chatgpt.allowed(a)
+  return { allowed, signedIn: c.chatgpt.signedIn(a), models: allowed ? c.chatgpt.models(a) : [], others: c.chatgpt.others(), note: termsNote }
+})
+route("chatgpt-others", "PUT", "/v1/chatgpt/others", (c) => {
+  const a = own(c), { on } = object(c.body, "body")
+  if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
+  c.chatgpt.allowOthers(a, on)
+  return { others: c.chatgpt.others(), note: termsNote }
+})
 route("chatgpt-check", "POST", "/v1/chatgpt/check", (c) => c.chatgpt.check(own(c), text(object(c.body, "body").model, "model"), c.gone))
 route("chatgpt-sign-in", "POST", "/v1/chatgpt/sign-in", async (c) => ({ url: (await c.chatgpt.startSignIn(own(c))).url }))
 route("chatgpt-finish", "POST", "/v1/chatgpt/sign-in/finish", (c) => c.chatgpt.finishSignIn(own(c), text(object(c.body, "body").address, "address")))

@@ -6,7 +6,8 @@ keeps each person's life separate.
 
 **Status: early.** The first stage is built: a server that runs commands on
 your own computers, contained, and picks up safely after a crash, and the
-owner's ChatGPT plan answering from it. It is now being
+owner's ChatGPT plan answering from it. The owner can let others use plans of
+their own. It is now being
 [tried on real computers](scripts/stage1/README.md). There is no app and
 nothing to install yet.
 

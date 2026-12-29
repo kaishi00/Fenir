@@ -117,19 +117,86 @@ test("a saved sign-in that can't be opened counts as none, and signing out doesn
   assert.deepEqual(await chatgpt.signOut(ana), { revoked: true }) // there was nothing left
 })
 
-test("only the owner can sign in, and only in their own space", async (t) => {
+test("until the owner turns it on, only they can use a plan, and nobody uses one outside their own space", async (t) => {
   const { chatgpt, server, ana, ben, gia, signIn } = setup(t)
   openai(t)
   await signIn()
+  for (const a of [ben, gia]) {
+    assert.throws(() => chatgpt.allowOthers(a, true), /Only the owner/)
+    assert.equal(chatgpt.allowed(a), false)
+    assert.equal(chatgpt.signedIn(a), false)
+    await assert.rejects(chatgpt.startSignIn(a), /hasn't turned on/)
+    await assert.rejects(chatgpt.finishSignIn(a, "x"), /hasn't turned on/)
+    await assert.rejects(chatgpt.ask(a, asks()), /hasn't turned on/)
+    await assert.rejects(chatgpt.check(a, model, AbortSignal.timeout(30_000)), /hasn't turned on/)
+  }
+  chatgpt.allowOthers(ana, true)
   const project = server.addProject("Garden", [ana.person, ben.person])
-  for (const a of [ben, gia, server.access(ana.person, project), server.access(ben.person, project)]) {
-    await assert.rejects(chatgpt.startSignIn(a), /^Refused: owner-only$|^Error: owner-only$/)
-    await assert.rejects(chatgpt.finishSignIn(a, "x"), /owner-only/)
-    await assert.rejects(chatgpt.signOut(a), /owner-only/)
-    await assert.rejects(chatgpt.ask(a, asks()), /owner-only/)
-    assert.throws(() => chatgpt.signedIn(a), /owner-only/)
+  for (const a of [server.access(ana.person, project), server.access(ben.person, project)]) {
+    assert.throws(() => chatgpt.allowOthers(a, true), /own space/)
+    await assert.rejects(chatgpt.startSignIn(a), /own space/)
+    await assert.rejects(chatgpt.finishSignIn(a, "x"), /own space/)
+    await assert.rejects(chatgpt.signOut(a), /own space/)
+    await assert.rejects(chatgpt.ask(a, asks()), /own space/)
+    assert.throws(() => chatgpt.signedIn(a), /own space/)
   }
   assert.equal(chatgpt.signedIn(ana), true)
+})
+
+test("each person's plan answers only them, and signing out ends only theirs", async (t) => {
+  const { chatgpt, ana, ben, gia, signIn, saved } = setup(t), ai = openai(t)
+  chatgpt.allowOthers(ana, true)
+  await signIn(ana)
+  const bens = await chatgpt.startSignIn(ben)
+  for (const a of [ana, gia]) {
+    await assert.rejects(chatgpt.startSignIn(a), /Someone else/)
+    await assert.rejects(chatgpt.finishSignIn(a, agreed(bens.url)), /No sign-in is running/)
+  }
+  await bens.finish(agreed(bens.url))
+  const tokens = async (a: Access) => { await chatgpt.ask(a, asks()); return ai.asks().at(-1)!.token }
+  assert.deepEqual([await tokens(ana), await tokens(ben)], ["access-secret-1", "access-secret-2"])
+  await assert.rejects(chatgpt.ask(gia, asks()), because("not-signed-in"))
+  assert.equal(ai.asks().length, 2)
+
+  assert.deepEqual(await chatgpt.signOut(gia), { revoked: true }) // there was nothing
+  assert.ok(!ai.sent.some((s) => s.url.endsWith("/revoke")))
+  await chatgpt.signOut(ben)
+  assert.equal(ai.sent.at(-1)!.body.token, "refresh-secret-2")
+  assert.deepEqual([saved(ana).length, saved(ben).length], [1, 0])
+  assert.equal(await tokens(ana), "access-secret-1")
+})
+
+test("turning it off ends what others are asking and signing in to, and leaves the owner's going", async (t) => {
+  const { dir, chatgpt, ana, ben, gia, signIn, saved } = setup(t)
+  const waiting: ((r: Response) => void)[] = [], two = Promise.withResolvers<void>()
+  const ai = openai(t, { model: (_, n) => n > 2 ? says([words("Hello")]) : new Promise((r) => { if (waiting.push(r) === 2) two.resolve() }) })
+  chatgpt.allowOthers(ana, true)
+  await signIn(ana)
+  await signIn(ben)
+  const anas = chatgpt.ask(ana, asks()), bens = assert.rejects(chatgpt.ask(ben, asks()), /hasn't turned on/)
+  const gias = await chatgpt.startSignIn(gia), given = assert.rejects(gias.done, /cancelled/)
+  await two.promise
+  chatgpt.allowOthers(ana, false)
+  await given
+  await bens // while its answer is still to come
+  for (const answer of waiting) answer(says([words("Hello")]))
+  assert.equal(((await anas) as any).text, "Hello")
+  await assert.rejects(chatgpt.ask(ben, asks()), /hasn't turned on/)
+  assert.equal(ai.asks().length, 2)
+
+  // It stays off in a server that starts again, and works at once when it is turned on.
+  const again = openServer(dir), later = openChatGPT(again)
+  t.after(() => { later.close(); again.close() })
+  assert.equal(later.others(), false)
+  chatgpt.allowOthers(ana, true)
+  assert.equal(later.others(), true)
+  assert.equal(((await chatgpt.ask(ben, asks())) as any).text, "Hello")
+
+  // Someone it is off for can still get their sign-in out of Fenir.
+  chatgpt.allowOthers(ana, false)
+  assert.equal(chatgpt.signedIn(ben), true)
+  assert.deepEqual(await chatgpt.signOut(ben), { revoked: true })
+  assert.deepEqual([saved(ana).length, saved(ben).length], [1, 0])
 })
 
 test("a new sign-in ends the person's earlier one, a second owner waits, and one left open is given up", async (t) => {
