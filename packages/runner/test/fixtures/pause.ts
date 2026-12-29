@@ -15,15 +15,14 @@ function freeze(folder: string) {
 if (ours && (script === "holder.ts" || script === "main.ts")) {
   if (script === "holder.ts") fs.writeFileSync(path.join(process.argv[2]!, "holder.pid"), String(process.pid))
   if (point === "preparing" && script === "holder.ts") {
-    const read = fs.readFileSync
-    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: []) => {
-      if (path.basename(String(file)) === "settings.json") {
-        const at = process.argv[2]!
-        fs.writeFileSync(path.join(at, "paused"), "")
-        while (!fs.existsSync(path.join(at, "resume"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
-      }
-      return read(file, ...rest)
-    }) as typeof fs.readFileSync
+    const { SandboxManager } = await import("@anthropic-ai/sandbox-runtime")
+    const initialize = SandboxManager.initialize
+    SandboxManager.initialize = async (...rest) => {
+      const at = process.argv[2]!
+      fs.writeFileSync(path.join(at, "paused"), "")
+      while (!fs.existsSync(path.join(at, "resume"))) await new Promise((r) => setTimeout(r, 50))
+      return initialize(...rest)
+    }
   }
   const link = fs.linkSync
   fs.linkSync = (from, to) => {

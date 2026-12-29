@@ -53,13 +53,31 @@ const trusted = Object.fromEntries(["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CUR
  * folders of all other spaces are closed again. No command of another space
  * runs meanwhile: the runner and the holder see to that.
  */
-async function closeOtherSpaces(runner: string, space: string): Promise<void> {
+async function closeOtherSpaces(runner: string, space: string): Promise<string> {
   const srtWin = resolveSrtWin({ path: VENDORED_SRT_WIN_EXE })
-  const { persistentGrants } = await getWindowsSandboxUserStatusAsync({ srtWin })
+  const { persistentGrants, sid } = await getWindowsSandboxUserStatusAsync({ srtWin })
   if (persistentGrants?.state === "unknown") throw new Error(`Windows can't say which folders contained commands can read: ${persistentGrants.reason}`)
   const key = (p: string) => p.replace(/^\\\\\?\\/, "").toLowerCase() + "\\"
   const others = (persistentGrants?.roots ?? []).filter((p) => key(p).startsWith(key(runner)) && !key(p).startsWith(key(space)))
   if (others.length) await promisify(execFile)(srtWin.exe, [...srtWin.prependArgs, "acl", "forget", "--json", ...others], { windowsHide: true, timeout: 600_000 })
+  if (!sid) throw new Error("Windows can't say which account contained commands run as")
+  return sid
+}
+
+/**
+ * Node and PowerShell look at every folder on the way to a file, and stop at
+ * one they may know nothing about. So the account may ask what those folders
+ * are. It still can't list them or open anything in them. Each is changed once.
+ */
+async function openTheWay(own: string, places: string[], account: string): Promise<void> {
+  const run = promisify(execFile), options = { windowsHide: true, timeout: 600_000 }
+  const inside = own.toLowerCase() + path.sep, above = new Set<string>()
+  for (const place of places)
+    for (let at = path.dirname(place); at.toLowerCase().startsWith(inside); at = path.dirname(at)) above.add(at)
+  for (const at of [...above].sort()) {
+    const { stdout } = await run("icacls", [at, "/findsid", `*${account}`], options) // names the folder only when it finds the account there
+    if (!stdout.toLowerCase().includes(at.toLowerCase())) await run("icacls", [at, "/grant", `*${account}:(S,RA)`], options)
+  }
 }
 
 /** Everything on the disk but the system's own folders: homes, other disks, shares, and whatever else was put there. */
@@ -85,8 +103,10 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
 
   if (windows) {
     // Elsewhere a folder is often open to every account of the computer.
-    if (!runner.toLowerCase().startsWith(fs.realpathSync.native(own).toLowerCase() + "\\")) throw new Error("On Windows the runner's folder has to be inside your own user folder")
-    await closeOtherSpaces(runner, fs.realpathSync.native(l.space))
+    const home = fs.realpathSync.native(own)
+    if (!runner.toLowerCase().startsWith(home.toLowerCase() + "\\")) throw new Error("On Windows the runner's folder has to be inside your own user folder")
+    const account = await closeOtherSpaces(runner, fs.realpathSync.native(l.space))
+    await openTheWay(home, [path.dirname(work), ...l.readable.map((p) => fs.realpathSync.native(p))], account)
   }
 
   // The sandbox's own sockets go here, in a short path, since a socket's can't be long.

@@ -63,7 +63,9 @@ describe("escapes", { concurrency: 3 }, () => {
       "another person's job": ["read", path.join(c.work("j1", "s-ben"), "file")],
       "through a parent": ["read", "../../j2/work/file"],
       records: ["read", path.join(c.runner, "records", "record.json")],
-      ...(linux ? { "another process": ["read", `/proc/${process.pid}/environ`], "its memory map": ["read", `/proc/${process.pid}/maps`] } as Record<string, [string, unknown]> : {}),
+      ...(linux ? { "another process": ["read", `/proc/${process.pid}/environ`], "its memory map": ["read", `/proc/${process.pid}/maps`] } as Record<string, [string, unknown]>
+        // On Linux these show the way to its own job and nothing else.
+        : { "the runner's folder": ["list", c.runner], "all jobs": ["list", path.join(c.runner, "jobs")] }),
     }))
   })
 
@@ -208,7 +210,7 @@ test("a refused site is named in the output", async (t) => {
   const work = c.work("j1")
   fs.writeFileSync(path.join(work, "go.mjs"), `try { await fetch("https://example.com") } catch { console.log("no") }`)
   const { printed } = await c.end(c.start(quote("go.mjs")))
-  assert.match(printed, /\[Fenir\] Containment refused:\n- .*example\.com/)
+  assert.match(printed, /\[Fenir\] Containment refused:\n(- .*\n)*- .*example\.com/)
 })
 
 test("a job folder with spaces and accents works", async (t) => {
