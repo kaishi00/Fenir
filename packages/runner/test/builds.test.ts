@@ -1,7 +1,7 @@
 // Real work, contained. What a system can't do yet is written down by the
 // "records" tests, which don't fail.
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
@@ -48,6 +48,8 @@ const records: Record<string, { command: string; hosts?: string[] }> = windows ?
 }
 for (const [name, { command, hosts = [] }] of Object.entries(records))
   test(`records: ${name}`, async (t) => {
+    const tool = command.replace(/^(\S+=\S+ )+/, "").split(" ")[0]!
+    if (spawnSync(windows ? "where" : "which", [tool]).status !== 0) return t.diagnostic(`${name}: {"kind":"missing"}`)
     const c = computer(t)
     if (/xcode|swift/.test(name)) fs.cpSync(fixture("ios"), c.work("j1"), { recursive: true })
     const { outcome, printed } = await c.end(c.start(command, { hosts, timeoutMs: 180_000 }), 240_000)
