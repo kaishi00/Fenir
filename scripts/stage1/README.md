@@ -64,7 +64,8 @@ Run these from a computer that stays on. Each one says what to do and when.
     node scripts/stage1/run-all.ts chatgpt                 needs ChatGPT Plus or Pro
     node scripts/stage1/run-all.ts later                   2 hours after the last one
 
-`chatgpt` asks the model `gpt-5.4`. For another one, add `--model <name>`.
+`chatgpt` and `later` ask the first model your plan offers. For another one, add
+`--model <name>`.
 
 `power <computer>` has you pull the plug in the middle of a command. That can
 cost unsaved work and, rarely, damage files, so only do it on a computer you

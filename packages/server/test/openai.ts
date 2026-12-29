@@ -19,7 +19,10 @@ export const words = (text: string) => ({ type: "message", id: "m1", role: "assi
 export const thought = { type: "reasoning", id: "rs1", summary: [], encrypted_content: "sealed-thought" }
 export const call = (name: string, input: object) => ({ type: "function_call", id: "fc1", call_id: "call1", name, arguments: JSON.stringify(input), status: "completed" })
 
-export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; revoke?: () => Reply; endpoint?: string } = {}) {
+/** What the plan offers. One is hidden, and one is too new for Pi. */
+const offered = [["gpt-6.3-astra", "list"], ["gpt-5.5", "hide"], ["gpt-99", "list"], ["gpt-6.2-sol", "list"]].map(([slug, visibility]) => ({ slug, visibility, display_name: slug!.toUpperCase() }))
+
+export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; models?: () => Reply | undefined; revoke?: () => Reply; endpoint?: string } = {}) {
   const sent: Sent[] = []
   const renewals: string[] = []
   let made = 0, asked = 0
@@ -43,9 +46,10 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
     }
     if (url === "https://api.openai.com/v1/responses") {
       const { signal } = request, given = Promise.withResolvers<never>()
-      signal.addEventListener("abort", () => given.reject(signal.reason))
+      signal.addEventListener("abort", () => given.reject(signal.reason), { once: true })
       return Promise.race([change.model?.(body, ++asked) ?? says([words("Hello")]), given.promise])
     }
+    if (url === "https://api.openai.com/v1/models") return change.models?.() ?? json({ models: offered })
     assert.fail(`The test has no answer for ${url}`)
   })
   return { sent, renewals, asks: () => sent.filter((s) => s.url.endsWith("/responses")) }

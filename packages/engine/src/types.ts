@@ -62,8 +62,11 @@ export class EngineError extends Error {
   }
 }
 
+export type Model = { id: string; name: string }
+
 export interface Engine {
-  models(): string[]
+  /** What the person's plan offers now, the provider's first choice first. */
+  models(signal: AbortSignal): Promise<Model[]>
   ask(r: AskRequest): Promise<Answer | Wait>
   signIn(s: SignIn): Promise<void>
   /** Forgets the sign-in here, then tells the provider. False if the provider couldn't be told. */

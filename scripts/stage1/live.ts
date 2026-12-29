@@ -121,7 +121,9 @@ async function away(l: Live, c: ReturnType<typeof commands>, how: "sleep" | "net
   return `finished, and its result arrived${gone ? " after the computer was out of reach" : ""}`
 }
 
-export async function chatgptAnswers(l: Live, model: string): Promise<string> {
+export async function chatgptAnswers(l: Live, given?: string): Promise<string> {
+  const model = given ?? (await l.api("GET", "/v1/chatgpt/models")).models[0]?.id
+  must(model, "The plan offers no model that Fenir knows")
   const r = await l.api("POST", "/v1/chatgpt/check", { model })
   must(!r.wait, `The plan can't answer now: ${r.wait}`)
   must(r.usedTool, "It answered, but without using the tool")
@@ -129,9 +131,9 @@ export async function chatgptAnswers(l: Live, model: string): Promise<string> {
 }
 
 /** Signs in, asks, signs out, and does it again from a phone. */
-export async function chatgpt(l: Live, model: string): Promise<string> {
+export async function chatgpt(l: Live, model?: string): Promise<string> {
   const signedIn = async (): Promise<boolean> => (await l.api("GET", "/v1/chatgpt")).signedIn
-  let revoked = true
+  let revoked = true, said = ""
   for (const device of ["this computer", "your phone"]) {
     if (await signedIn()) {
       const out = await l.api("DELETE", "/v1/chatgpt")
@@ -145,7 +147,7 @@ export async function chatgpt(l: Live, model: string): Promise<string> {
       try { await l.api("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(await signedIn())) throw e }
     }
     must(await signedIn(), "The sign-in wasn't saved")
-    l.tell(await chatgptAnswers(l, model))
+    l.tell(said = await chatgptAnswers(l, model))
   }
-  return `signed in from a computer and from a phone, ${model} answered and called a tool each time, ${revoked ? "and signing out ended it at ChatGPT too" : "but ChatGPT couldn't be told about the sign-out"}`
+  return `signed in from a computer and from a phone, ${said} each time, ${revoked ? "and signing out ended it at ChatGPT too" : "but ChatGPT couldn't be told about the sign-out"}`
 }

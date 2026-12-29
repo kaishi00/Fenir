@@ -2,7 +2,7 @@
 // made it, so it stays in their own space and answers only them. The owner has
 // to turn this on for others, because the terms don't say whether it is allowed.
 import { randomBytes, randomUUID } from "node:crypto"
-import { openChatGPTEngine, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Wait } from "@fenir/engine"
+import { openChatGPTEngine, type Answer, type AskRequest, type Engine, type Message, type Model, type SignIns, type Wait } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -23,13 +23,14 @@ export interface ChatGPT {
   signOut(a: Access): Promise<{ revoked: boolean }>
   signedIn(a: Access): boolean
   ask(a: Access, r: AskRequest): Promise<Answer | Wait>
-  models(a: Access): string[]
+  models(a: Access, signal: AbortSignal): Promise<Model[]>
   /** One small question that needs a tool, to see that the plan answers and can call one. */
   check(a: Access, model: string, signal: AbortSignal): Promise<{ text: string; usedTool: boolean } | Wait>
   close(): void
 }
 
-type Running = { person: string; owner: boolean; cancel(): void; paste(address: string): void; done: Promise<void> }
+type Running = { person: string; owner: boolean; stop: AbortController; paste(address: string): void; done: Promise<void> }
+const cancelled = () => new Refused("The sign-in was cancelled")
 
 /** Whether this is where the sign-in at `opened` ends, and not an earlier one. */
 function belongs(address: string, opened: string): boolean {
@@ -105,14 +106,14 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
   }
 
   async function end(r: Running): Promise<void> {
-    r.cancel()
+    r.stop.abort(cancelled())
     await r.done.catch(() => {})
     await new Promise(setImmediate) // Pi lets go of its port just after
   }
 
   async function startSignIn(a: Access): ReturnType<ChatGPT["startSignIn"]> {
     const pi = engine(a)
-    if (running && running.person !== a.person) throw new Refused("Someone else is signing in. Try again in a few minutes.")
+    if (running && running.person !== a.person && !running.stop.signal.aborted) throw new Refused("Someone else is signing in. Try again in a few minutes.")
     const stop = new AbortController(), url = Promise.withResolvers<string>(), pasted = Promise.withResolvers<string>()
     const earlier = running
     let opened: string | undefined
@@ -127,7 +128,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       } finally { clearTimeout(late) }
     })()
     const mine: Running = {
-      person: a.person, owner: ownSpace(a), done, cancel: () => stop.abort(new Refused("The sign-in was cancelled")),
+      person: a.person, owner: ownSpace(a), stop, done,
       paste(address) {
         if (!opened || !belongs(address, opened)) throw new Refused("That address isn't from this sign-in. Copy the whole address from the newest sign-in page.")
         pasted.resolve(address)
@@ -136,8 +137,8 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
     running = mine
     done.catch(() => {}).finally(() => { if (running === mine) running = undefined })
     // If it ends before there is an address, that is the answer.
-    done.then(() => url.reject(new Refused("The sign-in was cancelled")), url.reject)
-    return { url: await url.promise, done, finish: async (address) => { mine.paste(address); await done }, cancel: mine.cancel }
+    done.then(() => url.reject(cancelled()), url.reject)
+    return { url: await url.promise, done, finish: async (address) => { mine.paste(address); await done }, cancel: () => stop.abort(cancelled()) }
   }
 
   return {
@@ -147,7 +148,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       server.changeSetting("chatgpt-others", on ? "on" : "off")
       if (on) return
       for (const stop of asking) stop.abort(turnedOff())
-      if (running && !running.owner) running.cancel()
+      if (running && !running.owner) running.stop.abort(turnedOff())
     },
     startSignIn,
     async finishSignIn(a, address) {
@@ -166,7 +167,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       return typeof open(a, "openai") === "string"
     },
     ask: async (a, r) => whileAllowed(a, r.signal, (pi, signal) => pi.ask({ ...r, signal })),
-    models: (a) => engine(a).models(),
+    models: (a, given) => whileAllowed(a, given, (pi, signal) => pi.models(signal)),
     check: (a, model, given) => whileAllowed(a, given, async (pi, signal) => {
       const word = randomBytes(4).toString("hex")
       const messages: Message[] = [{ from: "person", text: "Call the tool `word`, then answer with the word it gives you and nothing else." }]
@@ -180,6 +181,6 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       const second = await pi.ask(request)
       return "wait" in second ? second : { text: second.text, usedTool: second.text.includes(word) }
     }),
-    close: () => running?.cancel(),
+    close: () => running?.stop.abort(cancelled()),
   }
 }

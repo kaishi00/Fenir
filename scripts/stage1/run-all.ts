@@ -12,7 +12,7 @@ import { chatgpt, chatgptAnswers, goesOff, outOfReach, type Api, type Live } fro
 import { save, type Row } from "./results.ts"
 
 const root = path.join(import.meta.dirname, "..", "..")
-const { values, positionals: [check, computer] } = parseArgs({ allowPositionals: true, options: { model: { type: "string", default: "gpt-5.4" }, results: { type: "string", default: path.join(root, "docs", "stage-1-results.md") } } })
+const { values, positionals: [check, computer] } = parseArgs({ allowPositionals: true, options: { model: { type: "string" }, results: { type: "string", default: path.join(root, "docs", "stage-1-results.md") } } })
 const when = new Date().toISOString().slice(0, 10)
 const systems: Record<string, string> = { linux: "Linux", darwin: "Mac", win32: "Windows" }
 
