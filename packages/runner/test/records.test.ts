@@ -40,8 +40,43 @@ test("an id that comes back with another command is refused", (t) => {
 test("a damaged record says which file it is", (t) => {
   const dir = folder(t)
   openRecords(dir)
-  fs.writeFileSync(path.join(dir, "record.json"), "{\"id\":")
-  assert.throws(() => openRecords(dir), /record\.json is damaged/)
+  for (const damaged of ["{\"id\":", "null", "{}"]) {
+    fs.writeFileSync(path.join(dir, "record.json"), damaged)
+    assert.throws(() => openRecords(dir), /record\.json is damaged/, damaged)
+  }
+})
+
+test("a damaged count of changes says which file it is, and a lost one counts as older", (t) => {
+  const dir = folder(t)
+  const records = openRecords(dir)
+  records.receive(command("command-1"))
+  const file = path.join(dir, "changes.json")
+  for (const damaged of ["{\"changes\":", "null", "{}"]) {
+    fs.writeFileSync(file, damaged)
+    assert.throws(() => openRecords(dir), /changes\.json is damaged/, damaged)
+  }
+  fs.rmSync(file)
+  assert.equal(openRecords(dir).id, records.id)
+  assert.ok(openRecords(dir).changes < records.changes)
+})
+
+test("no file that was made once is ever replaced", (t) => {
+  const dir = folder(t), made = new Set<string>(), replaced = new Set<string>()
+  const [link, rename] = [fs.linkSync, fs.renameSync]
+  t.mock.method(fs, "linkSync", ((from, to) => { link(from, to); made.add(String(to)) }) as typeof fs.linkSync)
+  t.mock.method(fs, "renameSync", ((from, to) => { rename(from, to); replaced.add(String(to)) }) as typeof fs.renameSync)
+  const records = openRecords(dir)
+  for (const id of ["command-1", "command-2"]) {
+    records.receive(command(id))
+    records.noteStart(id)
+    records.settle(id, { kind: "ended", exitCode: 0 })
+    records.confirm([id])
+    records.receive(command(id))
+    records.confirm([id])
+  }
+  openRecords(dir)
+  assert.ok(made.size && replaced.size)
+  assert.deepEqual([...replaced].filter((f) => made.has(f)), [])
 })
 
 test("one of 20 processes gets the claim", async (t) => {

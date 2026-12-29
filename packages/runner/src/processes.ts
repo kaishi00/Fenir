@@ -61,6 +61,7 @@ async function endAll(root: number, mark: string, signal: NodeJS.Signals, ms: nu
 }
 function alive(pid: number): boolean {
   try { process.kill(pid, 0) } catch (e) { return (e as NodeJS.ErrnoException).code !== "ESRCH" }
+  if (process.platform === "win32") return true
   // One that ended but wasn't collected yet still counts for the signal.
   try { return !ps("-o", "stat=", "-p", String(pid))[0]?.startsWith("Z") } catch { return false }
 }
@@ -85,8 +86,15 @@ export function startTree(o: { file: string; args: string[]; cwd: string; env: R
       if (pid === undefined) return true
       if (windows) {
         // Windows has no polite way to end a command without a window.
-        const ended = await new Promise<boolean>((r) => execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (e) => r(!e)))
-        return ended || over
+        const refused = await new Promise<string | undefined>((r) => execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (e, _, said) => r(e ? said : undefined)))
+        if (refused === undefined) return true
+        // It may not end what runs as the sandbox's account. That ends with the
+        // sandbox's own program, a moment later, so those it names are watched.
+        const named = [...refused.matchAll(/\d+/g)].map(([n]) => Number(n)).filter((n) => n !== process.pid)
+        for (const end = Date.now() + graceMs; ; await wait(50)) {
+          if (over && !named.some(alive)) return true
+          if (Date.now() >= end) return false
+        }
       }
       try {
         return (await endAll(pid, o.mark, "SIGTERM", graceMs)) || (await endAll(pid, o.mark, "SIGKILL", 2000))

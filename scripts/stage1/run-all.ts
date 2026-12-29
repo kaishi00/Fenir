@@ -34,8 +34,9 @@ async function tests(): Promise<void> {
       if (!found) return
       const o = JSON.parse(found[2]!)
       const works = o.kind === "ended" && o.exitCode === 0
-      worked.set(found[1]!, works ? "works" : "doesn't work yet")
-      console.log(works ? `works: ${found[1]}` : `doesn't work yet: ${message}`)
+      const result = o.kind === "missing" ? "not installed" : works ? "works" : "doesn't work yet"
+      worked.set(found[1]!, result)
+      console.log(result === "doesn't work yet" ? `${result}: ${message}` : `${result}: ${found[1]}`)
     })
     const broken = new Set<string | undefined>()
     const note = (result: string) => (e: { name: string; file?: string; skip?: string | boolean; details: { type?: string; error?: Error } }) => {

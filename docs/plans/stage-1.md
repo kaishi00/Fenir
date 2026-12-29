@@ -72,7 +72,7 @@ export interface Records {
 }
 ```
 
-`writeDurable` writes a temporary file, forces it to disk, renames it, then forces the folder to disk where the system allows. With `exclusive` it creates the file only if it is absent, and returns false otherwise. `id` is random and made once. `changes` is saved before `receive` and `noteStart` return.
+`writeDurable` writes a temporary file, forces it to disk, renames it, then forces the folder to disk where the system allows. With `exclusive` it creates the file only if it is absent, and returns false otherwise. `id` is random and made once. `changes` is saved before `receive` and `noteStart` return. They are in two files, because Windows sometimes refuses for good to replace a file that was made with `exclusive`.
 
 **Tests:**
 

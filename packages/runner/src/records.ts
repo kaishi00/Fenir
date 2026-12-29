@@ -1,7 +1,8 @@
 // What this computer knows about each command, as plain files that survive a
 // crash or a power cut at any point:
 //
-//   record.json                 which record this is, and how often it changed
+//   record.json                 which record this is; made once
+//   changes.json                how often it changed; none yet if it isn't there
 //   <command id>/order.json     received
 //   <command id>/claim.json     about to start; made once, so it starts once
 //   <command id>/output.log     everything it printed
@@ -54,6 +55,8 @@ function retry(f: () => void): void {
 /**
  * Writes a whole file and returns once it is on the disk. Nobody ever sees part
  * of it. With `exclusive`, returns false and changes nothing if the file exists.
+ * Never replace a file that was made with `exclusive`: Windows sometimes refuses
+ * that for good, seen on a real computer for 1 in 50 files made with a link.
  */
 export function writeDurable(file: string, data: string, o: { exclusive?: boolean } = {}): boolean {
   const temporary = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`
@@ -89,20 +92,24 @@ export function openRecords(dir: string): Records {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   syncFolder(path.dirname(path.resolve(dir)))
   const recordFile = path.join(dir, "record.json")
-  writeDurable(recordFile, JSON.stringify({ id: randomUUID(), changes: 0 }), { exclusive: true })
-  const record = read(recordFile) as { id: string; changes: number }
-  if (!isId(record.id) || !Number.isSafeInteger(record.changes)) throw new Error(`${recordFile} is damaged`)
+  writeDurable(recordFile, JSON.stringify({ id: randomUUID() }), { exclusive: true })
+  const recordId = (read(recordFile) as { id: string } | null)?.id as string
+  if (!isId(recordId)) throw new Error(`${recordFile} is damaged`)
+  const changesFile = path.join(dir, "changes.json")
+  const counted = read(changesFile) as { changes: number } | null | undefined
+  let changes = counted === undefined ? 0 : counted?.changes as number
+  if (!Number.isSafeInteger(changes)) throw new Error(`${changesFile} is damaged`)
 
   const folder = (id: string) => (isId(id) ? path.join(dir, id) : (() => { throw new Error("Not a command id") })())
   const has = (id: string, name: string) => fs.existsSync(path.join(folder(id), name))
   const change = () => {
-    writeDurable(recordFile, JSON.stringify({ id: record.id, changes: record.changes + 1 }))
-    record.changes++
+    writeDurable(changesFile, JSON.stringify({ changes: changes + 1 }))
+    changes++
   }
 
   return {
-    get id() { return record.id },
-    get changes() { return record.changes },
+    get id() { return recordId },
+    get changes() { return changes },
     folder,
     stage: (id) => has(id, "end.json") ? "ended" : has(id, "claim.json") ? "claimed" : has(id, "order.json") ? "received" : "none",
     receive(c) {
