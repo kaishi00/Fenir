@@ -1,0 +1,161 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import fs from "node:fs"
+import path from "node:path"
+import { test } from "node:test"
+import { pathToFileURL } from "node:url"
+import { askToStop, probe, startHolder } from "../src/holder.ts"
+import { fixture, folder, holderFile, kill, lines, memoryMb, node, pausedHolder, received, running, tally, until, windows } from "./helpers.ts"
+
+const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
+
+test("a command finishes after the process that started it is killed", async (t) => {
+  const dir = folder(t)
+  const file = path.join(dir, "tally")
+  const { records, at } = received(dir, "c1", `${pause(2)}\n${tally(file)}\necho done`)
+  const starter = spawn(process.execPath, [fixture("start-and-wait.ts"), at], { stdio: ["ignore", "pipe", "inherit"] })
+  await once(starter.stdout, "data")
+  await until("the claim", () => records.stage("c1") === "claimed")
+  assert.equal(await probe(at), "alive")
+  await kill(starter)
+  await until("the end", () => records.stage("c1") === "ended")
+  const end = records.outcome("c1")!
+  assert.deepEqual(end.outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(end.output!.head.trim(), "done")
+  assert.equal(lines(file).length, 1)
+  await until("the holder to leave", async () => (await probe(at)) === "gone")
+})
+
+test("two holders for one command run it once", async (t) => {
+  const dir = folder(t)
+  const file = path.join(dir, "tally")
+  const { records, at } = received(dir, "c1", tally(file))
+  const holders = [1, 2].map(() => spawn(process.execPath, [holderFile, at], { stdio: "inherit" }))
+  await Promise.all(holders.map((h) => once(h, "close")))
+  assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(lines(file).length, 1)
+})
+
+for (const [point, count] of [["after-claim", 0], ["before-save", 1]] as const)
+  test(`a holder killed at ${point} leaves a tally of ${count}, and nothing runs it again`, async (t) => {
+    const dir = folder(t)
+    const file = path.join(dir, "tally")
+    const { records, at } = received(dir, "c1", tally(file))
+    const holder = await pausedHolder(at, point)
+    assert.equal(await probe(at), "alive")
+    await kill(holder)
+    assert.equal(lines(file).length, count)
+    assert.equal(records.stage("c1"), "claimed")
+    assert.equal(await probe(at), "gone")
+    const again = spawn(process.execPath, [holderFile, at], { stdio: "inherit" })
+    await once(again, "close")
+    assert.equal(lines(file).length, count)
+    assert.equal(records.stage("c1"), "claimed")
+    assert.equal(await probe(at), "gone")
+  })
+
+test("a person can stop a command, and all it started", async (t) => {
+  const dir = folder(t)
+  const pids = path.join(dir, "pids")
+  const { records, at } = received(dir, "c1", node("family.ts", pids, "2", "polite"))
+  startHolder(at)
+  await until("two processes", () => lines(pids).length === 2)
+  await askToStop(at, "person")
+  await until("the end", () => records.stage("c1") === "ended")
+  assert.deepEqual(records.outcome("c1")!.outcome, { kind: "stopped", by: "person" })
+  for (const pid of lines(pids)) assert.equal(running(Number(pid)), false)
+})
+
+test("a command is stopped at its time limit", async (t) => {
+  const dir = folder(t)
+  const { records, at } = received(dir, "c1", pause(60), { timeoutMs: 1500 })
+  startHolder(at)
+  await until("the end", () => records.stage("c1") === "ended", 30_000)
+  assert.deepEqual(records.outcome("c1")!.outcome, { kind: "stopped", by: "timeout" })
+})
+
+test("a command stopped before its holder claims it never runs", async (t) => {
+  const dir = folder(t)
+  const file = path.join(dir, "tally")
+  const { records, at } = received(dir, "c1", tally(file))
+  await askToStop(at, "person")
+  assert.deepEqual(records.outcome("c1")!.outcome, { kind: "stopped", by: "person" })
+  const late = spawn(process.execPath, [holderFile, at], { stdio: "inherit" })
+  await once(late, "close")
+  assert.equal(lines(file).length, 0)
+})
+
+test("2 GB of output doesn't fill the holder's memory", async (t) => {
+  const dir = folder(t)
+  const { records, at } = received(dir, "c1", node("print.ts", "big"))
+  const holder = spawn(process.execPath, [holderFile, at], { stdio: "inherit" })
+  let most = 0
+  while (holder.exitCode === null) {
+    try { most = Math.max(most, memoryMb(holder.pid!)) } catch { /* it just left */ }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  const { outcome, output } = records.outcome("c1")!
+  assert.deepEqual(outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(output!.bytes, 2048 * 2 ** 20 + 9)
+  assert.equal(output!.head.length, 1000)
+  assert.ok(output!.head.startsWith("first0123"))
+  assert.equal(output!.tail.length, 1200)
+  assert.ok(output!.tail.endsWith("cdeflast"))
+  assert.ok(most > 0 && most < 150, `${most} MB`)
+})
+
+test("output that isn't text still gives a result", async (t) => {
+  const dir = folder(t)
+  const { records, at } = received(dir, "c1", node("print.ts", "odd"))
+  startHolder(at)
+  await until("the end", () => records.stage("c1") === "ended")
+  const { output } = records.outcome("c1")!
+  assert.equal(output!.bytes, 11)
+  assert.equal(output!.head, "héllo \ufffd\ufffd\0\ufffd")
+  assert.equal(output!.tail, "")
+})
+
+test("a result that can't be saved is kept until there is room", async (t) => {
+  const dir = folder(t)
+  const file = path.join(dir, "tally")
+  const { records, at } = received(dir, "c1", tally(file))
+  fs.writeFileSync(path.join(at, "full"), "")
+  const holder = spawn(process.execPath, ["--import", pathToFileURL(fixture("full-disk.ts")).href, holderFile, at], { stdio: ["ignore", "pipe", "inherit"] })
+  const closed = once(holder, "close")
+  await once(holder.stdout, "data") // the first try was refused
+  assert.equal(records.stage("c1"), "claimed")
+  assert.equal(await probe(at), "alive")
+  fs.rmSync(path.join(at, "full"))
+  await closed
+  assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(lines(file).length, 1)
+})
+
+test("a command that reads its input finds none and ends", async (t) => {
+  const dir = folder(t)
+  const { records, at } = received(dir, "c1", windows ? "[Console]::In.ReadToEnd()" : "cat")
+  startHolder(at)
+  await until("the end", () => records.stage("c1") === "ended", 20_000)
+  assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 0 })
+})
+
+test("the exit code comes through", async (t) => {
+  const dir = folder(t)
+  const { records, at } = received(dir, "c1", windows ? "cmd /c exit 7" : "exit 7")
+  startHolder(at)
+  await until("the end", () => records.stage("c1") === "ended")
+  assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 7 })
+})
+
+test("a command that needs containment is refused while there is none", async (t) => {
+  const dir = folder(t)
+  const file = path.join(dir, "tally")
+  for (const level of ["contained", "ask"] as const) {
+    const { records, at } = received(dir, level, tally(file), { level })
+    startHolder(at)
+    await until("the end", () => records.stage(level) === "ended")
+    assert.equal(records.outcome(level)!.outcome.kind, "refused")
+  }
+  assert.equal(lines(file).length, 0)
+})

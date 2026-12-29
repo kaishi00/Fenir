@@ -1,0 +1,160 @@
+// One process that holds one command from start to end, so the runner can
+// restart or crash without losing it. Run as: node holder.ts <record folder>
+//
+// It listens, then claims the command, then starts it, then saves how it ended.
+// So a claimed command that nobody listens for lost its holder, and whether it
+// had any effect is unknown.
+import { spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
+import { once } from "node:events"
+import fs from "node:fs"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
+import type { Command, Outcome, Output } from "@fenir/protocol"
+import { startTree } from "./processes.ts"
+import { openRecords, writeDurable } from "./records.ts"
+
+/** "shutdown": this computer is turning off, so what the command did is left unknown. */
+type By = "person" | "timeout" | "shutdown"
+const reasons: readonly string[] = ["person", "timeout", "shutdown"] satisfies By[]
+const stoppedBy = (by: By): Outcome => (by === "shutdown" ? { kind: "unknown", why: "shutdown" } : { kind: "stopped", by })
+const windows = process.platform === "win32"
+const graceMs = 5000
+const saveAgainMs = 10_000
+
+/** Each holder listens on a new name and puts it in its claim, so no leftover can answer for it. */
+const newName = () => (windows ? `fenir-${randomBytes(16).toString("hex")}` : `s${randomBytes(3).toString("hex")}`)
+const address = (recordDir: string, name: string) => (windows ? `\\\\.\\pipe\\${name}` : path.join(recordDir, name))
+const claim = (recordDir: string, name: string) =>
+  writeDurable(path.join(recordDir, "claim.json"), JSON.stringify({ listens: name }), { exclusive: true })
+
+/** Starts a holder that outlives this process. */
+export function startHolder(recordDir: string): void {
+  const child = spawn(process.execPath, [import.meta.filename, recordDir], {
+    detached: true, stdio: "ignore", windowsHide: true, cwd: path.dirname(recordDir),
+  })
+  child.on("error", () => {}) // nothing was claimed, so it can be started again
+  child.unref()
+}
+
+/** Connects to the holder that has the claim. Undefined: there is none. */
+async function connect(recordDir: string): Promise<net.Socket | undefined> {
+  let name: string
+  try { name = JSON.parse(fs.readFileSync(path.join(recordDir, "claim.json"), "utf8")).listens } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined
+    throw e
+  }
+  const socket = net.connect(address(recordDir, name))
+  try { await once(socket, "connect") } catch (e) {
+    if (["ENOENT", "ECONNREFUSED"].includes((e as NodeJS.ErrnoException).code ?? "")) return undefined
+    throw e // too busy to answer, or not allowed: that doesn't mean it is gone
+  }
+  socket.on("error", () => {})
+  return socket
+}
+
+/** After "gone", read the stage again: the holder may have just finished. */
+export async function probe(recordDir: string): Promise<"alive" | "gone"> {
+  const socket = await connect(recordDir)
+  socket?.destroy()
+  return socket ? "alive" : "gone"
+}
+
+/** Returns once the holder has been told. A command nobody has claimed yet is settled here and never starts. */
+export async function askToStop(recordDir: string, by: By): Promise<void> {
+  if (claim(recordDir, newName())) {
+    openRecords(path.dirname(recordDir)).settle(path.basename(recordDir), stoppedBy(by))
+    return
+  }
+  const socket = await connect(recordDir)
+  if (!socket) return
+  const closed = new Promise((r) => socket.on("close", r))
+  socket.resume()
+  socket.end(by)
+  await closed
+}
+
+function shell(c: Command): { file: string; args: string[] } | { why: string } {
+  if (c.level !== "trusted") return { why: "This computer can't contain commands yet" }
+  if (c.shell === "bash") return windows ? { why: "This computer runs PowerShell commands, not bash" } : { file: "/bin/bash", args: ["-c", c.command] }
+  if (!windows) return { why: "This computer runs bash commands, not PowerShell" }
+  // PowerShell alone turns every failure into exit code 1, and prints in the system's old code page.
+  const script = `try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}\n${c.command}\n` +
+    "if ($?) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }"
+  return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", script] }
+}
+
+/** The first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
+function readOutput(file: string): Output {
+  const fd = fs.openSync(file, "r")
+  try {
+    const bytes = fs.fstatSync(fd).size
+    const part = (from: number, length: number) => {
+      const buffer = Buffer.alloc(length)
+      return Array.from(buffer.subarray(0, fs.readSync(fd, buffer, 0, length, from)).toString("utf8"))
+    }
+    const head = part(0, Math.min(bytes, 8800))
+    const rest = bytes <= 8800 ? head.slice(1000) : part(bytes - 4800, 4800)
+    return { bytes, head: head.slice(0, 1000).join(""), tail: rest.slice(-1200).join("") }
+  } finally { fs.closeSync(fd) }
+}
+
+async function hold(recordDir: string): Promise<void> {
+  const id = path.basename(recordDir)
+  const records = openRecords(path.dirname(recordDir))
+  const command = records.command(id)
+
+  const asked = Promise.withResolvers<By>()
+  const server = net.createServer((socket) => {
+    let said = ""
+    socket.on("error", () => {})
+    socket.on("data", (d) => { said = (said + d).slice(0, 16) })
+    socket.on("end", () => { if (reasons.includes(said)) asked.resolve(said as By) })
+  })
+  const name = newName()
+  server.listen(address(recordDir, name))
+  await once(server, "listening")
+  if (!claim(recordDir, name)) {
+    server.close()
+    return
+  }
+
+  const outcome = await run(command, path.join(recordDir, "output.log"), asked)
+
+  // The result exists only here until it is saved, so a full disk is waited out.
+  while (fs.existsSync(recordDir)) {
+    try {
+      const file = path.join(recordDir, "output.log")
+      records.settle(id, outcome, fs.existsSync(file) ? readOutput(file) : undefined)
+      break
+    } catch { await new Promise((r) => setTimeout(r, saveAgainMs)) }
+  }
+  server.close()
+}
+
+async function run(c: Command, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
+  const how = shell(c)
+  if ("why" in how) return { kind: "refused", why: how.why }
+  let output: number
+  try { output = fs.openSync(outputFile, "a", 0o600) } catch (e) { return { kind: "refused", why: `Couldn't start it: ${(e as Error).message}` } }
+  const tree = (() => {
+    try { return startTree({ ...how, cwd: os.homedir(), env: process.env as Record<string, string>, output }) }
+    finally { fs.closeSync(output) }
+  })()
+  const limit = setTimeout(() => asked.resolve("timeout"), c.timeoutMs)
+  let stopping = false
+  const stopped = asked.promise.then(async (by): Promise<Outcome> => {
+    stopping = true
+    return (await tree.stop(graceMs)) ? stoppedBy(by) : { kind: "unknown", why: "stop-unconfirmed" }
+  })
+  try {
+    return await Promise.race([stopped, tree.exited.then((exitCode): Outcome | Promise<Outcome> => (stopping ? stopped : { kind: "ended", exitCode }))])
+  } catch (e) { return { kind: "refused", why: `Couldn't start it: ${(e as Error).message}` } }
+  finally { clearTimeout(limit) }
+}
+
+if (import.meta.main) {
+  await hold(path.resolve(process.argv[2]!))
+  process.exit(0) // whatever a stop couldn't end doesn't keep the holder
+}
