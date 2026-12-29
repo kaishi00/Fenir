@@ -5,6 +5,7 @@ import { away, calm, move } from "../motion.ts"
 export function lift(gate: HTMLElement): () => void {
   const from = gate.querySelector<HTMLElement>(".mark")
   if (calm() || !from) return () => {}
+  const { scrollTop } = gate
   const start = from.getBoundingClientRect(), copy = gate.cloneNode(true) as HTMLElement, logo = from.cloneNode(true) as HTMLElement
   // A copied canvas is empty, so its picture goes along.
   const canvas = from.querySelector("canvas")!, picture = logo.querySelector("canvas")!
@@ -20,6 +21,7 @@ export function lift(gate: HTMLElement): () => void {
 
   return () => {
     document.body.append(copy, logo)
+    copy.scrollTop = scrollTop
     move(copy, [{ backgroundColor: "var(--bg)" }, { backgroundColor: "transparent" }], 220, { fill: "both" })
     move(copy.querySelector(".form"), [{ transform: "none", opacity: 1 }, { transform: "translateX(48px)", opacity: 0 }], 180, { easing: away, fill: "forwards" })
     setTimeout(() => copy.remove(), 230)

@@ -3,6 +3,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import type { TestResult } from "./matrix.ts"
+import { systems } from "./reporter.ts"
 
 type Case = { title: string; tags: string[]; parent: { project(): { name: string } | undefined } }
 export default class {
@@ -11,6 +12,6 @@ export default class {
   onTestEnd(test: Case, { status }: { status: string }): void {
     const result = status === "passed" || status === "skipped" ? status : "failed", where = test.parent.project()?.name ?? "browser"
     for (const tag of test.tags.filter((t) => t.includes(".")))
-      fs.appendFileSync(this.file, `${JSON.stringify({ behavior: tag.replace(/^@/, ""), system: "Linux", test: `${test.title} (${where})`, result } satisfies TestResult)}\n`)
+      fs.appendFileSync(this.file, `${JSON.stringify({ behavior: tag.replace(/^@/, ""), system: systems[process.platform]!, test: `${test.title} (${where})`, result } satisfies TestResult)}\n`)
   }
 }

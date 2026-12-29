@@ -21,6 +21,8 @@ export type Player = {
   slowMs: number
   /** Nobody answers. */
   down: boolean
+  /** What gets no answer, such as "GET /v1/me". */
+  lost: string[]
   /** As if the session was ended from somewhere else. */
   end(): void
   close(): Promise<void>
@@ -69,12 +71,13 @@ export async function play(name: string, o: { after?: string; signedIn?: boolean
     for await (const part of req) text += part
     if (p.slowMs) await new Promise((go) => setTimeout(go, p.slowMs))
     const { status, answer: body, wait } = answer(req.method!, req.url!, text ? JSON.parse(text) : undefined)
+    if (p.lost.includes(`${req.method} ${req.url}`)) return res.writeHead(status, { "content-length": 9 }).write("{", () => res.destroy()) // cut short, or the browser asks again itself
     res.writeHead(status, { "content-type": "application/json", ...(wait ? { "retry-after": String(wait) } : {}) }).end(JSON.stringify(body))
   })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   const p: Player = {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], unknown: [], slowMs: 0, down: false,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], unknown: [], slowMs: 0, down: false, lost: [],
     end() { signedIn = false },
     async close() { const closed = once(server, "close"); server.close(); server.closeAllConnections(); await closed },
   }

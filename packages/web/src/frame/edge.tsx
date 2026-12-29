@@ -1,25 +1,27 @@
 // The edge between the list and the page. It shows itself only under the pointer or the keyboard.
-import { useRef, type KeyboardEvent, type PointerEvent } from "react"
+import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react"
 import { dragTo, narrowest, panels, resize, strip, useListWidth, widest } from "./panels.ts"
 
+const onResize = (f: () => void) => { addEventListener("resize", f); return () => removeEventListener("resize", f) }
+
 export function Edge() {
-  const width = useListWidth()
-  const drag = useRef<{ x: number; width: number; was: number; moved: boolean }>(undefined)
+  const width = useListWidth(), most = useSyncExternalStore(onResize, widest)
+  const drag = useRef<{ pointer: number; x: number; width: number; was: number; moved: boolean }>(undefined)
   const down = (e: PointerEvent<HTMLElement>) => {
-    if (e.button) return
+    if (e.button || drag.current) return // another finger changes nothing
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { x: e.clientX, width, was: panels.get().list, moved: false }
+    drag.current = { pointer: e.pointerId, x: e.clientX, width, was: panels.get().list, moved: false }
     document.body.classList.add("dragging")
   }
   const to = (e: PointerEvent) => {
     const d = drag.current
-    if (!d) return
+    if (d?.pointer !== e.pointerId) return
     if (Math.abs(e.clientX - d.x) > 2) d.moved = true
     if (d.moved) dragTo(d.width + e.clientX - d.x)
   }
-  const up = () => {
+  const up = (e: PointerEvent) => {
     const d = drag.current
-    if (!d) return
+    if (d?.pointer !== e.pointerId) return
     drag.current = undefined
     document.body.classList.remove("dragging")
     resize(panels.get().collapsed ? { list: d.was } : {}) // it opens again as wide as it was
@@ -34,6 +36,6 @@ export function Edge() {
     e.preventDefault()
   }
   return <div className="edge" role="separator" aria-orientation="vertical" tabIndex={0} aria-label="Width of the list" title="Drag to resize, double-click to reset"
-    aria-valuemin={strip} aria-valuemax={widest()} aria-valuenow={width} aria-valuetext={width === strip ? "Collapsed" : `${width} pixels`}
+    aria-valuemin={strip} aria-valuemax={most} aria-valuenow={width} aria-valuetext={width === strip ? "Collapsed" : `${width} pixels`}
     onPointerDown={down} onPointerMove={to} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={() => resize({ list: 0, collapsed: false })}><i /></div>
 }

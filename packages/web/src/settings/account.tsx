@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { signOut, type Me } from "../me.ts"
+import { NoAnswer } from "../server.ts"
 
 const roles: Record<string, string> = { owner: "You look after this Fenir", member: "Member", guest: "Guest" }
 
@@ -9,7 +10,7 @@ export function Account({ me }: { me: Me }) {
     if (busy) return
     setBusy(true)
     setProblem("")
-    try { await signOut() } catch (e) { setProblem(`${(e as Error).message} You’re still signed in.`) } finally { setBusy(false) }
+    try { await signOut() } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether you’re signed out isn’t known yet. Try again when it’s back." : "You’re still signed in."}`) } finally { setBusy(false) }
   }
   return <>
     <section className="part myself"><span className="person huge" data-letter={me.name[0]} /><div><h2>{me.name}</h2><p className="muted">{roles[me.role] ?? me.role}</p></div></section>

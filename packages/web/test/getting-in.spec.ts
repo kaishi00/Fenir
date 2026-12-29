@@ -79,7 +79,7 @@ test("signing out without a connection doesn't claim that it happened", async ({
   await settings(page).click()
   server.down = true
   await button(page, "Sign out").click()
-  await expect(problem(page)).toContainText("You’re still signed in")
+  await expect(problem(page)).toContainText("Whether you’re signed out isn’t known yet")
 })
 
 test("a device that was signed out from another one says so when it is looked at", { tag: "@account.end-session" }, async ({ page, open }) => {
@@ -149,4 +149,43 @@ test("without a server the page says so, and goes on when it is back", async ({ 
   await expect(page.getByText("No connection to Fenir.")).toBeVisible()
   server.down = false
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 8000 })
+})
+
+test("someone let in whose name got lost on the way isn't asked for the code again", async ({ page, open }) => {
+  const server = await open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-1" })
+  server.lost = ["GET /v1/me"]
+  await secret(page, "Choose a password").fill("Ben's own password")
+  await button(page, "Join").click()
+  await expect(problem(page)).toContainText("no connection")
+  server.lost = []
+  await button(page, "Join").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ben?" })).toBeVisible()
+  expect(server.asked.filter((a) => a === "POST /v1/join")).toHaveLength(1)
+})
+
+test("an invitation stays open when whoever was signed in here no longer is", async ({ page, open }) => {
+  const server = await open("invite-and-join", { signedIn: true })
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  server.end()
+  await page.goto(`${page.url()}join#code-1`)
+  await expect(page.getByRole("heading", { name: "Ana invited you, Ben" })).toBeVisible()
+  await expect(page.getByText("is signed in here now")).toHaveCount(0)
+  expect(page.url()).toContain("/join#code-1")
+})
+
+test("signing out counts when only the answer to it was lost", async ({ page, open }) => {
+  const server = await open("sign-in", { after: "PUT /v1/me/password", signedIn: true })
+  await settings(page).click()
+  server.lost = ["DELETE /v1/sign-in"]
+  await button(page, "Sign out").click()
+  await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+})
+
+test("what the server prints for a new password can be pasted as it is", { tag: "@account.sign-in" }, async ({ page, open }) => {
+  await open("invite-and-join", { after: "DELETE /v1/sign-in" })
+  await button(page, "Forgot your password?").click()
+  await button(page, "I have a code").click()
+  await page.getByLabel("Code").fill("/join#code-1")
+  await button(page, "Continue").click()
+  await expect(page.getByRole("heading", { name: "Ana invited you, Ben" })).toBeVisible()
 })

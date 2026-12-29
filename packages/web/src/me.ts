@@ -2,7 +2,7 @@
 import { object, text } from "@fenir/protocol"
 import { wear } from "./look/look.ts"
 import { go } from "./places.ts"
-import { ask, NoAnswer, signedOut } from "./server.ts"
+import { ask, entered, NoAnswer, Refused, signedOut } from "./server.ts"
 import { kept, store } from "./store.ts"
 
 export type Me = { person: string; name: string; role: string; session: string }
@@ -33,6 +33,7 @@ function forget(): void {
   wear(undefined)
 }
 export function enter(m: Me): void {
+  if (me()?.session !== m.session) entered.times++
   if (me() && me()!.person !== m.person) forget()
   kept.set("fenir.me", JSON.stringify(m))
   kept.set("fenir.names", JSON.stringify([m.name, ...names().filter((n) => n !== m.name)].slice(0, 6)))
@@ -41,14 +42,19 @@ export function enter(m: Me): void {
 }
 function leave(ended: boolean): void {
   forget()
-  go({ id: "home" }) // the next person starts there, not where this one was
+  // The next person starts at home, not where this one was. An invitation that is open stays.
+  if (location.pathname !== "/join") go({ id: "home" })
   getting.set({ at: "out", setUp: true, ended })
 }
 
 /** The server is the only one that ends a session. A lost connection doesn't. */
 signedOut.tell = () => { if (me()) leave(true) }
 export async function signOut(): Promise<void> {
-  try { await ask("DELETE", "/v1/sign-in") } catch (e) { if (me()) throw e } // or it had ended already
+  try { await ask("DELETE", "/v1/sign-in") } catch (e) {
+    // The server may have done it, and only its answer was lost. If so, asking who is here signs out.
+    if (me() && e instanceof NoAnswer) await ask("GET", "/v1/me").catch(() => {})
+    if (me()) throw e
+  }
   if (me()) leave(false)
 }
 
@@ -62,9 +68,15 @@ export function device(agent = navigator.userAgent): string {
 
 /** Signs in one way or another, and gives who it is. */
 export async function come(path: "/v1/set-up" | "/v1/sign-in" | "/v1/join", what: Record<string, string>): Promise<Me> {
-  await ask("POST", path, { ...what, device: device(), keep: "cookie" })
-  return parseMe(await ask("GET", "/v1/me"))
+  const now = JSON.stringify([path, what])
+  if (through !== now) await ask("POST", path, { ...what, device: device(), keep: "cookie" })
+  through = now
+  const m = parseMe(await ask("GET", "/v1/me"))
+  through = ""
+  return m
 }
+/** What the server let in without saying yet who it is. Trying again asks only that: a code works once. */
+let through = ""
 
 let looking = false
 /** Asks who is signed in, and whether this Fenir is new. */
@@ -73,16 +85,20 @@ export async function look(): Promise<void> {
   looking = true
   const from = getting.get()
   try {
-    const mine = ask("GET", "/v1/me").then(parseMe, (e) => { if (e instanceof NoAnswer) throw e; return undefined })
+    const mine = ask("GET", "/v1/me").then(parseMe, (e) => { if (e instanceof Refused && e.status === 401) return undefined; throw e })
     if (from.at === "in") {
       const m = await mine
       if (m && getting.get() === from) enter(m)
       return
     }
-    const [m, house] = await Promise.all([mine, ask("GET", "/v1/house").then((x) => object(x, "house").setUp === true)])
+    const asked = ask("GET", "/v1/house").then((x) => object(x, "house").setUp === true)
+    asked.catch(() => {}) // it matters only if nobody is signed in
+    const m = await mine
     if (getting.get().at === "in") return // they signed in meanwhile
-    if (m) enter(m)
-    else if (from.at === "looking" || !house) getting.set({ at: "out", setUp: house, ended: false })
+    if (m) return enter(m)
+    const house = await asked
+    if (getting.get().at === "in") return
+    if (from.at === "looking" || from.setUp !== house) getting.set({ at: "out", setUp: house, ended: false })
   } catch {
     if (getting.get().at === "looking") getting.set({ at: "looking", lost: true })
   } finally { looking = false }

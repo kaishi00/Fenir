@@ -30,7 +30,7 @@
 .scroll { flex: 1; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--raised-more) transparent; }
 .scroll > .in { padding-bottom: 28px; }
 
-.lead { font: 600 1.6875rem/1.25 "Red Hat Display Variable", sans-serif; letter-spacing: -0.015em; text-wrap: balance; padding: 4px 0 26px; }
+.lead { font: 600 1.6875rem/1.25 "Red Hat Display Variable", sans-serif; letter-spacing: -0.015em; text-wrap: balance; padding: 4px 0 26px; overflow-wrap: anywhere; }
 .todo { margin: 0 -14px; }
 .todo button { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 0 16px; width: 100%; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }
 .todo button:hover { background: var(--raised); }

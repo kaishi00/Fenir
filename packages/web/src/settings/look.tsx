@@ -6,7 +6,7 @@ import { useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { arrows, Choice, Said } from "./settings.tsx"
 
-const meanings: [keyof Colors, string][] = [["back", "Background"], ["turn", "Your turn"], ["work", "Fenir is working"]]
+const meanings: [keyof Colors, string][] = [["back", "Tint of the background"], ["turn", "Your turn"], ["work", "Fenir is working"]]
 
 export function LookPage() {
   const now = useStore(look), page = useRef<HTMLDivElement>(null), tiles = useRef<HTMLDivElement>(null)

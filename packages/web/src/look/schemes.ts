@@ -28,7 +28,11 @@ export function paint(c: Colors & { turnInLight?: string }, light: boolean): Rec
   const turnFrom = (light && c.turnInLight) || c.turn, [tl, tc, th] = lch(turnFrom), [wl, wc, wh] = lch(c.work)
   // Buttons may be pale on a light page, since what is on them is what has to be read.
   const turn = readable(turnFrom, bg, light ? 1.6 : 4.5, way), work = readable(c.work, bg, light ? 1.6 : 4.5, way)
-  const on = (color: string) => (contrast(color, "#080b14") >= contrast(color, "#ffffff") ? "#080b14" : "#ffffff")
+  const on = (color: string) => {
+    const dark = contrast(color, "#080b14"), white = contrast(color, "#ffffff")
+    if (Math.max(dark, white) >= 4.5) return dark >= white ? "#080b14" : "#ffffff"
+    return contrast(color, "#000000") >= 4.5 ? "#000000" : "#ffffff" // a color in the middle, where only black is enough
+  }
   // Away from the color of the words on it, so that it is as readable under the pointer.
   const hover = hex(lch(turn)[0] + (on(turn) === "#ffffff" ? -0.06 : 0.06), lch(turn)[1] * 0.85, th)
   return {
@@ -72,5 +76,7 @@ export function fromText(text: string, look: Look): Look | undefined {
   try { x = JSON.parse(text) } catch { return undefined }
   const own = { back: x?.background, turn: x?.yourTurn, work: x?.working }
   if (!isColors(own)) return undefined
-  return { ...look, scheme: ownScheme, own, corners: ["cut", "round", "square"].includes(x.corners) ? x.corners : look.corners }
+  // One of Fenir's own comes back as that one, with what it has besides the three colors.
+  const known = Object.keys(schemes).find((name) => (Object.keys(own) as (keyof Colors)[]).every((k) => schemes[name]![k] === own[k].toLowerCase()))
+  return { ...look, ...(known ? { scheme: known } : { scheme: ownScheme, own }), corners: ["cut", "round", "square"].includes(x.corners) ? x.corners : look.corners }
 }

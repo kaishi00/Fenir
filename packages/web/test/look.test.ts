@@ -24,7 +24,7 @@ describe("colors", { tags: ["app.colors"] }, () => {
 
   test("every scheme can be read, and so can whatever three colors someone picks", () => {
     const own: Colors[] = []
-    const some = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#808080", "#123456"]
+    const some = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#808080", "#123456", "#018959"]
     for (const back of some) for (const turn of some) own.push({ back, turn, work: some[(some.indexOf(turn) + 3) % some.length]! })
     for (const c of [...Object.values(schemes), ...own]) for (const light of [false, true]) assert.deepEqual(unclear(paint(c, light)), [], JSON.stringify([c, light]))
   })
@@ -36,8 +36,9 @@ describe("colors", { tags: ["app.colors"] }, () => {
 
   test("a theme goes to someone else as text and comes out the same", () => {
     const mine = { ...firstLook, scheme: "Moss", corners: "round" as const }, theirs = fromText(asText(mine), firstLook)!
-    const { back, turn, work } = schemes.Moss!
-    assert.deepEqual([theirs.own, theirs.corners, theirs.brightness], [{ back, turn, work }, "round", "auto"])
+    assert.deepEqual(theirs, mine)
+    const own = { ...firstLook, scheme: "Yours", own: { back: "#102030", turn: "#aabbcc", work: "#ddeeff" } }
+    assert.deepEqual(fromText(asText(own), firstLook), own)
     for (const bad of ["", "{}", "[]", "null", '{"background":"red","yourTurn":"#111111","working":"#222222"}', "url(https://example.com)"]) assert.equal(fromText(bad, firstLook), undefined)
   })
 

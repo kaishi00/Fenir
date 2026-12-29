@@ -91,4 +91,5 @@
     transition: --bg 0.45s, --raised 0.45s, --raised-more 0.45s, --edge 0.45s, --ink 0.45s, --muted 0.45s,
       --turn 0.45s, --work 0.45s, --turn-text 0.45s, --work-text 0.45s;
   }
+  :root[data-turned] { transition: none; }
 }

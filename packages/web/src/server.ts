@@ -12,8 +12,11 @@ export class NoAnswer extends Error {}
 
 /** Called when the server says that this browser isn't signed in. */
 export const signedOut = { tell: () => {} }
+/** Goes up when someone comes in, so that an older question's answer says nothing about them. */
+export const entered = { times: 0 }
 
 export async function ask(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<unknown> {
+  const { times } = entered
   let res: Response, answer: any
   try {
     res = await fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(60_000) })
@@ -22,6 +25,6 @@ export async function ask(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", p
   if (res.ok) return answer
   // Something between the browser and Fenir may answer too, and then nobody said that the session has ended.
   if (typeof answer?.error !== "string") throw new NoAnswer("There’s no connection to Fenir.")
-  if (res.status === 401) signedOut.tell()
+  if (res.status === 401 && times === entered.times) signedOut.tell()
   throw new Refused(res.status, answer.error, Number(res.headers.get("retry-after")) || 0)
 }

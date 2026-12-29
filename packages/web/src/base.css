@@ -15,7 +15,7 @@ b, h2 { font-weight: 600; }
 button, input, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 code { font: 0.8125rem/1.7 ui-monospace, "Cascadia Mono", Menlo, monospace; }
-:focus-visible { outline: 2px solid var(--work); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--work-text); outline-offset: 2px; }
 h1:focus { outline: 0; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 
@@ -26,16 +26,14 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .drawings { position: absolute; width: 0; height: 0; }
 .turn-1 { stop-color: var(--turn-1); } .turn-2 { stop-color: var(--turn-2); } .turn-3 { stop-color: var(--turn-3); }
 .work-1 { stop-color: var(--work-1); } .work-2 { stop-color: var(--work-2); } .work-3 { stop-color: var(--work-3); }
-.upper { fill: var(--logo-upper, url(#upper)); }
-.lower { fill: var(--logo-lower, url(#lower)); }
+.upper { fill: var(--logo-upper, url(#upper)); opacity: var(--upper, 1); }
+.lower { fill: var(--logo-lower, url(#lower)); opacity: var(--lower, 1); }
 .word { display: block; width: 58px; height: auto; color: var(--ink); }
 
 /* The plain logo stands there until the moving one is drawn. */
 .mark { position: relative; display: grid; place-items: center; flex: none; }
 .mark > * { grid-area: 1 / 1; }
 .mark svg { height: 100%; aspect-ratio: 1; }
-.mark .upper { opacity: var(--upper); }
-.mark .lower { opacity: var(--lower); }
 .mark canvas { width: 100%; height: 100%; opacity: 0; }
 .mark canvas[data-drawn] { opacity: 1; transition: opacity 0.2s; }
 .mark svg:has(+ canvas[data-drawn]) { opacity: 0; transition: opacity 0.2s 0.15s; }
@@ -75,9 +73,9 @@ summary::-webkit-details-marker { display: none; }
 .field { display: grid; gap: 6px; }
 .field label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
 .input { width: 100%; height: 48px; padding: 0 15px; border: 0; border-radius: calc(12px * var(--k)); background: var(--field); font-size: 1.0625rem; }
-.input:focus { outline: 0; box-shadow: 0 0 0 2px var(--turn); }
+.input:focus { outline: 0; box-shadow: 0 0 0 2px var(--turn-text); }
 .password { position: relative; }
-.password .input { padding-right: 72px; }
+.password .input { padding-right: 5rem; }
 .password .text-button { position: absolute; right: 4px; top: 0; bottom: 0; padding: 0 11px; font-size: 0.875rem; }
 .ribbon { height: 6px; margin-top: 4px; border-radius: var(--ribbon); background: var(--raised-more); overflow: hidden; }
 .ribbon i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--turn-1), var(--turn-2) 60%, var(--turn-3)); transition: width 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
@@ -98,4 +96,5 @@ summary::-webkit-details-marker { display: none; }
 @media (forced-colors: active) {
   [data-chosen]::before { border: 2px solid Highlight; }
   .button, .input { border: 1px solid ButtonBorder; }
+  .input:focus { outline: 2px solid Highlight; }
 }

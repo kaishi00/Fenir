@@ -10,6 +10,8 @@
 .heading h1 { flex: 1; }
 .who { display: grid; gap: 4px; margin-left: -12px; }
 .who .pick { min-height: 64px; padding: 0 12px; gap: 16px; color: var(--ink); font-size: 1.0625rem; border-radius: calc(14px * var(--k)); }
+/* Only the button that is checking counts then. */
+.form[aria-busy="true"] .text-button:not([aria-expanded], .password *) { opacity: 0.5; cursor: default; }
 .submit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .submit .button { min-height: 46px; padding: 0 22px; font-size: 1rem; border-radius: calc(12px * var(--k)); }
 .forgot { display: grid; gap: 12px; justify-items: start; animation: open 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
