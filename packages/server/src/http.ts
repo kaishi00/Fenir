@@ -1,7 +1,9 @@
 // Answers requests: the API under /v1/, and the web app's files everywhere else.
 // The addresses are in routes/, one file per area.
 import http from "node:http"
-import { EngineError, type Engine } from "@fenir/engine"
+import type { AddressInfo } from "node:net"
+import { EngineError, type Asker } from "@fenir/engine"
+import { openAccounts, type Accounts } from "./accounts.ts"
 import { openAnswers, type Answers } from "./answers.ts"
 import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
@@ -27,7 +29,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT
-  chats: Chats; models: Models; updates: Updates; answers: Answers
+  chats: Chats; accounts: Accounts; models: Models; updates: Updates; answers: Answers
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -83,10 +85,12 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
 }
 
 /** `web`: a folder of built files, the web app. `standin`: a model with canned answers. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Engine; lookEveryMs?: number; mostMissed?: number; now?: () => number } = {}): http.Server {
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; lookEveryMs?: number; mostMissed?: number; now?: () => number } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server)
-  const chats = openChats(server, o.now), models = openModels(chatgpt, o.standin), updates = openUpdates(server, people, chats, o), answers = openAnswers(chats, models, updates, o.now)
+  const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
+  const accounts = openAccounts(server, { ...(o.now ? { now: o.now } : {}), port: () => (web.address() as AddressInfo | null)?.port })
+  const models = openModels(server, accounts, chatgpt, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now)
   const app = o.web === undefined ? undefined : files(o.web)
 
   /** By what a request gives up on: the session it came from. */
@@ -115,7 +119,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, chats, models, updates, answers, params, query, gone, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, chats, accounts, models, updates, answers, params, query, gone, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -147,6 +151,6 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     res.writeHead(status, { ...headers, "content-type": "application/json", "cache-control": "no-store" })
     res.end(JSON.stringify(body))
   })
-  web.on("close", () => { answers.close(); updates.close(); chatgpt.close() })
+  web.on("close", () => { answers.close(); updates.close(); models.close(); chatgpt.close() })
   return web
 }

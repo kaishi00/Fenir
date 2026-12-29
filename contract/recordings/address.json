@@ -1,0 +1,688 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts"
+   },
+   "status": 200,
+   "answer": {
+    "accounts": []
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/accounts",
+    "body": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "not an address"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "That isn't an address. It looks like http://homeserver:11434."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/accounts",
+    "body": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "not-the-key-at-all"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "Home server answered with an error (401): Incorrect API key provided: [key]"
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/accounts",
+    "body": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "a-key-of-the-home-server"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "rver",
+     "models": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts"
+   },
+   "status": 200,
+   "answer": {
+    "accounts": [
+     {
+      "id": "account-1",
+      "kind": "address",
+      "provider": "openai",
+      "name": "Home server",
+      "address": "http://homeserver:11434/v1",
+      "key": "rver",
+      "models": null
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/models"
+   },
+   "status": 200,
+   "answer": {
+    "models": [
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "name": "Stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "name": "Another stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "small"
+      },
+      "name": "Small",
+      "accountName": "Home server",
+      "context": 32000
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "large"
+      },
+      "name": "Large",
+      "accountName": "Home server",
+      "context": 200000
+     }
+    ],
+    "problems": [],
+    "loading": []
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "small"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-1",
+     "n": 3,
+     "name": "Fenir",
+     "model": {
+      "account": "account-1",
+      "model": "small"
+     },
+     "chat": "chat-1"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 3,
+       "name": "Fenir",
+       "model": {
+        "account": "account-1",
+        "model": "small"
+       },
+       "chat": "chat-1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-1/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say Hello from home"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-1",
+     "n": 4,
+     "created": 1767604320000,
+     "text": "say Hello from home",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-1",
+       "n": 4,
+       "created": 1767604320000,
+       "text": "say Hello from home",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 6,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604320000,
+       "doing": "thinking",
+       "ended": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-1",
+       "n": 7,
+       "created": 1767604320001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "account-1",
+        "model": "small"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 8,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604320000,
+       "doing": "writing",
+       "ended": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-2",
+      "at": 0,
+      "text": "Hello"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-2",
+      "at": 5,
+      "text": " from"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-2",
+      "at": 10,
+      "text": " home"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 9,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604320000,
+       "doing": "nothing",
+       "ended": "done"
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-1",
+       "n": 10,
+       "created": 1767604320001,
+       "text": "Hello from home",
+       "from": "model",
+       "model": {
+        "account": "account-1",
+        "model": "small"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 4,
+         "cached": 5
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/accounts/account-1",
+    "body": {
+     "name": "Cellar",
+     "models": [
+      "large"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Cellar",
+     "address": "http://homeserver:11434/v1",
+     "key": "rver",
+     "models": [
+      "large"
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/models"
+   },
+   "status": 200,
+   "answer": {
+    "models": [
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "name": "Stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "name": "Another stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "large"
+      },
+      "name": "Large",
+      "accountName": "Cellar",
+      "context": 200000
+     }
+    ],
+    "problems": [],
+    "loading": []
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/accounts/account-1"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/models"
+   },
+   "status": 200,
+   "answer": {
+    "models": [
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "name": "Stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "name": "Another stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     }
+    ],
+    "problems": [],
+    "loading": []
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-1/messages",
+    "body": {
+     "id": "message-3",
+     "text": "say Anyone there?"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-1",
+     "n": 11,
+     "created": 1767604620000,
+     "text": "say Anyone there?",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-1",
+       "n": 11,
+       "created": 1767604620000,
+       "text": "say Anyone there?",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 13,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604620000,
+       "doing": "thinking",
+       "ended": null
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-1",
+       "n": 14,
+       "created": 1767604620001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "account-1",
+        "model": "small"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 15,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604620000,
+       "doing": "nothing",
+       "ended": "failed"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-1",
+       "n": 16,
+       "created": 1767604620001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "account-1",
+        "model": "small"
+       },
+       "state": "failed",
+       "problem": "This model isn't there any more. Choose another one."
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

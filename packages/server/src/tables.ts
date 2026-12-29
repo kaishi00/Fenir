@@ -70,7 +70,7 @@ CREATE INDEX messages_n ON messages (n);
 CREATE TABLE requests (
   id TEXT PRIMARY KEY, chat TEXT NOT NULL, message TEXT NOT NULL,
   account TEXT NOT NULL, model TEXT NOT NULL, purpose TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'sent',         -- then done, failed, interrupted or lost
+  state TEXT NOT NULL DEFAULT 'sent',         -- then done, stopped, failed, interrupted or lost
   counted TEXT NOT NULL DEFAULT 'unknown',    -- then final, estimated or none
   estimate INTEGER NOT NULL,                  -- ours, of the input
   input INTEGER, output INTEGER, cached INTEGER, -- empty until somebody said
@@ -80,6 +80,14 @@ CREATE INDEX requests_message ON requests (message);
 ` },
   { name: "starts", sql: `
 CREATE TABLE starts (nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, n INTEGER NOT NULL) STRICT; -- each start of the server, and the counter then
+` },
+  // The key is sealed. `typed`: the person named the models, and nobody is asked for a list.
+  { name: "accounts", sql: `
+CREATE TABLE accounts (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, provider TEXT NOT NULL, name TEXT NOT NULL,
+  address TEXT, sealed TEXT, typed INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE TABLE lists (account TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT; -- the models each account had when last asked, as JSON
 ` },
   { name: "until", sql: `
 ALTER TABLE messages ADD COLUMN until INTEGER;  -- when a model that is at its limit can work again

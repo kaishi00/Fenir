@@ -17,7 +17,7 @@ import { standin } from "./standin.ts"
 export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
-export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number; mostMissed?: number } = {}) {
+export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {

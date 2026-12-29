@@ -122,6 +122,7 @@ const checks = {
   "whose updates they are": ["updates.ts", "updates", "c.account.space !== space || c.behind", "c.behind"],
   "whose device it is": ["people.ts", "device-end", "id = ? AND person = ?", "id = ? AND ? <> ''"],
   "who may invite": ["people.ts", "invites", "if (db.prepare(\"SELECT role", "if (false && db.prepare(\"SELECT role"],
+  "who may add an address": ["accounts.ts", "account-add", "if (roleAtHome(server, a) !== \"owner\") throw", "if (false) throw"],
   "who may turn that on": ["chatgpt.ts", "chatgpt-others", "if (!ownSpace(a)) throw", "if (false) throw"],
 } as const
 if (!process.env.FENIR_GATE_COPY)
@@ -129,6 +130,7 @@ if (!process.env.FENIR_GATE_COPY)
     test(`without the check of ${name}, the gate is red`, (t) => {
       const root = path.join(import.meta.dirname, ".."), copy = folder(t)
       fs.cpSync(path.join(root, "gate"), path.join(copy, "gate"), { recursive: true })
+      fs.cpSync(path.join(root, "e2e"), path.join(copy, "e2e"), { recursive: true })
       fs.copyFileSync(path.join(root, "package.json"), path.join(copy, "package.json"))
       for (const p of ["protocol", "engine", "server", "runner"]) {
         fs.cpSync(path.join(root, "packages", p), path.join(copy, "packages", p), { recursive: true, filter: (f) => path.basename(f) !== "node_modules" })
