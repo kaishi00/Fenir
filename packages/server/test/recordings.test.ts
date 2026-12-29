@@ -54,13 +54,14 @@ test("an app that isn't a browser signs in, chats and catches up with nothing bu
     stop.abort()
   }
   await listen(() => place)
+  const long = "Hello from the other side. ".repeat(8).trim() // two seconds of it
   const id = randomUUID(), last = () => { const m = state.messages[id]?.at(-1); return m?.from === "model" ? m : undefined }
   await ask("POST", at, { id, bot: fenir!.id, model: models[0].ref })
-  await ask("POST", `${at}/${id}/messages`, { id: randomUUID(), text: "slow Hello from the other side" })
+  await ask("POST", `${at}/${id}/messages`, { id: randomUUID(), text: `slow ${long}` })
   await listen(() => (last()?.text.length ?? 0) > 9)
   assert.equal(last()!.state, "writing")
   await listen(() => last()?.state === "done")
-  assert.equal(last()!.text, "Hello from the other side")
+  assert.equal(last()!.text, long)
   assert.deepEqual(state.messages[id], parseMessages(await ask("GET", `${at}/${id}/messages`)))
   assert.deepEqual(Object.values(state.chats), parseChats(await ask("GET", at)).filter((c) => c.id === id))
 })

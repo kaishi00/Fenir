@@ -218,7 +218,7 @@ export function readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ p
 - `GET /v1/updates?after=<place>` answers as server-sent events. `id:` is the place, a string that apps don't look into. Browsers send it back as `Last-Event-ID` by themselves. One connection covers all that is the person's.
 - With a place, the server first sends what changed since, oldest first, then what happens from then on. Without one, it sends `start`, and the app loads the lists after that.
 - `text` has no place of its own. `at` is where it goes in the message's text, and it replaces whatever was there and after. For an answer being written, a new connection first gets the text so far, with `at: 0`.
-- A browser that comes back with a place first gets `changed` for all four kinds, since those have no place. After `start` there is no `text` with `at: 0`: the messages it loads hold the text so far.
+- A browser that comes back with a known place gets `changed` for all four kinds, since those have no place, also after `far-behind`. After `start` there is no `text` with `at: 0`: the messages it loads hold the text so far.
 - A chat is sent again when Fenir starts thinking in it, writes its first words and ends, so a list shows that for every chat, on every device. Later stages add their own words to `doing`, such as waiting for an answer or for a computer.
 - Everything a person can see change is an update: a feature that brings something new, such as what was read, an answered question or a pin, brings its update with it.
 - `apply` keeps the bot, chat or message with the higher `n`. `gone` keeps an older copy from bringing a deleted chat back. A `text` beyond the end of what it has puts the chat in `reload`.

@@ -156,7 +156,7 @@ async function home(h: House, ana: Browser, ...more: string[]): Promise<Bot[]> {
 /** What an app asks for when it opens. */
 async function opened(b: Browser, how: "start" | "far-behind" = "start"): Promise<Bot[]> {
   await b.connect()
-  await b.updates(kind(how))
+  await b.updates(how === "start" ? kind(how) : changed("models")) // which comes last
   const { bots } = await b.ask("GET", "/v1/bots")
   await b.ask("GET", "/v1/chats")
   return bots
@@ -274,7 +274,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates((u) => u.kind === "text" && u.at >= 15)
     // Written while it is still being answered.
     await say(ana, one, "say And then?")
-    await ana.updates((u) => u.kind === "message" && u.message.from === "person")
+    await ana.updates(kind("chat")) // it comes right after the message
     await h.more(Math.ceil([...long].length / 5) - 4)
     await ana.updates(done, 2)
   },
@@ -358,10 +358,13 @@ export async function record(scenario: string, dir: string): Promise<{ recording
 }
 
 if (import.meta.main) {
-  fs.rmSync(folder, { recursive: true, force: true })
-  fs.mkdirSync(folder)
+  const all: [string, string][] = []
   for (const name of names) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-record-"))
-    try { fs.writeFileSync(path.join(folder, `${name}.json`), written((await record(name, dir)).recording)) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+    try { all.push([`${name}.json`, written((await record(name, dir)).recording)]) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   }
+  // Only when all of them worked.
+  fs.rmSync(folder, { recursive: true, force: true })
+  fs.mkdirSync(folder)
+  for (const [file, text] of all) fs.writeFileSync(path.join(folder, file), text)
 }

@@ -27,15 +27,16 @@ for (const { person } of [session, ben.session]) {
   chats.changeBot(a, chats.addBot(a, "Kiko").id, { model: { account: "stand-in", model: "stand-in" } })
 }
 
+const clean = () => { server.close(); fs.rmSync(dir, { recursive: true, force: true }) }
 const web = serve(server, { people, standin: standin(), ...(values.web === undefined ? {} : { web: values.web }) })
 web.listen(Number(values.port), "127.0.0.1")
-await once(web, "listening")
+await once(web, "listening").catch((e: Error) => { clean(); throw e })
 console.log(`Listening on http://127.0.0.1:${(web.address() as AddressInfo).port}
 Sign in as Ana, the owner, or Ben, a member. The password of both is: ${password}
 Each has two bots: Fenir, who has no model yet, and Kiko.
 The model does what a message says: "say Hello", "slow Hello", "hang", "fail", "end early Hello", "limit" or "no count Hello".`)
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => {
-  web.close(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  web.close(clean)
   web.closeAllConnections()
 })

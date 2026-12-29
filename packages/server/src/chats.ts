@@ -194,7 +194,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** How many things changed after `n`, and how much text is in them. */
     missed(a: Access, n: number): { changes: number; text: number } {
       const r = open(a).prepare(`
-        SELECT (SELECT count(*) FROM bots WHERE n > ?1) + (SELECT count(*) FROM chats WHERE n > ?1) + (SELECT count(*) FROM gone WHERE n > ?1) + count(*) AS changes, total(length(text)) AS text
+        SELECT (SELECT count(*) FROM bots WHERE n > ?1) + (SELECT count(*) FROM chats WHERE n > ?1) + (SELECT count(*) FROM gone WHERE n > ?1) + count(*) AS changes, total(octet_length(text)) AS text
         FROM messages WHERE n > ?1`).get({ 1: n })!
       return { changes: Number(r.changes), text: Number(r.text) }
     },

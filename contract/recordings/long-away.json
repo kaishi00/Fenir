@@ -542,6 +542,30 @@
        "chat-3"
       ]
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "me"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "devices"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
     }
    ]
   },

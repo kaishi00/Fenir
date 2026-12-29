@@ -183,8 +183,8 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     assert.ok(f.open)
     // So much would keep a slow connection busy for minutes, with everything new behind it.
     const back = a.follow(ana, { after: place })
-    await back.has("far-behind")
-    assert.deepEqual([back.got.length, back.place], [1, f.place])
+    await until("what has no place", () => back.got.length === 5)
+    assert.deepEqual([back.got[0]!.kind, back.place], ["far-behind", f.place])
   })
 
   test("every chat says what is going on in it, also to an app that has only the list", { tags: ["chat.activity"] }, async (t) => {
@@ -242,7 +242,8 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     await a.ok(ana, "DELETE", `/v1/chats/${gone}`)
     for (let i = 0; i < 30; i++) { await a.send(ana, chat, `say ${i}`); await a.answered(ana, chat) }
     const far = a.follow(ana, { after: f.place!, state: f.state })
-    await far.has("far-behind")
+    await until("what has no place", () => far.got.length >= 5)
+    assert.deepEqual(far.got.map((u) => u.kind === "changed" ? u.what : u.kind), ["far-behind", "me", "devices", "people", "models"])
     assert.deepEqual(far.state.messages, Object.fromEntries(Object.entries(saved.messages).filter(([c]) => c !== gone)), "the saved copy stays, but for the deleted chat")
     await a.send(ana, chat, "say After")
     await until("the new answer", () => far.state.messages[chat]!.at(-1)!.text === "After")
@@ -253,6 +254,16 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     const want = await a.fresh(ana)
     assert.deepEqual([far.state.bots, far.state.chats, far.state.messages[chat], far.state.messages[gone]], [want.bots, want.chats, want.messages[chat], undefined])
     assert.deepEqual(far.state.reload, [])
+  })
+
+  test("how much an app missed is counted in bytes, not in letters", { tags: ["app.slow-connection"] }, async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), f = a.follow(ana)
+    await f.has("start")
+    await f.cut()
+    await a.send(ana, chat, `say ${"語".repeat(50_000)}`) // 150 KB, and as much again in the answer
+    await a.answered(ana, chat)
+    const back = a.follow(ana, { after: f.place! })
+    await back.has("far-behind")
   })
 
   test("a browser that reconnects by itself says its place in a header", async (t) => {
