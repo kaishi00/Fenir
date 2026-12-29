@@ -75,11 +75,11 @@ describe("crashes", { concurrency: 4 }, () => {
     })
 
   test("the whole computer: waiting while it is away, then unknown", async (t) => {
-    const { r, id } = await running(t, (r) => `${windows ? "$PID" : "echo $$"} > '${path.join(r.dir, "pid")}'\n${pause(60)}\n${tally(r.tally)}`)
+    const { r, id } = await running(t, (r) => `${windows ? "Set-Content -Value $PID -LiteralPath" : "echo $$ >"} '${path.join(r.dir, "pid")}'\n${pause(60)}\n${tally(r.tally)}`)
     await until("the command's process id", () => lines(path.join(r.dir, "pid")).length === 1)
     await r.killRunner()
     await r.killHolder(id)
-    const pid = Number(fs.readFileSync(path.join(r.dir, "pid"), windows ? "utf16le" : "utf8").replace(/\D/g, ""))
+    const pid = Number(lines(path.join(r.dir, "pid"))[0])
     if (windows) execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"])
     else process.kill(-pid, "SIGKILL")
     await until("the wait to show", async () => /may still be running/.test((await r.view(id)).waiting ?? ""))
@@ -106,6 +106,8 @@ describe("crashes", { concurrency: 4 }, () => {
       await r.startRunner()
       const first = await r.queue("echo first")
       await r.state(first, "settled")
+      await r.has(first, "confirmed.json")
+      await sleep(500) // nothing may be half written while it is copied
       const copy = path.join(r.dir, "copy")
       fs.cpSync(r.records, copy, { recursive: true, filter: (f) => !/[\\/](s[0-9a-f]{12})$/.test(f) })
       const id = await r.queue(`${pause(2)}\n${tally(r.tally)}`)
