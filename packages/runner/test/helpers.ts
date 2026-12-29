@@ -48,7 +48,7 @@ export async function until(what: string, check: () => unknown, ms = 60_000): Pr
   }
 }
 
-export type Point = "after-receive" | "before-claim" | "after-claim" | "before-save"
+export type Point = "after-receive" | "before-claim" | "after-claim" | "preparing" | "before-save"
 /** The environment in which our own processes stop at a point and leave a file named "paused" in the command's folder. */
 export const pausing = (point?: Point): NodeJS.ProcessEnv => ({
   ...process.env, NODE_OPTIONS: `--import ${pathToFileURL(fixture("pause.ts")).href}`, FENIR_TEST_PAUSE: point ?? "",

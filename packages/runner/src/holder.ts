@@ -93,7 +93,7 @@ export function inTheWay(records: Records, c: Command, started: ReadonlySet<stri
 type Plan = Pick<Contained, "file" | "args" | "cwd" | "env"> & Partial<Contained>
 
 /** How to start it, or why not. */
-async function plan(c: Command, runner: string, job: string, work: string): Promise<Plan | { why: string }> {
+async function plan(c: Command, runner: string, job: string, work: string, output: string): Promise<Plan | { why: string }> {
   if (c.shell === "bash" && windows) return { why: "This computer runs PowerShell commands, not bash" }
   if (c.shell === "powershell" && !windows) return { why: "This computer runs bash commands, not PowerShell" }
   // PowerShell alone turns every failure into exit code 1, and prints in the system's old code page.
@@ -107,7 +107,7 @@ async function plan(c: Command, runner: string, job: string, work: string): Prom
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), readable: readableFolders(runner), hosts: c.hosts })
+    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), hosts: c.hosts })
   }
   return {
     cwd: work,
@@ -183,7 +183,7 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
   void asked.promise.then((by) => { stop = by })
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
-    const answer = await plan(c, runner, job, work)
+    const answer = await plan(c, runner, job, work, outputFile)
     if ("why" in answer) return { kind: "refused", why: answer.why }
     how = answer
     output = fs.openSync(outputFile, "a", 0o600)

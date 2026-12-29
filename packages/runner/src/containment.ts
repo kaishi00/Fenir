@@ -16,9 +16,9 @@ const windows = process.platform === "win32"
 /**
  * `work` is the job's folder, `home` its own home folder and `temporary` its
  * folder for temporary files. The runner's folder is closed, apart from those
- * three. `space` holds all jobs of one space.
+ * three. `space` holds all jobs of one space. `output` is the file it prints to.
  */
-export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; readable: string[]; hosts: string[] }
+export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; hosts: string[] }
 export type Contained = {
   file: string; args: string[]; cwd: string; env: Record<string, string>
   /** What it tried and was refused. */
@@ -71,6 +71,9 @@ function closedFolders(own: string, runner: string): string[] {
     .filter((p) => p !== "/" && fs.existsSync(p))
 }
 
+/** A Mac refuses these to nearly every program, and nothing goes wrong. */
+const harmless = /deny\(\d+\) (sysctl-read|file-read-data .*\/\.CFUserTextEncoding$)/
+
 const literal = (p: string) => ({ path: p, literal: true as const })
 
 export async function contain(command: string, shell: Command["shell"], l: Limits): Promise<Contained> {
@@ -106,7 +109,9 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       filesystem: {
         denyRead: closed.map(literal),
         // PowerShell can only start in a folder that it can find in the one above, which holds these three alone.
-        allowRead: [work, home, temporary, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...l.readable].map(literal),
+        allowRead: [work, home, temporary, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...l.readable,
+          // On a Mac a program that asks what it prints to is refused otherwise, and Node stops at that.
+          ...(process.platform === "darwin" ? [path.join(fs.realpathSync(path.dirname(l.output)), path.basename(l.output))] : [])].map(literal),
         allowWrite: [work, home, temporary].map(literal),
         denyWrite: [],
       },
@@ -114,7 +119,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       ...(windows ? {} : { credentials: { files: [{ path: "/tmp/claude", mode: "deny" }] } }),
       ...(windows ? { windows: { proxyPortRange: windowsPorts, srtWin: { path: VENDORED_SRT_WIN_EXE } } } : {}),
     }, undefined, process.platform === "darwin")
-    const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(home, temporary)}\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
+    const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(work, home, temporary)}\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
     return {
       file: argv[0]!, args: argv.slice(1), cwd: work,
       // On Windows this is for the sandbox's own program. The command gets a new one from its account.
@@ -124,7 +129,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
         NODE_USE_ENV_PROXY: "1", // Node's own fetch ignores the proxy without it
         LANG: process.env.LANG ?? (process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8"),
       },
-      blocked: () => [...new Set(SandboxManager.getSandboxViolationStore().getViolations().map((v) => v.line))],
+      blocked: () => [...new Set(SandboxManager.getSandboxViolationStore().getViolations().map((v) => v.line).filter((line) => !harmless.test(line)).map((line) => line.replace(/\(\d+\) deny\(\d+\)/, ":")))],
       close,
     }
   } catch (e) {
@@ -133,11 +138,15 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   }
 }
 
-/** For PowerShell. The account's own folders are the same for every job, so tools are sent to the job's instead. */
-function ownFolders(home: string, temporary: string): string {
+/**
+ * For PowerShell. The account's own folders are the same for every job, so tools are sent to the job's instead.
+ * PowerShell starts in C:\ when it can't look into every folder on the way to the job's, so it is sent there by a drive of its own.
+ */
+function ownFolders(work: string, home: string, temporary: string): string {
   const roaming = path.join(home, "AppData", "Roaming"), local = path.join(home, "AppData", "Local")
   const quote = (p: string) => `'${p.replaceAll("'", "''")}'`
   const set = { USERPROFILE: home, HOME: home, APPDATA: roaming, LOCALAPPDATA: local, TEMP: temporary, TMP: temporary, NODE_USE_ENV_PROXY: "1" }
   // Made by the command's account: a link the job left in its home must not lead the runner's own hand.
-  return [`$null = New-Item -ItemType Directory -Force -Path ${quote(roaming)}, ${quote(local)}`, ...Object.entries(set).map(([k, v]) => `$env:${k} = ${quote(v)}`)].join("\n")
+  return [`try { Set-Location -LiteralPath ${quote(work)} -ErrorAction Stop } catch { $null = New-PSDrive -Name Job -PSProvider FileSystem -Root ${quote(work)}; Set-Location Job:\\ }`,
+    `$null = New-Item -ItemType Directory -Force -Path ${quote(roaming)}, ${quote(local)}`, ...Object.entries(set).map(([k, v]) => `$env:${k} = ${quote(v)}`)].join("\n")
 }

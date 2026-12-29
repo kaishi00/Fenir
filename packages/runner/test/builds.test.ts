@@ -23,13 +23,17 @@ test("Fenir installs, checks and tests itself, with the package registry as its 
     fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true })
     fs.copyFileSync(path.join(root, f), path.join(work, f))
   }
-  const steps = ["pnpm install --frozen-lockfile", "pnpm typecheck", `node --test ${inside.map((g) => `"${g}"`).join(" ")}`]
+  // pnpm 12 keeps a lock in the /tmp all accounts and commands share, which stays closed on a Mac.
+  const pnpm = process.platform === "darwin" ? "npx --yes pnpm@11.29.1" : "pnpm"
+  const steps = [...(pnpm === "pnpm" ? [] : ["export pnpm_config_pm_on_fail=ignore"]), `${pnpm} install --frozen-lockfile`, `${pnpm} typecheck`, `node --test ${inside.map((g) => `"${g}"`).join(" ")}`]
   const command = windows ? steps.map((s) => `${s}\nif ($LASTEXITCODE) { exit $LASTEXITCODE }`).join("\n") : steps.join(" && ")
   const { outcome, printed } = await c.end(c.start(command, { hosts: ["registry.npmjs.org"] }), 400_000)
   assert.deepEqual(outcome, { kind: "ended", exitCode: 0 }, printed.slice(-6000))
 })
 
 const records: Record<string, { command: string; hosts?: string[] }> = windows ? {
+  // TEMPORARY
+  where: { command: "Get-Location | Out-String; [Environment]::CurrentDirectory; whoami; $w = $env:HOME -replace 'home$','work'; try { Set-Location -LiteralPath $w -ErrorAction Stop; 'direct works' } catch { $_.Exception.ToString() }; $p = $w; while ($p) { try { $null = [IO.File]::GetAttributes($p); \"attributes ok $p\" } catch { \"attributes no $p\" }; try { $null = [IO.Directory]::GetFileSystemEntries($p); \"list ok $p\" } catch { \"list no $p\" }; $p = Split-Path $p }; node -p 'process.cwd()'" },
   "git clone": { command: "git clone --depth 1 https://github.com/octocat/Hello-World.git", hosts: ["github.com"] },
   "curl.exe": { command: "curl.exe -sS -o NUL -w '%{http_code}' https://registry.npmjs.org/-/ping", hosts: ["registry.npmjs.org"] },
   "cargo build": { command: "cargo init --name try . ; cargo add itoa ; cargo build", hosts: ["index.crates.io", "static.crates.io", "crates.io"] },
@@ -38,6 +42,7 @@ const records: Record<string, { command: string; hosts?: string[] }> = windows ?
   "git clone": { command: "git clone --depth 1 https://github.com/octocat/Hello-World.git", hosts: ["github.com"] },
   curl: { command: "curl -fsS https://registry.npmjs.org/-/ping", hosts: ["registry.npmjs.org"] },
   ...(process.platform === "darwin" ? {
+    "pnpm 12": { command: "echo '{\"dependencies\":{\"typescript\":\"7.1.2\"}}' > package.json && pnpm install", hosts: ["registry.npmjs.org"] },
     xcodebuild: { command: "xcodebuild test -scheme Try -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build", hosts: [] },
     "swift build": { command: "swift build --disable-sandbox", hosts: [] },
   } : {}),

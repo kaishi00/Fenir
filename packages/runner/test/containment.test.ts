@@ -11,7 +11,7 @@ import { describe, test, type TestContext } from "node:test"
 import { askToStop } from "../src/holder.ts"
 import { checkContainment } from "../src/containment.ts"
 import { computer } from "./contained.ts"
-import { fixture, folder, lines, until, windows } from "./helpers.ts"
+import { fixture, folder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
 
 const linux = process.platform === "linux"
 const quote = (s: string) => `${windows ? "& " : ""}'${process.execPath}' ${s}`
@@ -183,10 +183,13 @@ test("on Windows, commands of two people never run at once", { skip: !windows },
 
 test("a command stopped while its containment is being prepared never runs", async (t) => {
   const c = computer(t)
-  const id = c.start(windows ? "Set-Content ran x" : "echo x > ran")
-  await until("the claim", () => c.records.stage(id) === "claimed")
-  await askToStop(c.records.folder(id), "person")
-  assert.deepEqual((await c.end(id)).outcome, { kind: "stopped", by: "person" })
+  const { at } = received(c.runner, "c1", windows ? "Set-Content ran x" : "echo x > ran", { level: "contained" })
+  await pausedHolder(at, "preparing")
+  const told = askToStop(at, "person")
+  await new Promise((r) => setTimeout(r, 500))
+  fs.writeFileSync(path.join(at, "resume"), "")
+  await told
+  assert.deepEqual((await c.end("c1")).outcome, { kind: "stopped", by: "person" })
   assert.equal(fs.existsSync(path.join(c.work("j1"), "ran")), false)
 })
 
@@ -212,7 +215,7 @@ test("a job folder with spaces and accents works", async (t) => {
   const dir = path.join(folder(t), "Zoë's projects")
   fs.mkdirSync(dir)
   const c = computer(t, dir)
-  const { outcome, printed } = await c.end(c.start(windows ? "Set-Content out.txt 'é'; Get-Content out.txt; Get-Location" : "echo é > out.txt; cat out.txt; pwd"))
+  const { outcome, printed } = await c.end(c.start(windows ? "Set-Content out.txt 'é'; Get-Content out.txt; (Get-Location).ProviderPath" : "echo é > out.txt; cat out.txt; pwd"))
   assert.deepEqual(outcome, { kind: "ended", exitCode: 0 }, printed)
   assert.match(printed, /Zoë's projects/)
   assert.equal(fs.existsSync(path.join(c.work("j1"), "out.txt")), true)
