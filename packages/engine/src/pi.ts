@@ -78,8 +78,10 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
     },
 
     async signOut() {
-      const removed = parse(await signIns.remove(provider))
-      return { revoked: removed?.type === "oauth" ? await revoke(removed) : true }
+      const removed = await signIns.remove(provider)
+      if (removed === null) return { revoked: false }
+      const c = parse(removed)
+      return { revoked: c?.type === "oauth" ? await revoke(c) : true }
     },
   }
 }

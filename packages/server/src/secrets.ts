@@ -1,5 +1,5 @@
 // Seals what has to be saved but never read by whoever gets a copy of a database.
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 
@@ -12,12 +12,14 @@ export interface Secrets {
 /** The key is a file of its own, outside every database. Without it nothing sealed can be opened. */
 function readKey(file: string): Buffer {
   if (!fs.existsSync(file)) {
-    const part = `${file}.part`
-    const f = fs.openSync(part, "w", 0o600)
+    const part = `${file}.${randomUUID()}.part`
+    const f = fs.openSync(part, "wx", 0o600)
     fs.writeSync(f, randomBytes(32))
     fs.fsyncSync(f)
     fs.closeSync(f)
-    fs.renameSync(part, file)
+    // Two commands can start at once. The first key stays, whole, and both use it.
+    try { fs.linkSync(part, file) } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e }
+    fs.rmSync(part)
   }
   const key = fs.readFileSync(file)
   if (key.length !== 32) throw new Error(`${file} is damaged. Put it back from a backup, or remove it and sign in again everywhere.`)

@@ -77,19 +77,44 @@ test("a browser on the server's own computer finishes it without pasting", async
 
 test("a wrong address saves nothing", async (t) => {
   const { chatgpt, ana, saved } = setup(t), ai = openai(t)
-  const wrong: ((url: string) => string)[] = [
-    (url) => agreed(url, { state: "someone-elses" }),
-    (url) => agreed(url).replace("http://127.0.0.1:1455", "https://example.com"),
-    (url) => `${new URL(url).searchParams.get("redirect_uri")}?error=access_denied&state=${new URL(url).searchParams.get("state")}`,
-    () => "not an address",
-  ]
-  for (const address of wrong) {
-    const s = await chatgpt.startSignIn(ana)
-    await assert.rejects(s.finish(address(s.url)), because("sign-in-failed"))
+  const old = await chatgpt.startSignIn(ana), s = await chatgpt.startSignIn(ana)
+  await old.done.catch(() => {})
+  for (const address of [agreed(old.url), agreed(s.url).replace("http://127.0.0.1:1455", "https://example.com"), "not an address"]) {
+    await assert.rejects(chatgpt.finishSignIn(ana, address), /isn't from this sign-in/)
     assert.deepEqual(saved(ana), [])
   }
   assert.deepEqual(ai.sent, [])
+  await chatgpt.finishSignIn(ana, agreed(s.url)) // it was still going
+  assert.equal(chatgpt.signedIn(ana), true)
   await assert.rejects(chatgpt.finishSignIn(ana, "x"), /No sign-in is running/)
+})
+
+test("a sign-in the person refused at ChatGPT saves nothing", async (t) => {
+  const { chatgpt, ana, saved } = setup(t), ai = openai(t)
+  const s = await chatgpt.startSignIn(ana), at = new URL(s.url).searchParams
+  await assert.rejects(s.finish(`${at.get("redirect_uri")}?error=access_denied&state=${at.get("state")}`), because("sign-in-failed"))
+  assert.deepEqual([saved(ana), ai.sent], [[], []])
+})
+
+test("a sign-in that runs out of time while ChatGPT answers says so", async (t) => {
+  const { chatgpt, ana, saved } = setup(t, { giveUpAfterMs: 1000 }), never = Promise.withResolvers<Response>()
+  openai(t, { token: () => never.promise })
+  const s = await chatgpt.startSignIn(ana)
+  await assert.rejects(chatgpt.finishSignIn(ana, agreed(s.url)), /took too long/)
+  never.resolve(json({}, 500))
+  assert.deepEqual(saved(ana), [])
+})
+
+test("a saved sign-in that can't be opened counts as none, and signing out doesn't claim ChatGPT was told", async (t) => {
+  const { chatgpt, server, ana, signIn, saved } = setup(t), ai = openai(t)
+  await signIn()
+  server.space(ana).prepare("UPDATE sign_ins SET sealed = 'damaged'").run()
+  assert.equal(chatgpt.signedIn(ana), false)
+  await assert.rejects(chatgpt.ask(ana, asks()), because("not-signed-in"))
+  assert.deepEqual(await chatgpt.signOut(ana), { revoked: false })
+  assert.deepEqual(saved(ana), [])
+  assert.ok(!ai.sent.some((s) => s.url.endsWith("/revoke")))
+  assert.deepEqual(await chatgpt.signOut(ana), { revoked: true }) // there was nothing left
 })
 
 test("only the owner can sign in, and only in their own space", async (t) => {
@@ -118,7 +143,7 @@ test("a new sign-in ends the person's earlier one, a second owner waits, and one
   second.cancel()
   await assert.rejects(second.done, /cancelled/)
   const third = await chatgpt.startSignIn(olga)
-  await assert.rejects(third.done, { name: "TimeoutError" })
+  await assert.rejects(third.done, /took too long/)
   assert.deepEqual([...saved(ana), ...saved(olga)], [])
   await (await chatgpt.startSignIn(ana)).done.catch(() => {}) // the port is free again
 })

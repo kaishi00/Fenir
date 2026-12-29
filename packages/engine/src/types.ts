@@ -37,8 +37,8 @@ export type SignIns = {
   read(provider: string): Promise<string | undefined>
   /** One at a time per provider: `f` may make a request with a token that works once. Nothing changes if it returns none. */
   change(provider: string, f: (now: string | undefined) => Promise<string | undefined>, signal?: AbortSignal): Promise<string | undefined>
-  /** Gives back what it removed. */
-  remove(provider: string): Promise<string | undefined>
+  /** Gives back what it removed: null if that can't be read any more. */
+  remove(provider: string): Promise<string | null | undefined>
   saved(): Promise<string[]>
 }
 

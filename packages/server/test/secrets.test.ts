@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
+import { execFile } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
+import { promisify } from "node:util"
 import { folder, windows } from "../../runner/test/helpers.ts"
 import { openSecrets } from "../src/secrets.ts"
 
@@ -33,4 +35,14 @@ test("a damaged key is said, not replaced", (t) => {
   fs.writeFileSync(path.join(dir, "secret.key"), "short")
   assert.throws(() => openSecrets(dir), /damaged/)
   assert.equal(fs.readFileSync(path.join(dir, "secret.key"), "utf8"), "short")
+})
+
+test("programs that start at once on a new server share one key", async (t) => {
+  const dir = folder(t), at = Date.now() + 1500
+  const code = `const { openSecrets } = await import(${JSON.stringify(new URL("../src/secrets.ts", import.meta.url).href)})
+    while (Date.now() < ${at});
+    process.stdout.write(openSecrets(${JSON.stringify(dir)}).seal("token", "ana"))`
+  const all = await Promise.all(Array.from({ length: 6 }, () => promisify(execFile)(process.execPath, ["--input-type=module", "-e", code])))
+  for (const { stdout } of all) assert.equal(openSecrets(dir).unseal(stdout, "ana"), "token")
+  assert.deepEqual(fs.readdirSync(dir), ["secret.key"])
 })
