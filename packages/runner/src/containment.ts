@@ -15,7 +15,7 @@ import { checkWindowsDependenciesAsync, getWindowsSandboxUserStatusAsync, resolv
 import type { Command } from "@fenir/protocol"
 import { writeDurable } from "./records.ts"
 
-const windows = process.platform === "win32"
+const windows = process.platform === "win32", mac = process.platform === "darwin"
 
 /**
  * `work` is the job's folder, `home` its own home folder and `temporary` its
@@ -122,7 +122,6 @@ async function openTheWay(own: string, places: string[], account: string): Promi
 
 /** Everything on the disk but the system's own folders: homes, other disks, shares, and whatever else was put there. */
 function closedFolders(own: string, runner: string): string[] {
-  const mac = process.platform === "darwin"
   const system = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "sbin", "snap", "sys", "usr",
     ...(mac ? ["Applications", "Library", "System", "cores", "private", "var"] : [])])
   const others = fs.readdirSync("/", { withFileTypes: true }).filter((e) => e.isDirectory() && !system.has(e.name)).map((e) => `/${e.name}`)
@@ -137,6 +136,27 @@ const harmless = /deny\(\d+\) (sysctl-read|file-read-data .*\/\.CFUserTextEncodi
 
 /** Inside closed folders, but tools need them: NixOS keeps all of its programs there. */
 const reopened = ["/run/current-system", "/run/systemd/resolve"]
+
+/**
+ * Apple's libraries don't go by TMPDIR. All of a person's programs share one folder for temporary files and one
+ * for caches, unless a name is set. Then they use what has that name in there, so links to the job's own folder
+ * are put there. Real folders wouldn't do: when a command deletes one, macOS makes another that nobody can delete.
+ */
+async function linkAppleFolders(name: string, temporary: string, links: string[]): Promise<string[]> {
+  const shared = []
+  for (const kind of ["TEMP", "CACHE"]) {
+    const { stdout } = await promisify(execFile)("/usr/bin/getconf", [`DARWIN_USER_${kind}_DIR`])
+    shared.push(fs.realpathSync(stdout.trim()))
+  }
+  for (const at of shared) {
+    fs.symlinkSync(temporary, path.join(at, name))
+    links.push(path.join(at, name))
+  }
+  // Where Xcode's tools are. Finding out again takes most of a second each time. A command may never
+  // write it, because the person's own programs run what it names.
+  const tools = path.join(shared[0]!, "xcrun_db")
+  return fs.existsSync(tools) ? [...links, tools] : links
+}
 
 const literal = (p: string) => ({ path: p, literal: true as const })
 
@@ -167,26 +187,29 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
     process.chdir(temporary)
     process.env.CLAUDE_CODE_TMPDIR = temporary // otherwise all commands share one
   }
+  const links: string[] = [], name = `fenir-${id}`
   const close = async () => {
+    for (const link of links) fs.rmSync(link, { force: true })
     await SandboxManager.reset()
     if (sockets) fs.rmSync(sockets, { recursive: true, force: true })
   }
   try {
+    const apple = mac ? await linkAppleFolders(name, temporary, links) : []
     await SandboxManager.initialize({
       network: { allowedDomains: l.hosts, deniedDomains: [], deniedResolvedAddresses: localNetworks, strictAllowlist: true },
       filesystem: {
         denyRead: closed.map(literal),
         // PowerShell can only start in a folder that it can find in the one above, which holds these three alone.
-        allowRead: [work, home, temporary, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...(windows ? [] : reopened.filter((p) => fs.existsSync(p))), ...l.readable,
+        allowRead: [work, home, temporary, ...apple, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...(windows ? [] : reopened.filter((p) => fs.existsSync(p))), ...l.readable,
           // On a Mac a program that asks what it prints to is refused otherwise, and Node stops at that.
-          ...(process.platform === "darwin" ? [path.join(fs.realpathSync(path.dirname(l.output)), path.basename(l.output))] : [])].map(literal),
+          ...(mac ? [path.join(fs.realpathSync(path.dirname(l.output)), path.basename(l.output))] : [])].map(literal),
         allowWrite: [work, home, temporary].map(literal),
         denyWrite: [],
       },
       // One folder the sandbox opens to every command, whoever it is for. Only a rule for secrets closes it.
       ...(windows ? {} : { credentials: { files: [{ path: "/tmp/claude", mode: "deny" }] } }),
       ...(windows ? { windows: { proxyPortRange: windowsPorts, srtWin: { path: VENDORED_SRT_WIN_EXE } } } : {}),
-    }, undefined, process.platform === "darwin").finally(() => endTurn())
+    }, undefined, mac).finally(() => endTurn())
     const { argv, env } = await SandboxManager.wrapWithSandboxArgv(windows ? `${ownFolders(work, home, temporary)}\n${command}` : command, shell === "bash" ? "/bin/bash" : "powershell", undefined, undefined, work, { commandId: id })
     return {
       file: argv[0]!, args: argv.slice(1), cwd: work,
@@ -194,8 +217,9 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       env: windows ? env as Record<string, string> : {
         ...trusted,
         PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: temporary,
+        ...(mac ? { CFFIXED_USER_HOME: home, DIRHELPER_USER_DIR_SUFFIX: name } : {}), // the same two, for Apple's libraries
         NODE_USE_ENV_PROXY: "1", // Node's own fetch ignores the proxy without it
-        LANG: process.env.LANG ?? (process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8"),
+        LANG: process.env.LANG ?? (mac ? "en_US.UTF-8" : "C.UTF-8"),
       },
       blocked: () => [...new Set(SandboxManager.getSandboxViolationStore().getViolations().map((v) => v.line).filter((line) => !harmless.test(line)).map((line) => line.replace(/\(\d+\) deny\(\d+\)/, ":")))],
       close,

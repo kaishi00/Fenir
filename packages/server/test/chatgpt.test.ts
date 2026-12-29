@@ -9,7 +9,7 @@ import type { AskRequest, Message, Reason } from "@fenir/engine"
 import { folder } from "../../runner/test/helpers.ts"
 import { openChatGPT } from "../src/chatgpt.ts"
 import { openServer, type Access } from "../src/storage.ts"
-import { agreed, call, json, openai, says, thought, words } from "./openai.ts"
+import { agreed, call, json, offered, openai, says, thought, words } from "./openai.ts"
 
 const model = "gpt-5.4"
 const asks = (change: Partial<AskRequest> = {}): AskRequest =>
@@ -169,20 +169,25 @@ test("each person's plan answers only them, and signing out ends only theirs", a
 test("turning it off ends what others are asking and signing in to, and leaves the owner's going", async (t) => {
   const { dir, chatgpt, ana, ben, gia, signIn, saved } = setup(t)
   const waiting: ((r: Response) => void)[] = [], two = Promise.withResolvers<void>()
-  const ai = openai(t, { model: (_, n) => n > 2 ? says([words("Hello")]) : new Promise((r) => { if (waiting.push(r) === 2) two.resolve() }) })
+  const list = Promise.withResolvers<void>()
+  const ai = openai(t, {
+    model: (_, n) => n > 2 ? says([words("Hello")]) : new Promise((r) => { if (waiting.push(r) === 2) two.resolve() }),
+    models: () => { list.resolve(); return new Promise(() => {}) },
+  })
   chatgpt.allowOthers(ana, true)
   await signIn(ana)
   await signIn(ben)
   const anas = chatgpt.ask(ana, asks())
   anas.catch(() => {}) // it is looked at further down
   const bens = assert.rejects(chatgpt.ask(ben, asks()), /hasn't turned on/)
+  const bensList = assert.rejects(chatgpt.models(ben, AbortSignal.timeout(30_000)), /hasn't turned on/)
   const gias = await chatgpt.startSignIn(gia), given = assert.rejects(gias.done, /hasn't turned on/)
-  await two.promise
+  await Promise.all([two.promise, list.promise])
   chatgpt.allowOthers(ana, false)
   const next = await chatgpt.startSignIn(ana), ended = assert.rejects(next.done, /cancelled/) // Gia's no longer holds it up
   next.cancel()
   await Promise.all([given, ended])
-  await bens // while its answer is still to come
+  await Promise.all([bens, bensList]) // while their answers are still to come
   for (const answer of waiting) answer(says([words("Hello")]))
   assert.equal(((await anas) as any).text, "Hello")
   await assert.rejects(chatgpt.ask(ben, asks()), /hasn't turned on/)
@@ -327,9 +332,20 @@ test("the plan's limit is a wait, other errors are not", async (t) => {
   await assert.rejects(chatgpt.ask(ana, asks({ model: "gpt-none" })), because("unknown-model"))
 })
 
+test("an error is told in ChatGPT's words, wherever it puts them", async (t) => {
+  const { chatgpt, ana, signIn } = setup(t)
+  let body: object = {}
+  openai(t, { model: () => json(body, 400) })
+  await signIn()
+  for (body of [{ message: "No." }, { detail: "No." }, { error: { message: "No." } }, { error: { detail: "No." } }, { error: { error: { message: "No." } } }])
+    await assert.rejects(chatgpt.ask(ana, asks()), { message: "ChatGPT answered with an error: No." }, JSON.stringify(body))
+  body = { detail: [{ loc: "input" }] } // no words, so all of it, once
+  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => /^OpenAI API error \(400\).*"loc":"input"/.test(e.message))
+})
+
 test("the models are those the person's plan offers", async (t) => {
   const { chatgpt, ana, signIn } = setup(t), soon = () => AbortSignal.timeout(30_000)
-  let models: Response | undefined
+  let models = json({ models: offered })
   const ai = openai(t, { models: () => models })
   await assert.rejects(chatgpt.models(ana, soon()), because("not-signed-in"))
   await signIn()
@@ -337,8 +353,12 @@ test("the models are those the person's plan offers", async (t) => {
   assert.equal(ai.sent.at(-1)!.token, "access-secret-1")
   models = json({ error: "access-secret-1" }, 503)
   await assert.rejects(chatgpt.models(ana, soon()), { message: "ChatGPT didn't say which models the plan offers (503). Try again later." })
-  models = new Response("not JSON")
-  await assert.rejects(chatgpt.models(ana, soon()), because("failed"))
+  for (const other of ["not JSON", "null", "{}", `{"data":[]}`, `{"models":[null]}`]) {
+    models = new Response(other)
+    await assert.rejects(chatgpt.models(ana, soon()), { message: "ChatGPT didn't say which models the plan offers. Try again later." }, other)
+  }
+  models = json({ models: [{ slug: "gpt-6.2-sol", visibility: "list" }] })
+  assert.deepEqual(await chatgpt.models(ana, soon()), [{ id: "gpt-6.2-sol", name: "gpt-6.2-sol" }])
 })
 
 test("a key in the server's environment is never used", async (t) => {

@@ -275,7 +275,9 @@ export const cases: Record<string, (h: Household) => Promise<void>> = {
       assert.ok((await h.ok(p.key, "GET", at)).models.length > 0)
       assert.deepEqual(h.ai.sent.slice(before).map((s) => h.markers.find((m) => m.text === s.token)?.owner), [p.name])
     }
+    const before = h.ai.sent.length
     assert.equal((await h.call(h.people.gia.key, "GET", at)).status, 409) // she has no plan
+    assert.equal(h.ai.sent.length, before)
   },
   "chatgpt-check": async (h) => {
     const { ana, ben, gia } = h.people, ask = { model: "gpt-5.4" }

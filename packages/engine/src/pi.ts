@@ -49,18 +49,17 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
     async models(signal) {
       const secret = await token(signal)
       const failed = (why: string) => new EngineError("failed", `ChatGPT didn't say which models the plan offers${why}. Try again later.`)
-      let found: { models: { slug: string; display_name: string; visibility: string }[] }
       try {
         const r = await fetch(`${models.getProvider(provider)!.baseUrl}/models`, {
           headers: { authorization: `Bearer ${secret}`, "user-agent": "fenir" }, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         })
         if (!r.ok) throw failed(` (${r.status})`)
-        found = await r.json() as typeof found
+        const offered = (await r.json() as { models: { slug: string; display_name?: string; visibility: string }[] }).models
+        return offered.filter((m) => m.visibility === "list" && models.getModel(provider, m.slug)).map((m) => ({ id: m.slug, name: m.display_name ?? m.slug }))
       } catch (e) {
         signal.throwIfAborted()
         throw e instanceof EngineError ? e : failed("")
       }
-      return found.models.filter((m) => m.visibility === "list" && models.getModel(provider, m.slug)).map((m) => ({ id: m.slug, name: m.display_name }))
     },
 
     async ask(r) {
@@ -109,7 +108,11 @@ function fail(problem: string): never {
 
 /** What OpenAI said went wrong, without the JSON it came in. */
 function plain(problem: string): string {
-  try { return `ChatGPT answered with an error: ${JSON.parse(problem.slice(problem.indexOf("{"))).message ?? problem}` } catch { return problem }
+  try {
+    const given = JSON.parse(problem.slice(problem.indexOf("{"))), said = given.message ?? given.error?.message ?? given.detail
+    if (typeof said === "string") return `ChatGPT answered with an error: ${said}`
+  } catch {}
+  return problem
 }
 
 function wait(problem: string): Wait | undefined {

@@ -20,9 +20,9 @@ export const thought = { type: "reasoning", id: "rs1", summary: [], encrypted_co
 export const call = (name: string, input: object) => ({ type: "function_call", id: "fc1", call_id: "call1", name, arguments: JSON.stringify(input), status: "completed" })
 
 /** What the plan offers. One is hidden, and one is too new for Pi. */
-const offered = [["gpt-6.3-astra", "list"], ["gpt-5.5", "hide"], ["gpt-99", "list"], ["gpt-6.2-sol", "list"]].map(([slug, visibility]) => ({ slug, visibility, display_name: slug!.toUpperCase() }))
+export const offered = [["gpt-6.3-astra", "list"], ["gpt-5.5", "hide"], ["gpt-99", "list"], ["gpt-6.2-sol", "list"]].map(([slug, visibility]) => ({ slug, visibility, display_name: slug!.toUpperCase() }))
 
-export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; models?: () => Reply | undefined; revoke?: () => Reply; endpoint?: string } = {}) {
+export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; models?: () => Reply; revoke?: () => Reply; endpoint?: string } = {}) {
   const sent: Sent[] = []
   const renewals: string[] = []
   let made = 0, asked = 0
@@ -44,12 +44,10 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
         expires_in: 3600, scope: "openid chatgpt.tokens.use.direct",
       })
     }
-    if (url === "https://api.openai.com/v1/responses") {
-      const { signal } = request, given = Promise.withResolvers<never>()
-      signal.addEventListener("abort", () => given.reject(signal.reason), { once: true })
-      return Promise.race([change.model?.(body, ++asked) ?? says([words("Hello")]), given.promise])
-    }
-    if (url === "https://api.openai.com/v1/models") return change.models?.() ?? json({ models: offered })
+    const { signal } = request, given = Promise.withResolvers<never>()
+    signal.addEventListener("abort", () => given.reject(signal.reason), { once: true })
+    if (url === "https://api.openai.com/v1/responses") return Promise.race([change.model?.(body, ++asked) ?? says([words("Hello")]), given.promise])
+    if (url === "https://api.openai.com/v1/models") return Promise.race([change.models?.() ?? json({ models: offered }), given.promise])
     assert.fail(`The test has no answer for ${url}`)
   })
   return { sent, renewals, asks: () => sent.filter((s) => s.url.endsWith("/responses")) }
