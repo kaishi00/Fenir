@@ -19,8 +19,11 @@ Set up containment once, then run everything:
 | Windows | `powershell -ExecutionPolicy Bypass -File scripts\setup\windows.ps1`, which asks for an administrator's approval |
 | Mac | nothing. For the Swift and iPhone checks, Xcode |
 
-A Linux computer that is itself a container has to allow nesting. On Proxmox,
-where Tailscale also needs a network device in it, run this on the host:
+A Linux computer that is itself a container has to allow nesting, and Tailscale
+needs a network device in it. On Proxmox, turn on Nesting under the container's
+Options, Features, add `/dev/net/tun` under Resources, Add, Device Passthrough,
+and restart it. For a new container, these do the same on the host. They replace
+the features and the first device it has:
 
     pct set <number> --features nesting=1 --dev0 /dev/net/tun
     pct reboot <number>
@@ -39,12 +42,13 @@ On the Linux computer:
 
     pnpm --silent fenir-server add-person <your name> owner
     pnpm fenir-server serve
-    tailscale serve --bg 8420
+    tailscale serve status
 
-The first prints your key. Keep it: it is shown once. The last prints the
-`https://` address your other computers use. If `tailscale serve status` shows
-that this computer serves something already, give Fenir a port of its own
-instead: `tailscale serve --bg --https=8444 8420`.
+The first prints your key. Keep it: it is shown once. If the last shows that
+this computer serves nothing yet, run `tailscale serve --bg 8420`. If it does,
+that would replace it, so give Fenir a port of its own:
+`tailscale serve --bg --https=8444 8420`. Either prints the `https://` address
+your other computers use.
 
 ## 3. Pair the computers
 

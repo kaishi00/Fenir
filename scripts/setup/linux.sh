@@ -37,7 +37,7 @@ fi
 
 # As an ordinary account, since that is how a runner starts it.
 if ! setpriv --reuid=65534 --regid=65534 --clear-groups bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true; then
-  echo "The sandbox doesn't start on this computer. If it is a container itself, allow nesting for it, restart it and run this again. On Proxmox: pct set <number> --features nesting=1" >&2
+  echo "The sandbox doesn't start on this computer. If it is a container itself, allow nesting for it, restart it and run this again. On Proxmox, that is under the container's Options, Features" >&2
   exit 1
 fi
 
