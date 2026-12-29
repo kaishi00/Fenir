@@ -30,7 +30,7 @@ test("text goes where it says, and a gap asks for the chat again", { tags: ["cha
   const s = run(emptyState, { kind: "message", message: answer(3, "Hello") })
   assert.equal(run(s, text(5, "!")).messages.c![0]!.text, "Hello!")
   assert.equal(run(s, text(0, "Hello there")).messages.c![0]!.text, "Hello there")
-  assert.equal(run(s, text(2, "y")).messages.c![0]!.text, "Hey")
+  assert.equal(run(s, text(2, "y there")).messages.c![0]!.text, "Hey there")
   const gap = run(s, text(6, "x"), text(7, "y"))
   assert.deepEqual([gap.reload, gap.messages], [["c"], s.messages])
   assert.deepEqual(run(emptyState, text(0, "x", "m9")).reload, ["c"])
@@ -56,5 +56,20 @@ test("updates are read however the pieces are cut", async () => {
     const got = []
     for await (const u of readUpdates(pieces())) got.push(u)
     assert.deepEqual(got, [{ place: "p1", update: { kind: "start" } }, { update: text(0, "é😀\n\n") }])
+  }
+})
+
+test("a piece that arrives late never shortens an answer", { tags: ["chat.reconnect"] }, () => {
+  const done = run(emptyState, { kind: "message", message: question }, { kind: "message", message: answer(6, "All of it", "done") })
+  assert.deepEqual(run(done, text(0, "All")), done)
+  const writing = run(emptyState, { kind: "message", message: answer(3, "All of") })
+  assert.deepEqual(run(writing, text(0, "All")), writing)
+  assert.equal(run(writing, text(3, " of it")).messages.c![0]!.text, "All of it")
+})
+
+test("a chat can have any ID", () => {
+  for (const id of ["constructor", "__proto__"]) {
+    const s = run(emptyState, { kind: "chat", chat: { ...chat(1), id } }, { kind: "message", message: { ...question, chat: id } })
+    assert.deepEqual([Object.keys(s.chats), Object.values(s.messages)], [[id], [[{ ...question, chat: id }]]])
   }
 })

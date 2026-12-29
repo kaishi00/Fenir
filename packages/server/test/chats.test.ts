@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { describe, test } from "node:test"
 import type { Bot, Chat, Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
+import { openai, streams } from "./openai.ts"
 import { app, model, type App, type Device } from "./app.ts"
 
 const requests = (a: App, d: Device) =>
@@ -58,6 +59,11 @@ test("how an answer ends is shown, and a count that never came is never zero", a
       assert.deepEqual([m.state, m.text, m.problem, m.count!.kind, r.state, r.counted], ["interrupted", "This breaks off", "The connection to the stand-in broke.", "estimated", "interrupted", "estimated"])
       assert.deepEqual([r.input, r.output, r.cached], [r.estimate, 4, null])
     },
+    // What the provider said is right, also when our estimate is more.
+    "input early": (m, r) => {
+      assert.ok(r.estimate > 5)
+      assert.deepEqual([m.count, r.input, r.output], [{ kind: "estimated", tokens: { input: 5, output: 4, cached: 0 } }, 5, 4])
+    },
     "fail": (m, r) => {
       assert.deepEqual([m.state, m.text, m.count, r.state, r.counted], ["failed", "", { kind: "unknown", input: r.estimate }, "failed", "unknown"])
       assert.deepEqual([r.input, r.output, r.cached], [null, null, null])
@@ -74,9 +80,28 @@ test("how an answer ends is shown, and a count that never came is never zero", a
     check(m, r)
     assert.ok(r.estimate > 0)
     for (const n of [r.input, r.output]) assert.notEqual(n, 0)
-    assert.ok(!JSON.stringify(m.count ?? {}).includes(":0"))
+    assert.ok(!/"(input|output)":0/.test(JSON.stringify(m.count ?? {})))
     assert.equal(a.ai.asked.length, before + 1, "asked once")
   }
+})
+
+test("turning off plans for others in the middle of an answer still counts what was asked", async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), ben = a.person("Ben")
+  openai(t, { model: (_, n) => streams(n === 1 ? ["Half an"] : [], "never") })
+  await a.ok(ana, "PUT", "/v1/chatgpt/others", { on: true })
+  a.server.space(a.server.access(ben.person, ben.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)")
+    .run(a.server.secrets.seal(JSON.stringify({ type: "oauth", access: "access-secret", refresh: "refresh-secret", expires: Date.now() + 1e9, clientId: "c" }), `sign-in/${ben.space}/openai`))
+  const chat = await a.chat(ben)
+  await a.ok(ben, "PATCH", `/v1/chats/${chat}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
+  await a.send(ben, chat, "Hi")
+  await until("the first words", async () => (await a.messages(ben, chat)).at(-1)!.text === "Half an")
+  await a.ok(ana, "PUT", "/v1/chatgpt/others", { on: false })
+  const m = await a.answered(ben, chat), [r] = requests(a, ben)
+  assert.deepEqual([m.state, m.text, m.count!.kind, r!.counted], ["interrupted", "Half an", "estimated", "estimated"])
+  assert.match(m.problem!, /hasn't turned on/)
+  // Refused before anything is sent, there is nothing to count.
+  await a.send(ben, chat, "Hi again")
+  assert.equal((await a.answered(ben, chat)).count, undefined)
 })
 
 test("a request is saved before it is sent, and what came is there after a restart", async (t) => {

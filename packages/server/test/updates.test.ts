@@ -94,9 +94,8 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     const all = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((r) => JSON.stringify(db.prepare(`SELECT * FROM ${r.name}`).all())).join()
     for (const w of words) assert.ok(!all.includes(w))
     assert.equal(db.prepare("SELECT count(*) AS n FROM requests").get()!.n, 2, "what they cost stays")
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
-    const file = fs.readFileSync(path.join(a.dir, "spaces", ana.space, "space.db"), "latin1")
-    for (const w of words) assert.ok(!file.includes(w))
+    const folder = path.join(a.dir, "spaces", ana.space)
+    for (const f of fs.readdirSync(folder).filter((f) => f.startsWith("space.db"))) for (const w of words) assert.ok(!fs.readFileSync(path.join(folder, f), "latin1").includes(w), f)
     assert.equal((await a.call(ana, "POST", "/v1/chats", { id: chat, bot: bot.id })).status, 409, "the ID stays used")
   })
 

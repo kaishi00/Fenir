@@ -29,7 +29,7 @@ function settle(db: Db, id: string, text: string, { state, ended, tokens, refuse
   const count: Count | undefined = tokens ? { kind: "final", tokens }
     : refused ? undefined
     // At least one, because a count that never came isn't zero.
-    : arrived ? { kind: "estimated", tokens: { input: Math.max(r.input ?? 1, r.estimate), output: Math.max(r.output ?? 1, estimate(text)), cached: r.cached } }
+    : arrived ? { kind: "estimated", tokens: { input: r.input ?? Math.max(1, r.estimate), output: Math.max(r.output ?? 1, estimate(text)), cached: r.cached } }
     : { kind: "unknown", input: r.estimate }
   const said = count && count.kind !== "unknown" ? count.tokens : r
   db.prepare("UPDATE requests SET state = ?, counted = ?, input = ?, output = ?, cached = ?, ended = ? WHERE id = ?")

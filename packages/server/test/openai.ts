@@ -15,8 +15,8 @@ export function says(output: any[], usage = { input_tokens: 30, output_tokens: 5
   events.push({ type: "response.completed", response: { id: "r1", status: "completed", output, usage } })
   return new Response(events.map((e, sequence_number) => `event: ${e.type}\ndata: ${JSON.stringify({ ...e, sequence_number })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
 }
-/** An answer that arrives in these pieces. With `breaks`, the connection ends after them, as an error or as if nothing was wrong. */
-export function streams(pieces: string[], breaks?: "error" | "quietly"): Response {
+/** An answer that arrives in these pieces. With `breaks`, the connection ends after them, as an error or as if nothing was wrong, or nothing more ever comes. */
+export function streams(pieces: string[], breaks?: "error" | "quietly" | "never"): Response {
   const item = words(pieces.join(""))
   const events: any[] = [
     { type: "response.created", response: { id: "r1", status: "in_progress" } },
@@ -30,7 +30,7 @@ export function streams(pieces: string[], breaks?: "error" | "quietly"): Respons
     const next = lines.shift()
     if (next) c.enqueue(new TextEncoder().encode(next))
     else if (breaks === "error") c.error(new TypeError("terminated"))
-    else c.close()
+    else if (breaks !== "never") c.close()
   } })
   return new Response(body, { headers: { "content-type": "text/event-stream" } })
 }

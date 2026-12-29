@@ -39,7 +39,7 @@ export type Update =
   | { kind: "bot"; bot: Bot }
   | { kind: "chat"; chat: Chat }
   | { kind: "message"; message: Message }
-  /** Goes into the message's text at `at`, in place of all that was there and after. */
+  /** Goes into the message's text at `at`, in place of all that was there and after. One that would leave no more text than before came late, and changes nothing. */
   | { kind: "text"; chat: string; message: string; at: number; text: string }
   | { kind: "gone"; chat: string }
   /** Ask for it again. */
@@ -102,6 +102,8 @@ export const parseMessages = (x: unknown): Message[] => list(object(x, "answer")
 export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; gone: string[] }
 export const emptyState: AppState = { bots: {}, chats: {}, messages: {}, reload: [], gone: [] }
 
+/** An app may give a chat any ID, also one that every object has something under. */
+const under = <T>(all: Record<string, T>, key: string): T | undefined => (Object.hasOwn(all, key) ? all[key] : undefined)
 const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
 
 /**
@@ -113,7 +115,7 @@ export function apply(state: AppState, u: Update): AppState {
     case "start": case "changed": return state
     case "start-over": return emptyState
     case "bot": {
-      const have = state.bots[u.bot.id]
+      const have = under(state.bots, u.bot.id)
       return have && have.n >= u.bot.n ? state : { ...state, bots: { ...state.bots, [u.bot.id]: u.bot } }
     }
     case "gone": return {
@@ -122,20 +124,22 @@ export function apply(state: AppState, u: Update): AppState {
       reload: state.reload.filter((c) => c !== u.chat), gone: [...state.gone.filter((c) => c !== u.chat), u.chat],
     }
     case "chat": {
-      const { chat } = u, have = state.chats[chat.id]
+      const { chat } = u, have = under(state.chats, chat.id)
       if (state.gone.includes(chat.id) || (have && have.n >= chat.n)) return state
       return { ...state, chats: { ...state.chats, [chat.id]: chat } }
     }
     case "message": {
-      const { message } = u, all = state.messages[message.chat] ?? [], have = all.find((m) => m.id === message.id)
+      const { message } = u, all = under(state.messages, message.chat) ?? [], have = all.find((m) => m.id === message.id)
       if (state.gone.includes(message.chat) || (have && (have.n > message.n || (have.n === message.n && have.text.length >= message.text.length)))) return state
       const next = [...all.filter((m) => m !== have), message].sort((a, b) => a.created - b.created)
       return { ...state, messages: { ...state.messages, [message.chat]: next } }
     }
     case "text": {
       if (state.gone.includes(u.chat)) return state
-      const all = state.messages[u.chat] ?? [], have = all.find((m) => m.id === u.message)
+      const all = under(state.messages, u.chat) ?? [], have = all.find((m) => m.id === u.message)
       if (!have || u.at > have.text.length) return state.reload.includes(u.chat) ? state : { ...state, reload: [...state.reload, u.chat] }
+      // An answer only ever grows, so this one was overtaken by a copy that was loaded.
+      if (u.at + u.text.length <= have.text.length) return state
       return { ...state, messages: { ...state.messages, [u.chat]: all.map((m) => (m === have ? { ...m, text: m.text.slice(0, u.at) + u.text } : m)) } }
     }
   }

@@ -78,7 +78,9 @@ export const cases: Cases = {
     const last = async (p: typeof ana) => (await h.ok(p.key, "GET", `/v1/chats/${id}/messages`)).messages.at(-1)
     const long = "0123456789".repeat(8)
     await h.ok(ana.key, "POST", `/v1/chats/${id}/messages`, { id: randomUUID(), text: `slow ${long}` })
-    await h.ok(ben.key, "POST", `/v1/chats/${id}/messages`, { id: randomUUID(), text: "say Mine" })
+    await h.ok(ben.key, "POST", `/v1/chats/${id}/messages`, { id: (await last(ana)).id, text: "say Mine" }) // the ID of the answer Ana is getting
+    assert.equal((await last(ana)).state, "writing")
+    assert.equal((await h.ok(ben.key, "GET", `/v1/chats/${id}/messages`)).messages[0].text, "say Mine")
     await until("Ben's answer", async () => (await last(ben)).state === "done")
     await h.ok(ben.key, "DELETE", `/v1/chats/${id}`)
     await until("Ana's answer", async () => (await last(ana)).state !== "writing")

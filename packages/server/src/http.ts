@@ -140,7 +140,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const web = http.createServer(async (req, res) => {
     if (app && await app(req, res)) return
     const gone = new AbortController()
-    res.on("close", () => gone.abort())
+    res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back
     const [status, body, headers] = await answer(req, gone)
     if (res.destroyed) return
     if (body instanceof Stream) return body.start(res)

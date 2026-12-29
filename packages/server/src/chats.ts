@@ -33,9 +33,9 @@ export function openChats(server: Server, now: () => number = Date.now) {
     if (a.space !== server.personalSpace(a.person)) throw new NotFound() // nobody shares a bot or a chat
     const db = server.space(a)
     if (!opened.has(a.space)) {
-      opened.add(a.space)
       transaction(db, () => { if (!db.prepare("SELECT 1 FROM bots").get()) insertBot(db, "Fenir") })
       for (const f of openers) f(db, a.space)
+      opened.add(a.space) // if any of it failed, the next one tries again
     }
     return db
   }
@@ -60,8 +60,9 @@ export function openChats(server: Server, now: () => number = Date.now) {
   const chatOf = (r: ChatRow): Chat => ({
     id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active,
   })
-  const messageOf = (r: MessageRow): Message => {
-    const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: live.get(r.id)?.text ?? r.text }
+  const messageOf = (a: Access, r: MessageRow): Message => {
+    const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
+    const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing?.space === a.space ? writing.text : r.text }
     if (r.sender === "person") return { ...all, from: "person" }
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
@@ -146,6 +147,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it
         db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(chat, nextN(db))
       })
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)") // its text is in the log too
       saved(a.space)
     },
     /** The last 50, or the 50 before a message, oldest first. */
@@ -154,7 +156,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       find(db, chat)
       const end = before === undefined ? Number.MAX_SAFE_INTEGER : db.prepare("SELECT created FROM messages WHERE id = ? AND chat = ?").get(before, chat)?.created as number | undefined
       if (end === undefined) throw new NotFound()
-      return (db.prepare("SELECT * FROM messages WHERE chat = ? AND created < ? ORDER BY created DESC LIMIT ?").all(chat, end, page) as MessageRow[]).reverse().map(messageOf)
+      return (db.prepare("SELECT * FROM messages WHERE chat = ? AND created < ? ORDER BY created DESC LIMIT ?").all(chat, end, page) as MessageRow[]).reverse().map((r) => messageOf(a, r))
     },
 
     /** The number of the account's latest change. */
@@ -169,7 +171,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
         n, update: kind === "gone" ? { kind, chat: id }
           : kind === "bot" ? { kind, bot: botOf(findBot(db, id)) }
           : kind === "chat" ? { kind, chat: chatOf(find(db, id)) }
-          : { kind, message: messageOf(db.prepare("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow) },
+          : { kind, message: messageOf(a, db.prepare("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow) },
       }))
     },
   }

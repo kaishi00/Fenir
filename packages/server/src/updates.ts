@@ -68,6 +68,7 @@ export function openUpdates(server: Server, people: People, chats: Chats, o: { l
   const looking = setInterval(() => {
     for (const c of connections) {
       // Another program can have ended the session.
+      if (c.res.writableLength > mostWaiting) c.behind = true
       if (!c.allowed() || (c.behind && c.stuck)) { close(c); continue }
       c.stuck = c.behind
       if (!c.behind) c.res.write(":\n\n") // so that nothing in between takes the connection for dead
