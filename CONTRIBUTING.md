@@ -37,10 +37,13 @@ the tests, which carry the id, and CI works out what is complete.
 - **`real` names where it also has to be seen on a real computer,** because a
   test can't show it. `scripts/stage1/run-all.ts` does those checks and saves
   them in `contract/checks.json` with their commit. A test never counts as one.
+- **`joined` says that it needs several parts working together.** Then a test in
+  `e2e/`, with the real server and the real apps, has to pass too. A test
+  against a recording or a stand-in model never counts as one.
 - **Complete is never written down.** A behavior is complete when a test passed
-  on Linux, Mac and Windows and every check in `real` passed. One that isn't
-  says why in `open`. CI fails when evidence is missing without a reason, and
-  when a reason is out of date.
+  on Linux, Mac and Windows, a joined one too if it needs one, and every check
+  in `real` passed. One that isn't says why in `open`. CI fails when evidence is
+  missing without a reason, and when a reason is out of date.
 
 The table is on the summary page of every CI run. To run one behavior's tests:
 

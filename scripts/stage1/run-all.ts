@@ -12,7 +12,7 @@ import { parseArgs } from "node:util"
 import readline from "node:readline/promises"
 import type { System } from "../../contract/behaviors.ts"
 import { record, type Check } from "../../contract/checks.ts"
-import { Broken, chatgpt, chatgptAnswers, goesOff, outOfReach, unconfirmed, type Api, type Live } from "./live.ts"
+import { Broken, chatgpt, chatgptAnswers, goesOff, offShows, outOfReach, unconfirmed, type Api, type Live } from "./live.ts"
 import { save, type Row } from "./results.ts"
 
 const root = path.join(import.meta.dirname, "..", "..")
@@ -91,10 +91,9 @@ async function live(): Promise<void> {
   const input = readline.createInterface({ input: process.stdin, output: process.stdout })
   const l: Live = { api, space, runner, tell: (line) => console.log(`\n${line}`), ask: (q) => input.question(q) }
   // The name, what to do, and the behaviors it shows.
-  const off = (saw: string) => ["work.recover.no-redispatch", ...(saw.includes("waiting while away") ? ["work.disconnect.waits"] : [])]
   const checks: Record<string, [string, () => Promise<string>, (saw: string) => string[]]> = {
-    restart: ["Restarted mid-command", () => goesOff(l, "restart"), (saw) => [...off(saw), "work.shutdown.restart"]],
-    power: ["Cut off mid-command", () => goesOff(l, "power"), off],
+    restart: ["Restarted mid-command", () => goesOff(l, "restart"), (saw) => [...offShows(saw), "work.shutdown.restart"]],
+    power: ["Cut off mid-command", () => goesOff(l, "power"), offShows],
     sleep: ["Asleep mid-command", () => outOfReach(l, "sleep"), () => ["work.disconnect.result-arrives"]],
     network: ["Moved to another network mid-command", () => outOfReach(l, "network"), () => ["work.disconnect.result-arrives"]],
     chatgpt: ["ChatGPT plan sign-in", () => chatgpt(l, values.model), () => ["chatgpt.sign-in"]],
