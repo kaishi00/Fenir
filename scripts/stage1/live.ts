@@ -82,6 +82,9 @@ function commands(l: Live) {
 
 export const unconfirmed = "its shutdown wasn't confirmed, so "
 
+/** What a computer that went off shows, by what was seen or by how it failed. */
+export const offShows = (saw: string): string[] => ["work.recover.no-redispatch", ...(/waiting while away|While the computer was away/.test(saw) ? ["work.disconnect.waits"] : [])]
+
 /** The computer goes off while the command runs. What the server may say meanwhile depends on whether it confirmed its shutdown. */
 export const goesOff = (l: Live, how: "restart" | "power"): Promise<string> => {
   const c = commands(l)

@@ -6,6 +6,8 @@ export type Behavior = {
   promise: string
   /** Where it also has to be seen on a real computer, because a test can't show it. */
   real?: System[]
+  /** It needs several parts, so a test in e2e/, which runs the real ones together, has to pass too. */
+  joined?: true
   /** Why it isn't complete yet. */
   open?: string
 }
