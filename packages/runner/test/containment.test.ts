@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net"
 import { describe, test, type TestContext } from "node:test"
 import { promisify } from "node:util"
 import { askToStop } from "../src/holder.ts"
-import { checkContainment, ownFolders, permissionTurn } from "../src/containment.ts"
+import { checkContainment, ownFolders, permissionTurn, windowsPorts } from "../src/containment.ts"
 import { computer } from "./contained.ts"
 import { fixture, folder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
 
@@ -35,8 +35,12 @@ function allFailed(results: Record<string, Result>): void {
 async function site(t: TestContext) {
   let reached = 0
   const s = http.createServer((_, res) => { reached++; res.end("reached") })
-  s.listen(0, "0.0.0.0")
-  await once(s, "listening")
+  // On Windows the sandbox keeps a few ports of this computer open for its own use.
+  for (let port = 0; !port || (windows && port >= windowsPorts[0] && port <= windowsPorts[1]); port = (s.address() as AddressInfo).port) {
+    if (s.listening) await new Promise((r) => s.close(r))
+    s.listen(0, "0.0.0.0")
+    await once(s, "listening")
+  }
   t.after(() => { s.closeAllConnections(); s.close() })
   return { port: (s.address() as AddressInfo).port, reached: () => reached }
 }
@@ -75,7 +79,7 @@ describe("escapes", { concurrency: 3 }, () => {
     const c = computer(t)
     fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")
     const bens = await c.end(c.start(windows ? "Get-Content file" : "cat file", { space: "s-ben" }))
-    assert.match(bens.printed, /marker/)
+    assert.match(bens.printed, /marker/, JSON.stringify(bens.outcome))
     const tries: Record<string, [string, unknown]> = { file: ["read", path.join(c.work("j1", "s-ben"), "file")], folder: ["list", c.work("j1", "s-ben")] }
     allFailed(await probe(c, tries))
     allFailed(await probe(c, tries)) // and once Ana's own folder is open already
@@ -111,7 +115,7 @@ describe("escapes", { concurrency: 3 }, () => {
       "by name": ["site", "https://example.com/"],
       "by address": ["tcp", ["1.1.1.1", 443]],
       "by address, proxied": ["proxied", "http://1.1.1.1/"],
-      "this computer": ["tcp", ["127.0.0.1", s.port]],
+      [`this computer, port ${s.port}`]: ["tcp", ["127.0.0.1", s.port]],
       "this computer, proxied": ["proxied", `http://127.0.0.1:${s.port}/`],
       "this computer by name, proxied": ["proxied", `http://localhost:${s.port}/`],
       ...(lan() ? { "the home network": ["tcp", [lan(), s.port]], "the home network, proxied": ["proxied", `http://${lan()}:${s.port}/`] } as Record<string, [string, unknown]> : {}),
@@ -255,25 +259,22 @@ test("on Windows, a command that can't open its job's folder doesn't run elsewhe
   } finally { execFileSync("icacls", [closed, "/remove:d", "*S-1-1-0"]) }
 })
 
-for (const turns of [true, false])
-  test(`on Windows, changing a folder above doesn't close a job's folder (turns: ${turns})`, { skip: !windows }, async (t) => {
-    const c = computer(t), jobs = Array.from({ length: 16 }, (_, i) => `j${i}`), run = promisify(execFile)
-    for (const job of jobs) for (let n = 0; n < 100; n++) fs.writeFileSync(path.join(c.work(job), `f${n}`), "")
-    let going = true
-    const above = (async () => {
-      for (let n = 0; going; n++) {
-        const end = turns ? await permissionTurn() : () => {}
-        await run("icacls", [c.dir, ...(n % 2 ? ["/remove", "*S-1-5-32-546"] : ["/grant", "*S-1-5-32-546:(S,RA)"])])
-        end()
-        await new Promise((r) => setTimeout(r, 50))
-      }
-    })()
-    const all = []
-    for (let i = 0; i < jobs.length; i += 4)
-      all.push(...await Promise.all(jobs.slice(i, i + 4).map((job) => c.end(c.start("'ran' > here.txt ; Get-Content here.txt", { job })))))
-    going = false
-    await above
-    const wrong = all.filter((r) => r.printed.trim() !== "ran")
-    if (turns) assert.deepEqual(wrong, [])
-    else t.diagnostic(`MEASURED ${wrong.length} of ${all.length} went wrong: ${JSON.stringify(wrong[0])}`)
-  })
+test("on Windows, changing a folder above doesn't close a job's folder", { skip: !windows }, async (t) => {
+  const c = computer(t), jobs = Array.from({ length: 16 }, (_, i) => `j${i}`), run = promisify(execFile)
+  for (const job of jobs) for (let n = 0; n < 100; n++) fs.writeFileSync(path.join(c.work(job), `f${n}`), "")
+  let going = true
+  const above = (async () => {
+    for (let n = 0; going; n++) {
+      const end = await permissionTurn()
+      await run("icacls", [c.dir, ...(n % 2 ? ["/remove", "*S-1-5-32-546"] : ["/grant", "*S-1-5-32-546:(S,RA)"])])
+      end()
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  })()
+  const all = []
+  for (let i = 0; i < jobs.length; i += 4)
+    all.push(...await Promise.all(jobs.slice(i, i + 4).map((job) => c.end(c.start("'ran' > here.txt ; Get-Content here.txt", { job })))))
+  going = false
+  await above
+  assert.deepEqual(all.filter((r) => r.printed.trim() !== "ran"), [])
+})
