@@ -107,7 +107,7 @@ describe("crashes", { concurrency: 4 }, () => {
       const first = await r.queue("echo first")
       await r.state(first, "settled")
       const copy = path.join(r.dir, "copy")
-      fs.cpSync(r.records, copy, { recursive: true, filter: (f) => !/[\\/](s[0-9a-f]{6})$/.test(f) })
+      fs.cpSync(r.records, copy, { recursive: true, filter: (f) => !/[\\/](s[0-9a-f]{12})$/.test(f) })
       const id = await r.queue(`${pause(2)}\n${tally(r.tally)}`)
       await r.state(id, "running")
       await r.killRunner()
