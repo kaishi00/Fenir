@@ -1,0 +1,30 @@
+// Small stores, each for one thing, so that a change draws only what shows it.
+import { useSyncExternalStore } from "react"
+
+export type Store<T> = { get(): T; set(next: T): void; on(f: () => void): () => void }
+
+export function store<T>(first: T): Store<T> {
+  let now = first
+  const all = new Set<() => void>()
+  return {
+    get: () => now,
+    set(next) {
+      if (Object.is(next, now)) return
+      now = next
+      for (const f of [...all]) f()
+    },
+    on(f) { all.add(f); return () => { all.delete(f) } },
+  }
+}
+
+/** Draws again only when what `pick` gives is another value. */
+export function useStore<T, P = T>(s: Store<T>, pick: (all: T) => P = (all) => all as unknown as P): P {
+  return useSyncExternalStore(s.on, () => pick(s.get()))
+}
+
+/** What this browser keeps between visits. Some don't allow it, and then everything works but for that. */
+export const kept = {
+  get(name: string): string | null { try { return localStorage.getItem(name) } catch { return null } },
+  set(name: string, value: string): void { try { localStorage.setItem(name, value) } catch { /* full, or not allowed */ } },
+  drop(name: string): void { try { localStorage.removeItem(name) } catch { /* not allowed */ } },
+}
