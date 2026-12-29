@@ -31,7 +31,7 @@ const claim = (recordDir: string, name: string) =>
 
 /** Starts a holder that outlives this process. */
 export function startHolder(recordDir: string): void {
-  const child = spawn(process.execPath, [import.meta.filename, recordDir], {
+  const child = spawn(process.execPath, [import.meta.filename, path.resolve(recordDir)], {
     detached: true, stdio: "ignore", windowsHide: true, cwd: path.dirname(recordDir),
   })
   child.on("error", () => {}) // nothing was claimed, so it can be started again
@@ -114,7 +114,11 @@ async function hold(recordDir: string): Promise<void> {
   })
   const name = newName()
   server.listen(address(recordDir, name))
-  await once(server, "listening")
+  try { await once(server, "listening") } catch (e) {
+    // Such as a folder whose path is too long. Trying again would fail the same way, so it is said.
+    if (claim(recordDir, name)) records.settle(id, { kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
+    return
+  }
   if (!claim(recordDir, name)) {
     server.close()
     return

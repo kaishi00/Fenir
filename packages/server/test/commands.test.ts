@@ -1,0 +1,155 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { Command, Report, SyncRequest } from "@fenir/protocol"
+import { folder } from "../../runner/test/helpers.ts"
+import { decide, openCommands, Refused, type Decision, type Seen, type State } from "../src/commands.ts"
+import { openPairing } from "../src/pairing.ts"
+import { NotFound, openServer } from "../src/storage.ts"
+
+type Said = Report["state"] | undefined
+const table: [State[], Seen[], Said[], Decision][] = [
+  [["settled"], ["same", "replaced"], [undefined, "received", "running", "settled"], "wait"],
+  [["queued"], ["same", "replaced"], [undefined], "send"],
+  [["sent", "received", "running"], ["replaced"], [undefined, "received", "running", "settled"], "unknown"],
+  [["sent"], ["same"], [undefined], "send"],
+  [["sent", "received"], ["same"], ["received"], "send"],
+  [["received", "running"], ["same"], [undefined], "unknown"],
+  [["sent", "received", "running"], ["same"], ["running", "settled"], "take"],
+  // Not in the plan's table: a record that went back without its count going down.
+  [["running"], ["same"], ["received"], "unknown"],
+]
+for (const [states, records, reports, decision] of table)
+  test(`${states.join("/")}, ${records.join("/")} record, reported ${reports.map((r) => r ?? "nothing").join("/")}: ${decision}`, () => {
+    for (const s of states) for (const r of records) for (const x of reports) assert.equal(decide(s, r, x), decision, `${s} ${r} ${x}`)
+  })
+
+const work: Omit<Command, "id" | "space"> = { job: "j1", command: "echo hi", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 }
+
+function setup(t: Parameters<typeof folder>[0]) {
+  const server = openServer(folder(t))
+  t.after(() => server.close())
+  const clock = { now: 1_000_000 }
+  const commands = openCommands(server, { now: () => clock.now })
+  const pairing = openPairing(server)
+  const ana = server.addPerson("Ana", "owner"), ben = server.addPerson("Ben", "member")
+  const { runner } = pairing.pair(pairing.newCode(ana), "mac", "darwin")
+  const mine = server.access(ana, server.personalSpace(ana))
+  let n = 0
+  const say = (reports: Report[] = [], change: Partial<SyncRequest> = {}): SyncRequest =>
+    ({ protocol: 1, record: { id: "r1", changes: 1 }, turn: { start: "t1", n: n++ }, reports, ...change })
+  return { server, clock, commands, pairing, ana, ben, runner, mine, say }
+}
+const settled = (id: string, space: string): Report => ({ id, space, state: "settled", outcome: { kind: "ended", exitCode: 0 }, output: { bytes: 2, head: "hi", tail: "" } })
+
+test("a command is sent, runs, and its result is confirmed", (t) => {
+  const { commands, runner, mine, say } = setup(t)
+  const id = commands.queue(mine, runner, work)
+  assert.deepEqual(commands.sync(runner, say()).run, [{ ...work, id, space: mine.space }])
+  assert.equal(commands.view(mine, id).state, "sent")
+  assert.deepEqual(commands.sync(runner, say([{ id, space: mine.space, state: "running" }])), { run: [], stop: [], settled: [], notFound: [] })
+  assert.equal(commands.view(mine, id).state, "running")
+  assert.deepEqual(commands.sync(runner, say([settled(id, mine.space)])).settled, [id])
+  const view = commands.view(mine, id)
+  assert.deepEqual([view.state, view.outcome, view.output?.head], ["settled", { kind: "ended", exitCode: 0 }, "hi"])
+  assert.deepEqual(commands.sync(runner, say([settled(id, mine.space)])).settled, [id], "a repeated result is confirmed again")
+})
+
+test("silence changes what is shown, not what is saved", (t) => {
+  const { commands, runner, mine, say, clock } = setup(t)
+  const id = commands.queue(mine, runner, work)
+  commands.sync(runner, say())
+  commands.sync(runner, say([{ id, space: mine.space, state: "running" }]))
+  clock.now += 59_999
+  assert.equal(commands.view(mine, id).waiting, undefined)
+  clock.now += 1
+  const view = commands.view(mine, id)
+  assert.deepEqual([view.state, view.connection], ["running", "disconnected"])
+  assert.match(view.waiting!, /may still be running/)
+})
+
+test("a closing request that lists a running command is refused", (t) => {
+  const { commands, runner, mine, say } = setup(t)
+  const id = commands.queue(mine, runner, work)
+  commands.sync(runner, say())
+  assert.throws(() => commands.sync(runner, say([{ id, space: mine.space, state: "running" }], { closing: true })), Refused)
+  assert.equal(commands.connection(runner), "connected")
+})
+
+test("a runner that closes is sent nothing, and gets the command when it is back", (t) => {
+  const { commands, runner, mine, say } = setup(t)
+  const queued = commands.queue(mine, runner, work)
+  assert.deepEqual(commands.sync(runner, say([], { closing: true })).run, [])
+  assert.equal(commands.connection(runner), "shut-down")
+  const view = commands.view(mine, queued)
+  assert.deepEqual([view.state, view.waiting], ["queued", "This starts when the computer is back."])
+  assert.equal(commands.sync(runner, say()).run.length, 1)
+  assert.equal(commands.connection(runner), "connected")
+})
+
+test("stopping works before, during and after sending", (t) => {
+  const { commands, runner, mine, say } = setup(t)
+  const queued = commands.queue(mine, runner, work)
+  commands.requestStop(mine, queued)
+  assert.deepEqual(commands.view(mine, queued).outcome, { kind: "stopped", by: "person" })
+
+  const lost = commands.queue(mine, runner, work) // the answer that sent it never arrived
+  commands.sync(runner, say())
+  commands.requestStop(mine, lost)
+  assert.deepEqual(commands.sync(runner, say()).run, [])
+  assert.deepEqual(commands.view(mine, lost).outcome, { kind: "stopped", by: "person" })
+
+  const busy = commands.queue(mine, runner, work)
+  commands.sync(runner, say())
+  commands.requestStop(mine, busy)
+  assert.deepEqual(commands.sync(runner, say([{ id: busy, space: mine.space, state: "running" }])).stop, [busy])
+})
+
+test("removing a computer leaves what it was sent unknown, and what it wasn't unstarted", (t) => {
+  const { commands, runner, mine, say, pairing } = setup(t)
+  const sent = commands.queue(mine, runner, work)
+  commands.sync(runner, say())
+  const queued = commands.queue(mine, runner, work)
+  commands.removeRunner(runner)
+  assert.deepEqual(commands.view(mine, sent).outcome, { kind: "unknown", why: "computer-removed" })
+  assert.equal(commands.view(mine, queued).outcome!.kind, "refused")
+  assert.throws(() => commands.queue(mine, runner, work), NotFound)
+  assert.throws(() => pairing.own(mine.person, runner), NotFound)
+})
+
+test("a runner reports only on commands it has access to", (t) => {
+  const { server, commands, pairing, runner, mine, ben, say } = setup(t)
+  const id = commands.queue(mine, runner, work)
+  commands.sync(runner, say())
+  const his = pairing.pair(pairing.newCode(ben), "pc", "win32").runner
+  const answer = commands.sync(his, say([settled(id, mine.space), settled("made-up", "nowhere")]))
+  assert.deepEqual(answer, { run: [], stop: [], settled: [], notFound: [id, "made-up"] })
+  assert.equal(commands.view(mine, id).state, "sent")
+  assert.throws(() => commands.queue(server.access(ben, server.personalSpace(ben)), runner, work), NotFound)
+})
+
+test("only the computer's owner runs without containment, and only in their own space", (t) => {
+  const { server, commands, runner, mine, ana, ben } = setup(t)
+  const project = server.addProject("Garden", [ana, ben])
+  commands.offer(server.access(ana, project), runner)
+  commands.queue(server.access(ben, project), runner, work)
+  commands.queue(mine, runner, { ...work, level: "trusted" })
+  for (const who of [ana, ben]) assert.throws(() => commands.queue(server.access(who, project), runner, { ...work, level: "trusted" }), Refused)
+})
+
+test("a held request ends when there is work, and when a later one comes", async (t) => {
+  const { commands, runner, mine, say } = setup(t)
+  const o = { gone: new AbortController().signal, allowed: () => true }
+  const held = commands.syncHeld(runner, say(), o)
+  const id = commands.queue(mine, runner, work)
+  assert.deepEqual((await held).run.map((c) => c.id), [id])
+
+  const running: Report[] = [{ id, space: mine.space, state: "running" }]
+  const early = say(running)
+  const first = commands.syncHeld(runner, say(running), o)
+  const outrun = assert.rejects(first, Refused)
+  const second = commands.syncHeld(runner, say(running), o)
+  await outrun
+  await assert.rejects(commands.syncHeld(runner, early, o), Refused, "one that was stuck on the way changes nothing")
+  commands.requestStop(mine, id)
+  assert.deepEqual((await second).stop, [id])
+})

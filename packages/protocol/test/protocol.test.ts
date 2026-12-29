@@ -4,12 +4,12 @@ import { parseSyncRequest, parseSyncResponse } from "@fenir/protocol"
 
 const id = "0f8b5c1e-1111-4222-8333-444455556666"
 const command = { id, space: "s-ana", job: "j1", command: "echo hi", shell: "bash", level: "contained", hosts: ["example.com"], timeoutMs: 1000 }
-const request = { protocol: 1, record: { id: "r1", changes: 3 }, reports: [{ id, space: "s-ana", state: "running" }] }
+const request = { protocol: 1, record: { id: "r1", changes: 3 }, turn: { start: "t1", n: 0 }, reports: [{ id, space: "s-ana", state: "running" }] }
 
 test("a valid request and answer come back unchanged", () => {
   assert.deepEqual(parseSyncRequest(request), request)
   assert.deepEqual(parseSyncRequest({ ...request, closing: true }), { ...request, closing: true })
-  const answer = { run: [command], stop: [id], settled: [] }
+  const answer = { run: [command], stop: [id], settled: [], notFound: [] }
   assert.deepEqual(parseSyncResponse(answer), answer)
 })
 
@@ -41,5 +41,5 @@ test("anything else is refused", () => {
   ]
   for (const x of bad) assert.throws(() => parseSyncRequest(x), JSON.stringify(x))
   for (const change of [{ id: "a/b" }, { shell: "zsh" }, { level: "all" }, { hosts: [1] }, { timeoutMs: 0 }, { timeoutMs: 2 ** 31 }, { command: 5 }, { space: ".." }])
-    assert.throws(() => parseSyncResponse({ run: [{ ...command, ...change }], stop: [], settled: [] }), JSON.stringify(change))
+    assert.throws(() => parseSyncResponse({ run: [{ ...command, ...change }], stop: [], settled: [], notFound: [] }), JSON.stringify(change))
 })

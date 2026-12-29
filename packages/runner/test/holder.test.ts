@@ -140,6 +140,13 @@ test("a command that reads its input finds none and ends", async (t) => {
   assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 0 })
 })
 
+test("a folder too deep for the holder to listen in is a refusal, not a silent loop", { skip: windows && "names there don't depend on the folder" }, async (t) => {
+  const { records, at } = received(path.join(folder(t), "deep".repeat(30)), "c1", "echo x")
+  startHolder(at)
+  await until("the refusal", () => records.outcome("c1"), 10_000)
+  assert.equal(records.outcome("c1")!.outcome.kind, "refused")
+})
+
 test("the exit code comes through", async (t) => {
   const dir = folder(t)
   const { records, at } = received(dir, "c1", windows ? "cmd /c exit 7" : "exit 7")
