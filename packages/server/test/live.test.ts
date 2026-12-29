@@ -77,6 +77,11 @@ test("the ChatGPT check signs in twice and out in between", async () => {
   assert.match(await chatgpt(l, "m"), /couldn't be told/)
   assert.equal(said.filter((s) => s.startsWith("DELETE")).length, 2)
   assert.ok(!said.some((s) => s.endsWith("/finish")))
+
+  // The browser can also finish just before the pasted address arrives.
+  l.ask = async () => "http://127.0.0.1:1455/x"
+  l.api = async (method, at) => { const v = await api(method, at); if (at.endsWith("/finish")) throw new Error("No sign-in is running"); return v }
+  assert.match(await chatgpt(l, "m"), /answered/)
 })
 
 test("a new result replaces the old one for the same check, and the rest of the page stays", (t) => {
