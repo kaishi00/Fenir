@@ -36,7 +36,9 @@ PROFILE
 fi
 
 # As the account that ran sudo, or another without rights, since that is how a runner starts it.
-if ! timeout 10 setpriv --reuid="${SUDO_UID:-65534}" --regid="${SUDO_GID:-65534}" --clear-groups bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true; then
+uid=${SUDO_UID:-0} gid=${SUDO_GID:-0}
+if [ "$uid" -eq 0 ]; then uid=65534 gid=65534; fi
+if ! timeout 10 setpriv --reuid="$uid" --regid="$gid" --clear-groups bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true; then
   echo "The sandbox doesn't start on this computer. If it is a container itself, allow nesting for it, restart it and run this again. On Proxmox, that is under the container's Options, Features" >&2
   exit 1
 fi

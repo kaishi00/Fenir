@@ -47,7 +47,7 @@ export async function checkContainment(): Promise<{ ok: boolean; missing: string
   // Having the programs isn't enough: a container such as Proxmox's can refuse the private spaces they need.
   if (!windows && !mac && errors.length === 0) {
     await promisify(execFile)("bwrap", ["--unshare-user", "--unshare-pid", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"], { timeout: 10_000 })
-      .catch((e) => errors.push(`the sandbox doesn't start: ${e.stderr?.trim() ? `${e.stderr.trim()}. If this computer is a container itself, allow nesting for it` : e.killed ? "no answer in 10 seconds" : e.message}`))
+      .catch((e) => errors.push(`the sandbox doesn't start: ${e.killed ? "no answer in 10 seconds" : e.stderr?.trim() ? `${e.stderr.trim()}. If this computer is a container itself, allow nesting for it` : e.message}`))
   }
   return { ok: errors.length === 0, missing: errors }
 }
