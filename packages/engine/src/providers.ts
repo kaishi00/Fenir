@@ -154,7 +154,8 @@ export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_00
     if (typeof m.id !== "string" || !m.id) continue
     const name = [m.display_name, m.name].find((n) => typeof n === "string" && n) as string | undefined
     // Each kind of server has a word of its own for it.
-    const context = [m.max_input_tokens, m.context_length, m.max_model_len, m.max_context_length].find((n) => Number.isSafeInteger(n) && (n as number) > 0) as number | undefined
+    const size = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : undefined), route = size((m.top_provider as Record<string, unknown> | null | undefined)?.context_length)
+    const most = [m.max_input_tokens, m.context_length, m.max_model_len, m.max_context_length].map(size).find((n) => n !== undefined), context = most && route ? Math.min(most, route) : most
     models.set(m.id, { id: m.id, name: name ?? m.id, ...(context ? { context } : {}) })
   }
   return [...models.values()]

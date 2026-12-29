@@ -42,6 +42,10 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     assert.ok(all.some((m) => m.id === known[id] && m.context! > 1000 && m.name !== m.id), JSON.stringify(all))
     assert.ok(!all.some((m) => m.id === "nobody-knows-this"))
 
+    // The smallest size that anybody names counts.
+    p.models = [{ id: known[id], context_length: 9000, top_provider: { context_length: 5000 } }]
+    if (id !== "google") assert.equal((await engine.models(AbortSignal.timeout(5000)))[0]!.context, 5000)
+
     const said = await engine.ask({ ...request(known[id], "say Hello there"), write: (x) => pieces.push(x) })
     assert.ok(!("wait" in said))
     assert.deepEqual([said.text, said.tokens, pieces.filter(Boolean)], ["Hello there", { input: 20, output: 3, cached: 5 }, ["Hello", " ther", "e"]])
@@ -49,7 +53,8 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     assert.equal(p.asked[0]!.key, first)
     // Nothing of a chat stays there.
     assert.ok(![p.asked[0]!.body.store, p.asked[0]!.body.previous_response_id].some(Boolean))
-    if (id === "openai") assert.equal(p.asked[0]!.body.store, false)
+    // So its reasoning has to come back whole, for the next request.
+    if (id === "openai") assert.deepEqual([p.asked[0]!.body.store, p.asked[0]!.body.include], [false, ["reasoning.encrypted_content"]])
 
     const uncounted = await engine.ask(request(known[id], "no count Hello"))
     assert.equal("wait" in uncounted ? "" : uncounted.tokens, null)
@@ -180,9 +185,27 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     assert.deepEqual(await names(a, ana), [model])
   })
 
+  test("a new name while a key is being tried doesn't try it twice, and a refusal of the only key can be put away", async (t) => {
+    const { p, a, ana } = await house(t, { tryAgainMs: [200] })
+    p.down = true
+    const { id } = (await give(a, ana, wrong)).body.account, at = `/v1/accounts/${id}`
+    p.down = false
+    let go!: () => void
+    p.held = new Promise((r) => { go = r })
+    const { looks } = p
+    await until("a try", () => p.looks > looks)
+    await a.ok(ana, "PUT", at, { name: "Work" })
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(p.looks, looks + 1)
+    go()
+    p.held = undefined
+    await until("the refusal", async () => (await only(a, ana)).pending?.again === null)
+    assert.equal((await a.ok(ana, "PUT", at, { pending: null })).account.pending, null)
+  })
+
   test("the times between tries grow, and are kept", async (t) => {
     let now = Date.UTC(2026, 0, 5, 9)
-    const { p, a, ana } = await house(t, { tryAgainMs: [60, 300, 1800, 3600], now: () => now })
+    const { p, a, ana } = await house(t, { tryAgainMs: [500, 700, 900, 3600], now: () => now })
     p.down = true
     const { id } = (await give(a, ana, first)).body.account, gaps: number[] = []
     let last = -1
@@ -192,7 +215,7 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
       if (again !== last) gaps.push(last = again)
       return gaps.length === 4
     })
-    assert.deepEqual(gaps, [60, 300, 1800, 3600])
+    assert.deepEqual(gaps, [500, 700, 900, 3600])
     await a.ok(ana, "DELETE", `/v1/accounts/${id}`)
   })
 

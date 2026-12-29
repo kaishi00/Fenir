@@ -70,7 +70,7 @@ export function openAccounts(server: Server, o: {
 } = {}): Accounts {
   const now = o.now ?? Date.now, waits = o.tryAgainMs ?? pauses, closing = new AbortController()
   /** The next try of each new key, by account. */
-  const timers = new Map<string, NodeJS.Timeout>()
+  const timers = new Map<string, NodeJS.Timeout>(), trying = new Set<string>()
   /** What is being asked now, by account. */
   const asking = new Map<string, Set<AbortController>>()
   const about = (a: Access, id: string) => `account/${a.space}/${id}`
@@ -122,12 +122,20 @@ export function openAccounts(server: Server, o: {
     const at = about(a, id), row = find(a, id)
     clearTimeout(timers.get(at))
     timers.delete(at)
-    if (closing.signal.aborted || !row?.pending) return
+    if (closing.signal.aborted || !row?.pending || trying.has(at)) return // the one that is being tried now looks here when it is done
     // A clock that was set back doesn't put it off.
     const wait = Math.min(Math.max(0, row.again! - now()), waits.at(-1)!)
     timers.set(at, setTimeout(() => void tryAgain(a, id).catch((e: Error) => console.error(`A new key couldn't be tried: ${e.name}`)), wait).unref())
   }
   async function tryAgain(a: Access, id: string): Promise<void> {
+    const at = about(a, id)
+    trying.add(at)
+    try { await tryNow(a, id) } finally {
+      trying.delete(at)
+      plan(a, id)
+    }
+  }
+  async function tryNow(a: Access, id: string): Promise<void> {
     const was = find(a, id)
     if (!was?.pending) return
     let models: Model[] | undefined, next: Partial<Row>
@@ -148,9 +156,7 @@ export function openAccounts(server: Server, o: {
       if (models) saveList(db, id, models)
       return true
     })
-    if (!done) return
-    plan(a, id)
-    o.changed?.(a, id)
+    if (done) o.changed?.(a, id)
   }
 
   /** The same for a key at a provider. The one in use stays until the new one has worked. */
@@ -163,7 +169,7 @@ export function openAccounts(server: Server, o: {
     if (name.length > 60) throw new Refused("This name is too long. Use 60 characters at most.")
     const row: Row = { ...nothing, sealed: null, typed: 0, ...was, id, kind: "key", provider, name, address: null, ...(given.pending === null ? nothing : {}) }
     if (was && (given.key === undefined || given.key?.trim() === "")) {
-      if (row.sealed === null && given.pending === null) throw new Refused("This is its only key. Remove the account instead.")
+      if (was.sealed === null && was.pending !== null && given.pending === null) throw new Refused("This is its only key. Remove the account instead.")
       return { row }
     }
     const key = given.key?.trim()

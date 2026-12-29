@@ -156,7 +156,7 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
       const all = await listed(to, signal, o.listMs)
       if (!to.provider) return all
       const { find } = withKey(to, to.provider)
-      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: known.contextWindow }] : [] })
+      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow) }] : [] })
     },
     async ask(r) {
       const { fetch, found } = guarded(to, o.quietMs)
@@ -175,7 +175,9 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
 
 /** One request, and what became of it. */
 async function run(models: Models, model: PiModel<Api>, r: AskRequest, o: SimpleStreamOptions): Promise<AssistantMessage> {
-  const stream = models.streamSimple(model, context(r, model), { ...o, signal: r.signal, maxRetries: 0 }), tell = listener(r)
+  // Some models of OpenAI's always reason, and OpenAI keeps nothing for us. Without this, the next request would name reasoning that nobody has any more.
+  const whole = model.api === "openai-responses" && model.reasoning ? { onPayload: (x: unknown) => ({ ...(x as object), include: ["reasoning.encrypted_content"] }) } : {}
+  const stream = models.streamSimple(model, context(r, model), { ...o, ...whole, signal: r.signal, maxRetries: 0 }), tell = listener(r)
   for await (const e of stream) {
     tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
     if (e.type === "text_delta") r.write(e.delta)
