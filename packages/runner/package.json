@@ -1,0 +1,6 @@
+{
+  "name": "@fenir/runner",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@fenir/protocol": "workspace:*" }
+}
