@@ -10,6 +10,8 @@
     "fenir-runner": "node packages/runner/src/main.ts",
     "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./contract/reporter.ts --test-reporter-destination=behaviors.jsonl \"packages/*/test/*.test.ts\" \"gate/*.test.ts\" \"contract/*.test.ts\"",
     "gate": "node --test \"gate/*.test.ts\"",
+    "record": "node contract/record.ts",
+    "dev": "node scripts/dev.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

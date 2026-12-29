@@ -19,8 +19,10 @@ export type Count =
  */
 export type Bot = { id: string; n: number; name: string; model: ModelRef | null; chat: string }
 const kinds = ["bot-chat", "session"] as const
+/** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
+const doings = ["nothing", "thinking", "writing"] as const
 /** One conversation with a bot. A Bot Chat has no title: it goes by its bot's name. `model`: null for the bot's. */
-export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: ModelRef | null; created: number; active: number }
+export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: ModelRef | null; created: number; active: number; doing: (typeof doings)[number] }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   | { from: "person" }
@@ -36,6 +38,8 @@ export type Update =
   | { kind: "start" }
   /** The place in the list isn't known here. Load everything again. */
   | { kind: "start-over" }
+  /** Too much has changed to send it all. What the app has may still be shown, while it loads the lists and the open chat. `gone`: the chats that were deleted meanwhile. */
+  | { kind: "far-behind"; gone: string[] }
   | { kind: "bot"; bot: Bot }
   | { kind: "chat"; chat: Chat }
   | { kind: "message"; message: Message }
@@ -68,6 +72,7 @@ export function parseChat(x: unknown): Chat {
   return {
     id: id(c.id), bot: id(c.bot, "bot"), kind: oneOf(c.kind, "kind", kinds), n: integer(c.n, "n"), title: text(c.title, "title"),
     model: c.model === null ? null : parseModel(c.model), created: integer(c.created, "created"), active: integer(c.active, "active"),
+    doing: doings.find((d) => d === text(c.doing, "doing")) ?? "nothing", // a newer server may know more
   }
 }
 
@@ -82,10 +87,17 @@ export function parseMessage(x: unknown): Message {
   }
 }
 
+const updates = ["start", "start-over", "far-behind", "bot", "chat", "message", "text", "gone", "changed"] as const
+/** One that only a newer server sends. */
+function unfamiliar(x: unknown): boolean {
+  const { kind, what } = object(x, "update"), among = (all: readonly string[], v: unknown) => typeof v !== "string" || all.includes(v)
+  return !among(updates, kind) || kind === "changed" && !among(asked, what)
+}
 export function parseUpdate(x: unknown): Update {
-  const u = object(x, "update"), kind = oneOf(u.kind, "kind", ["start", "start-over", "bot", "chat", "message", "text", "gone", "changed"])
+  const u = object(x, "update"), kind = oneOf(u.kind, "kind", updates)
   switch (kind) {
     case "start": case "start-over": return { kind }
+    case "far-behind": return { kind, gone: list(u.gone, "gone", (c) => id(c, "chat")) }
     case "bot": return { kind, bot: parseBot(u.bot) }
     case "chat": return { kind, chat: parseChat(u.chat) }
     case "message": return { kind, message: parseMessage(u.message) }
@@ -96,15 +108,24 @@ export function parseUpdate(x: unknown): Update {
 }
 export const parseBots = (x: unknown): Bot[] => list(object(x, "answer").bots, "bots", parseBot)
 export const parseChats = (x: unknown): Chat[] => list(object(x, "answer").chats, "chats", parseChat)
+/** What to ask for as `before` to get the page that follows. Null: there is none. */
+export function parseNext(x: unknown): string | null {
+  const { next } = object(x, "answer")
+  return next === null ? null : text(next, "next")
+}
 export const parseMessages = (x: unknown): Message[] => list(object(x, "answer").messages, "messages", parseMessage)
 
-/** `reload`: chats whose messages have to be loaded again. `gone`: deleted ones, so that an older copy doesn't bring them back. */
-export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; gone: string[] }
-export const emptyState: AppState = { bots: {}, chats: {}, messages: {}, reload: [], gone: [] }
+/** `reload`: chats whose messages have to be loaded again when they are shown. `old`: those of them that can have a hole before what is new. `gone`: deleted ones, so that an older copy doesn't bring them back. */
+export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; old: string[]; gone: string[] }
+export const emptyState: AppState = { bots: {}, chats: {}, messages: {}, reload: [], old: [], gone: [] }
 
 /** An app may give a chat any ID, also one that every object has something under. */
 const under = <T>(all: Record<string, T>, key: string): T | undefined => (Object.hasOwn(all, key) ? all[key] : undefined)
 const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
+const drop = (state: AppState, chat: string): AppState => ({
+  ...state, chats: without(state.chats, chat), messages: without(state.messages, chat),
+  reload: state.reload.filter((c) => c !== chat), old: state.old.filter((c) => c !== chat),
+})
 
 /**
  * How every client applies an update. What it loaded goes through here too, each chat and
@@ -114,14 +135,16 @@ export function apply(state: AppState, u: Update): AppState {
   switch (u.kind) {
     case "start": case "changed": return state
     case "start-over": return emptyState
+    case "far-behind": {
+      const next = u.gone.reduce((s, chat) => apply(s, { kind: "gone", chat }), state)
+      return { ...next, reload: Object.keys(next.messages), old: Object.keys(next.messages) }
+    }
     case "bot": {
       const have = under(state.bots, u.bot.id)
       return have && have.n >= u.bot.n ? state : { ...state, bots: { ...state.bots, [u.bot.id]: u.bot } }
     }
     case "gone": return {
-      ...state,
-      chats: without(state.chats, u.chat), messages: without(state.messages, u.chat),
-      reload: state.reload.filter((c) => c !== u.chat), gone: [...state.gone.filter((c) => c !== u.chat), u.chat],
+      ...drop(state, u.chat), gone: [...state.gone.filter((c) => c !== u.chat), u.chat],
     }
     case "chat": {
       const { chat } = u, have = under(state.chats, chat.id)
@@ -145,13 +168,16 @@ export function apply(state: AppState, u: Update): AppState {
   }
 }
 
-/** Puts in a chat's messages that were loaded, after which it needs no loading again. */
-export function loaded(state: AppState, chat: string, messages: Message[]): AppState {
-  const next = messages.reduce((s, message) => apply(s, { kind: "message", message }), state)
-  return { ...next, reload: next.reload.filter((c) => c !== chat) }
+/** Puts in a page of a chat's messages that was loaded. After the latest one, it needs no loading again. */
+export function loaded(state: AppState, chat: string, messages: Message[], page: "latest" | "older" = "latest"): AppState {
+  let from = state
+  const first = messages[0]
+  if (page === "latest" && first && state.old.includes(chat)) from = { ...state, messages: { ...state.messages, [chat]: (under(state.messages, chat) ?? []).filter((m) => m.created >= first.created) } }
+  const next = messages.reduce((s, message) => apply(s, { kind: "message", message }), from)
+  return page === "older" ? next : { ...next, reload: next.reload.filter((c) => c !== chat), old: next.old.filter((c) => c !== chat) }
 }
 
-/** The updates in the body of GET /v1/updates. `place` is what to ask for next time as `after`. */
+/** The updates in the body of GET /v1/updates, but for those only a newer server knows. `place` is what to ask for next time as `after`. */
 export async function* readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ place?: string; update: Update }> {
   const decoder = new TextDecoder()
   let rest = ""
@@ -165,6 +191,7 @@ export async function* readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenera
       if (data === undefined) continue // a comment, which only keeps the connection open
       let update: unknown
       try { update = JSON.parse(data) } catch { bad("update") }
+      if (unfamiliar(update)) continue
       yield { ...(place === undefined ? {} : { place }), update: parseUpdate(update) }
     }
   }

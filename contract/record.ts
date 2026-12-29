@@ -1,0 +1,367 @@
+// Plays each scenario against a real server with the stand-in model, and says
+// what one browser asked and got.
+//   node contract/record.ts     writes recordings/ again
+import { randomUUID } from "node:crypto"
+import { once } from "node:events"
+import fs from "node:fs"
+import type { AddressInfo } from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Update } from "@fenir/protocol"
+import { openChats } from "../packages/server/src/chats.ts"
+import { openPeople } from "../packages/server/src/people.ts"
+import { serve } from "../packages/server/src/routes.ts"
+import { openServer } from "../packages/server/src/storage.ts"
+import { standin } from "../packages/server/test/standin.ts"
+import type { Recording, Step } from "./recording.ts"
+
+export const folder = path.join(import.meta.dirname, "recordings")
+/** As it is saved. */
+export const written = (r: Recording) => `${JSON.stringify(r, null, 1)}\n`
+
+const model = { account: "stand-in", model: "stand-in" }
+const password = (name: string) => `${name}'s own password`
+type Arrived = Extract<Step, { updates: unknown }>["updates"][number]
+
+async function house(dir: string) {
+  // The clock stands still, and moves on a minute with each thing the client does.
+  const clock = { now: Date.UTC(2026, 0, 5, 9) }, now = () => clock.now
+  /** Slow answers that wait for `more` before their next piece. */
+  const pieces: (() => void)[] = []
+  const ai = standin({ between: () => new Promise((go) => pieces.push(go)) })
+  const server = openServer(dir), people = openPeople(server, now)
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12 })
+  web.listen(0, "127.0.0.1")
+  await once(web, "listening")
+  const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
+
+  // Everything that is different each time gets a name in the order it turns up.
+  const names = new Map<string, string>(), counts = new Map<string, number>()
+  function name(value: string, kind: string): string {
+    if (!names.has(value)) {
+      counts.set(kind, (counts.get(kind) ?? 0) + 1)
+      names.set(value, `${kind}-${counts.get(kind)}`)
+    }
+    return names.get(value)!
+  }
+  const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
+  const single: Record<string, string> = { bots: "bot", chats: "chat", messages: "message", people: "person", invites: "invite", devices: "session" }
+  /** `kind`: what the thing around it is. */
+  function tidy(x: unknown, kind: string, key = ""): unknown {
+    if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
+    if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, tidy(v, typeof v === "object" ? (single[k] ?? k) : kind, k)]))
+    if (typeof x !== "string") return x
+    if (key === "code" && x !== "WRONG-CODE") return name(x, "code")
+    return isId(x) ? name(x, key === "id" ? kind : key) : x
+  }
+  const tidyPath = (at: string) => at.split(/([/?=&])/).map((part) => names.get(part) ?? part).join("")
+
+  /** One browser. What it asks and gets goes into `steps`. */
+  function browser(steps?: Step[]) {
+    let cookie = "", stop: AbortController | undefined
+    let got: Arrived[] = [], place: string | undefined, over = Promise.resolve(), connect: { after?: string } | undefined
+    async function ask(method: string, at: string, body?: unknown): Promise<any> {
+      clock.now += 60_000
+      const res = await fetch(base + at, {
+        method, headers: { connection: "close", origin: base, ...(cookie ? { cookie } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+      const set = res.headers.get("set-cookie")
+      if (set) cookie = set.split(";")[0]!
+      const answer = await res.json() as any
+      if (method === "DELETE" && at === "/v1/sign-in" && res.ok) place = undefined // it was of whoever left
+      // What is made gets its name from where it is made.
+      const kind = single[at.split("/").at(-1)!.split("?")[0]!] ?? ""
+      steps?.push({ ask: { method, path: tidyPath(at), ...(body === undefined ? {} : { body: tidy(body, kind) }) }, status: res.status, answer: tidy(answer, kind) })
+      return answer
+    }
+    return {
+      ask,
+      /** Opens the updates, from where it was if it had been connected. */
+      async connect(): Promise<void> {
+        stop = new AbortController()
+        connect = place === undefined ? {} : { after: tidyPath(place) }
+        const res = await fetch(`${base}/v1/updates${place === undefined ? "" : `?after=${encodeURIComponent(place)}`}`, { headers: { cookie }, signal: stop.signal })
+        const { signal } = stop
+        over = (async () => {
+          try {
+            for await (const u of readUpdates(res.body!)) {
+              if (signal.aborted) return
+              place = u.place ?? place
+              got.push({ ...(u.place === undefined ? {} : { place: name(u.place, "place") }), update: tidy(u.update, "") as Update })
+            }
+          } catch { /* cut off, by itself or by the server */ }
+        })()
+      },
+      async cut(): Promise<void> { stop?.abort(); await over },
+      /** Waits until `last` has found so many, which have to be all there are. */
+      async updates(last: (u: Update) => boolean, times = 1): Promise<void> {
+        for (const end = Date.now() + 30_000; got.filter((u) => last(u.update)).length < times;) {
+          if (Date.now() > end) throw new Error(`Waited too long after ${JSON.stringify(steps?.at(-1))}: ${JSON.stringify(got)}`)
+          await new Promise((r) => setTimeout(r, 5))
+        }
+        steps?.push({ ...(connect ? { connect } : {}), updates: got })
+        got = []
+        connect = undefined
+      },
+      get left() { return got.length },
+      /** What a client that opens now shows, in the recording's words. None of it is recorded. */
+      async fresh(): Promise<AppState> {
+        const get = async (at: string) => (await fetch(base + at, { headers: { connection: "close", cookie } })).json()
+        let state = emptyState
+        if (!people.check(cookie.split("=")[1] ?? "")) return state
+        for (const bot of parseBots(tidy(await get("/v1/bots"), ""))) state = apply(state, { kind: "bot", bot })
+        const chats = await get("/v1/chats")
+        for (const chat of parseChats(tidy(chats, ""))) state = apply(state, { kind: "chat", chat })
+        for (const { id } of parseChats(chats)) state = loaded(state, name(id, "chat"), parseMessages(tidy(await get(`/v1/chats/${id}/messages`), "")))
+        return state
+      },
+    }
+  }
+  return {
+    server, people, browser, clock,
+    /** Another bot of a person's. Apps can't make one yet. */
+    addBot: (person: string, name: string) => { openChats(server, now).addBot(server.access(person, server.personalSpace(person)), name) },
+    /** Lets the slow answer go on by so many pieces. */
+    async more(n: number): Promise<void> {
+      for (let i = 0; i < n; i++) {
+        while (!pieces.length) await new Promise((r) => setTimeout(r, 1))
+        pieces.shift()!()
+      }
+    },
+    async close(): Promise<void> {
+      web.closeAllConnections()
+      const closed = once(web, "close")
+      web.close()
+      await closed
+      server.close()
+    },
+  }
+}
+type House = Awaited<ReturnType<typeof house>>
+type Browser = ReturnType<House["browser"]>
+
+const by = (name: string, device = "Browser") => ({ name, password: password(name), device, keep: "cookie" })
+const done = (u: Update) => u.kind === "message" && u.message.from === "model" && u.message.state !== "writing"
+const kind = (k: Update["kind"]) => (u: Update) => u.kind === k
+const changed = (what: string) => (u: Update) => u.kind === "changed" && u.what === what
+
+/** Ana lives here, and is signed in on the recorded browser. Gives her bots: Fenir, and `more`. */
+async function home(h: House, ana: Browser, ...more: string[]): Promise<Bot[]> {
+  const { session } = await h.people.setUp(h.people.setUpCode()!, "Ana", password("Ana"), "Ana's PC")
+  for (const name of more) h.addBot(session.person, name)
+  await ana.ask("POST", "/v1/sign-in", by("Ana"))
+  await ana.ask("GET", "/v1/me")
+  return opened(ana)
+}
+/** What an app asks for when it opens. */
+async function opened(b: Browser, how: "start" | "far-behind" = "start"): Promise<Bot[]> {
+  await b.connect()
+  await b.updates(kind(how))
+  const { bots } = await b.ask("GET", "/v1/bots")
+  await b.ask("GET", "/v1/chats")
+  return bots
+}
+/** A new session, with the stand-in as its own model. */
+async function chat(b: Browser, bot: Bot): Promise<string> {
+  const id = randomUUID()
+  await b.ask("POST", "/v1/chats", { id, bot: bot.id, model })
+  await b.updates(kind("chat"))
+  return `/v1/chats/${id}`
+}
+const say = (b: Browser, at: string, text: string) => b.ask("POST", `${at}/messages`, { id: randomUUID(), text })
+const long = "Once there was a wolf who counted to ten, slowly: é, 😀, three."
+
+const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
+  "set-up": async (h, ana) => {
+    await ana.ask("GET", "/v1/house")
+    await ana.ask("GET", "/v1/me")
+    await ana.ask("POST", "/v1/set-up", { ...by("Ana"), code: "WRONG-CODE" })
+    await ana.ask("POST", "/v1/set-up", { ...by("Ana"), password: "short", code: h.people.setUpCode() })
+    await ana.ask("POST", "/v1/set-up", { ...by("Ana"), code: h.people.setUpCode() })
+    await ana.ask("GET", "/v1/house")
+    await ana.ask("GET", "/v1/me")
+    await opened(ana)
+    await ana.ask("GET", "/v1/people")
+  },
+  "sign-in": async (h, ana) => {
+    const { secret } = await h.people.setUp(h.people.setUpCode()!, "Ana", password("Ana"), "Ana's PC")
+    const other = h.people.check(secret)!.id
+    await ana.ask("GET", "/v1/house")
+    await ana.ask("GET", "/v1/me")
+    for (let i = 0; i < 5; i++) { await ana.ask("POST", "/v1/sign-in", { ...by("Ana"), password: "not the password" }); h.clock.now -= 60_000 }
+    await ana.ask("POST", "/v1/sign-in", by("Ana"))
+    await ana.ask("POST", "/v1/sign-in", by("Ana"))
+    await ana.ask("GET", "/v1/me")
+    await ana.ask("GET", "/v1/devices")
+    await ana.ask("DELETE", `/v1/devices/${other}`)
+    await ana.ask("PUT", "/v1/me/password", { now: "not the password", next: "a new password" })
+    await ana.ask("PUT", "/v1/me/password", { now: password("Ana"), next: "a new password" })
+    await ana.ask("GET", "/v1/devices")
+    await ana.ask("DELETE", "/v1/sign-in")
+    await ana.ask("GET", "/v1/me")
+  },
+  "invite-and-join": async (h, ana) => {
+    await home(h, ana)
+    const ben = await ana.ask("POST", "/v1/invites", { name: "Ben", role: "member" }), cleo = await ana.ask("POST", "/v1/invites", { name: "Cleo", role: "guest" })
+    const dan = await ana.ask("POST", "/v1/invites", { name: "Dan", role: "guest" })
+    await ana.ask("POST", "/v1/invites", { name: "ben", role: "guest" })
+    await ana.ask("DELETE", `/v1/invites/${dan.id}`)
+    await ana.ask("GET", "/v1/invites")
+    // Cleo opens the link somewhere else, and Ben on the browser that Ana used.
+    const { name: _, ...who } = by("Cleo")
+    await h.browser().ask("POST", "/v1/join", { ...who, code: cleo.code })
+    await ana.updates(changed("people"))
+    await ana.ask("GET", "/v1/people")
+    await ana.ask("GET", "/v1/invites")
+    await ana.ask("DELETE", "/v1/sign-in")
+    await ana.cut()
+    const { name: __, ...his } = by("Ben")
+    await ana.ask("POST", "/v1/join", { ...his, code: dan.code })
+    await ana.ask("POST", "/v1/join", { ...his, code: ben.code })
+    await ana.ask("GET", "/v1/me")
+    await opened(ana)
+    await ana.ask("GET", "/v1/invites")
+    await ana.ask("POST", "/v1/join", { ...his, code: ben.code })
+  },
+  // Going on with a bot's Bot Chat, and starting sessions with it, for two bots.
+  "bots": async (h, ana) => {
+    const bots = await home(h, ana, "Kiko"), [fenir, kiko] = bots as [Bot, Bot]
+    await ana.ask("POST", `/v1/chats/${fenir.chat}/messages`, { id: randomUUID(), text: "say Not yet" }) // it has no model
+    for (const b of bots) {
+      await ana.ask("PATCH", `/v1/bots/${b.id}`, { model })
+      await ana.updates(kind("bot"))
+    }
+    for (const b of bots) {
+      await say(ana, `/v1/chats/${b.chat}`, `say This is ${b.name}'s Bot Chat`)
+      await ana.updates(done)
+      const id = randomUUID()
+      await ana.ask("POST", "/v1/chats", { id, bot: b.id })
+      await ana.updates(kind("chat"))
+      await say(ana, `/v1/chats/${id}`, `say This is a session with ${b.name}`)
+      await ana.updates(done)
+    }
+    await say(ana, `/v1/chats/${fenir.chat}`, "say The Bot Chat goes on")
+    await ana.updates(done)
+    await ana.ask("PATCH", `/v1/bots/${kiko.id}`, { model: { ...model, model: "stand-in-2" } })
+    await ana.updates(kind("bot"))
+    await say(ana, `/v1/chats/${kiko.chat}`, "say With another model")
+    await ana.updates(done)
+    await ana.ask("DELETE", `/v1/chats/${kiko.chat}`)
+    await ana.ask("GET", "/v1/bots")
+    await ana.ask("GET", "/v1/chats")
+  },
+  "first-chat": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot]
+    await ana.ask("GET", "/v1/models")
+    const one = await chat(ana, fenir)
+    await say(ana, one, "say Hello Ana")
+    await ana.updates(done)
+    await ana.ask("PATCH", one, { title: "Saying hello" })
+    await ana.updates(kind("chat"))
+    await say(ana, one, "And again?")
+    await ana.updates(done)
+    const two = await chat(ana, fenir)
+    await ana.ask("DELETE", two)
+    await ana.updates(kind("gone"))
+    await ana.ask("GET", "/v1/chats")
+    await ana.ask("GET", `${one}/messages`)
+  },
+  "answer-in-pieces": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    await say(ana, one, `slow ${long}`)
+    await ana.updates(kind("text"))
+    await h.more(3)
+    await ana.updates((u) => u.kind === "text" && u.at >= 15)
+    // Written while it is still being answered.
+    await say(ana, one, "say And then?")
+    await ana.updates((u) => u.kind === "message" && u.message.from === "person")
+    await h.more(Math.ceil([...long].length / 5) - 4)
+    await ana.updates(done, 2)
+  },
+  "reconnect": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), two = await chat(ana, fenir), phone = h.browser()
+    await phone.ask("POST", "/v1/sign-in", by("Ana", "Phone"))
+    await ana.updates(changed("devices"))
+    await say(ana, one, `slow ${long}`)
+    await ana.updates(kind("text"))
+    await h.more(1)
+    await ana.updates(kind("text"))
+    await ana.cut()
+    // While it is away: two more pieces, a new title, and a chat that is deleted.
+    await h.more(2)
+    await phone.ask("PATCH", one, { title: "The wolf" })
+    await phone.ask("DELETE", two)
+    await ana.connect()
+    await ana.updates((u) => u.kind === "text" && u.at === 0)
+    await h.more(Math.ceil([...long].length / 5) - 4)
+    await ana.updates(done)
+    // Away for all of an answer.
+    await ana.cut()
+    await phone.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say From the phone" })
+    for (let last; last !== "done";) last = (await phone.ask("GET", `${one}/messages`)).messages.at(-1).state
+    await ana.connect()
+    await ana.updates(done)
+  },
+  // So much changed meanwhile that it isn't all sent. The app goes on showing what it had, and loads the lists and the open chat.
+  "long-away": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), two = await chat(ana, fenir), phone = h.browser()
+    for (const c of [one, two]) { await say(ana, c, "say Before"); await ana.updates(done) }
+    await phone.ask("POST", "/v1/sign-in", by("Ana", "Phone"))
+    await ana.updates(changed("devices"))
+    await ana.cut()
+    await phone.ask("DELETE", two)
+    for (let i = 1; i <= 6; i++) {
+      await phone.ask("POST", `${one}/messages`, { id: randomUUID(), text: `say Meanwhile ${i}` })
+      for (let last; last !== "done";) last = (await phone.ask("GET", `${one}/messages`)).messages.at(-1).state
+    }
+    await opened(ana, "far-behind")
+    await ana.ask("GET", `${one}/messages`)
+  },
+  "failed-answer": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    for (const how of ["fail", "end early This is as far as it", "limit", "no count Nobody counted this", "say It works again"]) {
+      await say(ana, one, how)
+      await ana.updates(done)
+    }
+  },
+  // They live in one house and use it at once. Ana gets nothing of Ben's.
+  "two-people": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], { person } = await ana.ask("GET", "/v1/me"), ben = h.browser()
+    const { name: _, ...who } = by("Ben")
+    await ben.ask("POST", "/v1/join", { ...who, code: h.people.invite(person, "Ben", "member").code })
+    await ana.updates(changed("people"))
+    await ana.ask("GET", "/v1/people")
+    const one = await chat(ana, fenir), [his] = await opened(ben) as [Bot], id = randomUUID()
+    await ben.ask("POST", "/v1/chats", { id, bot: his.id, model })
+    await ben.ask("POST", `/v1/chats/${id}/messages`, { id: randomUUID(), text: "say The tomatoes need water" })
+    await say(ana, one, "say Good morning")
+    await ana.updates(done)
+    await ben.updates(done)
+    // Neither his chat nor his bot is there for her.
+    await ana.ask("GET", `/v1/chats/${id}`)
+    await ana.ask("POST", "/v1/chats", { id: randomUUID(), bot: his.id })
+    await ana.ask("GET", "/v1/bots")
+    await ana.ask("GET", "/v1/chats")
+  },
+}
+export const names = Object.keys(scenarios)
+
+/** `state`: what the server reports at the end. */
+export async function record(scenario: string, dir: string): Promise<{ recording: Recording; state: AppState }> {
+  const h = await house(dir), steps: Step[] = [], ana = h.browser(steps)
+  try {
+    await scenarios[scenario]!(h, ana)
+    if (ana.left) throw new Error(`${scenario} left updates out`)
+    await ana.cut()
+    return { recording: { steps }, state: await ana.fresh() }
+  } finally { await h.close() }
+}
+
+if (import.meta.main) {
+  fs.rmSync(folder, { recursive: true, force: true })
+  fs.mkdirSync(folder)
+  for (const name of names) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-record-"))
+    try { fs.writeFileSync(path.join(folder, `${name}.json`), written((await record(name, dir)).recording)) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+}

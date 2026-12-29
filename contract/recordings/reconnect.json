@@ -1,0 +1,618 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing"
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 4,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603960000,
+     "active": 1767603960000,
+     "doing": "nothing"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 4,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603960000,
+       "active": 1767603960000,
+       "doing": "nothing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "devices"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 5,
+     "created": 1767604080000,
+     "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 5,
+       "created": 1767604080000,
+       "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 7,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "thinking"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 8,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Once "
+     }
+    }
+   ]
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": "there"
+     }
+    }
+   ]
+  },
+  {
+   "connect": {
+    "after": "place-7"
+   },
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "me"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "devices"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "The wolf",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "gone",
+      "chat": "chat-3"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Once there was a wol"
+     }
+    }
+   ]
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 20,
+      "text": "f who"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 25,
+      "text": " coun"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 30,
+      "text": "ted t"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 35,
+      "text": "o ten"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 40,
+      "text": ", slo"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 45,
+      "text": "wly: "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 50,
+      "text": "é, 😀,"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 56,
+      "text": " thre"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 61,
+      "text": "e."
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 12,
+       "title": "The wolf",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 13,
+       "created": 1767604080001,
+       "text": "Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 16,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "connect": {
+    "after": "place-11"
+   },
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "me"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "devices"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 14,
+       "created": 1767604260000,
+       "text": "say From the phone",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 19,
+       "title": "The wolf",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604260001,
+       "text": "From the phone",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 4,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

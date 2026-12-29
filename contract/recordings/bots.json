@@ -1,0 +1,1527 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     },
+     {
+      "id": "bot-2",
+      "n": 3,
+      "name": "Kiko",
+      "model": null,
+      "chat": "chat-2"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-2",
+      "bot": "bot-2",
+      "kind": "bot-chat",
+      "n": 4,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767603600000,
+      "doing": "nothing"
+     },
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767603600000,
+      "doing": "nothing"
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-1/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say Not yet"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "Choose a model first."
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-1",
+     "n": 5,
+     "name": "Fenir",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-1"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 5,
+       "name": "Fenir",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-2",
+     "n": 6,
+     "name": "Kiko",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-2"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-2",
+       "n": 6,
+       "name": "Kiko",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-2"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-1/messages",
+    "body": {
+     "id": "message-2",
+     "text": "say This is Fenir's Bot Chat"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-2",
+     "chat": "chat-1",
+     "n": 7,
+     "created": 1767604080000,
+     "text": "say This is Fenir's Bot Chat",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-1",
+       "n": 7,
+       "created": 1767604080000,
+       "text": "say This is Fenir's Bot Chat",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 9,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604080000,
+       "doing": "thinking"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-1",
+       "n": 10,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 11,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604080000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-3",
+      "at": 0,
+      "text": "This "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-3",
+      "at": 5,
+      "text": "is Fe"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-3",
+      "at": 10,
+      "text": "nir's"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-3",
+      "at": 15,
+      "text": " Bot "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-3",
+      "at": 20,
+      "text": "Chat"
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 12,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604080000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-1",
+       "n": 13,
+       "created": 1767604080001,
+       "text": "This is Fenir's Bot Chat",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 6,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-3",
+     "bot": "bot-1"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 14,
+     "title": "",
+     "model": null,
+     "created": 1767604140000,
+     "active": 1767604140000,
+     "doing": "nothing"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 14,
+       "title": "",
+       "model": null,
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "nothing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-4",
+     "text": "say This is a session with Fenir"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-4",
+     "chat": "chat-3",
+     "n": 15,
+     "created": 1767604200000,
+     "text": "say This is a session with Fenir",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-3",
+       "n": 15,
+       "created": 1767604200000,
+       "text": "say This is a session with Fenir",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 17,
+       "title": "say This is a session with Fenir",
+       "model": null,
+       "created": 1767604140000,
+       "active": 1767604200000,
+       "doing": "thinking"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-3",
+       "n": 18,
+       "created": 1767604200001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 19,
+       "title": "say This is a session with Fenir",
+       "model": null,
+       "created": 1767604140000,
+       "active": 1767604200000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-5",
+      "at": 0,
+      "text": "This "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-5",
+      "at": 5,
+      "text": "is a "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-5",
+      "at": 10,
+      "text": "sessi"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-5",
+      "at": 15,
+      "text": "on wi"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-5",
+      "at": 20,
+      "text": "th Fe"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-5",
+      "at": 25,
+      "text": "nir"
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 20,
+       "title": "say This is a session with Fenir",
+       "model": null,
+       "created": 1767604140000,
+       "active": 1767604200000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-3",
+       "n": 21,
+       "created": 1767604200001,
+       "text": "This is a session with Fenir",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 7,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-6",
+     "text": "say This is Kiko's Bot Chat"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-6",
+     "chat": "chat-2",
+     "n": 22,
+     "created": 1767604260000,
+     "text": "say This is Kiko's Bot Chat",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 22,
+       "created": 1767604260000,
+       "text": "say This is Kiko's Bot Chat",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 24,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604260000,
+       "doing": "thinking"
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-2",
+       "n": 25,
+       "created": 1767604260001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 26,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604260000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-7",
+      "at": 0,
+      "text": "This "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-7",
+      "at": 5,
+      "text": "is Ki"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-7",
+      "at": 10,
+      "text": "ko's "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-7",
+      "at": 15,
+      "text": "Bot C"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-7",
+      "at": 20,
+      "text": "hat"
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 27,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604260000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-2",
+       "n": 28,
+       "created": 1767604260001,
+       "text": "This is Kiko's Bot Chat",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 6,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-4",
+     "bot": "bot-2"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-4",
+     "bot": "bot-2",
+     "kind": "session",
+     "n": 29,
+     "title": "",
+     "model": null,
+     "created": 1767604320000,
+     "active": 1767604320000,
+     "doing": "nothing"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-2",
+       "kind": "session",
+       "n": 29,
+       "title": "",
+       "model": null,
+       "created": 1767604320000,
+       "active": 1767604320000,
+       "doing": "nothing"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-4/messages",
+    "body": {
+     "id": "message-8",
+     "text": "say This is a session with Kiko"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-8",
+     "chat": "chat-4",
+     "n": 30,
+     "created": 1767604380000,
+     "text": "say This is a session with Kiko",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-4",
+       "n": 30,
+       "created": 1767604380000,
+       "text": "say This is a session with Kiko",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-2",
+       "kind": "session",
+       "n": 32,
+       "title": "say This is a session with Kiko",
+       "model": null,
+       "created": 1767604320000,
+       "active": 1767604380000,
+       "doing": "thinking"
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-9",
+       "chat": "chat-4",
+       "n": 33,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-2",
+       "kind": "session",
+       "n": 34,
+       "title": "say This is a session with Kiko",
+       "model": null,
+       "created": 1767604320000,
+       "active": 1767604380000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-9",
+      "at": 0,
+      "text": "This "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-9",
+      "at": 5,
+      "text": "is a "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-9",
+      "at": 10,
+      "text": "sessi"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-9",
+      "at": 15,
+      "text": "on wi"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-9",
+      "at": 20,
+      "text": "th Ki"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-4",
+      "message": "message-9",
+      "at": 25,
+      "text": "ko"
+     }
+    },
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-2",
+       "kind": "session",
+       "n": 35,
+       "title": "say This is a session with Kiko",
+       "model": null,
+       "created": 1767604320000,
+       "active": 1767604380000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-9",
+       "chat": "chat-4",
+       "n": 36,
+       "created": 1767604380001,
+       "text": "This is a session with Kiko",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 7,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-1/messages",
+    "body": {
+     "id": "message-10",
+     "text": "say The Bot Chat goes on"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-10",
+     "chat": "chat-1",
+     "n": 37,
+     "created": 1767604440000,
+     "text": "say The Bot Chat goes on",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-1",
+       "n": 37,
+       "created": 1767604440000,
+       "text": "say The Bot Chat goes on",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 39,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604440000,
+       "doing": "thinking"
+      }
+     }
+    },
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-11",
+       "chat": "chat-1",
+       "n": 40,
+       "created": 1767604440001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 41,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604440000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-11",
+      "at": 0,
+      "text": "The B"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-11",
+      "at": 5,
+      "text": "ot Ch"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-11",
+      "at": 10,
+      "text": "at go"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-11",
+      "at": 15,
+      "text": "es on"
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 42,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604440000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-11",
+       "chat": "chat-1",
+       "n": 43,
+       "created": 1767604440001,
+       "text": "The Bot Chat goes on",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 5,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in-2"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-2",
+     "n": 44,
+     "name": "Kiko",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in-2"
+     },
+     "chat": "chat-2"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-36",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-2",
+       "n": 44,
+       "name": "Kiko",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in-2"
+       },
+       "chat": "chat-2"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-12",
+     "text": "say With another model"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-12",
+     "chat": "chat-2",
+     "n": 45,
+     "created": 1767604560000,
+     "text": "say With another model",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-37",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-12",
+       "chat": "chat-2",
+       "n": 45,
+       "created": 1767604560000,
+       "text": "say With another model",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-38",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 47,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604560000,
+       "doing": "thinking"
+      }
+     }
+    },
+    {
+     "place": "place-39",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-13",
+       "chat": "chat-2",
+       "n": 48,
+       "created": 1767604560001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in-2"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-40",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 49,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604560000,
+       "doing": "writing"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-13",
+      "at": 0,
+      "text": "With "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-13",
+      "at": 5,
+      "text": "anoth"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-13",
+      "at": 10,
+      "text": "er mo"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-13",
+      "at": 15,
+      "text": "del"
+     }
+    },
+    {
+     "place": "place-41",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 50,
+       "title": "",
+       "model": null,
+       "created": 1767603600000,
+       "active": 1767604560000,
+       "doing": "nothing"
+      }
+     }
+    },
+    {
+     "place": "place-42",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-13",
+       "chat": "chat-2",
+       "n": 51,
+       "created": 1767604560001,
+       "text": "With another model",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in-2"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 5,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/chats/chat-2"
+   },
+   "status": 409,
+   "answer": {
+    "error": "A Bot Chat stays as long as its bot."
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 5,
+      "name": "Fenir",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "chat": "chat-1"
+     },
+     {
+      "id": "bot-2",
+      "n": 44,
+      "name": "Kiko",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "chat": "chat-2"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-2",
+      "bot": "bot-2",
+      "kind": "bot-chat",
+      "n": 50,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767604560000,
+      "doing": "nothing"
+     },
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 42,
+      "title": "",
+      "model": null,
+      "created": 1767603600000,
+      "active": 1767604440000,
+      "doing": "nothing"
+     },
+     {
+      "id": "chat-4",
+      "bot": "bot-2",
+      "kind": "session",
+      "n": 35,
+      "title": "say This is a session with Kiko",
+      "model": null,
+      "created": 1767604320000,
+      "active": 1767604380000,
+      "doing": "nothing"
+     },
+     {
+      "id": "chat-3",
+      "bot": "bot-1",
+      "kind": "session",
+      "n": 20,
+      "title": "say This is a session with Fenir",
+      "model": null,
+      "created": 1767604140000,
+      "active": 1767604200000,
+      "doing": "nothing"
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}

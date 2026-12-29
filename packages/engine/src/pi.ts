@@ -160,7 +160,7 @@ function counted({ usage: u }: AssistantMessage): Partial<Tokens> | undefined {
   // Pi counts cached tokens apart from the rest of the input.
   const input = u.input + u.cacheRead + u.cacheWrite
   if (!input && !u.output) return undefined
-  return { ...(input ? { input, cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
+  return { ...(input ? { input } : {}), ...(u.cacheRead ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
 }
 
 /** Passes on the id and the counts whenever they change. */

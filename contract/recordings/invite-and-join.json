@@ -1,0 +1,361 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing"
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+     "name": "Ben",
+     "role": "member"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "id": "invite-1",
+    "code": "code-1",
+    "expires": 1768208700000
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+     "name": "Cleo",
+     "role": "guest"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "id": "invite-2",
+    "code": "code-2",
+    "expires": 1768208760000
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+     "name": "Dan",
+     "role": "guest"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "id": "invite-3",
+    "code": "code-3",
+    "expires": 1768208820000
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+     "name": "ben",
+     "role": "guest"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "There is already an invite for ben."
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/invites/invite-3"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/invites"
+   },
+   "status": 200,
+   "answer": {
+    "invites": [
+     {
+      "id": "invite-1",
+      "name": "Ben",
+      "role": "member",
+      "expires": 1768208700000
+     },
+     {
+      "id": "invite-2",
+      "name": "Cleo",
+      "role": "guest",
+      "expires": 1768208760000
+     }
+    ]
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/people"
+   },
+   "status": 200,
+   "answer": {
+    "people": [
+     {
+      "id": "person-1",
+      "name": "Ana",
+      "role": "owner"
+     },
+     {
+      "id": "person-2",
+      "name": "Cleo",
+      "role": "guest"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/invites"
+   },
+   "status": 200,
+   "answer": {
+    "invites": [
+     {
+      "id": "invite-1",
+      "name": "Ben",
+      "role": "member",
+      "expires": 1768208700000
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/sign-in"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/join",
+    "body": {
+     "password": "Ben's own password",
+     "device": "Browser",
+     "keep": "cookie",
+     "code": "code-3"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "This link was used, withdrawn or has expired. Ask for a new one."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/join",
+    "body": {
+     "password": "Ben's own password",
+     "device": "Browser",
+     "keep": "cookie",
+     "code": "code-1"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-3",
+    "session": "session-2"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-3",
+    "name": "Ben",
+    "role": "member",
+    "space": "space-2",
+    "session": "session-2"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-2",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-2"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-2",
+      "bot": "bot-2",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767604620000,
+      "active": 1767604620000,
+      "doing": "nothing"
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/invites"
+   },
+   "status": 409,
+   "answer": {
+    "error": "Only the owner can invite people."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/join",
+    "body": {
+     "password": "Ben's own password",
+     "device": "Browser",
+     "keep": "cookie",
+     "code": "code-1"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "This link was used, withdrawn or has expired. Ask for a new one."
+   }
+  }
+ ]
+}

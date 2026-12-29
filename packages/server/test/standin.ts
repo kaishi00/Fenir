@@ -1,7 +1,7 @@
 // A model that does what the last message says, so that a test decides what an
 // answer looks like and how it fails. Any other text comes back as it is.
 //   say <text>      in pieces of 5 characters
-//   slow <text>     the same, with 50 ms between them
+//   slow <text>     the same, with 50 ms between them, or whatever `between` waits for
 //   hang            nothing, until it is given up
 //   fail            an error before anything came
 //   end early       some text, and then the connection breaks
@@ -11,7 +11,7 @@
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type AskRequest, type Engine } from "@fenir/engine"
 
-export function standin(o: { slowMs?: number } = {}): Engine & { asked: AskRequest[] } {
+export function standin(o: { slowMs?: number; between?: () => Promise<void> } = {}): Engine & { asked: AskRequest[] } {
   const asked: AskRequest[] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
@@ -29,7 +29,7 @@ export function standin(o: { slowMs?: number } = {}): Engine & { asked: AskReque
       if (how !== "no count") r.heard({ id: `standin-${asked.length}` })
       if (how === "input early") r.heard({ tokens: { input: 5, cached: 0 } })
       for (let i = 0; i < letters.length; i += 5) {
-        if (how === "slow" && i) await pause(o.slowMs ?? 50)
+        if (how === "slow" && i) await (o.between?.() ?? pause(o.slowMs ?? 50))
         signal.throwIfAborted()
         r.write(letters.slice(i, i + 5).join(""))
       }

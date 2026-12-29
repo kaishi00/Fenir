@@ -7,7 +7,7 @@ import type { Bot, Chat, Message, ModelRef, Update } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
-const page = 50, longestTitle = 200
+const page = 50, sessionsPage = 100, longestTitle = 200
 
 type BotRow = { id: string; n: number; name: string; account: string | null; model: string | null; chat: string }
 type ChatRow = { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; account: string | null; model: string | null; created: number; active: number }
@@ -17,9 +17,11 @@ type MessageRow = {
 }
 
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
+/** What a chat does changed, so apps get it again. */
+export const touch = (db: Db, chat: string): void => { db.prepare("UPDATE chats SET n = ? WHERE id = ?").run(nextN(db), chat) }
 /** On one line, for lists. */
 export const titleOf = (text: string): string => {
-  const line = text.trim().split("\n", 1)[0]!.trim(), letters = [...line]
+  const line = text.trim().split(/[\r\n]/, 1)[0]!.replace(/\p{Cc}/gu, " ").trim(), letters = [...line]
   return letters.length > 60 ? `${letters.slice(0, 59).join("")}…` : line
 }
 
@@ -33,6 +35,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     if (a.space !== server.personalSpace(a.person)) throw new NotFound() // nobody shares a bot or a chat
     const db = server.space(a)
     if (!opened.has(a.space)) {
+      db.prepare("INSERT INTO starts (id, n) SELECT ?, n FROM counter").run(randomUUID())
       transaction(db, () => { if (!db.prepare("SELECT 1 FROM bots").get()) insertBot(db, "Fenir") })
       for (const f of openers) f(db, a.space)
       opened.add(a.space) // if any of it failed, the next one tries again
@@ -57,8 +60,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
     db.prepare("INSERT INTO chats (id, bot, kind, n, title, created, active) VALUES (?, ?, 'bot-chat', ?, '', ?, ?)").run(randomUUID(), id, nextN(db), now(), now())
     return id
   }
-  const chatOf = (r: ChatRow): Chat => ({
-    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active,
+  function doing(a: Access, chat: string): Chat["doing"] {
+    for (const l of live.values()) if (l.space === a.space && l.chat === chat) return l.text ? "writing" : "thinking"
+    return "nothing"
+  }
+  const chatOf = (a: Access, r: ChatRow): Chat => ({
+    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active, doing: doing(a, r.id),
   })
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
@@ -105,9 +112,17 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return this.bot(a, bot)
     },
 
-    /** The one that was used last comes first. */
-    list: (a: Access): Chat[] => (open(a).prepare("SELECT * FROM chats ORDER BY active DESC, n DESC").all() as ChatRow[]).map(chatOf),
-    get: (a: Access, chat: string): Chat => chatOf(find(open(a), chat)),
+    /** A page of them, the one that was used last first. The Bot Chats all come with the first page. */
+    list(a: Access, before?: string): { chats: Chat[]; next: string | null } {
+      const db = open(a), [, active, row] = /^(\d{1,15})_(\d{1,15})$/.exec(before ?? "") ?? []
+      if (before !== undefined && !row) throw new NotFound()
+      const rows = db.prepare("SELECT rowid AS row, * FROM chats WHERE kind = 'session' AND (?1 IS NULL OR (active, rowid) < (?1, ?2)) ORDER BY active DESC, rowid DESC LIMIT ?3")
+        .all({ 1: row ? Number(active) : null, 2: row ? Number(row) : null, 3: sessionsPage + 1 }) as (ChatRow & { row: number })[]
+      const some = rows.slice(0, sessionsPage), last = some.at(-1)
+      const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : []
+      return { chats: [...first, ...some].map((r) => chatOf(a, r)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
+    },
+    get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** What answers in this chat now. */
     modelOf(a: Access, chat: string): ModelRef | null {
       const db = open(a), c = find(db, chat)
@@ -151,16 +166,40 @@ export function openChats(server: Server, now: () => number = Date.now) {
       saved(a.space)
     },
     /** The last 50, or the 50 before a message, oldest first. */
-    messages(a: Access, chat: string, before?: string): Message[] {
+    messages(a: Access, chat: string, before?: string): { messages: Message[]; next: string | null } {
       const db = open(a)
       find(db, chat)
       const end = before === undefined ? Number.MAX_SAFE_INTEGER : db.prepare("SELECT created FROM messages WHERE id = ? AND chat = ?").get(before, chat)?.created as number | undefined
       if (end === undefined) throw new NotFound()
-      return (db.prepare("SELECT * FROM messages WHERE chat = ? AND created < ? ORDER BY created DESC LIMIT ?").all(chat, end, page) as MessageRow[]).reverse().map((r) => messageOf(a, r))
+      const rows = db.prepare("SELECT * FROM messages WHERE chat = ? AND created < ? ORDER BY created DESC LIMIT ?").all(chat, end, page + 1) as MessageRow[], some = rows.slice(0, page)
+      return { messages: some.reverse().map((r) => messageOf(a, r)), next: rows.length > page ? some[0]!.id : null }
     },
 
     /** The number of the account's latest change. */
     at: (a: Access): number => open(a).prepare("SELECT n FROM counter").get()!.n as number,
+    /** An app's place at the change `n`. A restart leaves it as good as it was. */
+    placeAt: (a: Access, n: number): string => Buffer.from(JSON.stringify([open(a).prepare("SELECT id FROM starts ORDER BY nr DESC LIMIT 1").get()!.id, n])).toString("base64url"),
+    /**
+     * The change that a place is at. Undefined when these changes don't lead on from it: it is from
+     * another server, or from after a backup that was put back. Then its start isn't known, or
+     * ended with fewer changes. The numbers alone wouldn't show that once there are as many again.
+     */
+    placeOf(a: Access, place: string): number | undefined {
+      let parts: unknown
+      try { parts = JSON.parse(Buffer.from(place, "base64url").toString("utf8")) } catch { return undefined }
+      if (!Array.isArray(parts) || parts.length !== 2 || typeof parts[0] !== "string" || !Number.isSafeInteger(parts[1]) || parts[1] < 0) return undefined
+      const last = open(a).prepare("SELECT coalesce((SELECT n FROM starts WHERE nr > s.nr ORDER BY nr LIMIT 1), (SELECT n FROM counter)) AS n FROM starts s WHERE id = ?").get(parts[0])
+      return last && parts[1] <= (last.n as number) ? parts[1] : undefined
+    },
+    /** How many things changed after `n`, and how much text is in them. */
+    missed(a: Access, n: number): { changes: number; text: number } {
+      const r = open(a).prepare(`
+        SELECT (SELECT count(*) FROM bots WHERE n > ?1) + (SELECT count(*) FROM chats WHERE n > ?1) + (SELECT count(*) FROM gone WHERE n > ?1) + count(*) AS changes, total(length(text)) AS text
+        FROM messages WHERE n > ?1`).get({ 1: n })!
+      return { changes: Number(r.changes), text: Number(r.text) }
+    },
+    /** The chats that were deleted after `n`. */
+    goneSince: (a: Access, n: number): string[] => open(a).prepare("SELECT chat FROM gone WHERE n > ? ORDER BY n").all(n).map((r) => r.chat as string),
     /** The first few things that changed after `n`, each as it is now. */
     since(a: Access, n: number): { n: number; update: Update }[] {
       const db = open(a)
@@ -170,7 +209,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return rows.map(({ n, id, kind }) => ({
         n, update: kind === "gone" ? { kind, chat: id }
           : kind === "bot" ? { kind, bot: botOf(findBot(db, id)) }
-          : kind === "chat" ? { kind, chat: chatOf(find(db, id)) }
+          : kind === "chat" ? { kind, chat: chatOf(a, find(db, id)) }
           : { kind, message: messageOf(a, db.prepare("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow) },
       }))
     },

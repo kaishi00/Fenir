@@ -2,7 +2,6 @@
 // latest change of each thing and no history: a connection has a place, which is
 // the last `n` it was sent, and gets what is newer. So catching
 // up and staying current are the same thing, and nothing is missed between them.
-import { randomUUID } from "node:crypto"
 import type { ServerResponse } from "node:http"
 import type { Update } from "@fenir/protocol"
 import type { Chats } from "./chats.ts"
@@ -11,6 +10,8 @@ import type { Access, Server } from "./storage.ts"
 
 /** With this many bytes waiting for a client, it gets nothing more until it has read them. */
 const mostWaiting = 1 << 20
+/** An app that missed more than this isn't sent it, because on a slow connection all that is new would wait behind it. */
+const mostText = 1 << 18
 
 type Connection = {
   res: ServerResponse; session: Session; allowed: () => boolean
@@ -21,19 +22,9 @@ type Connection = {
   stuck: boolean
 }
 
-export function openUpdates(server: Server, people: People, chats: Chats, o: { lookEveryMs?: number } = {}) {
+export function openUpdates(server: Server, people: People, chats: Chats, o: { lookEveryMs?: number; mostMissed?: number } = {}) {
   const connections = new Set<Connection>()
-  /** A place from another server means nothing here. */
-  const house = server.setting("house", randomUUID)
-
-  const write = (c: Connection, u: Update, place = false) => c.res.write(`${place ? `id: ${Buffer.from(JSON.stringify([house, c.account.space, c.at])).toString("base64url")}\n` : ""}data: ${JSON.stringify(u)}\n\n`)
-
-  function parsePlace(place: string, a: Access): number | undefined {
-    try {
-      const [from, space, n, ...more] = JSON.parse(Buffer.from(place, "base64url").toString("utf8")) as unknown[]
-      return from === house && space === a.space && !more.length && Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= chats.at(a) ? n as number : undefined
-    } catch { return undefined }
-  }
+  const write = (c: Connection, u: Update, place = false) => c.res.write(`${place ? `id: ${chats.placeAt(c.account, c.at)}\n` : ""}data: ${JSON.stringify(u)}\n\n`)
 
   /** Sends what is newer than its place, as far as it reads along. */
   function send(c: Connection): void {
@@ -88,7 +79,9 @@ export function openUpdates(server: Server, people: People, chats: Chats, o: { l
     },
     /** `after`: the place an app had before. `allowed`: whether its session still stands. */
     connect(res: ServerResponse, session: Session, allowed: () => boolean, after?: string): void {
-      const account = server.access(session.person, server.personalSpace(session.person)), at = after === undefined ? undefined : parsePlace(after, account)
+      const account = server.access(session.person, server.personalSpace(session.person)), place = after === undefined ? undefined : chats.placeOf(account, after)
+      const missed = place === undefined ? undefined : chats.missed(account, place), far = missed !== undefined && (missed.changes > (o.mostMissed ?? 200) || missed.text > mostText)
+      const at = far ? undefined : place
       const c: Connection = { res, session, allowed, account, at: at ?? chats.at(account), behind: at !== undefined, stuck: false }
       connections.add(c)
       res.on("close", () => connections.delete(c))
@@ -96,7 +89,7 @@ export function openUpdates(server: Server, people: People, chats: Chats, o: { l
       res.on("drain", () => { c.stuck = false; if (c.behind) send(c) })
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" })
       res.write("retry: 1000\n\n")
-      if (at === undefined) return void write(c, { kind: after === undefined ? "start" : "start-over" }, true)
+      if (at === undefined) return void write(c, far ? { kind: "far-behind", gone: chats.goneSince(account, place!) } : { kind: after === undefined ? "start" : "start-over" }, true)
       // These have no place, so it may have missed one.
       for (const what of ["me", "devices", "people", "models"] as const) write(c, { kind: "changed", what })
       send(c)

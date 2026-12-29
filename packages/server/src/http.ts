@@ -83,10 +83,10 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
 }
 
 /** `web`: a folder of built files, the web app. `standin`: a model with canned answers. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Engine; lookEveryMs?: number } = {}): http.Server {
-  const people = o.people ?? openPeople(server)
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Engine; lookEveryMs?: number; mostMissed?: number; now?: () => number } = {}): http.Server {
+  const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server)
-  const chats = openChats(server), models = openModels(chatgpt, o.standin), updates = openUpdates(server, people, chats, o), answers = openAnswers(chats, models, updates)
+  const chats = openChats(server, o.now), models = openModels(chatgpt, o.standin), updates = openUpdates(server, people, chats, o), answers = openAnswers(chats, models, updates, o.now)
   const app = o.web === undefined ? undefined : files(o.web)
 
   /** By what a request gives up on: the session it came from. */

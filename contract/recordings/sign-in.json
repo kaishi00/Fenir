@@ -1,0 +1,243 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/house"
+   },
+   "status": 200,
+   "answer": {
+    "setUp": true
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 401,
+   "answer": {
+    "error": "not signed in"
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "not the password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "The name or password is wrong."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "not the password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "The name or password is wrong."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "not the password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "The name or password is wrong."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "not the password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "The name or password is wrong."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "not the password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "The name or password is wrong."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 429,
+   "answer": {
+    "error": "Too many wrong passwords. Try again in 1 second."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/devices"
+   },
+   "status": 200,
+   "answer": {
+    "devices": [
+     {
+      "id": "session-2",
+      "device": "Ana's PC",
+      "created": 1767603600000,
+      "seen": 1767603600000
+     },
+     {
+      "id": "session-1",
+      "device": "Browser",
+      "created": 1767603840000,
+      "seen": 1767603840000
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/devices/session-2"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/me/password",
+    "body": {
+     "now": "not the password",
+     "next": "a new password"
+    }
+   },
+   "status": 403,
+   "answer": {
+    "error": "Your current password is wrong."
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/me/password",
+    "body": {
+     "now": "Ana's own password",
+     "next": "a new password"
+    }
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/devices"
+   },
+   "status": 200,
+   "answer": {
+    "devices": [
+     {
+      "id": "session-1",
+      "device": "Browser",
+      "created": 1767603840000,
+      "seen": 1767603840000
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/sign-in"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 401,
+   "answer": {
+    "error": "not signed in"
+   }
+  }
+ ]
+}
