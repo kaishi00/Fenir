@@ -62,10 +62,10 @@ test("the ChatGPT check signs in twice and out in between", async () => {
     said.push(`${method} ${at}`)
     if (at.endsWith("/finish")) signedIn = true
     if (method === "DELETE") { signedIn = false; return { revoked } }
-    return { signedIn, url: "https://example.com", usedTool: true }
+    return { signedIn, url: "https://example.com", usedTool: true, models: [{ id: "m1" }, { id: "m2" }] }
   }
   const l: Live = { api, space: "s", runner: { id: "r", platform: "linux" }, tell() {}, ask: async () => " http://127.0.0.1:1455/x " }
-  assert.match(await chatgpt(l, "m"), /from a computer and from a phone.*ended it at ChatGPT too/)
+  assert.match(await chatgpt(l), /from a computer and from a phone, m1 answered.*ended it at ChatGPT too/)
   assert.equal(said.filter((s) => s.startsWith("DELETE")).length, 1)
   assert.equal(said.filter((s) => s.endsWith("/check")).length, 2)
 

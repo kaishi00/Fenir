@@ -129,7 +129,7 @@ export async function household(t: TestContext) {
       const spaces = [project, ...Object.values(people).map((p) => p.space)]
       const ids = [shared, ...Object.values(people).flatMap((p) => [p.done, p.running])]
       for (const p of Object.values(people))
-        for (const at of ["/v1/me", "/v1/runners", "/v1/chatgpt", ...spaces.flatMap((s) => [`/v1/spaces/${s}/runners`, ...ids.map((id) => `/v1/spaces/${s}/commands/${id}`)])])
+        for (const at of ["/v1/me", "/v1/runners", "/v1/chatgpt", "/v1/chatgpt/models", ...spaces.flatMap((s) => [`/v1/spaces/${s}/runners`, ...ids.map((id) => `/v1/spaces/${s}/commands/${id}`)])])
           await call(p.key, "GET", at)
       return [...answers]
     },
@@ -151,7 +151,7 @@ async function signedIn(h: Household): Promise<string[]> {
 /** While it is off for others, they are all refused. A computer's secret, or nothing, is never enough. */
 async function offForOthers(h: Household, method: string, at: string, body?: unknown): Promise<void> {
   const { ana, ben, gia } = h.people, asked = h.ai.sent.length, before = await signedIn(h)
-  for (const none of [undefined, ana.secret, ben.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
+  for (const none of [undefined, ana.secret, ben.secret, gia.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
   await h.ok(ana.key, "PUT", "/v1/chatgpt/others", { on: false })
   for (const p of [ben, gia])
     assert.deepEqual(await h.call(p.key, method, at, body), { status: 409, body: { error: "The owner hasn't turned on ChatGPT plans for others." } }, `${p.name}: ${method} ${at}`)
@@ -266,6 +266,16 @@ export const cases: Record<string, (h: Household) => Promise<void>> = {
       assert.equal((await h.ok(p.key, "GET", "/v1/chatgpt")).allowed, false)
     }
     await h.ok(ana.key, "PUT", at, { on: true })
+  },
+  "chatgpt-models": async (h) => {
+    const at = "/v1/chatgpt/models"
+    await offForOthers(h, "GET", at)
+    for (const p of [h.people.ana, h.people.ben]) {
+      const before = h.ai.sent.length
+      assert.ok((await h.ok(p.key, "GET", at)).models.length > 0)
+      assert.deepEqual(h.ai.sent.slice(before).map((s) => h.markers.find((m) => m.text === s.token)?.owner), [p.name])
+    }
+    assert.equal((await h.call(h.people.gia.key, "GET", at)).status, 409) // she has no plan
   },
   "chatgpt-check": async (h) => {
     const { ana, ben, gia } = h.people, ask = { model: "gpt-5.4" }

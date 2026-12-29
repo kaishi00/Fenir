@@ -288,6 +288,7 @@ export function signOut(a: Access): Promise<{ revoked: boolean }>
 - Turning it off works at once: others are refused, and what is running for them ends. Their sign-ins stay saved, and they can still sign out.
 - One sign-in runs at a time, because Pi listens on port 1455 of the server while it waits. It is cancelled after 10 minutes.
 - Our credential store keeps the sign-in sealed in the person's space and lets one renewal run at a time, since each renewal token works once.
+- Pi lists every model OpenAI sells, but a plan offers only some. `GET /v1/chatgpt/models` asks `https://api.openai.com/v1/models` with the person's own sign-in and gives those with `visibility` `list` that Pi knows, in OpenAI's order.
 - Pi doesn't revoke on sign-out. `signOut` sends the token to the `revocation_endpoint` in `https://auth.openai.com/.well-known/openid-configuration`. If that fails, it says so and points to ChatGPT's settings.
 - `subscription_sharing_usage_limit_exceeded` and `subscription_sharing_usage_unavailable` are returned as a wait, not a failure.
 
@@ -297,6 +298,7 @@ export function signOut(a: Access): Promise<{ revoked: boolean }>
 - [ ] While it is off for others, a member and a guest are refused.
 - [ ] While it is on, each person's requests use their own plan, and signing out ends only theirs.
 - [ ] Turning it off ends a member's running request and leaves the owner's going.
+- [ ] The models are those the person's plan offers, and asking for another one says that the plan doesn't offer it.
 - [ ] Two requests at once with an expired token renew it once.
 - [ ] No token appears in `space.db`, the logs or an error message.
 - [ ] A sealed value moved to another person's space can't be opened.

@@ -45,7 +45,23 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
   }
 
   return {
-    models: () => models.getModels(provider).map((m) => m.id),
+    // Pi lists every model OpenAI sells. A plan offers only some of them, and OpenAI says which.
+    async models(signal) {
+      const secret = await token(signal)
+      const failed = (why: string) => new EngineError("failed", `ChatGPT didn't say which models the plan offers${why}. Try again later.`)
+      let found: { models: { slug: string; display_name: string; visibility: string }[] }
+      try {
+        const r = await fetch(`${models.getProvider(provider)!.baseUrl}/models`, {
+          headers: { authorization: `Bearer ${secret}`, "user-agent": "fenir" }, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+        })
+        if (!r.ok) throw failed(` (${r.status})`)
+        found = await r.json() as typeof found
+      } catch (e) {
+        signal.throwIfAborted()
+        throw e instanceof EngineError ? e : failed("")
+      }
+      return found.models.filter((m) => m.visibility === "list" && models.getModel(provider, m.slug)).map((m) => ({ id: m.slug, name: m.display_name }))
+    },
 
     async ask(r) {
       const model = models.getModel(provider, r.model)
@@ -55,7 +71,8 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       r.signal.throwIfAborted()
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? "The model stopped without saying why."
-      return wait(problem) ?? fail(problem.replaceAll(secret, "[token]"))
+      if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ChatGPT plan doesn't offer ${r.model}. Choose another model.`)
+      return wait(problem) ?? fail(plain(problem).replaceAll(secret, "[token]"))
     },
 
     async signIn(s) {
@@ -88,6 +105,11 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
 
 function fail(problem: string): never {
   throw new EngineError("failed", problem)
+}
+
+/** What OpenAI said went wrong, without the JSON it came in. */
+function plain(problem: string): string {
+  try { return `ChatGPT answered with an error: ${JSON.parse(problem.slice(problem.indexOf("{"))).message ?? problem}` } catch { return problem }
 }
 
 function wait(problem: string): Wait | undefined {

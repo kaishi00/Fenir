@@ -77,7 +77,7 @@ route("command-stop", "POST", "/v1/spaces/:space/commands/:id/stop", (c) =>
 const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
 route("chatgpt", "GET", "/v1/chatgpt", (c) => {
   const a = own(c), allowed = c.chatgpt.allowed(a)
-  return { allowed, signedIn: c.chatgpt.signedIn(a), models: allowed ? c.chatgpt.models(a) : [], others: c.chatgpt.others(), note: termsNote }
+  return { allowed, signedIn: c.chatgpt.signedIn(a), others: c.chatgpt.others(), note: termsNote }
 })
 route("chatgpt-others", "PUT", "/v1/chatgpt/others", (c) => {
   const a = own(c), { on } = object(c.body, "body")
@@ -85,6 +85,7 @@ route("chatgpt-others", "PUT", "/v1/chatgpt/others", (c) => {
   c.chatgpt.allowOthers(a, on)
   return { others: c.chatgpt.others(), note: termsNote }
 })
+route("chatgpt-models", "GET", "/v1/chatgpt/models", async (c) => ({ models: await c.chatgpt.models(own(c), c.gone) }))
 route("chatgpt-check", "POST", "/v1/chatgpt/check", (c) => c.chatgpt.check(own(c), text(object(c.body, "body").model, "model"), c.gone))
 route("chatgpt-sign-in", "POST", "/v1/chatgpt/sign-in", async (c) => ({ url: (await c.chatgpt.startSignIn(own(c))).url }))
 route("chatgpt-finish", "POST", "/v1/chatgpt/sign-in/finish", (c) => c.chatgpt.finishSignIn(own(c), text(object(c.body, "body").address, "address")))

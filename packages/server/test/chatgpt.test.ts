@@ -173,11 +173,15 @@ test("turning it off ends what others are asking and signing in to, and leaves t
   chatgpt.allowOthers(ana, true)
   await signIn(ana)
   await signIn(ben)
-  const anas = chatgpt.ask(ana, asks()), bens = assert.rejects(chatgpt.ask(ben, asks()), /hasn't turned on/)
-  const gias = await chatgpt.startSignIn(gia), given = assert.rejects(gias.done, /cancelled/)
+  const anas = chatgpt.ask(ana, asks())
+  anas.catch(() => {}) // it is looked at further down
+  const bens = assert.rejects(chatgpt.ask(ben, asks()), /hasn't turned on/)
+  const gias = await chatgpt.startSignIn(gia), given = assert.rejects(gias.done, /hasn't turned on/)
   await two.promise
   chatgpt.allowOthers(ana, false)
-  await given
+  const next = await chatgpt.startSignIn(ana), ended = assert.rejects(next.done, /cancelled/) // Gia's no longer holds it up
+  next.cancel()
+  await Promise.all([given, ended])
   await bens // while its answer is still to come
   for (const answer of waiting) answer(says([words("Hello")]))
   assert.equal(((await anas) as any).text, "Hello")
@@ -317,8 +321,24 @@ test("the plan's limit is a wait, other errors are not", async (t) => {
   code = "subscription_sharing_usage_unavailable"
   assert.deepEqual(await chatgpt.ask(ana, asks()), { wait: "plan-unavailable" })
   code = "something_else"
-  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "failed" && e.message.includes("[token]"))
+  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "failed" && e.message === "ChatGPT answered with an error: Bad [token]")
+  code = "model_not_found"
+  await assert.rejects(chatgpt.ask(ana, asks()), (e: any) => e.reason === "unknown-model" && e.message.includes(`doesn't offer ${model}`))
   await assert.rejects(chatgpt.ask(ana, asks({ model: "gpt-none" })), because("unknown-model"))
+})
+
+test("the models are those the person's plan offers", async (t) => {
+  const { chatgpt, ana, signIn } = setup(t), soon = () => AbortSignal.timeout(30_000)
+  let models: Response | undefined
+  const ai = openai(t, { models: () => models })
+  await assert.rejects(chatgpt.models(ana, soon()), because("not-signed-in"))
+  await signIn()
+  assert.deepEqual(await chatgpt.models(ana, soon()), [{ id: "gpt-6.3-astra", name: "GPT-6.3-ASTRA" }, { id: "gpt-6.2-sol", name: "GPT-6.2-SOL" }])
+  assert.equal(ai.sent.at(-1)!.token, "access-secret-1")
+  models = json({ error: "access-secret-1" }, 503)
+  await assert.rejects(chatgpt.models(ana, soon()), { message: "ChatGPT didn't say which models the plan offers (503). Try again later." })
+  models = new Response("not JSON")
+  await assert.rejects(chatgpt.models(ana, soon()), because("failed"))
 })
 
 test("a key in the server's environment is never used", async (t) => {
