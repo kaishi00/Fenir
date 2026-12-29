@@ -3,6 +3,21 @@
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export type ModelRef = { account: string; model: string }
+/** A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. */
+export type Offered = { ref: ModelRef; name: string; accountName: string; context: number | null }
+/**
+ * What `GET /v1/models` answers with, at once, from the lists saved last. `problems`: accounts whose list couldn't
+ * be brought up to date, and why. `loading`: those that have none yet. An update says when there is something new.
+ */
+export type Models = { models: Offered[]; problems: { account: string; why: string }[]; loading: string[] }
+const providers = ["openai", "anthropic"] as const
+/**
+ * Where models come from. An address of one's own speaks the format of `provider`. `key`: the last characters of
+ * the saved one, "" if it is too short to show any, null if there is none. `models`: the names that were typed in,
+ * null if the address says itself which it has.
+ */
+export type Account = { id: string; kind: "address"; provider: (typeof providers)[number]; name: string; address: string; key: string | null; models: string[] | null }
+
 /** `cached`: how much of the input the provider had seen before. Null if nobody said. */
 export type Tokens = { input: number; output: number; cached: number | null }
 export type Count =
@@ -106,6 +121,25 @@ export function parseUpdate(x: unknown): Update {
     case "changed": return { kind, what: oneOf(u.what, "what", asked) }
   }
 }
+export function parseModels(x: unknown): Models {
+  const a = object(x, "answer")
+  return {
+    models: list(a.models, "models", (y) => {
+      const m = object(y, "model")
+      return { ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), context: m.context === null ? null : integer(m.context, "context") }
+    }),
+    problems: list(a.problems, "problems", (y) => { const p = object(y, "problem"); return { account: id(p.account, "account"), why: text(p.why, "why") } }),
+    loading: list(a.loading, "loading", (y) => id(y, "account")),
+  }
+}
+export function parseAccount(x: unknown): Account {
+  const a = object(x, "account")
+  return {
+    id: id(a.id), kind: oneOf(a.kind, "kind", ["address"]), provider: oneOf(a.provider, "provider", providers), name: text(a.name, "name"), address: text(a.address, "address"),
+    key: a.key === null ? null : text(a.key, "key"), models: a.models === null ? null : list(a.models, "models", (m) => text(m, "model")),
+  }
+}
+export const parseAccounts = (x: unknown): Account[] => list(object(x, "answer").accounts, "accounts", parseAccount)
 export const parseBots = (x: unknown): Bot[] => list(object(x, "answer").bots, "bots", parseBot)
 export const parseChats = (x: unknown): Chat[] => list(object(x, "answer").chats, "chats", parseChat)
 /** What to ask for as `before` to get the page that follows. Null: there is none. */

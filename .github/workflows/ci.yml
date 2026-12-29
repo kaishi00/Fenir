@@ -69,12 +69,36 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The real parts together: the server as its own process, real clients, and a
+  # model service that is a program of its own.
+  joined:
+    name: Joined
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ^26.15.0
+      - run: npm install --global pnpm@12.31.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm joined
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: behaviors-joined
+          path: behaviors.jsonl
+          if-no-files-found: error
+          overwrite: true
+
   # What each promise in contract/behaviors.ts is backed by, at this commit
   # (CONTRIBUTING.md). The table is on the run's summary page.
   behaviors:
     name: Behaviors
     if: ${{ !cancelled() }}
-    needs: test
+    needs: [test, joined]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -118,7 +142,7 @@ jobs:
   gate:
     name: CI Gate
     if: always()
-    needs: [config, test, crossing, behaviors]
+    needs: [config, test, joined, crossing, behaviors]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

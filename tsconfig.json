@@ -13,5 +13,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["contract", "packages/*/src", "packages/*/test", "gate", "scripts"]
+  "include": ["contract", "e2e", "packages/*/src", "packages/*/test", "gate", "scripts"]
 }

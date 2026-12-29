@@ -1,0 +1,146 @@
+// Where a request goes, and what is let through on the way there and back. An
+// address that someone typed in can be anything, so nothing it does may hold
+// Fenir up, lead a request elsewhere or put the key into an error.
+import { EngineError, type Model } from "./types.ts"
+
+export const styles = ["openai", "anthropic"] as const
+export type Style = (typeof styles)[number]
+export type Endpoint = {
+  id: string
+  /** What the person calls it. Errors start with it. */
+  name: string
+  style: Style
+  /** As `tidyAddress` gives it. */
+  address: string
+  key?: string
+  /** Throws if this isn't a place to send anything. */
+  check?(url: URL): Promise<void>
+}
+
+/** What people copy from a page or another program, as the start of every request. Nothing if it isn't an address. */
+export function tidyAddress(typed: string, style: Style): string | undefined {
+  let given = typed.trim()
+  // At home there is rarely HTTPS, and anywhere else there is no reason to go without.
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(given)) {
+    const host = URL.parse(`http://${given}`)?.hostname ?? ""
+    given = `${/^[\d.]+$|^\[|^[^.]*$|\.(local|lan|home|internal|home\.arpa)$/.test(host) ? "http" : "https"}://${given}`
+  }
+  const url = URL.parse(given)
+  if (!url || !/^https?:$/.test(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) return undefined
+  let at = url.pathname.replace(/\/+$/, "").replace(/\/(chat\/completions|messages|models)$/, "")
+  if (style === "anthropic") at = at.replace(/\/v1$/, "") // the library adds it
+  else if (!at) at = "/v1"
+  return url.origin + at
+}
+
+/** Nothing was sent, because no connection came about. */
+const unreached = /\b(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|EHOSTDOWN|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|ERR_TLS_\w+|ERR_SSL_\w+|CERT_\w+|\w+_CERT(_\w+)?|\w+_SIGNATURE)\b/
+/** For errors of which only the words are left. */
+export const unreachedIn = (problem: string) => unreached.test(problem)
+function codeOf(e: unknown): string {
+  let code = ""
+  for (let at = e as { code?: unknown; cause?: unknown; errors?: unknown[] } | undefined, i = 0; at && i < 6; at = (at.cause ?? at.errors?.[0]) as typeof at, i++) if (typeof at.code === "string") code = at.code
+  return code
+}
+
+/** The words in what a provider said about an error, which is usually JSON. */
+export function whyIn(problem: string): string | undefined {
+  try {
+    const given = JSON.parse(problem.slice(problem.indexOf("{"))), why = given.message ?? given.error?.message ?? given.error ?? given.detail
+    if (typeof why === "string") return why
+  } catch {}
+  return undefined
+}
+/** What an endpoint said about an error, for people to read. */
+export function said(to: Endpoint, status: number | undefined, body: string): string {
+  let why = whyIn(body) ?? (status === undefined ? body : "")
+  if (to.key) for (const k of [to.key, encodeURIComponent(to.key)]) why = why.replaceAll(k, "[key]")
+  why = why.replace(/\s+/g, " ").trim()
+  return `${to.name} answered with an error${status === undefined ? "" : ` (${status})`}${why ? `: ${why.length > 300 ? `${why.slice(0, 300)}…` : why}` : "."}`
+}
+
+const length = (ms: number) => (ms < 120_000 ? `${Math.max(1, Math.round(ms / 1000))} seconds` : `${Math.round(ms / 60_000)} minutes`)
+const mostBytes = 64 << 20
+
+/** A `fetch` for one request. `found`: what was wrong with it, which the library's own errors don't say. */
+export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): { fetch: typeof fetch; found(): EngineError | undefined } {
+  let found: EngineError | undefined
+  const wrong = (e: EngineError) => (found ??= e)
+  async function guardedFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+    const stop = new AbortController(), given = init?.signal
+    let quiet: NodeJS.Timeout | undefined
+    const over = () => clearTimeout(quiet)
+    const heard = () => {
+      over()
+      quiet = setTimeout(() => stop.abort(wrong(new EngineError("failed", `${to.name} said nothing for ${length(quietMs)}.`))), quietMs)
+    }
+    const broke = (e: unknown) => (given?.aborted ? e : wrong(unreached.test(codeOf(e))
+      ? new EngineError("refused", `${to.name} can't be reached (${codeOf(e)}).`)
+      : new EngineError("failed", `The connection to ${to.name} broke.`)))
+    // "manual" gives back the redirect itself.
+    const request = new Request(input, { ...init, redirect: "manual", signal: given ? AbortSignal.any([given, stop.signal]) : stop.signal })
+    // The libraries fill these in from the server's environment.
+    for (const h of ["openai-organization", "openai-project", ...(to.key === undefined ? ["authorization", "x-api-key"] : [])]) request.headers.delete(h)
+    try { await to.check?.(new URL(request.url)) } catch (e) { throw e instanceof EngineError ? wrong(e) : e }
+    heard()
+    let res: Response
+    try { res = await globalThis.fetch(request) } catch (e) { over(); throw broke(e) }
+    const refuse = (why: string) => { over(); void res.body?.cancel().catch(() => {}); throw wrong(new EngineError("refused", why)) }
+    if (res.status >= 300 && res.status < 400) refuse(`${to.name} sends every request on to another address, and Fenir doesn't follow. Use the address where it ends.`)
+    if (res.ok && res.headers.get("content-type")?.startsWith("text/html")) refuse(`${to.name} answered with a web page, not a model. Check the address.`)
+    const reader = res.body?.getReader()
+    let size = 0
+    const body = reader && new ReadableStream<Uint8Array>({
+      async pull(c) {
+        try {
+          const { done, value } = await reader.read()
+          if (done) { over(); return c.close() }
+          heard()
+          if ((size += value.length) > most) throw wrong(new EngineError("failed", `${to.name} sent more than an answer can hold.`))
+          c.enqueue(value)
+        } catch (e) {
+          over()
+          void reader.cancel().catch(() => {})
+          c.error(broke(e))
+        }
+      },
+      cancel(why) { over(); return reader.cancel(why) },
+    })
+    if (res.ok) return new Response(body ?? null, res)
+    const why = await new Response(body ?? null).text().catch(() => "")
+    // A clear no. After an error of its own, nobody knows how far it got.
+    throw wrong(new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status))
+  }
+  return { fetch: guardedFetch as typeof fetch, found: () => found }
+}
+
+/** Asks which models there are. It costs nothing anywhere. */
+export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_000): Promise<Model[]> {
+  const { fetch } = guarded(to, withinMs, 8 << 20), late = AbortSignal.timeout(withinMs), key = to.key
+  const headers: Record<string, string> = { "user-agent": "fenir", accept: "application/json" }
+  if (to.style === "anthropic") headers["anthropic-version"] = "2023-06-01"
+  if (key !== undefined) Object.assign(headers, to.style === "anthropic" ? { "x-api-key": key } : { authorization: `Bearer ${key}` })
+  const none = () => new EngineError("no-list", `${to.name} doesn't say which models it has. Type in their names.`)
+  let text: string
+  try {
+    const res = await fetch(`${to.address}${to.style === "anthropic" ? "/v1/models?limit=1000" : "/models"}`, { headers, signal: AbortSignal.any([signal, late]) })
+    text = await res.text()
+  } catch (e) {
+    signal.throwIfAborted()
+    if (late.aborted) throw new EngineError("refused", `${to.name} didn't answer within ${length(withinMs)}.`)
+    if (e instanceof EngineError && [404, 405, 501].includes(e.status!)) throw none()
+    throw e
+  }
+  let all: unknown
+  try { all = JSON.parse(text).data } catch {}
+  if (!Array.isArray(all)) throw none()
+  const models = new Map<string, Model>()
+  for (const m of all as Record<string, unknown>[]) {
+    if (typeof m?.id !== "string" || !m.id) continue
+    const name = [m.display_name, m.name].find((n) => typeof n === "string" && n) as string | undefined
+    // Each kind of server has a word of its own for it.
+    const context = [m.max_input_tokens, m.context_length, m.max_model_len, m.max_context_length].find((n) => Number.isSafeInteger(n) && (n as number) > 0) as number | undefined
+    models.set(m.id, { id: m.id, name: name ?? m.id, ...(context ? { context } : {}) })
+  }
+  return [...models.values()]
+}

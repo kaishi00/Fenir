@@ -231,9 +231,11 @@ export function readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ p
 **Models,** in `models.ts`. C fills it in, and B only calls it.
 
 ```typescript
+// app.ts. `loading`: accounts that have no saved list yet
 export type Offered = { ref: ModelRef; name: string; accountName: string; context: number | null }
+export type Models = { models: Offered[]; problems: { account: string; why: string }[]; loading: string[] }
 export interface Models {
-  list(a: Access, signal: AbortSignal): Promise<{ models: Offered[]; problems: { account: string; why: string }[] }>
+  list(a: Access): Promise<Models>   // from the lists saved last. It never waits for a provider
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. */
   ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
 }
@@ -383,9 +385,11 @@ export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: nu
 
 It comes first, because `e2e/provider.ts` is such an address, and every joined test with a model needs it.
 
-`accounts.ts`, with a table `accounts (id, kind, provider, name, address, sealed, state, pending)` in the person's own space. Routes `GET` and `POST /v1/accounts`, `PUT` and `DELETE /v1/accounts/:account`. `providers.ts` holds our own list of providers, and `pi.ts` turns an account into one of the library's. `pi.ts` stays the only file that imports Pi.
+`accounts.ts`, with a table `accounts (id, kind, provider, name, address, sealed, typed, created)` in the person's own space, and `lists (account, models)` with the list each one gave last. C2 adds what a key needs. Routes `GET` and `POST /v1/accounts`, `PUT` and `DELETE /v1/accounts/:account`. `providers.ts` holds our own list of providers, and `pi.ts` turns an account into one of the library's. `pi.ts` stays the only file that imports Pi.
 
-An address is OpenAI-style or Anthropic-style, with or without a key, and its model names are typed in or read from its list. Only the owner can add one, because it can point into the home network. Others use it when the owner shares it. No redirect is followed, and never the server's own address.
+An address is OpenAI-style or Anthropic-style, with or without a key, and its model names are typed in or read from its list. Only the owner can add one, because it can point into the home network. Others use it when the owner shares it. No redirect is followed, and never the server's own address. The app makes the `id` of an account, as it does for a chat. Moving an account to another address asks for its key again, so that nobody gets a key out by pointing it at themselves.
+
+`EngineError` has the reason `refused` when a request never reached a model: nobody was there, or the answer was a clear no (4xx). It costs nothing. After `failed`, nobody knows.
 
 **Behavior:** `models.custom`, joined (`real: ["Server"]`).
 

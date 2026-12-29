@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
+import { provider } from "../e2e/provider.ts"
 import type { Report, SyncResponse } from "@fenir/protocol"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { openChats } from "../packages/server/src/chats.ts"
@@ -136,6 +137,11 @@ export async function household(t: TestContext) {
     const signIn = JSON.stringify({ type: "oauth", access: mark(p.name, "ChatGPT token"), refresh: mark(p.name, "ChatGPT renewal token"), expires: Date.now() + 1e10, clientId: "c" })
     server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/openai`))
   }
+  // Ana has a model service at home, with a name, a key and a model of her own.
+  const home = await provider()
+  t.after(() => home.close())
+  home.models = [{ id: mark("ana", "address's model") }]
+  const address = (await ok(people.ana.key, "POST", "/v1/accounts", { id: randomUUID(), kind: "address", address: home.address, name: mark("ana", "address's name"), key: mark("ana", "address's key") })).account.id as string
   // Ana shares one computer with the project she and Ben are in.
   const project = server.addProject("Garden", [people.ana.id, people.ben.id])
   await ok(people.ana.key, "PUT", `/v1/runners/${people.ana.runner}/spaces/${project}`)
@@ -169,7 +175,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, house, again, ai, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, again, ai, home, address, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...canned.asked.map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */
