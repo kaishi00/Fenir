@@ -1,23 +1,25 @@
 [
   {
     "system": "Linux",
+    "check": "Cut off mid-command",
+    "date": "2026-12-29",
+    "commit": "711c65b",
+    "saw": "waiting while away, then unknown, ran once, never again",
+    "shows": {
+      "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed"
+    }
+  },
+  {
+    "system": "Linux",
     "check": "Restarted mid-command",
     "date": "2026-12-29",
     "commit": "711c65b",
     "saw": "its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again",
     "shows": {
       "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed",
       "work.shutdown.restart": "failed"
-    }
-  },
-  {
-    "system": "Linux",
-    "check": "Stopped hard mid-command",
-    "date": "2026-12-29",
-    "commit": "711c65b",
-    "saw": "waiting while away, then unknown, ran once, never again",
-    "shows": {
-      "work.recover.no-redispatch": "passed"
     }
   },
   {
@@ -27,7 +29,7 @@
     "commit": "711c65b",
     "saw": "finished, and its result arrived after the computer was out of reach",
     "shows": {
-      "work.disconnect.waits": "passed"
+      "work.disconnect.result-arrives": "passed"
     }
   },
   {
@@ -37,7 +39,7 @@
     "commit": "711c65b",
     "saw": "finished, and its result arrived",
     "shows": {
-      "work.disconnect.waits": "passed"
+      "work.disconnect.result-arrives": "passed"
     }
   },
   {
@@ -48,6 +50,7 @@
     "saw": "its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again",
     "shows": {
       "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed",
       "work.shutdown.restart": "failed"
     }
   },
@@ -78,7 +81,7 @@
     "commit": "711c65b",
     "saw": "finished, and its result arrived after the computer was out of reach",
     "shows": {
-      "work.disconnect.waits": "passed"
+      "work.disconnect.result-arrives": "passed"
     }
   },
   {
@@ -89,6 +92,7 @@
     "saw": "its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again",
     "shows": {
       "work.recover.no-redispatch": "passed",
+      "work.disconnect.waits": "passed",
       "work.shutdown.restart": "failed"
     }
   }

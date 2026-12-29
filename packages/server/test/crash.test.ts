@@ -134,7 +134,7 @@ describe("crashes", { concurrency: 4 }, () => {
 })
 
 describe("disconnects and shutdowns", { concurrency: 4 }, () => {
-  test("a lost connection: waiting, nothing sent, and the result arrives after", { tags: ["work.disconnect.waits"] }, async (t) => {
+  test("a lost connection: waiting, nothing sent, and the result arrives after", { tags: ["work.disconnect.waits", "work.disconnect.result-arrives"] }, async (t) => {
     const { r, id } = await running(t, (r) => `${pause(6)}\n${tally(r.tally)}`)
     r.cut()
     await until("the wait to show", async () => /may still be running/.test((await r.view(id)).waiting ?? ""))

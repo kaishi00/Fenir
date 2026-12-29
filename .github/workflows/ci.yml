@@ -62,6 +62,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: behaviors-${{ matrix.os }}
           path: behaviors.jsonl
@@ -72,6 +73,7 @@ jobs:
   # (CONTRIBUTING.md). The table is on the run's summary page.
   behaviors:
     name: Behaviors
+    if: ${{ !cancelled() }}
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,10 +90,11 @@ jobs:
           path: results
       - name: Put the evidence together
         env:
-          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -o pipefail
-          { echo "Behaviors at $COMMIT"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          # A PR is tested as it would be on main, in a merge that GitHub makes.
+          { echo "Behaviors at $GITHUB_SHA${HEAD:+, which is $HEAD merged into $GITHUB_BASE_REF}"; echo; } >> "$GITHUB_STEP_SUMMARY"
           node contract/matrix.ts results/*/behaviors.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
 
   # One person's things never reach another. This is never skipped, and no

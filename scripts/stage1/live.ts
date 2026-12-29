@@ -27,7 +27,12 @@ async function until<T>(minutes: number, what: string, look: () => Promise<T | u
   }
   throw new Error(`Gave up waiting ${minutes} minutes for ${what}`)
 }
+/** Fenir did something it shouldn't. Any other error means that the check showed nothing. */
+export class Broken extends Error {}
 function must(ok: unknown, what: string): asserts ok {
+  if (!ok) throw new Broken(what)
+}
+function needs(ok: unknown, what: string): asserts ok {
   if (!ok) throw new Error(what)
 }
 
@@ -69,31 +74,26 @@ function commands(l: Live) {
       const id = await queue(windows ? "@(Get-Content tally -ErrorAction SilentlyContinue).Count" : "cat tally 2>/dev/null | wc -l")
       const v = await until(5, "the computer to count the runs", async () => { const v = await view(id); return v.state === "settled" && v })
       const n = Number.parseInt(v.output?.head, 10)
-      must(Number.isInteger(n), `The runs couldn't be counted: ${said(l, v.outcome)}`)
+      needs(Number.isInteger(n), `The runs couldn't be counted: ${said(l, v.outcome)}`)
       return n
     },
   }
 }
 
-type Off = "restart" | "power" | "hard-stop"
-const todo: Record<Off, string> = {
-  restart: "Restart that computer now, the normal way. When it is back, start the runner again.",
-  power: "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again.",
-  "hard-stop": "Stop that container or virtual machine hard now, from its host. After 2 minutes start it, and start the runner again.",
-}
 export const unconfirmed = "its shutdown wasn't confirmed, so "
 
 /** The computer goes off while the command runs. What the server may say meanwhile depends on whether it confirmed its shutdown. */
-export const goesOff = (l: Live, how: Off): Promise<string> => {
+export const goesOff = (l: Live, how: "restart" | "power"): Promise<string> => {
   const c = commands(l)
   return c.check(() => off(l, c, how))
 }
-async function off(l: Live, c: ReturnType<typeof commands>, how: Off): Promise<string> {
+async function off(l: Live, c: ReturnType<typeof commands>, how: "restart" | "power"): Promise<string> {
   const id = await c.start(l.seconds ?? 3600)
-  l.tell(`${todo[how]} If the server is on it too, start the server first and the runner 2 minutes later.`)
+  l.tell(`${how === "restart" ? "Restart that computer now, the normal way. When it is back, start the runner again."
+    : "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again."} If the server is on it too, start the server first and the runner 2 minutes later.`)
   const away = await until(15, "the computer to go away", async () => { const v = await c.view(id); return v.connection !== "connected" && v })
   const confirmed = away.connection === "shut-down"
-  must(how === "restart" || !confirmed, "The computer confirmed a shutdown, so it wasn't cut off")
+  needs(how === "restart" || !confirmed, "The computer confirmed a shutdown, so its power wasn't cut")
   if (confirmed) {
     must(away.state === "settled" && away.outcome.kind === "unknown", `After the shutdown the command was ${away.state}`)
   } else must(away.state === "running" && /may still be running/.test(away.waiting), `While the computer was away the command was ${away.state}`)
@@ -122,7 +122,7 @@ async function away(l: Live, c: ReturnType<typeof commands>, how: "sleep" | "net
   let gone = false
   const v = await until(60, "the result", async () => { const v = await c.view(id); gone ||= v.connection !== "connected"; return v.state === "settled" && v })
   must(v.outcome.kind === "ended" && v.outcome.exitCode === 0, `The command's outcome is ${said(l, v.outcome)}`)
-  must(how !== "sleep" || gone, "The computer was never away, so this shows nothing. Try again with a longer sleep")
+  needs(how !== "sleep" || gone, "The computer was never away, so this shows nothing. Try again with a longer sleep")
   const n = await c.ran()
   must(n === 1, `It ran ${n} times`)
   return `finished, and its result arrived${gone ? " after the computer was out of reach" : ""}`
@@ -137,7 +137,7 @@ async function firstModel(l: Live): Promise<string> {
 export async function chatgptAnswers(l: Live, model?: string): Promise<string> {
   model ??= await firstModel(l)
   const r = await l.api("POST", "/v1/chatgpt/check", { model })
-  must(!r.wait, `The plan can't answer now: ${r.wait}`)
+  needs(!r.wait, `The plan can't answer now: ${r.wait}`)
   must(r.usedTool, "It answered, but without using the tool")
   return `${model} answered and called a tool`
 }

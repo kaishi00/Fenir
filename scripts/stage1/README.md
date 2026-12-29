@@ -71,14 +71,15 @@ last line.
 
 ## 4. The checks that need you
 
-Run these from a computer that stays on. Each one says what to do and when.
+Run these from a computer that stays on. Each one says what to do and when. One
+that couldn't show anything, because the computer never went away for example,
+saves nothing.
 
     node scripts/stage1/run-all.ts computers               the names to use below
     node scripts/stage1/run-all.ts restart <computer>
     node scripts/stage1/run-all.ts sleep <computer>
     node scripts/stage1/run-all.ts network <computer>
     node scripts/stage1/run-all.ts power <computer>
-    node scripts/stage1/run-all.ts hard-stop <computer>    a container or virtual machine
     node scripts/stage1/run-all.ts chatgpt                 needs ChatGPT Plus or Pro
     node scripts/stage1/run-all.ts later                   2 hours after the last one
 
@@ -89,14 +90,16 @@ Unplug a MacBook's charger for `sleep`. While it charges, it wakes itself for
 up to a minute at a time, so the command runs on and the check fails, because the
 computer was never away.
 
-`power` has you pull the plug in the middle of a command. That can cost unsaved
-work and, rarely, damage files, so only do it on a computer you are willing to
-do that to. `hard-stop` does without that risk: for a Proxmox container, it is
-`pct stop <number>` on the host. It ends every program without a word, but
-doesn't lose what Linux hasn't written to the disk yet, as a real power cut can.
-So it doesn't count as one.
+`power` has you pull the plug in the middle of a command. That can
+cost unsaved work and, rarely, damage files, so only do it on a computer you
+are willing to do that to.
+For a Proxmox container, `pct stop <number>` on the host does it without that
+risk. It ends every program without a word, but doesn't lose what Linux hasn't
+written to the disk yet, as a real power cut can. Either shows that the command
+isn't run again. Neither shows that nothing saved was lost
+(`work.recover.power-loss`): that needs a check of its own.
 
-After `restart`, `power` or `hard-stop` on the computer the server runs on, start the server
+After `restart` or `power` on the computer the server runs on, start the server
 first and the runner two minutes later, so that the wait can be seen.
 
 A restart of Windows doesn't tell the runner about it, so there the result says

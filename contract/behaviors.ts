@@ -21,10 +21,14 @@ export const behaviors: Record<string, Behavior> = {
   "work.recover.power-loss": {
     promise: "After a power cut, the server and the computer still know every command they had saved, and none runs again.",
     real: ["Linux", "Mac", "Windows"],
-    open: "No power was cut yet. The hard stop of a Linux container ended every program, but the host kept what Linux hadn't written to the disk.",
+    open: "No power was cut yet, and no check compares what both sides had saved. The hard stop of a Linux container lost nothing that Linux still had to write.",
   },
   "work.disconnect.waits": {
-    promise: "While a computer is out of reach its command is shown as waiting and nothing is sent. Once it is back, the result arrives.",
+    promise: "While a computer is out of reach, its running command is shown as waiting.",
+    real: ["Linux", "Mac", "Windows"],
+  },
+  "work.disconnect.result-arrives": {
+    promise: "When a computer sleeps, changes networks or loses its connection, its command carries on, runs once, and the result arrives.",
     real: ["Mac", "Windows"],
   },
   "work.shutdown.confirmed": {

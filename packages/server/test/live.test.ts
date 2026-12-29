@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { chatgpt, goesOff, outOfReach, type Live } from "../../../scripts/stage1/live.ts"
+import { Broken, chatgpt, goesOff, outOfReach, type Live } from "../../../scripts/stage1/live.ts"
 import { save } from "../../../scripts/stage1/results.ts"
 import { folder } from "../../runner/test/helpers.ts"
 import { rig } from "./rig.ts"
@@ -45,9 +45,13 @@ describe("checks by hand", { concurrency: 2 }, () => {
       const v = await api(method, at, body)
       return v.state === "settled" ? { ...v, outcome: { kind: "refused", why: "no /home/ana" } } : v
     }
-    await assert.rejects(outOfReach(l, "network"), { message: "The command's outcome is refused" })
+    await assert.rejects(outOfReach(l, "network"), (e) => e instanceof Broken && e.message === "The command's outcome is refused")
     assert.equal(stopped.length, 1)
     assert.ok(lines.some((line) => line.includes("/home/ana")))
+  })
+  test("a sleep that never came shows nothing, for or against", async (t) => {
+    const l = await live(t, async () => {}, 1)
+    await assert.rejects(outOfReach(l, "sleep"), (e) => !(e instanceof Broken) && /never away/.test((e as Error).message))
   })
   test("a sleep", async (t) => {
     const l = await live(t, async (r) => { r.cut(); setTimeout(() => r.mend(), 15_000) }, 12)
