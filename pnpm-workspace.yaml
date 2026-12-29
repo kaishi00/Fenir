@@ -4,3 +4,7 @@ saveExact: true
 allowBuilds:
   # Comes with a provider we do not use. Its script only prints a version notice.
   protobufjs: false
+overrides:
+  # For GHSA-mrhx-c7xc-m3w5. The sandbox library asks for zod 3, which has no fix, but uses only
+  # `zod/v3`, which zod 4 has too. Goes away when that library asks for zod 4.
+  zod: 4.6.7
