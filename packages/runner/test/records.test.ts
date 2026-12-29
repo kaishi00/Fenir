@@ -40,8 +40,10 @@ test("an id that comes back with another command is refused", (t) => {
 test("a damaged record says which file it is", (t) => {
   const dir = folder(t)
   openRecords(dir)
-  fs.writeFileSync(path.join(dir, "record.json"), "{\"id\":")
-  assert.throws(() => openRecords(dir), /record\.json is damaged/)
+  for (const damaged of ["{\"id\":", "null", "{}"]) {
+    fs.writeFileSync(path.join(dir, "record.json"), damaged)
+    assert.throws(() => openRecords(dir), /record\.json is damaged/, damaged)
+  }
 })
 
 test("a damaged count of changes says which file it is, and a lost one counts as older", (t) => {

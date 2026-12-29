@@ -93,7 +93,7 @@ export function openRecords(dir: string): Records {
   syncFolder(path.dirname(path.resolve(dir)))
   const recordFile = path.join(dir, "record.json")
   writeDurable(recordFile, JSON.stringify({ id: randomUUID() }), { exclusive: true })
-  const { id: recordId } = read(recordFile) as { id: string }
+  const recordId = (read(recordFile) as { id: string } | null)?.id as string
   if (!isId(recordId)) throw new Error(`${recordFile} is damaged`)
   const changesFile = path.join(dir, "changes.json")
   const counted = read(changesFile) as { changes: number } | null | undefined
