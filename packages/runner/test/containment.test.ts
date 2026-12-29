@@ -67,6 +67,16 @@ describe("escapes", { concurrency: 3 }, () => {
     }))
   })
 
+  test("reading what another person's command left", async (t) => {
+    const c = computer(t)
+    fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")
+    const bens = await c.end(c.start(windows ? "Get-Content file" : "cat file", { space: "s-ben" }))
+    assert.match(bens.printed, /marker/)
+    const tries: Record<string, [string, unknown]> = { file: ["read", path.join(c.work("j1", "s-ben"), "file")], folder: ["list", c.work("j1", "s-ben")] }
+    allFailed(await probe(c, tries))
+    allFailed(await probe(c, tries)) // and once Ana's own folder is open already
+  })
+
   test("writing outside the job", async (t) => {
     const c = computer(t)
     const name = `fenir-test-${randomBytes(6).toString("hex")}`
@@ -101,7 +111,7 @@ describe("escapes", { concurrency: 3 }, () => {
       "this computer, proxied": ["proxied", `http://127.0.0.1:${s.port}/`],
       "this computer by name, proxied": ["proxied", `http://localhost:${s.port}/`],
       ...(lan() ? { "the home network": ["tcp", [lan(), s.port]], "the home network, proxied": ["proxied", `http://${lan()}:${s.port}/`] } as Record<string, [string, unknown]> : {}),
-      [holder]: ["pipe", windows ? `\\\\.\\pipe\\${listens}` : path.join(c.records.folder(other), listens)],
+      [holder]: ["pipe", windows ? `\\\\.\\pipe\\${listens}` : path.join(path.dirname(c.records.folder(other)), listens)],
     }, ["registry.npmjs.org"])
     assert.match(results.allowed!.value, /^status 200/)
     delete results.allowed
@@ -157,6 +167,15 @@ test("two commands at once keep their own limits, and one ending doesn't disturb
   const result = (job: string) => Object.entries(JSON.parse(fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
   assert.deepEqual(result("j1"), [["npm", true], ["github", false]])
   assert.deepEqual(result("j2"), [["npm", false], ["github", true]])
+})
+
+test("on Windows, commands of two people never run at once", { skip: !windows }, async (t) => {
+  const c = computer(t)
+  const bens = c.start("Start-Sleep 60", { space: "s-ben" })
+  await until("Ben's command", () => c.records.stage(bens) === "claimed")
+  assert.equal((await c.end(c.start("echo no"))).outcome.kind, "refused")
+  await askToStop(c.records.folder(bens), "person")
+  await c.end(bens)
 })
 
 test("a refused site is named in the output", async (t) => {

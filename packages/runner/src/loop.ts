@@ -2,7 +2,7 @@
 // because an answer from the server lists it, never from the record alone.
 import { randomUUID } from "node:crypto"
 import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
-import { askToStop, probe, startHolder } from "./holder.ts"
+import { askToStop, inTheWay, probe, startHolder } from "./holder.ts"
 import type { Records } from "./records.ts"
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -103,10 +103,14 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }
     }
     records.confirm(a.notFound) // those that have ended. The rest are asked about again
+    let later = false
     for (const c of a.run) {
       if (o.closing.aborted) return
-      await begin(c)
+      // Not taken yet, so the server lists it again.
+      if (inTheWay(records, c, started).length) later = true
+      else await begin(c)
     }
+    if (later) await wait(1000)
   }
 
   async function stopAll(by: "person" | "shutdown"): Promise<boolean> {

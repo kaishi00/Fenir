@@ -216,6 +216,7 @@ export function contain(command: string, shell: Command["shell"], l: Limits): Pr
 - A contained command on a computer where `checkContainment` fails is `refused`. It never runs with less protection.
 - **Linux setup:** installs `bubblewrap`, `socat` and `ripgrep`, and adds an AppArmor profile that allows `userns` for `bwrap`. It doesn't change `kernel.apparmor_restrict_unprivileged_userns`.
 - **Windows setup:** runs `windows-install` with `--skip-profile-grant`, and with 65 proxy ports from 60080, the most it takes, since the default 10 limit how many commands run at once.
+- **On Windows** all contained commands run as one account, which keeps read access to every folder it was given. So contained commands of two spaces never run at the same time there, and the folders of other spaces are closed again before each start. Jobs of one space can read each other's folders. The runner's folder has to be inside its owner's user folder.
 - The runner is installed outside every folder a job can write to.
 
 **Escape tests,** on all three systems. Each must fail for the command and leave no trace:

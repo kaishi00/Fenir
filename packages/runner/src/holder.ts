@@ -13,7 +13,7 @@ import path from "node:path"
 import type { Command, Outcome, Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
 import { startTree } from "./processes.ts"
-import { openRecords, writeDurable } from "./records.ts"
+import { openRecords, writeDurable, type Records } from "./records.ts"
 
 /** "shutdown": this computer is turning off, so what the command did is left unknown. */
 type By = "person" | "timeout" | "shutdown"
@@ -78,6 +78,18 @@ export async function askToStop(recordDir: string, by: By): Promise<void> {
   await closed
 }
 
+/**
+ * Contained commands of other spaces that run now, or may be about to. On
+ * Windows they could read this one's files, so it has to wait for them.
+ */
+export function inTheWay(records: Records, c: Command, started: ReadonlySet<string> = new Set()): string[] {
+  if (!windows || c.level !== "contained") return []
+  return records.open().filter((id) => {
+    const stage = records.stage(id), other = records.command(id)
+    return other.space !== c.space && other.level === "contained" && (stage === "claimed" || (stage === "received" && started.has(id)))
+  })
+}
+
 type Plan = Pick<Contained, "file" | "args" | "env"> & Partial<Contained>
 
 /** How to start it, or why not. */
@@ -92,7 +104,10 @@ async function plan(c: Command, runner: string, work: string, home: string): Pro
   if (c.level === "contained") {
     const { ok, missing } = await checkContainment()
     if (!ok) return { why: `This computer can't contain commands: ${missing.join("; ")}` }
-    return contain(command, c.shell, { work, home, runner, readable: readableFolders(runner), hosts: c.hosts })
+    // The runner waits before it starts a holder. This is for one that was restarted in between.
+    for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
+      if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
+    return contain(command, c.shell, { work, home, runner, space: path.join(runner, "jobs", c.space), readable: readableFolders(runner), hosts: c.hosts })
   }
   return {
     ...(windows ? { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", command] } : { file: "/bin/bash", args: ["-c", command] }),
