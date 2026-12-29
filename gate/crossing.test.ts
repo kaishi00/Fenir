@@ -98,7 +98,8 @@ test("a contained project command can't read a personal one's folder on the same
 const checks = {
   "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
-  "whose ChatGPT plan it is": ["chatgpt.ts", "chatgpt-sign-out", 'if (p?.role !== "owner" || p.space !== a.space)', "if (!p)"],
+  "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
+  "who may turn that on": ["chatgpt.ts", "chatgpt-others", "if (!ownSpace(a)) throw", "if (false) throw"],
 } as const
 if (!process.env.FENIR_GATE_COPY)
   for (const [name, [where, crossing, check, off]] of Object.entries(checks))

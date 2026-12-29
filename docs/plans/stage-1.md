@@ -284,16 +284,19 @@ export function signOut(a: Access): Promise<{ revoked: boolean }>
 ```
 
 - Pi already does this sign-in, including the pasted address. `startSignIn` drives Pi's `login("openai", "oauth", …)` and answers its `manual_code` prompt from `finish`. It passes `agentName: "Fenir"` and one saved random ID per server as `getDeviceId`.
-- Only the owner, in their own space, may start a sign-in. Anyone else gets the error `owner-only`.
+- Each person signs in to their own plan, and it works only in their own space. For anyone but the owner this is off until the owner turns it on with `PUT /v1/chatgpt/others` and `{"on": true}`. OpenAI's terms want requests from a computer or server that only that person controls, and don't say whether a shared home server is allowed, so each owner decides. `GET /v1/chatgpt` shows a note about it.
+- Turning it off works at once: others are refused, and what is running for them ends. Their sign-ins stay saved, and they can still sign out.
 - One sign-in runs at a time, because Pi listens on port 1455 of the server while it waits. It is cancelled after 10 minutes.
-- Our credential store keeps the sign-in sealed in the owner's space and lets one renewal run at a time, since each renewal token works once.
+- Our credential store keeps the sign-in sealed in the person's space and lets one renewal run at a time, since each renewal token works once.
 - Pi doesn't revoke on sign-out. `signOut` sends the token to the `revocation_endpoint` in `https://auth.openai.com/.well-known/openid-configuration`. If that fails, it says so and points to ChatGPT's settings.
 - `subscription_sharing_usage_limit_exceeded` and `subscription_sharing_usage_unavailable` are returned as a wait, not a failure.
 
 **Tests,** with OpenAI's answers faked:
 
 - [ ] A pasted address with the wrong `state`, another host or `error=access_denied` saves nothing.
-- [ ] A member and a guest both get `owner-only`.
+- [ ] While it is off for others, a member and a guest are refused.
+- [ ] While it is on, each person's requests use their own plan, and signing out ends only theirs.
+- [ ] Turning it off ends a member's running request and leaves the owner's going.
 - [ ] Two requests at once with an expired token renew it once.
 - [ ] No token appears in `space.db`, the logs or an error message.
 - [ ] A sealed value moved to another person's space can't be opened.

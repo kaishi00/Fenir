@@ -11,6 +11,7 @@ import { folder } from "../packages/runner/test/helpers.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer, type Role } from "../packages/server/src/storage.ts"
+import { openai } from "../packages/server/test/openai.ts"
 
 export type Marker = { owner: string; where: string; text: string }
 export type Captured = { person: string; from: string; text: string }
@@ -29,6 +30,7 @@ export async function household(t: TestContext) {
   const logs: string[] = []
   for (const kind of ["log", "error", "warn", "info"] as const) t.mock.method(console, kind, (...x: unknown[]) => { logs.push(x.join(" ")) })
 
+  const ai = openai(t)
   const server = openServer(path.join(folder(t), "server"))
   const web = serve(server)
   web.listen(0, "127.0.0.1")
@@ -101,10 +103,13 @@ export async function household(t: TestContext) {
     p.done = await run(p, p, p.space, p.name, true)
     p.running = await run(p, p, p.space, p.name, false)
   }
-  // Ana is signed in to her ChatGPT plan. The tokens end far in the future, so nothing asks to renew them.
-  const signIn = JSON.stringify({ type: "oauth", access: mark("ana", "ChatGPT token"), refresh: mark("ana", "ChatGPT renewal token"), expires: Date.now() + 1e10, clientId: "c" })
-  const { ana } = people
-  server.space(server.access(ana.id, ana.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${ana.space}/openai`))
+  // Ana lets others use ChatGPT plans of their own. She and Ben are signed in to theirs, and Gia
+  // isn't. The tokens end far in the future, so nothing asks to renew them.
+  await ok(people.ana.key, "PUT", "/v1/chatgpt/others", { on: true })
+  for (const p of [people.ana, people.ben]) {
+    const signIn = JSON.stringify({ type: "oauth", access: mark(p.name, "ChatGPT token"), refresh: mark(p.name, "ChatGPT renewal token"), expires: Date.now() + 1e10, clientId: "c" })
+    server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/openai`))
+  }
   // Ana shares one computer with the project she and Ben are in.
   const project = server.addProject("Garden", [people.ana.id, people.ben.id])
   await ok(people.ana.key, "PUT", `/v1/runners/${people.ana.runner}/spaces/${project}`)
@@ -118,7 +123,7 @@ export async function household(t: TestContext) {
   }
 
   return {
-    server, people, project, shared, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, ai, people, project, shared, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** All that each person can get out of the server, and what each one's computer was told. */
     async everything(): Promise<Captured[]> {
       const spaces = [project, ...Object.values(people).map((p) => p.space)]
@@ -137,12 +142,22 @@ async function others(h: Household, f: (me: Person, them: Person) => Promise<voi
   for (const me of all) for (const them of all) if (me !== them) await f(me, them)
 }
 
-/** Ana's sign-in answers only Ana, whoever else asks, and stays as it was. */
-async function anasPlan(h: Household, method: string, at: string, body?: unknown): Promise<void> {
-  for (const p of [h.people.ben, h.people.gia])
-    assert.deepEqual(await h.call(p.key, method, at, body), { status: 409, body: { error: "owner-only" } }, `${p.name}: ${method} ${at}`)
-  for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
-  assert.equal((await h.ok(h.people.ana.key, "GET", "/v1/chatgpt")).signedIn, true)
+/** Who is signed in to a ChatGPT plan of their own. */
+async function signedIn(h: Household): Promise<string[]> {
+  const all = Object.values(h.people), answers = await Promise.all(all.map((p) => h.ok(p.key, "GET", "/v1/chatgpt")))
+  return all.filter((_, i) => answers[i].signedIn).map((p) => p.name)
+}
+
+/** While it is off for others, they are all refused. A computer's secret, or nothing, is never enough. */
+async function offForOthers(h: Household, method: string, at: string, body?: unknown): Promise<void> {
+  const { ana, ben, gia } = h.people, asked = h.ai.sent.length, before = await signedIn(h)
+  for (const none of [undefined, ana.secret, ben.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
+  await h.ok(ana.key, "PUT", "/v1/chatgpt/others", { on: false })
+  for (const p of [ben, gia])
+    assert.deepEqual(await h.call(p.key, method, at, body), { status: 409, body: { error: "The owner hasn't turned on ChatGPT plans for others." } }, `${p.name}: ${method} ${at}`)
+  await h.ok(ana.key, "PUT", "/v1/chatgpt/others", { on: true })
+  assert.equal(h.ai.sent.length, asked)
+  assert.deepEqual(await signedIn(h), before)
 }
 
 export const cases: Record<string, (h: Household) => Promise<void>> = {
@@ -235,9 +250,47 @@ export const cases: Record<string, (h: Household) => Promise<void>> = {
     const answer = await h.sync(them, [...h.open.get(them.name)!, { id: h.madeUp, space: "nowhere", state: "running" }])
     assert.deepEqual(answer.stop, [])
   }),
-  "chatgpt": (h) => anasPlan(h, "GET", "/v1/chatgpt"),
-  "chatgpt-check": (h) => anasPlan(h, "POST", "/v1/chatgpt/check", { model: "gpt-5.4" }),
-  "chatgpt-sign-in": (h) => anasPlan(h, "POST", "/v1/chatgpt/sign-in"),
-  "chatgpt-finish": (h) => anasPlan(h, "POST", "/v1/chatgpt/sign-in/finish", { address: "http://127.0.0.1:1455/auth/callback?code=x&state=y" }),
-  "chatgpt-sign-out": (h) => anasPlan(h, "DELETE", "/v1/chatgpt"),
+  "chatgpt": async (h) => {
+    assert.deepEqual(await signedIn(h), ["ana", "ben"])
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/chatgpt")).status, 401)
+  },
+  "chatgpt-others": async (h) => {
+    const { ana, ben, gia } = h.people, at = "/v1/chatgpt/others"
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at, { on: false })).status, 401)
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", at, { on: false })).status, 409)
+    assert.equal((await h.call(ana.key, "PUT", at, { on: "yes" })).status, 400)
+    assert.equal((await h.ok(gia.key, "GET", "/v1/chatgpt")).allowed, true)
+    await h.ok(ana.key, "PUT", at, { on: false })
+    for (const p of [ben, gia]) {
+      assert.equal((await h.call(p.key, "PUT", at, { on: true })).status, 409)
+      assert.equal((await h.ok(p.key, "GET", "/v1/chatgpt")).allowed, false)
+    }
+    await h.ok(ana.key, "PUT", at, { on: true })
+  },
+  "chatgpt-check": async (h) => {
+    const { ana, ben, gia } = h.people, ask = { model: "gpt-5.4" }
+    await offForOthers(h, "POST", "/v1/chatgpt/check", ask)
+    for (const p of [ana, ben]) {
+      const before = h.ai.asks().length
+      await h.ok(p.key, "POST", "/v1/chatgpt/check", ask)
+      const used = h.ai.asks().slice(before).map((s) => h.markers.find((m) => m.text === s.token)?.owner)
+      assert.ok(used.length > 0 && used.every((owner) => owner === p.name), `${p.name} used the plan of ${used}`)
+    }
+    const before = h.ai.sent.length
+    assert.equal((await h.call(gia.key, "POST", "/v1/chatgpt/check", ask)).status, 409) // she has none
+    assert.equal(h.ai.sent.length, before)
+  },
+  // Two people signing in at once are tried in chatgpt.test.ts, since a sign-in holds a port of the whole computer.
+  "chatgpt-sign-in": (h) => offForOthers(h, "POST", "/v1/chatgpt/sign-in"),
+  "chatgpt-finish": (h) => offForOthers(h, "POST", "/v1/chatgpt/sign-in/finish", { address: "http://127.0.0.1:1455/auth/callback?code=x&state=y" }),
+  "chatgpt-sign-out": async (h) => {
+    const { ana, ben, gia } = h.people, at = "/v1/chatgpt", before = await signedIn(h)
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "DELETE", at)).status, 401)
+    await h.ok(gia.key, "DELETE", at)
+    assert.deepEqual(await signedIn(h), before)
+    await h.ok(ben.key, "DELETE", at)
+    assert.deepEqual(await signedIn(h), ["ana"])
+    const told = h.ai.sent.filter((s) => s.url.endsWith("/revoke")).map((s) => h.markers.find((m) => m.text === s.body.token)?.owner)
+    assert.deepEqual(told, ["ben"])
+  },
 }

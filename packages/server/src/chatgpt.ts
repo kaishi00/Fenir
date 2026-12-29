@@ -1,11 +1,21 @@
-// The owner's ChatGPT plan. OpenAI's terms tie a sign-in to the person who made
-// it, so it stays in the owner's own space and answers only them.
+// Each person's own ChatGPT plan. OpenAI's terms tie a sign-in to the person who
+// made it, so it stays in their own space and answers only them. The owner has
+// to turn this on for others, because the terms don't say whether it is allowed.
 import { randomBytes, randomUUID } from "node:crypto"
 import { openChatGPTEngine, type Answer, type AskRequest, type Engine, type Message, type SignIns, type Wait } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
+/** Shown wherever this can be turned on, and to each person it is on for. */
+export const termsNote = "Each person signs in to their own ChatGPT plan, and only their own chats use it. OpenAI's terms want requests to come from a computer or server that only that person controls, and don't say whether a shared home server is allowed. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/"
+
 export interface ChatGPT {
+  /** Whether people other than the owner may use a plan of their own. Off until the owner turns it on. */
+  others(): boolean
+  /** Works at once. Turning it off refuses what others ask from then on and ends what is running for them. Their sign-ins stay saved until they sign out. */
+  allowOthers(a: Access, on: boolean): void
+  /** Whether this person may use a plan. Signing out works either way. */
+  allowed(a: Access): boolean
   /** One at a time: a new one ends the person's earlier one. `done` also settles when their browser reaches this computer by itself. */
   startSignIn(a: Access): Promise<{ url: string; done: Promise<void>; finish(address: string): Promise<void>; cancel(): void }>
   /** Finishes the sign-in this person started. An address from another one is refused, and the sign-in goes on. */
@@ -19,7 +29,7 @@ export interface ChatGPT {
   close(): void
 }
 
-type Running = { person: string; cancel(): void; paste(address: string): void; done: Promise<void> }
+type Running = { person: string; owner: boolean; cancel(): void; paste(address: string): void; done: Promise<void> }
 
 /** Whether this is where the sign-in at `opened` ends, and not an earlier one. */
 function belongs(address: string, opened: string): boolean {
@@ -32,12 +42,31 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
   let running: Running | undefined
   /** What each saved sign-in waits for, across all requests. */
   const queues = new Map<string, Promise<unknown>>()
+  /** What people other than the owner are asking now. */
+  const asking = new Set<AbortController>()
+  const turnedOff = () => new Refused("The owner hasn't turned on ChatGPT plans for others.")
 
-  function engine(a: Access): Engine {
+  const others = () => server.setting("chatgpt-others", () => "off") === "on"
+  /** Whether the person is the owner. A sign-in is used in the person's own space and nowhere else. */
+  function ownSpace(a: Access): boolean {
     const p = server.db.prepare("SELECT role, space FROM people WHERE id = ?").get(a.person)
     server.space(a)
-    if (p?.role !== "owner" || p.space !== a.space) throw new Refused("owner-only")
+    if (p?.space !== a.space) throw new Refused("A ChatGPT plan works only in the person's own space.")
+    return p.role === "owner"
+  }
+  const allowed = (a: Access) => ownSpace(a) || others()
+  function engine(a: Access): Engine {
+    if (!allowed(a)) throw turnedOff()
     return openChatGPTEngine(signInsOf(a))
+  }
+
+  /** Ends with a refusal if it is turned off meanwhile. */
+  async function whileAllowed<T>(a: Access, signal: AbortSignal, f: (pi: Engine, signal: AbortSignal) => Promise<T>): Promise<T> {
+    const pi = engine(a)
+    if (ownSpace(a)) return f(pi, signal)
+    const stop = new AbortController()
+    asking.add(stop)
+    try { return await f(pi, AbortSignal.any([signal, stop.signal])) } finally { asking.delete(stop) }
   }
 
   const aboutOf = (a: Access, provider: string) => `sign-in/${a.space}/${provider}`
@@ -98,7 +127,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       } finally { clearTimeout(late) }
     })()
     const mine: Running = {
-      person: a.person, done, cancel: () => stop.abort(new Refused("The sign-in was cancelled")),
+      person: a.person, owner: ownSpace(a), done, cancel: () => stop.abort(new Refused("The sign-in was cancelled")),
       paste(address) {
         if (!opened || !belongs(address, opened)) throw new Refused("That address isn't from this sign-in. Copy the whole address from the newest sign-in page.")
         pasted.resolve(address)
@@ -112,6 +141,14 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
   }
 
   return {
+    others, allowed,
+    allowOthers(a, on) {
+      if (!ownSpace(a)) throw new Refused("Only the owner can change this.")
+      server.changeSetting("chatgpt-others", on ? "on" : "off")
+      if (on) return
+      for (const stop of asking) stop.abort(turnedOff())
+      if (running && !running.owner) running.cancel()
+    },
     startSignIn,
     async finishSignIn(a, address) {
       engine(a)
@@ -120,18 +157,18 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       await running.done
     },
     async signOut(a) {
-      const pi = engine(a)
+      ownSpace(a)
       if (running?.person === a.person) await end(running)
-      return pi.signOut()
+      return openChatGPTEngine(signInsOf(a)).signOut()
     },
     signedIn(a) {
-      engine(a)
+      ownSpace(a)
       return typeof open(a, "openai") === "string"
     },
-    ask: async (a, r) => engine(a).ask(r),
+    ask: async (a, r) => whileAllowed(a, r.signal, (pi, signal) => pi.ask({ ...r, signal })),
     models: (a) => engine(a).models(),
-    async check(a, model, signal) {
-      const pi = engine(a), word = randomBytes(4).toString("hex")
+    check: (a, model, given) => whileAllowed(a, given, async (pi, signal) => {
+      const word = randomBytes(4).toString("hex")
       const messages: Message[] = [{ from: "person", text: "Call the tool `word`, then answer with the word it gives you and nothing else." }]
       const tools = [{ name: "word", description: "Gives a word.", input: { type: "object", properties: {}, additionalProperties: false } }]
       const request = { model, system: "Do exactly what is asked.", messages, tools, signal }
@@ -142,7 +179,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       messages.push({ from: "model", kept: first.kept }, ...first.calls.map((c) => ({ from: "tool" as const, call: c.id, name: c.name, text: word })))
       const second = await pi.ask(request)
       return "wait" in second ? second : { text: second.text, usedTool: second.text.includes(word) }
-    },
+    }),
     close: () => running?.cancel(),
   }
 }
