@@ -29,6 +29,8 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   let n = 0
   /** Commands that couldn't be written down, so they never started. */
   const refused = new Map<string, Report>()
+  /** Commands that were given a holder. A slow one may not have claimed its command yet. */
+  const started = new Set<string>()
 
   /** What became of every unconfirmed command, by its record and its holder. */
   async function survey(): Promise<Report[]> {
@@ -88,6 +90,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       refused.set(c.id, { id: c.id, space: c.space, state: "settled", outcome: { kind: "refused", why: `This computer couldn't save the command: ${(e as Error).message}` } })
       return
     }
+    started.add(c.id)
     startHolder(records.folder(c.id))
     await until(5000, () => records.stage(c.id) !== "received")
   }
@@ -107,8 +110,8 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   }
 
   async function stopAll(by: "person" | "shutdown"): Promise<boolean> {
-    // One that was received but not claimed can safely start later, so it is left alone.
-    const held = records.open().filter((id) => records.stage(id) === "claimed")
+    // One that was received and given no holder can safely start later, so it is left alone.
+    const held = records.open().filter((id) => records.stage(id) === "claimed" || (started.has(id) && records.stage(id) === "received"))
     await Promise.all(held.map((id) => askToStop(records.folder(id), by).catch(() => {})))
     return until(10_000, () => held.every((id) => records.stage(id) === "ended"))
   }

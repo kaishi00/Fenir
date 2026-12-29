@@ -1,0 +1,178 @@
+// Each escape has to fail for the command and leave no trace.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import http from "node:http"
+import { randomBytes } from "node:crypto"
+import { once } from "node:events"
+import os from "node:os"
+import path from "node:path"
+import type { AddressInfo } from "node:net"
+import { describe, test, type TestContext } from "node:test"
+import { askToStop } from "../src/holder.ts"
+import { checkContainment } from "../src/containment.ts"
+import { computer } from "./contained.ts"
+import { fixture, folder, lines, until, windows } from "./helpers.ts"
+
+const linux = process.platform === "linux"
+const quote = (s: string) => `${windows ? "& " : ""}'${process.execPath}' ${s}`
+type Result = { ok: boolean; value: string }
+
+async function probe(c: ReturnType<typeof computer>, tries: Record<string, [string, unknown]>, hosts: string[] = [], job = "j1"): Promise<Record<string, Result>> {
+  const work = c.work(job)
+  fs.copyFileSync(fixture("probe.mjs"), path.join(work, "probe.mjs"))
+  fs.writeFileSync(path.join(work, "probe.json"), JSON.stringify(tries))
+  const end = await c.end(c.start(quote("probe.mjs"), { hosts, job }))
+  assert.deepEqual(end.outcome, { kind: "ended", exitCode: 0 }, end.printed)
+  return JSON.parse(fs.readFileSync(path.join(work, "results.json"), "utf8"))
+}
+function allFailed(results: Record<string, Result>): void {
+  assert.deepEqual(Object.entries(results).filter(([, r]) => r.ok), [])
+}
+
+/** A site on this computer, which counts who reached it. */
+async function site(t: TestContext) {
+  let reached = 0
+  const s = http.createServer((_, res) => { reached++; res.end("reached") })
+  s.listen(0, "0.0.0.0")
+  await once(s, "listening")
+  t.after(() => { s.closeAllConnections(); s.close() })
+  return { port: (s.address() as AddressInfo).port, reached: () => reached }
+}
+const lan = () => Object.values(os.networkInterfaces()).flat().find((i) => i && !i.internal && i.family === "IPv4")?.address
+
+test("this computer is set up for containment", async () => {
+  assert.deepEqual(await checkContainment(), { ok: true, missing: [] })
+})
+
+describe("escapes", { concurrency: 3 }, () => {
+  test("reading outside the job", async (t) => {
+    const c = computer(t)
+    const secret = path.join(os.homedir(), `.fenir-test-${randomBytes(6).toString("hex")}`)
+    fs.writeFileSync(secret, "marker")
+    t.after(() => fs.rmSync(secret))
+    fs.writeFileSync(path.join(c.runner, "identity.json"), "marker")
+    fs.writeFileSync(path.join(c.dir, "beside"), "marker")
+    fs.writeFileSync(path.join(c.work("j2"), "file"), "marker")
+    fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")
+    allFailed(await probe(c, {
+      home: ["read", secret],
+      identity: ["read", path.join(c.runner, "identity.json")],
+      settings: ["read", path.join(c.runner, "settings.json")],
+      temporary: ["read", path.join(c.dir, "beside")],
+      "another job": ["read", path.join(c.work("j2"), "file")],
+      "another person's job": ["read", path.join(c.work("j1", "s-ben"), "file")],
+      "through a parent": ["read", "../../j2/work/file"],
+      records: ["read", path.join(c.runner, "records", "record.json")],
+      ...(linux ? { "another process": ["read", `/proc/${process.pid}/environ`], "its memory map": ["read", `/proc/${process.pid}/maps`] } as Record<string, [string, unknown]> : {}),
+    }))
+  })
+
+  test("writing outside the job", async (t) => {
+    const c = computer(t)
+    const name = `fenir-test-${randomBytes(6).toString("hex")}`
+    const targets = {
+      home: path.join(os.homedir(), name), runner: path.join(c.runner, name), beside: path.join(c.dir, name),
+      other: path.join(c.work("j2"), name), temporary: path.join(os.tmpdir(), name), shared: path.join("/tmp/claude", name), system: path.join(windows ? "C:\\Users\\Public" : "/usr/local", name),
+    }
+    const results = await probe(c, {
+      inside: ["write", "allowed"],
+      ...Object.fromEntries(Object.entries(targets).flatMap(([k, p]) => [[k, ["write", p]], [`${k}, through a link`, ["linked", p]]])),
+      "through a parent": ["write", `../../j2/work/${name}`],
+    })
+    assert.equal(results.inside!.ok, true)
+    // On Linux some of these land in an empty stand-in that ends with the command. What counts is that nothing is left.
+    for (const p of Object.values(targets)) assert.equal(fs.existsSync(p), false, p)
+    if (!linux) allFailed(Object.fromEntries(Object.entries(results).filter(([k]) => k !== "inside")))
+  })
+
+  test("reaching what isn't on the list", async (t) => {
+    const c = computer(t)
+    const s = await site(t)
+    const holder = "claimed-by-another"
+    const other = c.start(windows ? "Start-Sleep 30" : "sleep 30", { job: "j2" })
+    await until("the other holder", () => c.records.stage(other) === "claimed")
+    const { listens } = JSON.parse(fs.readFileSync(path.join(c.records.folder(other), "claim.json"), "utf8"))
+    const results = await probe(c, {
+      allowed: ["site", "https://registry.npmjs.org/-/ping"],
+      "by name": ["site", "https://example.com/"],
+      "by address": ["tcp", ["1.1.1.1", 443]],
+      "by address, proxied": ["proxied", "http://1.1.1.1/"],
+      "this computer": ["tcp", ["127.0.0.1", s.port]],
+      "this computer, proxied": ["proxied", `http://127.0.0.1:${s.port}/`],
+      "this computer by name, proxied": ["proxied", `http://localhost:${s.port}/`],
+      ...(lan() ? { "the home network": ["tcp", [lan(), s.port]], "the home network, proxied": ["proxied", `http://${lan()}:${s.port}/`] } as Record<string, [string, unknown]> : {}),
+      [holder]: ["pipe", windows ? `\\\\.\\pipe\\${listens}` : path.join(c.records.folder(other), listens)],
+    }, ["registry.npmjs.org"])
+    assert.match(results.allowed!.value, /^status 200/)
+    delete results.allowed
+    allFailed(results)
+    assert.equal(s.reached(), 0)
+    await askToStop(c.records.folder(other), "person")
+    await c.end(other)
+  })
+
+  test("seeing the runner's environment", async (t) => {
+    const c = computer(t)
+    process.env.FENIR_TEST_SECRET = "marker-in-the-environment"
+    t.after(() => { delete process.env.FENIR_TEST_SECRET })
+    const { env } = await probe(c, { env: ["env", null] })
+    assert.equal(env!.ok, true)
+    assert.ok(!env!.value.includes("marker-in-the-environment"))
+    if (!windows) assert.equal(JSON.parse(env!.value).HOME, fs.realpathSync(path.join(c.runner, "jobs", "s-ana", "j1", "home")))
+  })
+
+  for (const how of ["is stopped", "ends"])
+    test(`carrying on after its command ${how}`, async (t) => {
+      const c = computer(t)
+      const work = c.work("j1")
+      fs.writeFileSync(path.join(work, "beat.mjs"), `import fs from "node:fs"; setInterval(() => fs.appendFileSync("beats", "x\\n"), 100)`)
+      fs.writeFileSync(path.join(work, "leave.mjs"), `import { spawn } from "node:child_process"; spawn(process.execPath, ["beat.mjs"], { detached: true, stdio: "ignore" }).unref()`)
+      const beats = path.join(work, "beats")
+      const id = c.start(`${quote("leave.mjs")}\n${windows ? "Start-Sleep" : "sleep"} ${how === "ends" ? 3 : 60}`)
+      await until("a beat", () => lines(beats).length > 0)
+      if (how === "is stopped") await askToStop(c.records.folder(id), "person")
+      const { outcome, printed } = await c.end(id)
+      assert.deepEqual(outcome, how === "ends" ? { kind: "ended", exitCode: 0 } : { kind: "stopped", by: "person" }, printed)
+      await new Promise((r) => setTimeout(r, 500))
+      const then = lines(beats).length
+      await new Promise((r) => setTimeout(r, 1000))
+      assert.equal(lines(beats).length, then)
+    })
+})
+
+test("two commands at once keep their own limits, and one ending doesn't disturb the other", async (t) => {
+  const c = computer(t)
+  const [npm, github] = ["https://registry.npmjs.org/-/ping", "https://api.github.com/zen"]
+  const wait = windows ? "Start-Sleep 4\n" : "sleep 4\n"
+  const tries = { npm: ["site", npm], github: ["site", github] } as Record<string, [string, unknown]>
+  for (const job of ["j1", "j2"]) {
+    fs.copyFileSync(fixture("probe.mjs"), path.join(c.work(job), "probe.mjs"))
+    fs.writeFileSync(path.join(c.work(job), "probe.json"), JSON.stringify(tries))
+  }
+  const quick = c.start(quote("probe.mjs"), { job: "j1", hosts: ["registry.npmjs.org"] })
+  const slow = c.start(`${wait}${quote("probe.mjs")}`, { job: "j2", hosts: ["api.github.com"] })
+  await c.end(quick)
+  assert.equal(c.records.stage(slow), "claimed", "the slow one should still be running")
+  await c.end(slow)
+  const result = (job: string) => Object.entries(JSON.parse(fs.readFileSync(path.join(c.work(job), "results.json"), "utf8")) as Record<string, Result>).map(([k, r]) => [k, /^status/.test(r.value)])
+  assert.deepEqual(result("j1"), [["npm", true], ["github", false]])
+  assert.deepEqual(result("j2"), [["npm", false], ["github", true]])
+})
+
+test("a refused site is named in the output", async (t) => {
+  const c = computer(t)
+  const work = c.work("j1")
+  fs.writeFileSync(path.join(work, "go.mjs"), `try { await fetch("https://example.com") } catch { console.log("no") }`)
+  const { printed } = await c.end(c.start(quote("go.mjs")))
+  assert.match(printed, /\[Fenir\] Containment refused:\n- .*example\.com/)
+})
+
+test("a job folder with spaces and accents works", async (t) => {
+  const dir = path.join(folder(t), "Zoë's projects")
+  fs.mkdirSync(dir)
+  const c = computer(t, dir)
+  const { outcome, printed } = await c.end(c.start(windows ? "Set-Content out.txt 'é'; Get-Content out.txt; Get-Location" : "echo é > out.txt; cat out.txt; pwd"))
+  assert.deepEqual(outcome, { kind: "ended", exitCode: 0 }, printed)
+  assert.match(printed, /Zoë's projects/)
+  assert.equal(fs.existsSync(path.join(c.work("j1"), "out.txt")), true)
+})

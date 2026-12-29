@@ -155,14 +155,12 @@ test("the exit code comes through", async (t) => {
   assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 7 })
 })
 
-test("a command that needs containment is refused while there is none", async (t) => {
+test("a command that needs an approval is refused while there is none", async (t) => {
   const dir = folder(t)
   const file = path.join(dir, "tally")
-  for (const level of ["contained", "ask"] as const) {
-    const { records, at } = received(dir, level, tally(file), { level })
-    startHolder(at)
-    await until("the end", () => records.stage(level) === "ended")
-    assert.equal(records.outcome(level)!.outcome.kind, "refused")
-  }
+  const { records, at } = received(dir, "c1", tally(file), { level: "ask" })
+  startHolder(at)
+  await until("the end", () => records.stage("c1") === "ended")
+  assert.equal(records.outcome("c1")!.outcome.kind, "refused")
   assert.equal(lines(file).length, 0)
 })

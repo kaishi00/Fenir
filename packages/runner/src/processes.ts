@@ -1,5 +1,6 @@
 // Starts a command with everything it starts itself, and ends all of it.
 import { execFile, execFileSync, spawn } from "node:child_process"
+import fs from "node:fs"
 import os from "node:os"
 
 export interface Tree {
@@ -11,37 +12,62 @@ export interface Tree {
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/** Set in a command's environment, so what it starts can be found later. */
+export const markName = "FENIR_COMMAND"
+
+/** Every process whose environment holds the mark. */
+function marked(mark: string): Set<number> {
+  const line = `${markName}=${mark}`
+  if (process.platform === "linux")
+    return new Set(fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
+      try { return fs.readFileSync(`/proc/${p}/environ`, "utf8").split("\0").includes(line) } catch { return false } // ended, or not ours
+    }).map(Number))
+  return new Set(ps("-axEww", "-o", "pid=,command=").filter((l) => l.includes(line)).map((l) => parseInt(l, 10)))
+}
+const ps = (...args: string[]) =>
+  execFileSync("ps", args, { encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").map((l) => l.trim()).filter(Boolean)
+
 /**
- * On Mac and Linux the command leads its own process group, which its children
- * join. One that leaves the group on purpose can't be seen from here.
+ * On Mac and Linux: what is left of a command. That is its process group, all
+ * that descends from it, and all that carries its mark. A program that leaves
+ * its group, loses its parent and clears its environment can't be seen from
+ * here. Containment is what ends that one on Linux and Windows.
  */
-function groupRuns(group: number): boolean {
-  try { process.kill(-group, 0) } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ESRCH") return false
+function left(root: number, mark: string): number[] {
+  const all = ps("-A", "-o", "pid=,ppid=,pgid=,stat=").map((l) => l.split(/\s+/))
+  const found = marked(mark)
+  for (let before = -1; before !== found.size;) {
+    before = found.size
+    for (const [pid, parent, group] of all) if (Number(group) === root || Number(pid) === root || found.has(Number(parent))) found.add(Number(pid))
   }
-  // A process that ended but wasn't collected yet still counts for the signal.
-  try {
-    return execFileSync("ps", ["-A", "-o", "pgid=,stat="], { encoding: "utf8", maxBuffer: 1 << 26 })
-      .split("\n").some((line) => { const [id, state] = line.trim().split(/\s+/); return Number(id) === group && !state?.startsWith("Z") })
-  } catch { return true }
+  const ended = new Set(all.filter(([, , , state]) => state!.startsWith("Z")).map(([pid]) => Number(pid)))
+  return [...found].filter((pid) => !ended.has(pid) && pid !== process.pid)
 }
 
-function signalGroup(group: number, signal: NodeJS.Signals): void {
-  try { process.kill(-group, signal) } catch { /* groupRuns says what is left */ }
-}
-
-async function groupEnds(group: number, ms: number): Promise<boolean> {
-  for (const end = Date.now() + ms; groupRuns(group);) {
+async function endAll(root: number, mark: string, signal: NodeJS.Signals, ms: number): Promise<boolean> {
+  // Kept from one look to the next: one that lost its parent meanwhile is still one of them.
+  const told = new Set<number>()
+  for (const end = Date.now() + ms; ;) {
+    const now = left(root, mark)
+    for (const pid of now) if (!told.has(pid)) {
+      told.add(pid)
+      try { process.kill(pid, signal) } catch { /* it just ended */ }
+    }
+    if (![...told].some(alive)) return true
     if (Date.now() >= end) return false
     await wait(50)
   }
-  return true
+}
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0) } catch (e) { return (e as NodeJS.ErrnoException).code !== "ESRCH" }
+  // One that ended but wasn't collected yet still counts for the signal.
+  try { return !ps("-o", "stat=", "-p", String(pid))[0]?.startsWith("Z") } catch { return false }
 }
 
-export function startTree(o: { file: string; args: string[]; cwd: string; env: Record<string, string>; output: number }): Tree {
+export function startTree(o: { file: string; args: string[]; cwd: string; env: Record<string, string>; mark: string; output: number }): Tree {
   const windows = process.platform === "win32"
   const child = spawn(o.file, o.args, {
-    cwd: o.cwd, env: o.env, detached: !windows, windowsHide: true, stdio: ["ignore", o.output, o.output],
+    cwd: o.cwd, env: { ...o.env, [markName]: o.mark }, detached: !windows, windowsHide: true, stdio: ["ignore", o.output, o.output],
   })
   const { pid } = child
   let over = pid === undefined
@@ -61,10 +87,9 @@ export function startTree(o: { file: string; args: string[]; cwd: string; env: R
         const ended = await new Promise<boolean>((r) => execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, (e) => r(!e)))
         return ended || over
       }
-      signalGroup(pid, "SIGTERM")
-      if (await groupEnds(pid, graceMs)) return true
-      signalGroup(pid, "SIGKILL")
-      return groupEnds(pid, 2000)
+      try {
+        return (await endAll(pid, o.mark, "SIGTERM", graceMs)) || (await endAll(pid, o.mark, "SIGKILL", 2000))
+      } catch { return false } // without a list of processes, nobody can say
     },
   }
 }

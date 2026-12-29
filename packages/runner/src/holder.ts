@@ -9,9 +9,9 @@ import { randomBytes } from "node:crypto"
 import { once } from "node:events"
 import fs from "node:fs"
 import net from "node:net"
-import os from "node:os"
 import path from "node:path"
 import type { Command, Outcome, Output } from "@fenir/protocol"
+import { checkContainment, contain, type Contained } from "./containment.ts"
 import { startTree } from "./processes.ts"
 import { openRecords, writeDurable } from "./records.ts"
 
@@ -78,14 +78,34 @@ export async function askToStop(recordDir: string, by: By): Promise<void> {
   await closed
 }
 
-function shell(c: Command): { file: string; args: string[] } | { why: string } {
-  if (c.level !== "trusted") return { why: "This computer can't contain commands yet" }
-  if (c.shell === "bash") return windows ? { why: "This computer runs PowerShell commands, not bash" } : { file: "/bin/bash", args: ["-c", c.command] }
-  if (!windows) return { why: "This computer runs bash commands, not PowerShell" }
+type Plan = Pick<Contained, "file" | "args" | "env"> & Partial<Contained>
+
+/** How to start it, or why not. */
+async function plan(c: Command, runner: string, work: string, home: string): Promise<Plan | { why: string }> {
+  if (c.shell === "bash" && windows) return { why: "This computer runs PowerShell commands, not bash" }
+  if (c.shell === "powershell" && !windows) return { why: "This computer runs bash commands, not PowerShell" }
   // PowerShell alone turns every failure into exit code 1, and prints in the system's old code page.
-  const script = `try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}\n${c.command}\n` +
-    "if ($?) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }"
-  return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", script] }
+  const command = c.shell === "bash" ? c.command
+    : `try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}\n${c.command}\n` +
+      "if ($?) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }"
+  if (c.level === "ask") return { why: "This needs a person's approval, and Fenir can't ask for one yet" }
+  if (c.level === "contained") {
+    const { ok, missing } = await checkContainment()
+    if (!ok) return { why: `This computer can't contain commands: ${missing.join("; ")}` }
+    return contain(command, c.shell, { work, home, runner, readable: readableFolders(runner), hosts: c.hosts })
+  }
+  return {
+    ...(windows ? { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", command] } : { file: "/bin/bash", args: ["-c", command] }),
+    env: process.env as Record<string, string>,
+  }
+}
+
+/** Tool folders in the owner's home that commands may read: {"readable": ["/path"]} in the runner's settings.json. */
+function readableFolders(runner: string): string[] {
+  const file = path.join(runner, "settings.json")
+  if (!fs.existsSync(file)) return []
+  const { readable = [] } = JSON.parse(fs.readFileSync(file, "utf8")) as { readable?: string[] }
+  return readable.filter((p) => fs.existsSync(p))
 }
 
 /** The first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
@@ -127,7 +147,7 @@ async function hold(recordDir: string): Promise<void> {
     return
   }
 
-  const outcome = await run(command, path.join(recordDir, "output.log"), asked)
+  const outcome = await run(command, path.dirname(path.dirname(recordDir)), path.join(recordDir, "output.log"), asked)
 
   // The result exists only here until it is saved, so a full disk is waited out.
   while (fs.existsSync(recordDir)) {
@@ -140,15 +160,18 @@ async function hold(recordDir: string): Promise<void> {
   server.close()
 }
 
-async function run(c: Command, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
-  const how = shell(c)
-  if ("why" in how) return { kind: "refused", why: how.why }
-  let output: number
-  try { output = fs.openSync(outputFile, "a", 0o600) } catch (e) { return { kind: "refused", why: `Couldn't start it: ${(e as Error).message}` } }
-  const tree = (() => {
-    try { return startTree({ ...how, cwd: os.homedir(), env: process.env as Record<string, string>, output }) }
-    finally { fs.closeSync(output) }
-  })()
+async function run(c: Command, runner: string, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
+  const refused = (e: unknown): Outcome => ({ kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
+  const job = path.join(runner, "jobs", c.space, c.job), work = path.join(job, "work"), home = path.join(job, "home")
+  let how: Plan, output: number
+  try {
+    fs.mkdirSync(work, { recursive: true, mode: 0o700 })
+    const answer = await plan(c, runner, work, home)
+    if ("why" in answer) return { kind: "refused", why: answer.why }
+    how = answer
+    output = fs.openSync(outputFile, "a", 0o600)
+  } catch (e) { return refused(e) }
+  const tree = startTree({ ...how, cwd: work, mark: c.id, output })
   const limit = setTimeout(() => asked.resolve("timeout"), c.timeoutMs)
   let stopping = false
   const stopped = asked.promise.then(async (by): Promise<Outcome> => {
@@ -156,9 +179,19 @@ async function run(c: Command, outputFile: string, asked: PromiseWithResolvers<B
     return (await tree.stop(graceMs)) ? stoppedBy(by) : { kind: "unknown", why: "stop-unconfirmed" }
   })
   try {
-    return await Promise.race([stopped, tree.exited.then((exitCode): Outcome | Promise<Outcome> => (stopping ? stopped : { kind: "ended", exitCode }))])
-  } catch (e) { return { kind: "refused", why: `Couldn't start it: ${(e as Error).message}` } }
-  finally { clearTimeout(limit) }
+    const outcome = await Promise.race([stopped, tree.exited.then((exitCode): Outcome | Promise<Outcome> => (stopping ? stopped : { kind: "ended", exitCode }))])
+    if (how.close) {
+      if (outcome.kind === "ended") await tree.stop(0) // what it left running loses its limits' other half, the network filter
+      const blocked = how.blocked!()
+      if (blocked.length) fs.writeSync(output, `\n[Fenir] Containment refused:\n${blocked.slice(0, 20).map((l) => `- ${l}\n`).join("")}`)
+    }
+    return outcome
+  } catch (e) { return refused(e) }
+  finally {
+    clearTimeout(limit)
+    fs.closeSync(output)
+    await how.close?.().catch(() => {})
+  }
 }
 
 if (import.meta.main) {

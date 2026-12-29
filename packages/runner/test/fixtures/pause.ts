@@ -18,6 +18,7 @@ if (ours && (script === "holder.ts" || script === "main.ts")) {
   fs.linkSync = (from, to) => {
     const name = path.basename(String(to)), folder = path.dirname(String(to))
     if (point === "before-save" && script === "holder.ts" && name === "end.json") freeze(folder)
+    if (point === "before-claim" && script === "holder.ts" && name === "claim.json") freeze(folder)
     link(from, to)
     if (point === "after-claim" && name === "claim.json") freeze(folder)
     if (point === "after-receive" && name === "order.json") freeze(folder)
