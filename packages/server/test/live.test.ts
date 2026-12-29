@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { Broken, chatgpt, goesOff, outOfReach, type Live } from "../../../scripts/stage1/live.ts"
+import { Broken, chatgpt, goesOff, offShows, outOfReach, type Live } from "../../../scripts/stage1/live.ts"
 import { save } from "../../../scripts/stage1/results.ts"
 import { folder } from "../../runner/test/helpers.ts"
 import { rig } from "./rig.ts"
@@ -35,6 +35,16 @@ describe("checks by hand", { concurrency: 2 }, () => {
   test("a restart that isn't confirmed is said", async (t) => {
     const l = await live(t, crash)
     assert.equal(await goesOff(l, "restart"), "its shutdown wasn't confirmed, so waiting while away, then unknown, ran once, never again")
+  })
+  test("a command that wasn't waiting while its computer was away counts against that", async (t) => {
+    const l = await live(t, crash), api = l.api
+    l.api = async (method, at, body) => {
+      const v = await api(method, at, body)
+      return v.state === "running" && v.connection === "disconnected" ? { ...v, state: "settled", outcome: { kind: "unknown" } } : v
+    }
+    const e = await goesOff(l, "power").catch((e) => e)
+    assert.ok(e instanceof Broken, String(e))
+    assert.deepEqual(offShows(`failed: ${e.message}`), ["work.recover.no-redispatch", "work.disconnect.waits"])
   })
   test("a check that fails stops its command and keeps folders out of its result", async (t) => {
     const lines: string[] = [], l = await live(t, async () => {}, 1)

@@ -4,7 +4,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { folder } from "../packages/runner/test/helpers.ts"
 import type { Behavior } from "./behaviors.ts"
-import { record, type Check } from "./checks.ts"
+import { read, record, type Check } from "./checks.ts"
 import { matrix, type TestResult } from "./matrix.ts"
 import reporter from "./reporter.ts"
 
@@ -35,6 +35,18 @@ test("tests don't stand in for a real computer", () => {
   assert.deepEqual(matrix(it, everywhere, [check("Mac", { "a.b": "passed" }), check("Windows", { "a.b": "passed" })]).problems, [])
 })
 
+test("a behavior that needs several parts needs a joined test, and only that counts as one", () => {
+  const it: Record<string, Behavior> = { "a.b": { promise: "It holds.", joined: true } }
+  const joined = (result: TestResult["result"]): TestResult => ({ ...everywhere[0]!, result, joined: true })
+  assert.deepEqual(matrix(it, everywhere, []).problems, ["a.b: no joined test passed"])
+  assert.deepEqual(matrix(it, [...everywhere, joined("skipped")], []).problems, ["a.b: no joined test passed"])
+  assert.deepEqual(matrix(it, [...everywhere, joined("failed")], []).problems, ["a.b: a joined test failed"])
+  assert.deepEqual(matrix(it, [...everywhere.slice(1), joined("passed")], []).problems, ["a.b: no test passed on Linux"])
+  const { text, problems } = matrix(it, [...everywhere, joined("passed")], [])
+  assert.deepEqual(problems, [])
+  assert.match(text, /Windows: 1 passed<br>Joined: 1 passed/)
+})
+
 test("what isn't complete says why, and what is complete doesn't", () => {
   const it: Record<string, Behavior> = { "a.b": { promise: "It holds.", open: "Comes later." } }
   const { text, problems } = matrix(it, [], [])
@@ -56,11 +68,14 @@ test("each test with an id becomes one line, and groups and other labels none", 
     yield event("test:pass", "two", ["a.b"], { skip: "not here" })
     yield event("test:fail", "three", ["a.b"])
     yield event("test:pass", "none", [])
+    yield event("test:pass", "together", ["a.b"], { file: path.join(import.meta.dirname, "..", "e2e", "chat.test.ts") })
+    yield event("test:pass", "alone", ["a.b"], { file: path.join(import.meta.dirname, "e2e.test.ts") })
     yield event("test:pass", "group", ["a.b"], { details: { type: "suite" } })
   }
   const lines: TestResult[] = []
   for await (const line of reporter(events() as never)) lines.push(JSON.parse(line))
-  assert.deepEqual(lines.map((l) => [l.behavior, l.test, l.result]), [["a.b", "one", "passed"], ["c.d", "one", "passed"], ["a.b", "two", "skipped"], ["a.b", "three", "failed"]])
+  assert.deepEqual(lines.map((l) => [l.behavior, l.test, l.result]), [["a.b", "one", "passed"], ["c.d", "one", "passed"], ["a.b", "two", "skipped"], ["a.b", "three", "failed"], ["a.b", "together", "passed"], ["a.b", "alone", "passed"]])
+  assert.deepEqual(lines.filter((l) => l.joined).map((l) => l.test), ["together"])
 })
 
 test("a check on a real computer replaces the one before it", (t) => {
@@ -69,4 +84,10 @@ test("a check on a real computer replaces the one before it", (t) => {
   record(file, check("Linux", { "a.b": "passed" }))
   record(file, check("Mac", { "a.b": "passed" }))
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), [check("Linux", { "a.b": "passed" }), check("Mac", { "a.b": "passed" })])
+})
+
+test("a check that says neither passed nor failed isn't read as one", (t) => {
+  const file = path.join(folder(t), "checks.json")
+  fs.writeFileSync(file, JSON.stringify([check("Mac", { "a.b": "pass" as never })]))
+  assert.throws(() => read(file), /Mac, Restarted: a\.b has to be "passed" or "failed", not "pass"/)
 })

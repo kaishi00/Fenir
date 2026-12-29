@@ -12,7 +12,12 @@ export type Check = {
   shows: Record<string, "passed" | "failed">
 }
 
-export const read = (file: string): Check[] => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [])
+export function read(file: string): Check[] {
+  const all: Check[] = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : []
+  for (const c of all) for (const [id, result] of Object.entries(c.shows))
+    if (result !== "passed" && result !== "failed") throw new Error(`${c.system}, ${c.check}: ${id} has to be "passed" or "failed", not ${JSON.stringify(result)}`)
+  return all
+}
 
 export function record(file: string, check: Check): void {
   const key = (c: Check) => `${c.system}: ${c.check}`
