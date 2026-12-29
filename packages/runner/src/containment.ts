@@ -184,13 +184,14 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
 
 /**
  * For PowerShell. The account's own folders are the same for every job, so tools are sent to the job's instead.
- * PowerShell starts in C:\ without a word when it can't reach the job's folder, so it is told to go there or stop.
+ * PowerShell starts in C:\ without a word when it can't reach the job's folder, so it goes there or stops. A
+ * refusal ends only that one line, whatever -ErrorAction says, so it is caught.
  */
-function ownFolders(work: string, home: string, temporary: string): string {
+export function ownFolders(work: string, home: string, temporary: string): string {
   const roaming = path.join(home, "AppData", "Roaming"), local = path.join(home, "AppData", "Local")
   const quote = (p: string) => `'${p.replaceAll("'", "''")}'`
   const set = { USERPROFILE: home, HOME: home, APPDATA: roaming, LOCALAPPDATA: local, TEMP: temporary, TMP: temporary, NODE_USE_ENV_PROXY: "1" }
   // Made by the command's account: a link the job left in its home must not lead the runner's own hand.
-  return [`Set-Location -LiteralPath ${quote(work)} -ErrorAction Stop`,
+  return [`try { Set-Location -LiteralPath ${quote(work)} -ErrorAction Stop } catch { [Console]::Error.WriteLine("[Fenir] Nothing ran, because the job's folder can't be opened: $_"); exit 1 }`,
     `$null = New-Item -ItemType Directory -Force -Path ${quote(roaming)}, ${quote(local)}`, ...Object.entries(set).map(([k, v]) => `$env:${k} = ${quote(v)}`)].join("\n")
 }

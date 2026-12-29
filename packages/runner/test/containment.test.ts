@@ -1,5 +1,6 @@
 // Each escape has to fail for the command and leave no trace.
 import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import { randomBytes } from "node:crypto"
@@ -9,7 +10,7 @@ import path from "node:path"
 import type { AddressInfo } from "node:net"
 import { describe, test, type TestContext } from "node:test"
 import { askToStop } from "../src/holder.ts"
-import { checkContainment } from "../src/containment.ts"
+import { checkContainment, ownFolders } from "../src/containment.ts"
 import { computer } from "./contained.ts"
 import { fixture, folder, lines, pausedHolder, received, until, windows } from "./helpers.ts"
 
@@ -239,4 +240,26 @@ test("a job folder with spaces and accents works", async (t) => {
   assert.deepEqual(outcome, { kind: "ended", exitCode: 0 }, printed)
   assert.match(printed, /Zoë's projects/)
   assert.equal(fs.existsSync(path.join(c.work("j1"), "out.txt")), true)
+})
+
+test("on Windows, a command that can't open its job's folder doesn't run elsewhere", { skip: !windows }, (t) => {
+  const dir = folder(t), work = path.join(dir, "work")
+  fs.mkdirSync(work)
+  execFileSync("icacls", [work, "/deny", "*S-1-1-0:(OI)(CI)F"])
+  try {
+    const r = spawnSync("powershell", ["-NoProfile", "-Command", `${ownFolders(work, path.join(dir, "home"), dir)}\n'ran'`], { encoding: "utf8" })
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /Nothing ran/)
+    assert.doesNotMatch(r.stdout, /ran/)
+  } finally { execFileSync("icacls", [work, "/remove:d", "*S-1-1-0"]) }
+})
+
+test("the first commands on a computer can all start at once", async (t) => {
+  for (let round = 0; round < 4; round++) {
+    const c = computer(t), jobs = [0, 1, 2, 3, 4, 5, 6, 7]
+    for (const i of jobs) for (let n = 0; n < 200; n++) fs.writeFileSync(path.join(c.work(`j${i}`), `f${n}`), "")
+    const ids = jobs.map((i) => c.start(windows ? `"job ${i}" > here.txt ; Get-Content here.txt` : `echo "job ${i}" > here.txt && cat here.txt`, { job: `j${i}` }))
+    const all = await Promise.all(ids.map((id) => c.end(id)))
+    assert.deepEqual(all.map((r) => r.printed.trim()), jobs.map((i) => `job ${i}`), `round ${round}`)
+  }
 })
