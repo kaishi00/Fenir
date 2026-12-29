@@ -171,7 +171,7 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     how = answer
     output = fs.openSync(outputFile, "a", 0o600)
   } catch (e) { return refused(e) }
-  const tree = startTree({ ...how, cwd: work, mark: c.id, output })
+  const tree = startTree({ ...how, cwd: work, mark: randomBytes(16).toString("hex"), output })
   const limit = setTimeout(() => asked.resolve("timeout"), c.timeoutMs)
   let stopping = false
   const stopped = asked.promise.then(async (by): Promise<Outcome> => {

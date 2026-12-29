@@ -215,7 +215,7 @@ export function contain(command: string, shell: Command["shell"], l: Limits): Pr
 - The command gets a new environment: `PATH`, `HOME` (`USERPROFILE` on Windows), language and temporary folder. Nothing else is passed on.
 - A contained command on a computer where `checkContainment` fails is `refused`. It never runs with less protection.
 - **Linux setup:** installs `bubblewrap`, `socat` and `ripgrep`, and adds an AppArmor profile that allows `userns` for `bwrap`. It doesn't change `kernel.apparmor_restrict_unprivileged_userns`.
-- **Windows setup:** runs `windows-install` with `--skip-profile-grant`, and with 100 proxy ports from 60080, since the default 10 limit how many commands run at once.
+- **Windows setup:** runs `windows-install` with `--skip-profile-grant`, and with 65 proxy ports from 60080, the most it takes, since the default 10 limit how many commands run at once.
 - The runner is installed outside every folder a job can write to.
 
 **Escape tests,** on all three systems. Each must fail for the command and leave no trace:

@@ -8,8 +8,8 @@ $package = Join-Path $PSScriptRoot '..\..\packages\runner\node_modules\@anthropi
 if (-not (Test-Path $package)) { throw 'Run "pnpm install" in the Fenir folder first.' }
 
 # Your own files stay closed (--skip-profile-grant). The ports are one for each
-# command that runs at once, and match packages/runner/src/containment.ts.
-& node $package windows-install --skip-profile-grant --proxy-port-range 60080-60179
+# command that runs at once, 65 at most, and match packages/runner/src/containment.ts.
+& node $package windows-install --skip-profile-grant --proxy-port-range 60080-60144
 if ($LASTEXITCODE) { throw "The setup failed with code $LASTEXITCODE." }
 
 Write-Output 'This computer can contain commands.'
