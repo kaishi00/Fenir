@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { EngineError, type Message as Said, type Wait } from "@fenir/engine"
 import type { Count, Message, State, Tokens } from "@fenir/protocol"
-import { nextN, titleOf, type Chats } from "./chats.ts"
+import { nextN, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import type { Models } from "./models.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
@@ -50,8 +50,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
 
   // Whatever was being written when the server stopped is as far as it got.
   chats.onOpen((db) => transaction(db, () => {
-    for (const { id, message, text } of db.prepare("SELECT r.id, r.message, coalesce(m.text, '') AS text FROM requests r LEFT JOIN messages m ON m.id = r.message WHERE r.state = 'sent'").all() as { id: string; message: string; text: string }[])
+    for (const { id, chat, message, text } of db.prepare("SELECT r.id, r.chat, r.message, coalesce(m.text, '') AS text FROM requests r LEFT JOIN messages m ON m.id = r.message WHERE r.state = 'sent'").all() as { id: string; chat: string; message: string; text: string }[]) {
       close(db, message, { text, state: "interrupted", problem: "Fenir stopped while this was being written.", count: settle(db, id, text, { state: "lost", ended: now() }) })
+      touch(db, chat)
+    }
   }))
 
   /** Later than every other message of its chat, also when the clock was set back. */
@@ -63,6 +65,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     const before = db.prepare("SELECT text, sender, kept FROM messages WHERE chat = ? ORDER BY created").all(chat) as { text: string; sender: Message["from"]; kept: string | null }[]
     const messages = before.flatMap((m): Said[] => (m.sender === "person" ? [{ from: "person", text: m.text }] : m.kept !== null ? [{ from: "model", kept: m.kept }] : []))
     const id = randomUUID(), message = randomUUID(), created = nextTime(db, chat)
+    touch(db, chat)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing')").run(message, chat, nextN(db), created, ref.account, ref.model)
     db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?)")
       .run(id, chat, message, ref.account, ref.model, estimate(system, ...before.filter((m) => m.sender === "person" || m.kept !== null).map((m) => m.text)), now())
@@ -83,6 +86,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
           if (closed || stop.signal.aborted || !text) return
           const at = live.text.length
           live.text += text
+          if (!at) { touch(db, chat); chats.saved(a.space) }
           updates.text(a.space, { kind: "text", chat, message, at, text })
           saving ??= setTimeout(save, saveEveryMs)
         },
@@ -108,7 +112,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
       end = { text: live.text, state, problem }
     } finally { clearTimeout(saving) }
     if (closed) return // the next start finds it as it was saved
-    transaction(db, () => close(db, message, { ...end, count: settle(db, id, end.text, how) }))
+    transaction(db, () => { touch(db, chat); close(db, message, { ...end, count: settle(db, id, end.text, how) }) }) // the finished answer is the last an app hears
     chats.live.delete(message)
     chats.saved(a.space)
   }

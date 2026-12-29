@@ -15,7 +15,7 @@ route("updates", "GET", "/v1/updates", (c) => {
 route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
 route("bot-change", "PATCH", "/v1/bots/:bot", (c) => ({ bot: c.chats.changeBot(account(c), c.params.bot!, { model: parseModelRef(object(c.body, "body").model) }) }))
 
-route("chats", "GET", "/v1/chats", (c) => ({ chats: c.chats.list(account(c)) }))
+route("chats", "GET", "/v1/chats", (c) => c.chats.list(account(c), c.query.get("before") ?? undefined))
 route("chat-make", "POST", "/v1/chats", (c) => {
   const a = account(c), b = object(c.body, "body")
   return { chat: c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.model === undefined || b.model === null ? {} : { model: parseModelRef(b.model) }) }) }
@@ -30,7 +30,7 @@ route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
   c.chats.remove(a, chat) // or it is refused, and what is being written goes on
   c.answers.drop(a, chat)
 })
-route("messages", "GET", "/v1/chats/:chat/messages", (c) => ({ messages: c.chats.messages(account(c), c.params.chat!, c.query.get("before") ?? undefined) }))
+route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(account(c), c.params.chat!, c.query.get("before") ?? undefined))
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   const a = account(c), b = object(c.body, "body")
   return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text")) }

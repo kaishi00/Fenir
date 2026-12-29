@@ -68,6 +68,23 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
+  "chat.activity": {
+    promise: "Every chat in a list shows whether Fenir is thinking or writing in it, on all of the person's devices.",
+    joined: true,
+    open: "There is no web app yet. Comes with its first screens.",
+  },
+  "app.saved-copy": {
+    promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",
+    real: ["Phone"],
+    joined: true,
+    open: "There is no web app yet. Comes with its first screens.",
+  },
+  "app.slow-connection": {
+    promise: "On a slow connection, what a person sends shows at once and is saved once, and what they are looking at loads before anything else.",
+    real: ["Phone"],
+    joined: true,
+    open: "There is no web app yet. Comes with its first screens.",
+  },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],

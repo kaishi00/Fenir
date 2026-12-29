@@ -78,4 +78,7 @@ CREATE TABLE requests (
 ) STRICT;
 CREATE INDEX requests_message ON requests (message);
 ` },
+  { name: "starts", sql: `
+CREATE TABLE starts (nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, n INTEGER NOT NULL) STRICT; -- each start of the server, and the counter then
+` },
 ]

@@ -18,6 +18,11 @@ what it is for.
 - **The server doesn't assume a browser.** The web app comes first, but native
   notifications, voice and device integration are part of the product. What a
   browser can't do never limits what the server offers.
+- **Nobody waits for what they don't need.** A click shows something at once,
+  from what the app has saved, and what changed follows. A slow connection is
+  the normal case, not an error. What a person is waiting for goes ahead of
+  everything else, in the app and on the server, and long work never runs where
+  it holds up a click, an answer or another person.
 - **Context is a cost.** Whatever goes into every request is paid for on every
   turn. A personal chat carries no coding tools and no other thread's work.
 - **One file knows the model library.** Only the engine's adapter imports
@@ -67,6 +72,12 @@ The tests in `gate/` try to cross between two people of a household. `pnpm gate`
 runs them alone. A new route needs a case in `gate/household.ts`, which a test
 checks. To contain commands, a computer is set up once with
 `scripts/setup/linux.sh` or `scripts/setup/windows.ps1`. A Mac needs nothing.
+
+`pnpm dev` starts a server to try an app on, with canned answers, two people
+and two bots for each.
+What clients are tested against is recorded from the server, in
+`contract/recordings/`. A change that alters it on purpose runs `pnpm record`
+and brings the new files.
 
 To check the workflows before pushing:
 

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { apply, emptyState, loaded, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
+import { apply, emptyState, loaded, parseChats, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
 
 const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c" }
-const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1 })
+const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing" })
 const answer = (n: number, text: string, state: "writing" | "done" = "writing"): Message => ({ id: "m2", chat: "c", n, created: 2, text, from: "model", model: { account: "a", model: "m" }, state })
 const question: Message = { id: "m1", chat: "c", n: 1, created: 1, text: "Hi", from: "person" }
 const text = (at: number, t: string, message = "m2"): Update => ({ kind: "text", chat: "c", message, at, text: t })
@@ -72,4 +72,41 @@ test("a chat can have any ID", () => {
     const s = run(emptyState, { kind: "chat", chat: { ...chat(1), id } }, { kind: "message", message: { ...question, chat: id } })
     assert.deepEqual([Object.keys(s.chats), Object.values(s.messages)], [[id], [[{ ...question, chat: id }]]])
   }
+})
+
+test("updates from a newer server that this app doesn't know are left out, and it goes on", async () => {
+  async function* body() {
+    for (const u of [{ kind: "start" }, { kind: "card", card: 1 }, { kind: "changed", what: "add-ons" }, { kind: "gone", chat: "c" }]) yield new TextEncoder().encode(`id: p\ndata: ${JSON.stringify(u)}\n\n`)
+  }
+  const got = []
+  for await (const { update } of readUpdates(body())) got.push(update)
+  assert.deepEqual(got, [{ kind: "start" }, { kind: "gone", chat: "c" }])
+})
+
+test("an app that was away too long keeps what it shows, and ends up with what is there now", { tags: ["app.saved-copy"] }, () => {
+  const person = (i: number): Message => ({ ...question, id: `p${i}`, n: i, created: i })
+  const away = run(emptyState, { kind: "bot", bot }, { kind: "chat", chat: chat(3) }, { kind: "chat", chat: { ...chat(3), id: "gone" } }, { kind: "message", message: { ...question, chat: "gone" } }, ...[1, 2, 3].map((i) => ({ kind: "message" as const, message: person(i) })))
+  const back = run(away, { kind: "far-behind", gone: ["gone", "never-seen"] })
+  assert.deepEqual([back.bots, Object.keys(back.chats), back.messages, back.reload], [away.bots, ["c"], { c: away.messages.c }, ["c"]], "all that wasn't deleted stays on the screen")
+  const now = run(back, { kind: "chat", chat: chat(8, "Later") }, { kind: "chat", chat: { ...chat(3), id: "gone" } })
+  assert.deepEqual([Object.keys(now.chats), now.chats.c!.title], [["c"], "Later"])
+  // Its messages have a hole between the old ones and the latest page, so the old ones go. They can be loaded again.
+  const open = loaded(run(now, { kind: "message", message: person(20) }), "c", [18, 19, 20].map(person))
+  assert.deepEqual([open.messages.c!.map((m) => m.id), open.reload], [["p18", "p19", "p20"], []])
+  assert.deepEqual(loaded(open, "c", [16, 17].map(person), "older").messages.c!.map((m) => m.id), ["p16", "p17", "p18", "p19", "p20"])
+})
+
+test("loading older messages doesn't stand for loading the latest", { tags: ["chat.reconnect"] }, () => {
+  const gap = run(emptyState, { kind: "message", message: answer(3, "Hello") }, text(8, "x"))
+  assert.deepEqual([loaded(gap, "c", [question], "older").reload, loaded(gap, "c", [answer(3, "Hello wox")]).reload], [["c"], []])
+})
+
+test("something a chat does that only a newer server knows reads as nothing", () => {
+  assert.equal(parseChats({ chats: [{ ...chat(1), doing: "waiting for you" }] })[0]!.doing, "nothing")
+  assert.throws(() => parseChats({ chats: [{ ...chat(1), doing: 1 }] }), /Not a valid message/)
+})
+
+test("a page says what comes after it", () => {
+  assert.deepEqual([parseNext({ next: "p1" }), parseNext({ next: null })], ["p1", null])
+  assert.throws(() => parseNext({}), /Not a valid message/)
 })

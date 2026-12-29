@@ -443,6 +443,11 @@ test("counts that never came are null, not zero", async (t) => {
   const half = await chatgpt.ask(ana, asks())
   assert.ok("text" in half)
   assert.equal(half.tokens, null)
+  // The library says 0 cached tokens too when the provider said nothing of them.
+  openai(t, { model: () => says([words("Hello")], { input_tokens: 30, output_tokens: 5, total_tokens: 35 } as never) })
+  const most = await chatgpt.ask(ana, asks())
+  assert.ok("text" in most)
+  assert.deepEqual(most.tokens, { input: 30, output: 5, cached: null })
 })
 
 test("whatever goes wrong, the provider is asked exactly once", async (t) => {

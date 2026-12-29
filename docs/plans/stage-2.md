@@ -24,6 +24,7 @@ For whoever builds a part of stage 2. The [plan](https://claude.ai/artifact/5hK8
 - **No model request is ever sent again by itself,** and a token count that never arrived is never zero. See A3 and B4.
 - **Stage 1's rules hold.** Tools, pinned versions, one importer each for Pi, the sandbox and `node:sqlite`, no build step except in `packages/web`, no AI attribution in commits. See `docs/plans/stage-1.md`.
 - **No new runtime dependency on the server.** The web app may use React and React DOM. Anything more needs a reason in the pull request.
+- **Nobody waits for what they don't need** (Eric, 2026-12-29). In Conduit the biggest problem was how responsive the app felt, then slow connections, then things people expected at once waiting behind work that mattered less. The bar is Claude's and ChatGPT's apps: a click shows something at once, if only a saved copy that is updated right after. On the server, a request for something saved never waits for a provider, and nothing long runs on the main thread.
 - **Settings are live.** Nothing new is read only at startup, and each kind of setting has a test that changes it while another person's chat is being answered.
 - **Not in stage 2:** making and editing bots, workstreams, memory, files, web search, tools in chats, compaction, projects, guests' end dates, removing a person. Leave no stubs for them.
 - **Eric's Mac** is used by one thread at a time, and only when GitHub has none free.
@@ -170,7 +171,7 @@ export type Count =
   | { kind: "unknown"; input: number }     // it isn't known whether the provider got it. Our estimate of what was sent
 export type Bot = { id: string; n: number; name: string; model: ModelRef | null; chat: string }   // chat: its Bot Chat
 /** A Bot Chat has no title, since it goes by its bot's name. `model` is null when it uses the bot's. */
-export type Chat = { id: string; bot: string; kind: "bot-chat" | "session"; n: number; title: string; model: ModelRef | null; created: number; active: number }
+export type Chat = { id: string; bot: string; kind: "bot-chat" | "session"; n: number; title: string; model: ModelRef | null; created: number; active: number; doing: "nothing" | "thinking" | "writing" }   // what Fenir does in it now. An app reads one it doesn't know as "nothing"
 export type Message = {
   id: string; chat: string; n: number; created: number; text: string
 } & (
@@ -181,6 +182,7 @@ export type Message = {
 export type Update =
   | { kind: "start" }                       // connected from now on
   | { kind: "start-over" }                  // the place in the list isn't known here: load again
+  | { kind: "far-behind"; gone: string[] }  // too much has changed to send it: show what there is but for the chats in `gone`, load the lists and the open chat
   | { kind: "bot"; bot: Bot }
   | { kind: "chat"; chat: Chat }
   | { kind: "message"; message: Message }
@@ -190,11 +192,13 @@ export type Update =
 export function parseUpdate(x: unknown): Update
 /** How every client applies an update. The web app and the test client both use this one. */
 export function apply(state: AppState, u: Update): AppState
-export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; gone: string[] }
+export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; old: string[]; gone: string[] }
 export const emptyState: AppState
+/** What to ask for as `before` to get the page that follows. Null: there is none. */
+export function parseNext(x: unknown): string | null
 /** Puts in messages that were loaded. They don't undo newer ones. */
-export function loaded(state: AppState, chat: string, messages: Message[]): AppState
-/** The updates in the body of `GET /v1/updates`, for apps that aren't browsers. */
+export function loaded(state: AppState, chat: string, messages: Message[], page?: "latest" | "older"): AppState
+/** The updates in the body of `GET /v1/updates`, but for those only a newer server knows. For apps that aren't browsers. */
 export function readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ place?: string; update: Update }>
 ```
 
@@ -208,16 +212,21 @@ export function readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ p
 
 **The list of updates.** It keeps the latest change of each thing, not a history, so it never needs cleaning up and holds no text that was deleted.
 
+**A restart never costs an app its place** (Eric, 2026-12-29). A place stops being good only when the changes saved here no longer lead on from it, as after an older backup is put back. Every start of the server is saved with the counter it began at, and a place names the start it was given in. So a place from before the backup goes on, and one from after it gets `start-over`, also when there have been as many changes again. An app reloads much only because it missed much, never because the server restarted.
+
 - Each account has a counter. Saving a bot, chat or message gives it the next `n`, in the same transaction. A deleted chat leaves its id and an `n`.
 - `GET /v1/updates?after=<place>` answers as server-sent events. `id:` is the place, a string that apps don't look into. Browsers send it back as `Last-Event-ID` by themselves. One connection covers all that is the person's.
 - With a place, the server first sends what changed since, oldest first, then what happens from then on. Without one, it sends `start`, and the app loads the lists after that.
 - `text` has no place of its own. `at` is where it goes in the message's text, and it replaces whatever was there and after. For an answer being written, a new connection first gets the text so far, with `at: 0`.
-- A browser that comes back with a place first gets `changed` for all four kinds, since those have no place. After `start` there is no `text` with `at: 0`: the messages it loads hold the text so far.
+- A browser that comes back with a known place gets `changed` for all four kinds, since those have no place, also after `far-behind`. After `start` there is no `text` with `at: 0`: the messages it loads hold the text so far.
+- A chat is sent again when Fenir starts thinking in it, writes its first words and ends, so a list shows that for every chat, on every device. Later stages add their own words to `doing`, such as waiting for an answer or for a computer.
+- Everything a person can see change is an update: a feature that brings something new, such as what was read, an answered question or a pin, brings its update with it.
 - `apply` keeps the bot, chat or message with the higher `n`. `gone` keeps an older copy from bringing a deleted chat back. A `text` beyond the end of what it has puts the chat in `reload`.
+- An app that missed more than 200 changes, or 256 KB of text, gets `far-behind` in place of all that. On a slow connection everything new would otherwise wait behind it. The app goes on showing what it has, loads the bots, the first page of chats and the open chat, and every other chat when it is opened. `gone` names the chats that were deleted meanwhile, so a list that comes in pages never has to be read whole to find them. `start-over` is only for a place this server doesn't know, where a saved copy could be wrong.
 - When a session ends, its update connections close. `onEnd` does that in the same process. Each connection also checks its session with every comment line, for one ended by `reset-password` in another process.
 - Text being written is saved at least every second. A comment line every 20 seconds keeps the connection open. With 1 MB waiting, a client gets no more until it has read that, and then catches up from the database. One that reads nothing for 20 seconds is disconnected.
 
-**Routes.** All answer with the asking person's own, so no address names a space: `GET /v1/bots`, `PATCH /v1/bots/:bot` (model), `GET` and `POST /v1/chats`, `GET`, `PATCH` (title, model) and `DELETE /v1/chats/:chat`, `GET /v1/chats/:chat/messages?before=` (50 at a time), `POST /v1/chats/:chat/messages` with `{ id, text }`. `POST /v1/chats` starts a session and takes `{ id, bot, title?, model? }`. To go on with a Bot Chat, an app sends to the bot's `chat`. A `PATCH` with `model: null` goes back to the bot's. The app makes the `id` of a chat and of a message. The same id again answers with what was saved. A different text under a message's id is refused, and so is the id of a deleted chat. `before` is a message's id, and messages come oldest first. No two messages of a chat have the same `created`, so it orders them. A session without a title takes one from its first message. `GET /v1/models` answers with what `Models.list` gives.
+**Routes.** All answer with the asking person's own, so no address names a space: `GET /v1/bots`, `PATCH /v1/bots/:bot` (model), `GET` and `POST /v1/chats`, `GET`, `PATCH` (title, model) and `DELETE /v1/chats/:chat`, `GET /v1/chats/:chat/messages?before=` (50 at a time), `POST /v1/chats/:chat/messages` with `{ id, text }`. `GET /v1/chats?before=` gives 100 sessions at a time, the one used last first, and all Bot Chats with the first page. Both pages answer with `next`, which is what to ask for as `before`, or null at the end. `POST /v1/chats` starts a session and takes `{ id, bot, title?, model? }`. To go on with a Bot Chat, an app sends to the bot's `chat`. A `PATCH` with `model: null` goes back to the bot's. The app makes the `id` of a chat and of a message. The same id again answers with what was saved. A different text under a message's id is refused, and so is the id of a deleted chat. Messages come oldest first. No two messages of a chat have the same `created`, so it orders them. A session without a title takes one from its first message. `GET /v1/models` answers with what `Models.list` gives.
 
 **Models,** in `models.ts`. C fills it in, and B only calls it.
 
@@ -249,10 +258,15 @@ export interface Models {
 
 - [ ] A client is cut off at each of 20 points while an answer is written, and reconnects with its place. Every time it ends up with the same state as one that was never cut off.
 - [ ] The same, with the server restarted between.
+- [ ] After a restart, and after three with a change between, an app gets exactly what changed, and nothing if nothing did.
+- [ ] After an older backup is put back and more has changed since than was lost, a place from before it goes on and one from after it gets `start-over`.
+- [ ] Lists and messages come in pages, and the last one says that it is.
+- [ ] A chat says thinking, writing and nothing in turn, to an app that has only the list (`chat.activity`).
 - [ ] The same message sent twice, at once and after a restart, is saved once and answered once.
 - [ ] A chat read before an update and applied after it doesn't undo the update.
 - [ ] A chat deleted while a client is away disappears there, and no table still holds its text.
 - [ ] A place from another server, or a made-up one, gets `start-over`.
+- [ ] An app that missed too much gets `far-behind`, keeps its saved copy, and ends up with the lists and messages that are there, without deleted chats or a hole (`app.saved-copy`).
 - [ ] A session ended from another device, and one ended by `reset-password` while the server runs, get no more updates. That person's other connections and everyone else's carry on.
 - [ ] A client that stops reading is disconnected, and the others get everything meanwhile.
 - [ ] An answer without token counts is `estimated`, and no column or answer holds a 0 for it.
@@ -266,12 +280,13 @@ export interface Models {
 
 They let B, C and D work before the other parts are there. They aren't evidence that the parts work together.
 
-**Files:** `contract/recordings/*.json`, `contract/record.ts`, `packages/server/test/recordings.test.ts`, `scripts/dev.ts`, scripts `record` and `dev` in `package.json`.
+**Files:** `contract/recordings/*.json`, `contract/{record,recording}.ts`, `packages/server/test/recordings.test.ts`, `scripts/dev.ts`, scripts `record` and `dev` in `package.json`.
 
-- A recording is what one client asked and got: `{ steps: ({ ask: { method, path, body? }, status, answer } | { updates: { place?: string, update: Update }[] })[] }`. Ids, places and times are replaced by `chat-1`, `place-1` and so on, so the same scenario always gives the same file.
+- A recording is what one browser asked and got: `{ steps: ({ ask: { method, path, body? }, status, answer } | { connect?: { after? }, updates: { place?: string, update: Update }[] })[] }`. `connect` means a new connection. Ids, codes and places are replaced by `chat-1`, `place-1` and so on, and the clock stands still but for a minute with each request, so the same scenario always gives the same file.
+- `recording.ts` has the types and `play`, which gives what an app shows at the end. It uses nothing but `packages/protocol`, so clients can use it. `record.ts` has the scenarios. A slow answer in one goes on only when it says so.
 - The test plays each scenario against a real server with the stand-in, and fails when the result differs from the file. `pnpm record` writes the files again.
-- Scenarios: `set-up`, `sign-in`, `invite-and-join`, `first-chat`, `answer-in-pieces`, `reconnect`, `failed-answer`, `two-people`. B and C add theirs: `stop`, `interrupted`, `switch-model`, `chat-full`, `key-pending`, `shared-limit`.
-- `pnpm dev` starts a server with the stand-in in a new temporary folder, with an owner and a member already there, and prints how to sign in. It listens on this computer only.
+- Scenarios: `set-up`, `sign-in`, `invite-and-join`, `bots`, `first-chat`, `answer-in-pieces`, `reconnect`, `long-away`, `failed-answer`, `two-people`. B and C add theirs: `stop`, `interrupted`, `switch-model`, `chat-full`, `key-pending`, `shared-limit`.
+- `pnpm dev` starts a server with the stand-in in a new temporary folder, with Ana, an owner, and Ben, a member, already there with two bots each, and prints how to sign in. It listens on this computer only, on port 8421 or `--port`, and serves an app with `--web`.
 
 **Tests:**
 
@@ -300,8 +315,10 @@ export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 `context.ts` builds each request from the database: the core instructions (at most 600 tokens), who the bot is, then the chat. Nothing else enters it. A chat in stage 2 has no tools, and the loop's tests use made-up ones.
 
 - [ ] A chat's request holds exactly its own messages, checked against a saved copy. The first request of a new chat is under 700 tokens.
+- [ ] The same conversation gives the same request, byte for byte, and the next one starts with all of it, so providers can reuse what they already read.
 - [ ] A tool call with invalid input is answered to the model and doesn't run.
 - [ ] Messages sent while an answer is written are answered in order, after it.
+- [ ] After an answer that was cut off or stopped, the next request holds the text that the person can see of it.
 
 ## B2: Stop, crash and failure
 
@@ -310,6 +327,7 @@ export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 **Behaviors:** `chat.reply`, `chat.recover`, both joined.
 
 - [ ] The server is killed before the request is sent, after it, and halfway through the answer. Each time the chat shows what was saved, the model was asked at most once, and `again` works.
+- [ ] A message that was waiting behind an answer when the server stopped has no request yet. It shows as unanswered, and `again` asks for it.
 - [ ] A connection that ends early without an error gives `interrupted`, never `done`.
 - [ ] Two devices stop the same answer at once. Both see `stopped`.
 - [ ] A plan's limit gives `failed` with when it can work again, if the provider says so.
@@ -373,6 +391,7 @@ An address is OpenAI-style or Anthropic-style, with or without a key, and its mo
 
 - [ ] Both styles stream, stop and count tokens against `e2e/provider.ts`.
 - [ ] An address that redirects, answers with a web page or never ends gives a clear reason.
+- [ ] `GET /v1/models` answers from the list saved last, while a provider takes 10 seconds or is down. The new list is fetched beside it, and apps hear `changed` when it differs.
 - [ ] Gate: nobody lists, uses, changes or removes another person's account. A member can't add an address.
 - [ ] Joined: the third client chats through both styles, and the socket is closed halfway in each.
 
@@ -414,8 +433,8 @@ Off until the owner turns it on, with a note about the risk. First read Anthropi
 
 | Task | What it builds | Recordings |
 | --- | --- | --- |
-| D1 | The frame, set-up, sign-in, joining, the player for recordings, and the first joined test | `set-up`, `sign-in`, `invite-and-join` |
-| D2 | Home, with a message box that says whether it goes on with a bot's Bot Chat or starts a new session with that bot. Bots, sessions with their bot on them, writing, answers as they are written, stop, again, choosing a model, what a full Bot Chat left out, connection lost | `bots`, `first-chat`, `answer-in-pieces`, `reconnect`, `failed-answer`, then B's |
+| D1 | The frame, with a menu built from one list of places and every color from named variables in one file, set-up, sign-in, joining, the player for recordings, and the first joined test | `set-up`, `sign-in`, `invite-and-join` |
+| D2 | Home, with a message box that says whether it goes on with a bot's Bot Chat or starts a new session with that bot. Bots, sessions with their bot on them and whether Fenir is thinking or writing in each, writing, answers as they are written, stop, again, choosing a model, what a full Bot Chat left out, connection lost | `bots`, `first-chat`, `answer-in-pieces`, `reconnect`, `long-away`, `failed-answer`, then B's |
 | D3 | Settings for models: keys, addresses, sharing, limits, plans, what is active and what is pending | C's |
 | D4 | People, invites, devices, password, tokens | `invite-and-join`, `two-people`, B's |
 
@@ -427,6 +446,19 @@ Off until the owner turns it on, with a note about the risk. First read Anthropi
 - [ ] Answers are drawn as formatted text without ever using HTML from the model. A picture address in an answer loads nothing.
 - [ ] Selecting a bot opens its Bot Chat. A session shows its bot in every list and in its header.
 - [ ] A message being written survives a lost connection and a reload, and is never sent twice.
+
+**For how it feels.** These are measured with the server answering after 3 seconds, and with a connection of 400 kbit/s, 400 ms away. They carry `app.saved-copy` and `app.slow-connection`.
+
+- [ ] Opening the app, a bot or a chat that was open before shows its saved copy within 100 ms, without a loading screen. What changed follows in place, and nothing that is being read jumps.
+- [ ] A chat that was never open here shows its frame, its bot and its title within 100 ms, and loads its last 50 messages. Older ones load on the way up. Until they are there, the chat before it is gone: its messages never stand under another title.
+- [ ] A sent message is in the chat within 100 ms, marked as on its way. It is sent again with the same id until the server has it.
+- [ ] A load that failed leaves what was shown. A change that the server refused, such as a name or a model, says so and keeps what was typed.
+- [ ] What is on the screen loads first. Lists, models and other chats never go ahead of the open chat, and a choice such as the model shows its saved list at once.
+- [ ] No click waits for the main thread: with 3,000 messages and 5,000 chats saved and an answer being written, no task takes longer than 50 ms. A streamed answer is drawn at most once per frame, only its unfinished part is read again, and neither the list nor other messages are drawn for it. A test counts that.
+- [ ] The state and its place are saved together, once a second at most and never on the way of a click. They belong to one person: signing out or an ended session deletes them, and the next person on that browser never sees them, not even for a moment. Only the server's 401 ends a session, never a lost connection or another error. A copy that can't be read is thrown away and loaded again, so it can't stop the app from opening.
+- [ ] The app reads the updates with `fetch` and `readUpdates`, not `EventSource`, which hides the comment lines. After 45 seconds without a byte, or when the phone wakes, it connects again with its place. It does so at once when the network comes back or the person does something, and says nothing about it for the first 3 seconds. While that goes on, everything saved stays usable.
+- [ ] An app at rest asks for nothing: a minute with nothing going on makes no request but the open connection.
+- [ ] The app keeps its last 20 connections and slow requests, with how long each step took and why each connection ended, and copies them from the settings. They hold no words of a chat. It also measures the time to the saved copy, to what is current and from sending to the first word, so that nobody has to guess what is slow.
 
 Until B or C has recorded a scenario, D uses a copy it wrote by hand in `packages/web/test/drafts/`, in the same format. A draft is deleted when the real one is merged, and its tests carry no behavior id until then.
 
@@ -441,6 +473,8 @@ In `e2e/`, with the real server, two browsers and the third client:
 - [ ] Ana and Ben chat side by side, each with a model of their own and one that Ana shares, for 50 messages each. Neither browser ever holds anything of the other's.
 - [ ] While both answers are written: the server is killed, one browser goes offline, the provider closes a socket, Ana changes a model, a key and a limit. Afterwards all three clients and the database agree, and the provider was asked once for each request.
 - [ ] From Home, Ana goes on with a bot's Bot Chat and starts a session with the same bot, with two bots in turn. All four show the right bot in both browsers and the third client, the provider was told the right bot each time, and no request holds another conversation's words (`bot.conversations`).
+- [ ] On a slow connection, with one browser away for more than 200 changes: it shows its saved chat at once, then the right one, and answers to what Ana sends aren't held up by what she missed (`app.saved-copy`, `app.slow-connection`). If the lists or a page of messages are slow because of their size, the server compresses them.
+- [ ] With 5,000 chats, a chat of 3,000 messages and 10 answers being written, the server answers the list, a page of messages and a sent message within 100 ms.
 - [ ] Every table column, log line, update and model request is searched for the other person's markers.
 - [ ] Every behavior with `joined` has a joined test, on a table with no recording-only ones left.
 
@@ -450,6 +484,7 @@ On Eric's Linux container, over his tailnet, from a clean folder. A script like 
 
 - [ ] Two people chat side by side on their own devices, each with a real model of their own and one the owner shares.
 - [ ] `chat.reconnect` on a phone that was locked and changed from Wi-Fi to mobile data while an answer was written.
+- [ ] `app.saved-copy` and `app.slow-connection` on a phone, on mobile data.
 - [ ] `chat.reply`, `models.keys` and `models.custom` with a real key and a real address.
 - [ ] `tokens.every-request` against the provider's own count, for a finished answer and for one cut off halfway. The second shows as estimated, then final if the provider can look it up.
 - [ ] Keys, sharing and models are changed while the other person's answer is written, and it isn't interrupted.

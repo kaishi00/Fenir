@@ -22,6 +22,14 @@ test("a message is saved and answered, and the next request holds the whole chat
   assert.deepEqual(requests(a, ana)[0], { message: first.id, account: "stand-in", model: "stand-in", state: "done", counted: "final", estimate: requests(a, ana)[0]!.estimate, input: 20, output: 3, cached: 0, provider_id: "standin-1" })
 })
 
+test("a session takes its title from the first line, without what a title can't hold", async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  await a.send(ana, chat, "\n say one\ttwo\u0000three\r\nmore")
+  const { title } = (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat
+  assert.equal(title, "say one two three")
+  await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { title })
+})
+
 test("the same message sent again is saved once and answered once", { tags: ["chat.reconnect"] }, async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), other = await a.chat(ana), id = randomUUID()
   const both = await Promise.all([a.send(ana, chat, "slow Hello there", id), a.send(ana, chat, "slow Hello there", id)])
