@@ -20,7 +20,7 @@ function setup(t: TestContext, dir = folder(t)) {
   const server = openServer(dir), clock = { now: Date.now() }
   const people = openPeople(server, () => clock.now)
   const ended: string[] = []
-  people.onEnd((s) => ended.push(s))
+  people.onEnd((s) => ended.push(s.id))
   t.after(() => { try { server.close() } catch { /* closed by the test */ } })
   return {
     dir, server, clock, people, ended,
@@ -354,7 +354,7 @@ test("50 wrong passwords at once for one person don't keep another out or fill t
   assert.equal((await s.post("/v1/join", { code, password: password("Ben") })).status, 200)
   let most = 0, over = false
   t.after(() => { over = true })
-  const watching = (async () => { while (!over) { most = Math.max(most, memoryMb(s.pid)); await new Promise((r) => setTimeout(r, 50)) } })()
+  const watching = (async () => { while (!over) { try { most = Math.max(most, memoryMb(s.pid)) } catch { /* it just ended, and the test says why */ } await new Promise((r) => setTimeout(r, 50)) } })()
   const wrong = Promise.all(Array.from({ length: 50 }, async () => (await s.post("/v1/sign-in", { name: "Ana", password: "not the password" })).status))
   const start = Date.now()
   assert.equal((await s.post("/v1/sign-in", { name: "Ben", password: password("Ben") })).status, 200)

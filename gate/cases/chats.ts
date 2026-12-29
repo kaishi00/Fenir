@@ -1,0 +1,114 @@
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { until } from "../../packages/runner/test/helpers.ts"
+import { follow } from "../../packages/server/test/app.ts"
+import { others, type Cases, type Household } from "../household.ts"
+
+const own = (h: Household) => Object.values(h.people)
+/** The addresses that everyone asks for in the marker search. */
+export const reads = (h: Household): string[] => ["/v1/bots", "/v1/chats", ...own(h).flatMap((p) => [p.botChat, p.chat]).flatMap((c) => [`/v1/chats/${c}`, `/v1/chats/${c}/messages`])]
+
+/** Another person's Bot Chat and session. */
+async function closed(h: Household, method: string, rest = "", body?: unknown): Promise<void> {
+  await others(h, async (me, them) => {
+    for (const chat of [them.botChat, them.chat]) await h.same(me.key, method, `/v1/chats/${chat}${rest}`, `/v1/chats/${h.madeUp}${rest}`, body)
+  })
+  const { ana } = h.people
+  for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, method, `/v1/chats/${ana.chat}${rest}`, body)).status, 401)
+}
+/** Everything in everyone's chats, as each sees their own. */
+const all = async (h: Household) => JSON.stringify(await Promise.all(own(h).flatMap((p) => ["/v1/bots", ...[p.botChat, p.chat].flatMap((c) => [`/v1/chats/${c}`, `/v1/chats/${c}/messages`])].map((at) => h.ok(p.key, "GET", at)))))
+
+export const cases: Cases = {
+  "updates": async (h) => {
+    const { ana, gia } = h.people
+    for (const none of [undefined, ana.secret, "made-up"]) assert.equal((await h.call(none, "GET", "/v1/updates")).status, 401)
+    const device = (p: typeof ana) => ({ person: p.id, space: p.space, session: p.session, secret: p.key })
+    const each = own(h).map((p) => ({ p, f: follow(h.base, device(p)) }))
+    for (const { f } of each) await f.has("start")
+    // Another's place shows nothing of theirs. It isn't a place here at all.
+    const stolen = follow(h.base, device(gia), { after: h.places.get("ana")! })
+    await stolen.has("start-over")
+    each.push({ p: gia, f: stolen })
+    for (const p of own(h)) {
+      await h.ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: { account: "stand-in", model: "stand-in" } })
+      await h.ok(p.key, "POST", `/v1/chats/${p.chat}/messages`, { id: randomUUID(), text: "say One piece after another" })
+    }
+    for (const { p, f } of each) {
+      await until("their own answer", () => { const m = f.state.messages[p.chat]?.at(-1); return m?.from === "model" && m.state === "done" })
+      const named = f.got.flatMap((u) => (u.kind === "bot" ? [u.bot.id] : u.kind === "chat" ? [u.chat.id] : u.kind === "message" ? [u.message.chat] : u.kind === "text" ? [u.chat] : []))
+      assert.deepEqual([...new Set(named)].sort(), [p.bot, p.chat].sort(), p.name)
+      assert.ok(f.got.some((u) => u.kind === "text"))
+      await f.cut()
+    }
+  },
+  "bots": async (h) => {
+    for (const p of own(h)) assert.deepEqual((await h.ok(p.key, "GET", "/v1/bots")).bots.map((b: any) => b.id).includes(p.bot), true)
+    await others(h, async (me, them) => { assert.ok(!JSON.stringify(await h.ok(me.key, "GET", "/v1/bots")).includes(them.bot)) })
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/bots")).status, 401)
+  },
+  "bot-change": async (h) => {
+    const before = await all(h), body = { model: { account: "stand-in", model: "stand-in" } }
+    await others(h, (me, them) => h.same(me.key, "PATCH", `/v1/bots/${them.bot}`, `/v1/bots/${h.madeUp}`, body))
+    assert.equal((await h.call(undefined, "PATCH", `/v1/bots/${h.people.ana.bot}`, body)).status, 401)
+    assert.equal(await all(h), before)
+  },
+  "chats": async (h) => {
+    for (const p of own(h)) {
+      const ids = (await h.ok(p.key, "GET", "/v1/chats")).chats.map((c: any) => c.id)
+      assert.ok(ids.includes(p.chat) && ids.includes(p.botChat))
+      for (const them of own(h)) if (them !== p) assert.ok(!ids.includes(them.chat) && !ids.includes(them.botChat))
+    }
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/chats")).status, 401)
+  },
+  "chat-make": async (h) => {
+    await others(h, async (me, them) => {
+      // A session with another's bot reads like one with a bot that doesn't exist.
+      for (const bot of [them.bot, h.madeUp]) assert.deepEqual(await h.call(me.key, "POST", "/v1/chats", { id: randomUUID(), bot }), { status: 404, body: { error: "not found" } })
+      // An ID that is taken elsewhere says nothing about that chat, and doesn't touch it.
+      const { chat } = await h.ok(me.key, "POST", "/v1/chats", { id: them.chat, bot: me.bot })
+      assert.deepEqual([chat.bot, chat.title], [me.bot, ""])
+      await h.ok(me.key, "DELETE", `/v1/chats/${them.chat}`)
+      await h.ok(them.key, "GET", `/v1/chats/${them.chat}`)
+      h.server.space(h.server.access(me.id, me.space)).prepare("DELETE FROM gone").run()
+    })
+    // Two chats with one ID are answered apart, and deleting one doesn't stop the other's answer.
+    const { ana, ben } = h.people, id = randomUUID()
+    for (const p of [ana, ben]) await h.ok(p.key, "POST", "/v1/chats", { id, bot: p.bot, model: { account: "stand-in", model: "stand-in" } })
+    const last = async (p: typeof ana) => (await h.ok(p.key, "GET", `/v1/chats/${id}/messages`)).messages.at(-1)
+    const long = "0123456789".repeat(8)
+    await h.ok(ana.key, "POST", `/v1/chats/${id}/messages`, { id: randomUUID(), text: `slow ${long}` })
+    await h.ok(ben.key, "POST", `/v1/chats/${id}/messages`, { id: (await last(ana)).id, text: "say Mine" }) // the ID of the answer Ana is getting
+    assert.equal((await last(ana)).state, "writing")
+    assert.equal((await h.ok(ben.key, "GET", `/v1/chats/${id}/messages`)).messages[0].text, "say Mine")
+    await until("Ben's answer", async () => (await last(ben)).state === "done")
+    await h.ok(ben.key, "DELETE", `/v1/chats/${id}`)
+    await until("Ana's answer", async () => (await last(ana)).state !== "writing")
+    const { state, text } = await last(ana)
+    assert.deepEqual([state, text], ["done", long])
+    await h.ok(ana.key, "DELETE", `/v1/chats/${id}`)
+  },
+  "chat": (h) => closed(h, "GET"),
+  "chat-change": async (h) => {
+    const before = await all(h)
+    await closed(h, "PATCH", "", { title: "Mine now" })
+    assert.equal(await all(h), before)
+  },
+  "chat-remove": async (h) => {
+    const before = await all(h)
+    await closed(h, "DELETE")
+    assert.equal(await all(h), before)
+  },
+  "messages": async (h) => {
+    await closed(h, "GET", "/messages")
+    await others(h, async (me, them) => {
+      const [first] = (await h.ok(them.key, "GET", `/v1/chats/${them.chat}/messages`)).messages, at = `/v1/chats/${me.chat}/messages?before=`
+      await h.same(me.key, "GET", `${at}${first.id}`, `${at}${h.madeUp}`)
+    })
+  },
+  "message-send": async (h) => {
+    const before = await all(h), asked = h.asked().length
+    await closed(h, "POST", "/messages", { id: randomUUID(), text: "say Let me in" })
+    assert.deepEqual([await all(h), h.asked().length], [before, asked])
+  },
+}

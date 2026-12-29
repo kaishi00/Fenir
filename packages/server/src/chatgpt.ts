@@ -2,7 +2,7 @@
 // made it, so it stays in their own space and answers only them. The owner has
 // to turn this on for others, because the terms don't say whether it is allowed.
 import { randomBytes, randomUUID } from "node:crypto"
-import { openChatGPTEngine, type Answer, type AskRequest, type Engine, type Message, type Model, type SignIns, type Wait } from "@fenir/engine"
+import { EngineError, openChatGPTEngine, type Answer, type AskRequest, type Engine, type Message, type Model, type SignIns, type Wait } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -45,7 +45,8 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
   const queues = new Map<string, Promise<unknown>>()
   /** What people other than the owner are asking now. */
   const asking = new Set<AbortController>()
-  const turnedOff = () => new Refused("The owner hasn't turned on ChatGPT plans for others.")
+  const off = "The owner hasn't turned on ChatGPT plans for others."
+  const turnedOff = () => new Refused(off)
 
   const others = () => server.setting("chatgpt-others", () => "off") === "on"
   /** Whether the person is the owner. A sign-in is used in the person's own space and nowhere else. */
@@ -147,7 +148,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       if (!ownSpace(a)) throw new Refused("Only the owner can change this.")
       server.changeSetting("chatgpt-others", on ? "on" : "off")
       if (on) return
-      for (const stop of asking) stop.abort(turnedOff())
+      for (const stop of asking) stop.abort(new EngineError("failed", off)) // not refused: it may have been sent, and then it counts
       if (running && !running.owner) running.stop.abort(turnedOff())
     },
     startSignIn,
@@ -172,7 +173,7 @@ export function openChatGPT(server: Server, o: { giveUpAfterMs?: number } = {}):
       const word = randomBytes(4).toString("hex")
       const messages: Message[] = [{ from: "person", text: "Call the tool `word`, then answer with the word it gives you and nothing else." }]
       const tools = [{ name: "word", description: "Gives a word.", input: { type: "object", properties: {}, additionalProperties: false } }]
-      const request = { model, system: "Do exactly what is asked.", messages, tools, signal }
+      const request = { model, system: "Do exactly what is asked.", messages, tools, signal, write() {}, heard() {} }
       const first = await pi.ask(request)
       if ("wait" in first) return first
       const call = first.calls[0]

@@ -50,7 +50,7 @@ export interface People {
   /** The code is an invite, or one from `reset`. Then it sets that person's password and makes nobody. */
   join(code: string, password: string, device: string): Promise<SignedIn>
   /** Called with each session that ends, however it ended. */
-  onEnd(f: (session: string) => void): void
+  onEnd(f: (s: Session) => void): void
 }
 
 /** Two names that a person would call the same. */
@@ -106,7 +106,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
   const { db } = server
   const passwords = openPasswords()
   const code = typedCode(12) // for as long as this server runs
-  const listeners: ((session: string) => void)[] = []
+  const listeners: ((s: Session) => void)[] = []
   /** Wrong tries by a name's fingerprint, also of people who don't exist. A name can be as long as a request. */
   const wrong = new Map<string, { tries: number; until: number }>()
 
@@ -122,9 +122,9 @@ export function openPeople(server: Server, now: () => number = Date.now): People
     if (rows().some((p) => p.id !== except && plain(p.name) === plain(name))) throw new Refused(`Someone here is already called ${name}.`)
   }
 
-  const drop = (where: string, ...values: (string | number)[]) => db.prepare(`DELETE FROM sessions WHERE ${where} RETURNING id`).all(...values).map((r) => r.id as string)
+  const drop = (where: string, ...values: (string | number)[]) => db.prepare(`DELETE FROM sessions WHERE ${where} RETURNING id, person`).all(...values) as Session[]
   /** Only after they are gone for good. */
-  const tell = (gone: string[]) => { for (const id of gone) for (const f of listeners) f(id) }
+  const tell = (gone: Session[]) => { for (const { id, person } of gone) for (const f of listeners) f({ id, person }) }
   function ending(where: string, ...values: (string | number)[]): number {
     const gone = drop(where, ...values)
     tell(gone)
@@ -227,7 +227,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
       if (!p) throw new NotFound()
       const { password } = await whose(p.name, given, [p]).catch((e) => { throw e instanceof WrongPassword ? new WrongPassword("Your current password is wrong.") : e })
       const hashed = await passwords.hash(next)
-      let gone: string[] = []
+      let gone: Session[] = []
       transaction(db, () => {
         // Another device may have changed it or ended this session meanwhile.
         if (passwordOf(p.id) !== password || !db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(s.id)) throw new WrongPassword("Your current password is wrong.")
@@ -285,7 +285,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
         return made!
       }
       if (!person) throw badLink()
-      let gone: string[] = []
+      let gone: Session[] = []
       transaction(db, () => {
         if (forgot() !== person) throw badLink() // replaced by another program
         setPassword(person, hashed)

@@ -6,14 +6,18 @@ import path from "node:path"
 import { inspect } from "node:util"
 import { test, type TestContext } from "node:test"
 import type { AskRequest, Message, Reason } from "@fenir/engine"
-import { folder } from "../../runner/test/helpers.ts"
+import type { AddressInfo } from "node:net"
+import { folder, until } from "../../runner/test/helpers.ts"
 import { openChatGPT } from "../src/chatgpt.ts"
+import { openPeople } from "../src/people.ts"
+import { serve } from "../src/routes.ts"
 import { openServer, type Access } from "../src/storage.ts"
-import { agreed, call, json, offered, openai, says, thought, words } from "./openai.ts"
+import { signedIn } from "./session.ts"
+import { agreed, call, json, offered, openai, says, streams, thought, words } from "./openai.ts"
 
 const model = "gpt-5.4"
 const asks = (change: Partial<AskRequest> = {}): AskRequest =>
-  ({ model, system: "Be brief.", messages: [{ from: "person", text: "Hi" }], tools: [], signal: AbortSignal.timeout(30_000), ...change })
+  ({ model, system: "Be brief.", messages: [{ from: "person", text: "Hi" }], tools: [], signal: AbortSignal.timeout(30_000), write() {}, heard() {}, ...change })
 const because = (reason: Reason) => (e: any) => e.reason === reason
 
 function setup(t: TestContext, o: { giveUpAfterMs?: number } = {}) {
@@ -414,4 +418,72 @@ test("a sign-in copied into another owner's space doesn't work there", async (t)
   server.space(olga).prepare("INSERT INTO sign_ins (provider, sealed) VALUES (?, ?)").run("openai", saved(ana)[0]!.sealed as string)
   await assert.rejects(chatgpt.ask(olga, asks()), because("not-signed-in"))
   assert.deepEqual(ai.asks(), [])
+})
+
+test("an answer arrives in pieces, with the provider's id and counts as soon as it says them", async (t) => {
+  const { chatgpt, ana, signIn } = setup(t)
+  openai(t, { model: () => streams(["Hel", "lo ", "Ana"]) })
+  await signIn()
+  const got: unknown[] = []
+  const a = await chatgpt.ask(ana, asks({ write: (text) => got.push(text), heard: (h) => got.push(h) }))
+  assert.ok("text" in a)
+  assert.equal(a.text, "Hello Ana")
+  assert.deepEqual(got, [{ id: "r1" }, "Hel", "lo ", "Ana", { id: "r1", tokens: { input: 30, cached: 20, output: 5 } }])
+})
+
+test("counts that never came are null, not zero", async (t) => {
+  const { chatgpt, ana, signIn } = setup(t)
+  openai(t, { model: () => says([words("Hello")], null as never) })
+  await signIn()
+  const heard: unknown[] = [], a = await chatgpt.ask(ana, asks({ heard: (h) => heard.push(h) }))
+  assert.ok("text" in a)
+  assert.deepEqual([a.text, a.tokens, heard], ["Hello", null, [{ id: "r1" }]])
+  // Of the input alone, it isn't the final count.
+  openai(t, { model: () => says([words("Hello")], { input_tokens: 30, output_tokens: 0, total_tokens: 30, input_tokens_details: { cached_tokens: 20 } }) })
+  const half = await chatgpt.ask(ana, asks())
+  assert.ok("text" in half)
+  assert.equal(half.tokens, null)
+})
+
+test("whatever goes wrong, the provider is asked exactly once", async (t) => {
+  const ways: Record<string, [() => Response | Promise<Response>, string]> = {
+    "a refused connection": [() => Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) })), ""],
+    "a 429": [() => new Response("{}", { status: 429, headers: { "content-type": "application/json", "retry-after": "0" } }), ""],
+    "a 500": [() => json({ error: { message: "broken" } }, 500), ""],
+    "a connection that closed before the answer": [() => Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) })), ""],
+    "a connection that broke halfway": [() => streams(["Hel", "lo"], "error"), "Hello"],
+    "a connection that ended halfway without an error": [() => streams(["Hel", "lo"], "quietly"), "Hello"],
+  }
+  let way!: () => Response | Promise<Response>
+  const { chatgpt, ana, signIn } = setup(t), ai = openai(t, { model: () => way() })
+  await signIn()
+  for (const [name, [what, wrote]] of Object.entries(ways)) {
+    way = what
+    const before = ai.asks().length
+    let text = ""
+    await assert.rejects(chatgpt.ask(ana, asks({ write: (piece) => { text += piece } })), because("failed"), name)
+    assert.equal(ai.asks().length - before, 1, name)
+    assert.equal(text, wrote, name)
+  }
+})
+
+test("a device that is signed out while its request waits gets no answer", { tags: ["account.end-session"] }, async (t) => {
+  const { server, ana, signIn } = setup(t), waiting: ((r: Response) => void)[] = []
+  openai(t, { models: () => new Promise((go) => waiting.push(go)) })
+  await signIn()
+  const people = openPeople(server), web = serve(server, { people })
+  web.listen(0, "127.0.0.1")
+  await once(web, "listening")
+  t.after(() => { web.closeAllConnections(); web.close() })
+  const phone = signedIn(server, ana.person), pc = signedIn(server, ana.person)
+  const ask = async ({ secret }: typeof pc) => {
+    const r = await fetch(`http://127.0.0.1:${(web.address() as AddressInfo).port}/v1/chatgpt/models`, { headers: { authorization: `Bearer ${secret}`, connection: "close" } })
+    return [r.status, (await r.json() as { models?: unknown[] }).models?.length]
+  }
+  const asked = [ask(phone), ask(pc)]
+  await until("both requests", () => waiting.length === 2)
+  people.end(ana.person, phone.id)
+  assert.deepEqual(await asked[0], [401, undefined])
+  for (const go of waiting) go(json({ models: offered }))
+  assert.deepEqual(await asked[1], [200, 2])
 })

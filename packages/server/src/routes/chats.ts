@@ -1,0 +1,37 @@
+// Bots, chats, their messages, and the connection that keeps an app current.
+import { id, object, parseModelRef, text } from "@fenir/protocol"
+import { route, Stream, type Context } from "../http.ts"
+
+/** All of it is the asking person's own. */
+const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
+
+route("updates", "GET", "/v1/updates", (c) => {
+  const session = c.session()
+  // A browser that reconnects by itself sends the newer place in the header.
+  const after = c.lastEventId ?? c.query.get("after") ?? undefined
+  return new Stream((res) => c.updates.connect(res, session, () => { try { return c.session().id === session.id } catch { return false } }, after))
+})
+
+route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
+route("bot-change", "PATCH", "/v1/bots/:bot", (c) => ({ bot: c.chats.changeBot(account(c), c.params.bot!, { model: parseModelRef(object(c.body, "body").model) }) }))
+
+route("chats", "GET", "/v1/chats", (c) => ({ chats: c.chats.list(account(c)) }))
+route("chat-make", "POST", "/v1/chats", (c) => {
+  const a = account(c), b = object(c.body, "body")
+  return { chat: c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.model === undefined || b.model === null ? {} : { model: parseModelRef(b.model) }) }) }
+})
+route("chat", "GET", "/v1/chats/:chat", (c) => ({ chat: c.chats.get(account(c), c.params.chat!) }))
+route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
+  const a = account(c), b = object(c.body, "body")
+  return { chat: c.chats.change(a, c.params.chat!, { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.model === undefined ? {} : { model: b.model === null ? null : parseModelRef(b.model) }) }) }
+})
+route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
+  const a = account(c), chat = c.params.chat!
+  c.chats.remove(a, chat) // or it is refused, and what is being written goes on
+  c.answers.drop(a, chat)
+})
+route("messages", "GET", "/v1/chats/:chat/messages", (c) => ({ messages: c.chats.messages(account(c), c.params.chat!, c.query.get("before") ?? undefined) }))
+route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
+  const a = account(c), b = object(c.body, "body")
+  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text")) }
+})

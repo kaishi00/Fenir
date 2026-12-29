@@ -1,7 +1,7 @@
 // What Fenir promises: one id and one sentence for each behavior that a person
 // or a client can see. The ids never change. The tests that carry an id say
 // what happens in each case, and matrix.ts works out what is complete.
-export type System = "Linux" | "Mac" | "Windows" | "Server"
+export type System = "Linux" | "Mac" | "Windows" | "Server" | "Phone"
 export type Behavior = {
   promise: string
   /** Where it also has to be seen on a real computer, because a test can't show it. */
@@ -50,13 +50,23 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
   },
   "household.isolation": {
-    promise: "One person's files, credentials and commands never reach another person.",
+    promise: "One person's files, credentials, bots, chats, updates and commands never reach another person.",
   },
   "account.sign-in": {
     promise: "A person signs in on a new device, and nobody gets in without a password or an unused link.",
   },
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
+  },
+  "chat.reconnect": {
+    promise: "After a lost connection, an app catches up without missing or repeating anything.",
+    real: ["Phone"],
+    open: "Not tried on a phone yet, because there is no web app to try. Comes with the end of stage 2.",
+  },
+  "bot.conversations": {
+    promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
+    joined: true,
+    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",

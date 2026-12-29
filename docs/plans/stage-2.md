@@ -25,7 +25,7 @@ For whoever builds a part of stage 2. The [plan](https://claude.ai/artifact/5hK8
 - **Stage 1's rules hold.** Tools, pinned versions, one importer each for Pi, the sandbox and `node:sqlite`, no build step except in `packages/web`, no AI attribution in commits. See `docs/plans/stage-1.md`.
 - **No new runtime dependency on the server.** The web app may use React and React DOM. Anything more needs a reason in the pull request.
 - **Settings are live.** Nothing new is read only at startup, and each kind of setting has a test that changes it while another person's chat is being answered.
-- **Not in stage 2:** memory, files, web search, tools in chats, compaction, project screens, guests' end dates, removing a person. Leave no stubs for them.
+- **Not in stage 2:** making and editing bots, workstreams, memory, files, web search, tools in chats, compaction, projects, guests' end dates, removing a person. Leave no stubs for them.
 - **Eric's Mac** is used by one thread at a time, and only when GitHub has none free.
 
 ## Easy to miss
@@ -108,16 +108,19 @@ export interface People {
   /** The code is an invite, or one from `reset-password`. Then it sets that person's password and signs them in, and adds no person. */
   join(code: string, password: string, device: string): Promise<{ session: Session; secret: string }>
   /** Called with each session that ends, however it ended. */
-  onEnd(f: (session: string) => void): void
+  onEnd(f: (s: Session) => void): void
+  /** For `reset-password`. */
+  all(): { id: string; name: string; role: Role }[]
+  reset(person: string): string
 }
 ```
 
 | Route | Who | What |
 | --- | --- | --- |
-| `GET /v1/house` | Anyone | `{ setUp: boolean }` |
+| `GET /v1/house` | Anyone | `{ setUp: boolean }`, true once an owner has a password |
 | `POST /v1/set-up` | Anyone with the code | Makes the owner, or gives stage 1's owner a name and password, and signs in |
 | `POST /v1/sign-in`, `DELETE /v1/sign-in` | Anyone, a session | Starts one, ends this one |
-| `GET /v1/me` | A session | `{ person, name, role, space, session }` |
+| `GET /v1/me` | A session | `{ person, name, role, space, session }`. Renews the cookie |
 | `PUT /v1/me/password` | A session | Ends every other session of that person |
 | `GET /v1/devices`, `DELETE /v1/devices/:session` | A session | Their own only |
 | `GET /v1/people` | A session | Names and roles |
@@ -128,6 +131,7 @@ export interface People {
 
 - Passwords: at least 10 characters, at most 1,000. Saved with Node's `scrypt`, `N` 2^17, `r` 8, `p` 1, 16 random bytes of salt, and the values beside the hash. `maxmem` has to be raised to 256 MB, since Node's default of 32 MB refuses these values. At most two are worked out at a time, because each takes 128 MB.
 - Wrong passwords: after 5 for one name, a wait that doubles from 1 second to 60. The answer is the same for a wrong name, and takes as long.
+- What a refused request answers: 403 for a wrong password, code or site, 429 with `Retry-After` for too many tries (at most 20 passwords wait to be worked out), 409 for what can't be done, such as an invite from someone who isn't the owner, 400 for what isn't valid. The body is `{ error }`, a sentence to show.
 - Sessions: a random secret, only its fingerprint saved. One that isn't used for 90 days ends. `seen` is saved at most once an hour.
 - Sign-in takes `keep: "cookie" | "secret"`. `cookie` sets `fenir` with `HttpOnly; SameSite=Strict; Path=/; Max-Age=7776000`, plus `Secure` when the request came over HTTPS (`X-Forwarded-Proto`), and the answer leaves the secret out. `secret` returns it for apps that aren't browsers, which send it as `Authorization: Bearer`.
 - A request that uses the cookie and isn't a `GET` needs `Sec-Fetch-Site: same-origin`, or an `Origin` whose host is the request's `Host`. Otherwise 403.
@@ -159,43 +163,61 @@ export interface People {
 
 ```typescript
 export type ModelRef = { account: string; model: string }
-export type Tokens = { input: number; output: number; cached: number }
+export type Tokens = { input: number; output: number; cached: number | null }   // cached is null if nobody said
 export type Count =
   | { kind: "final"; tokens: Tokens }      // the provider's own, at the end of the answer
   | { kind: "estimated"; tokens: Tokens }  // the answer broke off, or the provider sends no counts
   | { kind: "unknown"; input: number }     // it isn't known whether the provider got it. Our estimate of what was sent
-export type Chat = { id: string; space: string; n: number; title: string; model: ModelRef | null; created: number; active: number }
+export type Bot = { id: string; n: number; name: string; model: ModelRef | null; chat: string }   // chat: its Bot Chat
+/** A Bot Chat has no title, since it goes by its bot's name. `model` is null when it uses the bot's. */
+export type Chat = { id: string; bot: string; kind: "bot-chat" | "session"; n: number; title: string; model: ModelRef | null; created: number; active: number }
 export type Message = {
-  id: string; chat: string; space: string; n: number; created: number; text: string
+  id: string; chat: string; n: number; created: number; text: string
 } & (
-  | { from: "person"; person: string }
+  | { from: "person" }
+  // No `count`: the provider refused the request, or never got one.
   | { from: "model"; model: ModelRef; state: "writing" | "done" | "too-long" | "stopped" | "interrupted" | "failed"; problem?: string; count?: Count }
 )
 export type Update =
   | { kind: "start" }                       // connected from now on
   | { kind: "start-over" }                  // the place in the list isn't known here: load again
+  | { kind: "bot"; bot: Bot }
   | { kind: "chat"; chat: Chat }
   | { kind: "message"; message: Message }
-  | { kind: "text"; space: string; chat: string; message: string; at: number; text: string }
-  | { kind: "gone"; space: string; chat: string }
+  | { kind: "text"; chat: string; message: string; at: number; text: string }
+  | { kind: "gone"; chat: string }
   | { kind: "changed"; what: "me" | "devices" | "people" | "models" }   // ask for it again
 export function parseUpdate(x: unknown): Update
 /** How every client applies an update. The web app and the test client both use this one. */
 export function apply(state: AppState, u: Update): AppState
-export type AppState = { chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[] }
+export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; gone: string[] }
+export const emptyState: AppState
+/** Puts in messages that were loaded. They don't undo newer ones. */
+export function loaded(state: AppState, chat: string, messages: Message[]): AppState
+/** The updates in the body of `GET /v1/updates`, for apps that aren't browsers. */
+export function readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ place?: string; update: Update }>
 ```
+
+**Bots, Bot Chats and sessions** (Eric, 2026-12-29). A bot is a profile, not a chat. Each account owns its bots, their Bot Chats, sessions, workstreams and memory, and none of it ever belongs to two accounts. The household shares computers and the models its owner allows, never a bot or a conversation, so there are no permissions for sharing one.
+
+- Every bot has exactly one Bot Chat, which keeps going, and any number of sessions. The database allows no second Bot Chat. It is made with its bot, and can't be renamed or deleted by itself.
+- Every conversation names its bot when it is made, and keeps it. It is answered as that bot, with that bot's model unless it has one of its own, and with its own messages only. A session never gets the Bot Chat's, or the other way round.
+- Bots, chats and messages are in the person's own space. A shared space can't hold any: `chats.ts` refuses it for everyone.
+- A new account starts with one bot, Fenir. Stage 2 can only change a bot's model. The server can hold several, and the tests and `pnpm dev` have more than one, so apps never count on one.
+- **Later.** Making and editing bots, with an avatar, instructions, tools and permissions, opens stage 3, and memory follows there. Bots don't share memory with each other. Whether a bot may read what is saved about the person themselves is still to be asked. Workstreams are stage 4: conversations of a third kind, which name the one they came from and aren't in the list of sessions. Each of these adds its own columns or kind then.
 
 **The list of updates.** It keeps the latest change of each thing, not a history, so it never needs cleaning up and holds no text that was deleted.
 
-- Each space has a counter. Saving a chat or message gives it the next `n`, in the same transaction. A deleted chat leaves its id and an `n`.
-- `GET /v1/updates?after=<place>` answers as server-sent events. `id:` is the place, a string that apps don't look into. Browsers send it back as `Last-Event-ID` by themselves. One connection covers every space the person is in.
+- Each account has a counter. Saving a bot, chat or message gives it the next `n`, in the same transaction. A deleted chat leaves its id and an `n`.
+- `GET /v1/updates?after=<place>` answers as server-sent events. `id:` is the place, a string that apps don't look into. Browsers send it back as `Last-Event-ID` by themselves. One connection covers all that is the person's.
 - With a place, the server first sends what changed since, oldest first, then what happens from then on. Without one, it sends `start`, and the app loads the lists after that.
 - `text` has no place of its own. `at` is where it goes in the message's text, and it replaces whatever was there and after. For an answer being written, a new connection first gets the text so far, with `at: 0`.
-- `apply` keeps the message or chat with the higher `n`. A `text` beyond the end of what it has puts the chat in `reload`.
+- A browser that comes back with a place first gets `changed` for all four kinds, since those have no place. After `start` there is no `text` with `at: 0`: the messages it loads hold the text so far.
+- `apply` keeps the bot, chat or message with the higher `n`. `gone` keeps an older copy from bringing a deleted chat back. A `text` beyond the end of what it has puts the chat in `reload`.
 - When a session ends, its update connections close. `onEnd` does that in the same process. Each connection also checks its session with every comment line, for one ended by `reset-password` in another process.
-- Text being written is saved at least every second. A comment line every 20 seconds keeps the connection open. A client that reads too slowly is disconnected at 1 MB waiting, and catches up.
+- Text being written is saved at least every second. A comment line every 20 seconds keeps the connection open. With 1 MB waiting, a client gets no more until it has read that, and then catches up from the database. One that reads nothing for 20 seconds is disconnected.
 
-**Routes,** all under `/v1/spaces/:space`: `GET` and `POST /chats`, `GET`, `PATCH` (title, model) and `DELETE /chats/:chat`, `GET /chats/:chat/messages?before=` (50 at a time), `POST /chats/:chat/messages` with `{ id, text }`. The app makes the message's `id`. The same id again answers with what was saved, and a different text under it is refused.
+**Routes.** All answer with the asking person's own, so no address names a space: `GET /v1/bots`, `PATCH /v1/bots/:bot` (model), `GET` and `POST /v1/chats`, `GET`, `PATCH` (title, model) and `DELETE /v1/chats/:chat`, `GET /v1/chats/:chat/messages?before=` (50 at a time), `POST /v1/chats/:chat/messages` with `{ id, text }`. `POST /v1/chats` starts a session and takes `{ id, bot, title?, model? }`. To go on with a Bot Chat, an app sends to the bot's `chat`. A `PATCH` with `model: null` goes back to the bot's. The app makes the `id` of a chat and of a message. The same id again answers with what was saved. A different text under a message's id is refused, and so is the id of a deleted chat. `before` is a message's id, and messages come oldest first. No two messages of a chat have the same `created`, so it orders them. A session without a title takes one from its first message. `GET /v1/models` answers with what `Models.list` gives.
 
 **Models,** in `models.ts`. C fills it in, and B only calls it.
 
@@ -204,7 +226,7 @@ export type Offered = { ref: ModelRef; name: string; accountName: string; contex
 export interface Models {
   list(a: Access, signal: AbortSignal): Promise<{ models: Offered[]; problems: { account: string; why: string }[] }>
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. */
-  ask(a: Access, ref: ModelRef, r: AskRequest & { id: string }): Promise<Answer | Wait>
+  ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
 }
 ```
 
@@ -215,13 +237,13 @@ export interface Models {
   heard(h: { id?: string; tokens?: Partial<Tokens> }): void  // the provider's own id for this request and its counts, as soon as it says them
 ```
 
-`Answer.tokens` becomes `Tokens | null`. The library starts every count at 0 and leaves it there when the provider says nothing, so 0 input tokens means null. `pi.ts` passes `maxRetries: 0` on every request, whatever the library's default is. In A, `Models` offers the person's ChatGPT plan as account `chatgpt`, and the stand-in when a test or `scripts/dev.ts` passes one. Accounts belong to the person, so a chat in a shared project uses the accounts of whoever sent the message.
+`Answer.tokens` becomes `Tokens | null`. The library starts every count at 0 and leaves it there when the provider says nothing, so 0 input or output tokens means null. `pi.ts` passes `maxRetries: 0` on every request, whatever the library's default is. In A, `Models` offers the person's ChatGPT plan as account `chatgpt`, and the stand-in when a test or `scripts/dev.ts` passes one. Accounts belong to the person.
 
 **The stand-in** is an `Engine` that answers from the last message: `say <text>` in pieces of 5 characters, `slow <text>` with 50 ms between them, `hang`, `fail`, `end early`, `limit`. `no count` answers without token counts. It keeps what it was asked, as `openai.ts` does.
 
-**Tables,** in each space: `chats`, `messages` (with `kept`), `requests (id, chat, message, person, account, model, purpose, state, counted, estimate, input, output, cached, provider_id, started, ended)`. A request is saved before it is sent, with `state` `sent`, `counted` `unknown` and our `estimate` of its input. `input`, `output` and `cached` stay empty until somebody said them. What `heard` brings is saved at once, so it survives a crash. `answers.ts` does the plain case: save the message, save the request, ask, save the pieces and the answer. B owns the file from then on.
+**Tables,** in each person's space: `bots`, `chats` (with `bot` and `kind`), `messages` (with `kept`), `requests (id, chat, message, account, model, purpose, state, counted, estimate, input, output, cached, provider_id, started, ended)`. A request is saved before it is sent, with `state` `sent`, `counted` `unknown` and our `estimate` of its input. `input`, `output` and `cached` stay empty until somebody said them. What `heard` brings is saved at once, so it survives a crash. `answers.ts` does the plain case: save the message, save the request, ask, save the pieces and the answer. When a person's space is first opened after a start, requests still `sent` become `lost` and their messages `interrupted`. A request that the provider refused is `counted` `none`. B owns the file from then on.
 
-**Behaviors:** `chat.reconnect` (`real: ["Phone"]`, which adds `Phone` to `System`), and `household.isolation` with chats and updates in its sentence.
+**Behaviors:** `chat.reconnect` (`real: ["Phone"]`, which adds `Phone` to `System`), `bot.conversations` (joined), and `household.isolation` with bots, chats and updates in its sentence.
 
 **Tests:**
 
@@ -235,7 +257,10 @@ export interface Models {
 - [ ] A client that stops reading is disconnected, and the others get everything meanwhile.
 - [ ] An answer without token counts is `estimated`, and no column or answer holds a 0 for it.
 - [ ] For a refused connection, a 429, a 500, a socket closed before the answer and one closed halfway: the provider was asked exactly once.
-- [ ] Gate: with markers in each chat, title and answer, nobody's lists, updates or model requests hold another person's. Ben's update connection gets the project's chats, and stops getting them once Ben is taken out of the project.
+- [ ] Two bots with a Bot Chat and two sessions each, used in turns and after a restart: each is answered as its own bot, and each request holds exactly its own messages.
+- [ ] A second Bot Chat, a session without a bot or with a bot that doesn't exist, and a session moved to another bot are refused.
+- [ ] A bot's new model is used by its Bot Chat and its sessions from the next message on, but not by one with a model of its own.
+- [ ] Gate: with markers in each bot's name, chat, title and answer, nobody's lists, updates or model requests hold another person's. Nobody starts a session with another person's bot, and a shared space holds no bot or chat, also for its members.
 
 ## A4: Recordings and a server to try things on
 
@@ -272,7 +297,7 @@ export interface Turn {
 export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 ```
 
-`context.ts` builds each request from the database: the core instructions (at most 600 tokens), then the chat. Nothing else enters it. A chat in stage 2 has no tools, and the loop's tests use made-up ones.
+`context.ts` builds each request from the database: the core instructions (at most 600 tokens), who the bot is, then the chat. Nothing else enters it. A chat in stage 2 has no tools, and the loop's tests use made-up ones.
 
 - [ ] A chat's request holds exactly its own messages, checked against a saved copy. The first request of a new chat is under 700 tokens.
 - [ ] A tool call with invalid input is answered to the model and doesn't run.
@@ -280,7 +305,7 @@ export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 
 ## B2: Stop, crash and failure
 
-`POST /chats/:chat/stop` ends the answer and keeps the text so far. `POST /chats/:chat/again` asks again after `stopped`, `interrupted` or `failed`. When a space is first opened after a start, requests still in the state `sent` become `lost`, and their messages `interrupted`. Nothing is asked again by itself: only `again` does it, as a new request with a row of its own.
+`POST /chats/:chat/stop` ends the answer and keeps the text so far. `POST /chats/:chat/again` asks again after `stopped`, `interrupted` or `failed`. A already turns requests that were still `sent` at a start into `lost`, and their messages into `interrupted`. Nothing is asked again by itself: only `again` does it, as a new request with a row of its own.
 
 **Behaviors:** `chat.reply`, `chat.recover`, both joined.
 
@@ -292,17 +317,20 @@ export function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait>
 
 ## B3: Switching models and a full chat
 
-A new model takes over at the next message. One being written finishes with the model it started with. When the chat doesn't fit the new model, the switch is refused with the reason. When the next message doesn't fit, it isn't sent, and the answer says to start a new chat. The size is the provider's last count plus an estimate for what is new.
+A new model takes over at the next message. One being written finishes with the model it started with. When the chat doesn't fit the new model, the switch is refused with the reason. When the next message of a session doesn't fit, it isn't sent, and the answer says to start a new session. The size is the provider's last count plus an estimate for what is new.
+
+A Bot Chat has to go on, so it never says that. Until stage 3 brings compaction, the model gets the newest messages that fit, beginning with one of the person's, and the app says so (Eric, 2026-12-29: fine "as long as it's disclosed"). The answer's message names the first one the model was given, as `since?: string` beside `count`, whenever that wasn't the whole chat. The person still sees everything. For it, any model with room for the next message fits.
 
 **Behaviors:** `chat.switch-model`, `settings.live`, both joined.
 
 - [ ] The history of a chat with an OpenAI-style model goes to an Anthropic-style one and back.
 - [ ] A switch while another person's answer is written doesn't touch it.
 - [ ] A model that was removed gives a clear answer at the next message, and the chat stays.
+- [ ] A Bot Chat that no longer fits is answered from its newest messages, says from which one, and still shows all of them. A session's next message is refused instead. Neither gets anything of the other's.
 
 ## B4: Token counts
 
-`GET /v1/spaces/:space/chats/:chat/requests` and `GET /v1/tokens?since=`, a person's own totals by day, account and purpose:
+`GET /v1/chats/:chat/requests` and `GET /v1/tokens?since=`, a person's own totals by day, account and purpose:
 
 ```typescript
 export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
@@ -387,7 +415,7 @@ Off until the owner turns it on, with a note about the risk. First read Anthropi
 | Task | What it builds | Recordings |
 | --- | --- | --- |
 | D1 | The frame, set-up, sign-in, joining, the player for recordings, and the first joined test | `set-up`, `sign-in`, `invite-and-join` |
-| D2 | Chats: the list, writing, answers as they are written, stop, again, choosing a model, connection lost | `first-chat`, `answer-in-pieces`, `reconnect`, `failed-answer`, then B's |
+| D2 | Home, with a message box that says whether it goes on with a bot's Bot Chat or starts a new session with that bot. Bots, sessions with their bot on them, writing, answers as they are written, stop, again, choosing a model, what a full Bot Chat left out, connection lost | `bots`, `first-chat`, `answer-in-pieces`, `reconnect`, `failed-answer`, then B's |
 | D3 | Settings for models: keys, addresses, sharing, limits, plans, what is active and what is pending | C's |
 | D4 | People, invites, devices, password, tokens | `invite-and-join`, `two-people`, B's |
 
@@ -397,6 +425,7 @@ Off until the owner turns it on, with a note about the risk. First read Anthropi
 - [ ] Every control has a name that starts with the words on it. A finished answer is said once, and what streams isn't.
 - [ ] Light and dark follow the system. An automated accessibility check finds nothing serious.
 - [ ] Answers are drawn as formatted text without ever using HTML from the model. A picture address in an answer loads nothing.
+- [ ] Selecting a bot opens its Bot Chat. A session shows its bot in every list and in its header.
 - [ ] A message being written survives a lost connection and a reload, and is never sent twice.
 
 Until B or C has recorded a scenario, D uses a copy it wrote by hand in `packages/web/test/drafts/`, in the same format. A draft is deleted when the real one is merged, and its tests carry no behavior id until then.
@@ -411,6 +440,7 @@ In `e2e/`, with the real server, two browsers and the third client:
 
 - [ ] Ana and Ben chat side by side, each with a model of their own and one that Ana shares, for 50 messages each. Neither browser ever holds anything of the other's.
 - [ ] While both answers are written: the server is killed, one browser goes offline, the provider closes a socket, Ana changes a model, a key and a limit. Afterwards all three clients and the database agree, and the provider was asked once for each request.
+- [ ] From Home, Ana goes on with a bot's Bot Chat and starts a session with the same bot, with two bots in turn. All four show the right bot in both browsers and the third client, the provider was told the right bot each time, and no request holds another conversation's words (`bot.conversations`).
 - [ ] Every table column, log line, update and model request is searched for the other person's markers.
 - [ ] Every behavior with `joined` has a joined test, on a table with no recording-only ones left.
 

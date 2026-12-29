@@ -9,7 +9,7 @@ import { read, type Check } from "./checks.ts"
 
 export type TestResult = { behavior: string; system: System; test: string; result: "passed" | "failed" | "skipped"; joined?: true }
 const tested: System[] = ["Linux", "Mac", "Windows"]
-const real = (s: System) => (s === "Server" ? "server" : `${s} computer`)
+const real = (s: System) => (s === "Server" ? "server" : s === "Phone" ? "phone" : `${s} computer`)
 
 export function matrix(contract: Record<string, Behavior>, tests: TestResult[], checks: Check[]): { text: string; problems: string[] } {
   const rows: string[] = [], cases: string[] = [], problems: string[] = []

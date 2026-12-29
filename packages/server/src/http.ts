@@ -1,24 +1,36 @@
 // Answers requests: the API under /v1/, and the web app's files everywhere else.
 // The addresses are in routes/, one file per area.
 import http from "node:http"
-import { EngineError } from "@fenir/engine"
+import { EngineError, type Engine } from "@fenir/engine"
+import { openAnswers, type Answers } from "./answers.ts"
+import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { files } from "./files.ts"
+import { openModels, type Models } from "./models.ts"
 import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Session } from "./people.ts"
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
 import { NotFound, type Server } from "./storage.ts"
+import { openUpdates, type Updates } from "./updates.ts"
 
 const sessionSeconds = 90 * 24 * 3600
 
 export class BadRequest extends Error {}
 export class NotSignedIn extends Error {}
+/** An answer that stays open. */
+export class Stream {
+  readonly start: (res: http.ServerResponse) => void
+  constructor(start: Stream["start"]) { this.start = start }
+}
 /** The browser says that this didn't come from Fenir's own pages. */
 class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT
-  params: Record<string, string>; body: unknown; gone: AbortSignal
+  chats: Chats; models: Models; updates: Updates; answers: Answers
+  params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal
+  /** Where a browser was in the list of updates when it lost the connection. */
+  lastEventId: string | undefined
   /** The signed-in person. Throws if there is none. */
   person(): string
   session(): Session
@@ -70,15 +82,22 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People } = {}): http.Server {
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. */
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Engine; lookEveryMs?: number } = {}): http.Server {
   const people = o.people ?? openPeople(server)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server)
+  const chats = openChats(server), models = openModels(chatgpt, o.standin), updates = openUpdates(server, people, chats, o), answers = openAnswers(chats, models, updates)
   const app = o.web === undefined ? undefined : files(o.web)
 
-  async function answer(req: http.IncomingMessage, gone: AbortSignal): Promise<[number, unknown, http.OutgoingHttpHeaders?]> {
+  /** By what a request gives up on: the session it came from. */
+  const working = new Map<AbortSignal, { session: string; end: () => void }>()
+  people.onEnd((s) => { for (const w of working.values()) if (w.session === s.id) w.end() })
+
+  async function answer(req: http.IncomingMessage, stop: AbortController): Promise<[number, unknown, http.OutgoingHttpHeaders?]> {
+    const gone = stop.signal
+    let ended = false
     try {
-      const path = new URL(req.url ?? "/", "http://fenir").pathname
+      const { pathname: path, searchParams: query } = new URL(req.url ?? "/", "http://fenir")
       for (const r of routes) {
         const params = r.method === req.method ? match(r.path, path) : undefined
         if (!params) continue
@@ -91,10 +110,13 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
         const session = () => {
           // A browser sends the cookie along whoever asks, so a change needs more than that.
           if (cookie && req.method !== "GET") ownSite()
-          return people.check(bearer ?? cookie ?? "") ?? none()
+          const s = people.check(bearer ?? cookie ?? "") ?? none()
+          working.set(gone, { session: s.id, end: () => { ended = true; stop.abort() } })
+          return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, params, gone, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, chats, models, updates, answers, params, query, gone, cookie, ownSite, session,
+          lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
           setCookie(secret) {
@@ -106,23 +128,25 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
       }
       return [404, { error: "not found" }]
     } catch (e) {
+      if (ended) return [401, { error: "not signed in" }]
       const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode || e instanceof WrongPassword || e instanceof OtherSite ? 403 : e instanceof TooSoon ? 429
         : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
       if (status === 500) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
       return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
-    }
+    } finally { working.delete(gone) }
   }
 
   const web = http.createServer(async (req, res) => {
     if (app && await app(req, res)) return
     const gone = new AbortController()
-    res.on("close", () => gone.abort())
-    const [status, body, headers] = await answer(req, gone.signal)
+    res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back
+    const [status, body, headers] = await answer(req, gone)
     if (res.destroyed) return
+    if (body instanceof Stream) return body.start(res)
     res.writeHead(status, { ...headers, "content-type": "application/json", "cache-control": "no-store" })
     res.end(JSON.stringify(body))
   })
-  web.on("close", () => chatgpt.close())
+  web.on("close", () => { answers.close(); updates.close(); chatgpt.close() })
   return web
 }

@@ -19,11 +19,20 @@ export type Message =
   | { from: "model"; kept: string }
   | { from: "tool"; call: string; name: string; text: string; failed?: boolean }
 
-export type AskRequest = { model: string; system: string; messages: Message[]; tools: Tool[]; signal: AbortSignal }
+/** `cached`: how much of the input the provider had seen before. */
+export type Tokens = { input: number; output: number; cached: number | null }
+export type AskRequest = {
+  model: string; system: string; messages: Message[]; tools: Tool[]; signal: AbortSignal
+  /** Each piece of the answer's text, as it comes. */
+  write(text: string): void
+  /** The provider's own id for this request and its counts so far, as soon as it says them. It leaves out what the provider hasn't said. */
+  heard(h: { id?: string; tokens?: Partial<Tokens> }): void
+}
 export type Answer = {
   text: string
   calls: ToolCall[]
-  tokens: { input: number; output: number; cached: number }
+  /** Null if the provider never said. */
+  tokens: Tokens | null
   /** The answer stopped at the model's length limit. */
   cut: boolean
   /** The whole answer as the provider wants it back in the next request, its reasoning included. */
@@ -67,6 +76,7 @@ export type Model = { id: string; name: string }
 export interface Engine {
   /** What the person's plan offers now, the provider's first choice first. */
   models(signal: AbortSignal): Promise<Model[]>
+  /** Sends one request, and never the same one again. */
   ask(r: AskRequest): Promise<Answer | Wait>
   signIn(s: SignIn): Promise<void>
   /** Forgets the sign-in here, then tells the provider. False if the provider couldn't be told. */

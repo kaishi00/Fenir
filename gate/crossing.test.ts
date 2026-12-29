@@ -7,6 +7,7 @@ import { describe, test } from "node:test"
 import { computer } from "../packages/runner/test/contained.ts"
 import { askToStop } from "../packages/runner/src/holder.ts"
 import { folder, until, windows } from "../packages/runner/test/helpers.ts"
+import { openChats } from "../packages/server/src/chats.ts"
 import { cases, household, type Captured, type Marker } from "./household.ts"
 
 describe("each route", { tags: ["household.isolation"] }, () => {
@@ -37,6 +38,16 @@ test("nothing a person can get holds another's marker, and the logs hold none", 
   for (const m of h.markers) assert.ok(!h.logs.some((l) => holds(l, m)), `${m.owner}'s ${m.where} is in a log`)
   // Each person does see their own, so the search would have found the others'.
   for (const p of ["ana", "ben", "gia"]) assert.ok(h.markers.some((m) => m.owner === p && m.where === "output" && seen.some((c) => c.person === p && holds(c.text, m))))
+})
+
+test("no model request holds two people's things, and a plan gets only its owner's", { tags: ["household.isolation"] }, async (t) => {
+  const h = await household(t), asked = h.asked()
+  assert.equal(asked.length, 6)
+  for (const { token, text } of asked) {
+    const owners = [...new Set(h.markers.filter((m) => holds(text, m)).map((m) => m.owner))], plan = h.markers.find((m) => m.text === token)
+    assert.equal(owners.length, 1, text)
+    if (token) assert.equal(owners[0], plan!.owner)
+  }
 })
 
 test("the search finds a marker in every form", () => {
@@ -70,6 +81,15 @@ test("a computer taken out of a project loses it at once, even while its request
   assert.equal((await h.call(ben.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(ana.runner, "echo x"))).status, 404)
 })
 
+test("bots and chats are only ever in a person's own account", { tags: ["household.isolation"] }, async (t) => {
+  const h = await household(t), { ana, ben } = h.people, chats = openChats(h.server)
+  // Ana and Ben are both in the project, and still there is no way to put a bot or a chat there.
+  for (const p of [ana, ben]) {
+    const a = h.server.access(p.id, h.project)
+    for (const f of [() => chats.bots(a), () => chats.addBot(a, "Shared"), () => chats.list(a), () => chats.make(a, "c", p.bot), () => chats.since(a, 0)]) assert.throws(f, /not found/)
+  }
+})
+
 test("a contained project command can't read a personal one's folder on the same computer", { tags: ["household.isolation"] }, async (t) => {
   const c = computer(t)
   const marker = "mark-in-anas-own-file"
@@ -99,6 +119,7 @@ const checks = {
   "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
   "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
+  "whose updates they are": ["updates.ts", "updates", "c.account.space !== space || c.behind", "c.behind"],
   "whose device it is": ["people.ts", "device-end", "id = ? AND person = ?", "id = ? AND ? <> ''"],
   "who may invite": ["people.ts", "invites", "if (db.prepare(\"SELECT role", "if (false && db.prepare(\"SELECT role"],
   "who may turn that on": ["chatgpt.ts", "chatgpt-others", "if (!ownSpace(a)) throw", "if (false) throw"],
