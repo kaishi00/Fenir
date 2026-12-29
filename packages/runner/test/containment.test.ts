@@ -262,6 +262,7 @@ test("on Windows, changing a folder above doesn't close a job's folder", { skip:
   const c = computer(t), jobs = Array.from({ length: 16 }, (_, i) => `j${i}`), run = promisify(execFile)
   for (const job of jobs) for (let n = 0; n < 100; n++) fs.writeFileSync(path.join(c.work(job), `f${n}`), "")
   let going = true
+  t.after(() => { going = false })
   const above = (async () => {
     for (let n = 0; going; n++) {
       const end = await permissionTurn()
