@@ -107,6 +107,26 @@ describe("getting in", { tags: ["account.sign-in"] }, () => {
     assert.deepEqual(people.all().map((p) => [p.name, p.role]), [["Ana", "owner"], ["Ben", "member"]])
   })
 
+  test("a code can be looked at without using it", async (t) => {
+    const { people, ana, join, clock } = setup(t), owner = (await ana()).session.person, ben = (await join(owner, "Ben")).session.person
+    const invite = people.invite(owner, "Theo", "guest"), withdrawn = people.invite(owner, "Cal", "guest"), older = people.reset(ben), reset = people.reset(ben)
+    people.withdraw(owner, withdrawn.id)
+    for (let i = 0; i < 2; i++) assert.deepEqual([people.look(invite.code), people.look(reset)], [{ kind: "invite", name: "Theo", by: "Ana" }, { kind: "reset", name: "Ben" }])
+    assert.equal(people.all().length, 2, "nobody was made")
+    await people.join(invite.code, password("Theo"), "x")
+    clock.now += 3600_000 // the reset's
+    const said = new Set([invite.code, withdrawn.code, older, reset, "made-up", ""].map((code) => { try { return people.look(code) } catch (e) { return (e as Error).message } }))
+    said.add(await people.join("made-up", password("Eve"), "x").then(() => "joined", (e) => e.message))
+    assert.deepEqual([...said], ["This link was used, withdrawn or has expired. Ask for a new one."])
+  })
+
+  test("a code for a forgotten password can be typed by hand", async (t) => {
+    const { people, ana } = setup(t), { session } = await ana(), code = people.reset(session.person)
+    assert.match(code, /^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$/)
+    for (const typed of [code.toLowerCase(), ` ${code.replaceAll("-", " ")} `, code.replaceAll("-", "")]) assert.equal(people.look(typed).name, "Ana", typed)
+    assert.equal((await people.join(code.toLowerCase().replaceAll("-", ""), "another password", "x")).session.person, session.person)
+  })
+
   test("only the owner invites", async (t) => {
     const { people, ana, join } = setup(t)
     const owner = (await ana()).session.person, ben = (await join(owner, "Ben")).session.person

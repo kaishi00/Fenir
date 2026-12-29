@@ -26,6 +26,7 @@ route("set-up", "POST", "/v1/set-up", async (c) => {
   c.updates.tell("people")
   return answer
 })
+route("join-look", "POST", "/v1/join/look", (c) => c.people.look(text(object(c.body, "body").code, "code")))
 route("join", "POST", "/v1/join", async (c) => {
   const answer = await signsIn(c, (b) => c.people.join(text(b.code, "code"), text(b.password, "password"), text(b.device, "device")))
   c.updates.tell("people")

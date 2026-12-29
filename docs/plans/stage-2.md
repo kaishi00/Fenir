@@ -126,6 +126,7 @@ export interface People {
 | `GET /v1/devices`, `DELETE /v1/devices/:session` | A session | Their own only |
 | `GET /v1/people` | A session | Names and roles |
 | `GET`, `POST /v1/invites`, `DELETE /v1/invites/:invite` | The owner | |
+| `POST /v1/join/look` | Anyone with the code | `{ kind: "invite", name, by }` or `{ kind: "reset", name }`, for the page to greet them by name. It uses nothing up |
 | `POST /v1/join` | Anyone with the code | Makes the person, or sets the new password of an existing one, and signs in |
 
 **Values:**
@@ -137,7 +138,7 @@ export interface People {
 - Sign-in takes `keep: "cookie" | "secret"`. `cookie` sets `fenir` with `HttpOnly; SameSite=Strict; Path=/; Max-Age=7776000`, plus `Secure` when the request came over HTTPS (`X-Forwarded-Proto`), and the answer leaves the secret out. `secret` returns it for apps that aren't browsers, which send it as `Authorization: Bearer`.
 - A request that uses the cookie and isn't a `GET` needs `Sec-Fetch-Site: same-origin`, or an `Origin` whose host is the request's `Host`. Otherwise 403.
 - Invites: 7 days, one use. The code goes behind `#` in the link, `/join#<code>`, so no server log holds it.
-- Forgotten password: `fenir-server reset-password <name>` on the server prints a code for `/join` that works once within an hour. Using it sets that person's password and ends their other sessions. The person, their space and all in it stay. The app offers the owner no reset, because that would open another person's space.
+- Forgotten password: `fenir-server reset-password <name>` on the server prints a code for `/join` that works once within an hour. It has 12 letters and digits in groups of four, so it can be typed, in any case and with or without the dashes. Using it sets that person's password and ends their other sessions. The person, their space and all in it stay. The app offers the owner no reset, because that would open another person's space.
 - `add-person` and the `keys` table go away. `scripts/stage1` signs in with a session instead.
 - People from a stage 1 folder have no password. The owner gets in with the set-up code, everyone else with `reset-password`. Two people with one name: the command lists them and takes an id.
 
@@ -150,6 +151,7 @@ export interface People {
 - [ ] A changed password ends the other sessions of that person and nobody else's.
 - [ ] A reset sets a new password for the same person in the same space, and the old password no longer works. Its code works once.
 - [ ] A stage 1 folder with an owner, a member and a paired computer: both sign in, no person is added, and the computer still works.
+- [ ] A code can be looked at any number of times before it is used, and one that doesn't work reads the same there.
 - [ ] An invite works once. Used, withdrawn, expired and made-up ones read the same.
 - [ ] 50 wrong passwords at once for Ana: Ben signs in within 5 seconds, and memory stays under 512 MB.
 - [ ] A form on another site can't change anything with the cookie. The app's own request can.
