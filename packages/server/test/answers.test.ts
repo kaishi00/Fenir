@@ -93,8 +93,11 @@ describe("asking again", { tags: ["chat.recover"] }, () => {
     assert.deepEqual([broken.state, broken.text], ["interrupted", "one two t"])
     await new Promise((r) => setTimeout(r, 300))
     assert.equal(a.ai.asked.length, 1, "nothing is asked again by itself")
+    const newer = await a.chat(ana), first = async () => parseChats(await a.ok(ana, "GET", "/v1/chats")).find((c) => c.kind === "session")!.id
+    assert.equal(await first(), newer)
     // Pressed twice at once, and once more because the answer to it got lost.
     const both = await Promise.all([again(a, ana, chat, broken.id), again(a, ana, chat, broken.id)])
+    assert.equal(await first(), chat, "it moves up in the list")
     assert.equal(both[0]!.body.message.id, both[1]!.body.message.id)
     const m = await a.answered(ana, chat)
     assert.equal((await again(a, ana, chat, broken.id)).body.message.id, m.id)

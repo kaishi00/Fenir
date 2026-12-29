@@ -61,7 +61,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     const save = () => { saving = undefined; db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(b.text, b.message) }
     const { model: _, ...request } = b.request
     const stopped = Promise.withResolvers<never>()
-    signal.addEventListener("abort", () => stopped.reject(signal.reason), { once: true })
+    const stop = () => stopped.reject(signal.reason)
+    signal.addEventListener("abort", stop, { once: true })
     try {
       // Whoever stops it can go on at once, however long the provider takes to let go.
       return await Promise.race([stopped.promise, models.ask(a, b.ref, {
@@ -81,7 +82,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
             .run(theirs ?? null, t?.input ?? null, t?.output ?? null, t?.cached ?? null, b.id)
         },
       })])
-    } finally { clearTimeout(saving) }
+    } finally { clearTimeout(saving); signal.removeEventListener("abort", stop) }
   }
 
   /** Saves how an answer ended. */
@@ -199,7 +200,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
       if (m.from === "model" && !["stopped", "interrupted", "failed"].includes(m.state)) throw new Refused(m.state === "writing" ? "This answer is still being written." : "This answer is finished.")
       if (running.has(key(a.space, chat))) throw new Refused("Fenir is answering this now.")
       if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
-      const first = transaction(db, () => begin(db, a, chat))
+      const first = transaction(db, () => {
+        db.prepare("UPDATE chats SET active = ? WHERE id = ?").run(now(), chat) // it moves up in the list, as when they write
+        return begin(db, a, chat)
+      })
       void answerAll(db, a, chat, first)
       return chats.message(a, chat, first.message)
     },

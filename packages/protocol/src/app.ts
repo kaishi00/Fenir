@@ -75,8 +75,8 @@ export function parseChat(x: unknown): Chat {
   return {
     id: id(c.id), bot: id(c.bot, "bot"), kind: oneOf(c.kind, "kind", kinds), n: integer(c.n, "n"), title: text(c.title, "title"),
     model: c.model === null ? null : parseModel(c.model), created: integer(c.created, "created"), active: integer(c.active, "active"),
-    doing: doings.find((d) => d === text(c.doing, "doing")) ?? "nothing", // a newer server may know more, here and below
-    ended: c.ended === null ? null : states.find((s) => s !== "writing" && s === text(c.ended, "ended")) as Chat["ended"] ?? null,
+    doing: doings.find((d) => d === text(c.doing, "doing")) ?? "nothing", // a newer server may know more, here and below, and an older one or a saved copy has no `ended`
+    ended: c.ended === null || c.ended === undefined ? null : states.find((s) => s !== "writing" && s === text(c.ended, "ended")) as Chat["ended"] ?? null,
   }
 }
 

@@ -25,7 +25,7 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void> } = 
       const last = r.messages.findLast((m) => m.from === "person")?.text ?? "", { signal } = r
       const [, how = "say", given] = /^(?:(say|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
       if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")
-      if (how === "limit") return { wait: "plan-limit", ...(given ? { until: Number(given) } : {}) }
+      if (how === "limit") return { wait: "plan-limit", ...(/^\d{1,15}$/.test(given!) ? { until: Number(given) } : {}) }
       if (how === "hang") await pause(2 ** 31 - 1, undefined, { signal, ref: false }).catch(() => signal.throwIfAborted())
       const once = how === "break once" && asked.filter((r) => r.messages.findLast((m) => m.from === "person")?.text === last).length === 1
       const early = how === "end early" || how === "input early" || once, all = early ? given || "This breaks off" : given!, text = once ? all.slice(0, Math.ceil(all.length / 2)) : all, letters = [...text]

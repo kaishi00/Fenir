@@ -102,7 +102,7 @@ test("loading older messages doesn't stand for loading the latest", { tags: ["ch
 })
 
 test("something a chat does, or an end of its answer, that only a newer server knows reads as nothing", () => {
-  assert.deepEqual(["failed", "gave up", "writing", null].map((ended) => parseChats({ chats: [{ ...chat(1), ended }] })[0]!.ended), ["failed", null, null, null])
+  assert.deepEqual(["failed", "gave up", "writing", null, undefined].map((ended) => parseChats({ chats: [{ ...chat(1), ended }] })[0]!.ended), ["failed", null, null, null, null])
   assert.equal(parseChats({ chats: [{ ...chat(1), doing: "waiting for you" }] })[0]!.doing, "nothing")
   assert.throws(() => parseChats({ chats: [{ ...chat(1), doing: 1 }] }), /Not a valid message/)
 })
