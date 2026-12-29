@@ -89,4 +89,13 @@ CREATE TABLE accounts (
 ) STRICT;
 CREATE TABLE lists (account TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT; -- the models each account had when last asked, as JSON
 ` },
+  // A new key that couldn't be tried yet, sealed. `ending`: its last characters. `why`: what the last try ended with.
+  // `again`: when the next one is. Both `pending` and `again` are null once the provider has refused it.
+  { name: "pending-keys", sql: `
+ALTER TABLE accounts ADD COLUMN pending TEXT;
+ALTER TABLE accounts ADD COLUMN ending TEXT;
+ALTER TABLE accounts ADD COLUMN why TEXT;
+ALTER TABLE accounts ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN again INTEGER;
+` },
 ]

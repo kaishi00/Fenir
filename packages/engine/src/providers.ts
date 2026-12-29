@@ -5,12 +5,25 @@ import { EngineError, type Model } from "./types.ts"
 
 export const styles = ["openai", "anthropic"] as const
 export type Style = (typeof styles)[number]
+/** The ones that sell models by key, and how each is asked which it has. OpenRouter's plain list answers to any key, so this is the one that belongs to the key. */
+export const providers = {
+  openai: { name: "OpenAI", address: "https://api.openai.com/v1", list: "/models" },
+  anthropic: { name: "Anthropic", address: "https://api.anthropic.com", list: "/v1/models?limit=1000" },
+  google: { name: "Google", address: "https://generativelanguage.googleapis.com/v1beta", list: "/models?pageSize=1000" },
+  openrouter: { name: "OpenRouter", address: "https://openrouter.ai/api/v1", list: "/models/user" },
+} as const
+export type Provider = keyof typeof providers
+export const providerIds = Object.keys(providers) as [Provider, ...Provider[]]
+
 export type Endpoint = {
   id: string
   /** What the person calls it. Errors start with it. */
   name: string
-  style: Style
-  /** As `tidyAddress` gives it. */
+  /** The format, for an address of someone's own. */
+  style?: Style
+  /** Set for one that sells models by key. */
+  provider?: Provider
+  /** As `tidyAddress` gives it, or the provider's. */
   address: string
   key?: string
   /** Throws if this isn't a place to send anything. */
@@ -46,7 +59,7 @@ function codeOf(e: unknown): string {
 /** The words in what a provider said about an error, which is usually JSON. */
 export function whyIn(problem: string): string | undefined {
   try {
-    const given = JSON.parse(problem.slice(problem.indexOf("{"))), why = given.message ?? given.error?.message ?? given.error ?? given.detail
+    const start = problem.search(/[[{]/), all = JSON.parse(problem.slice(start)), given = Array.isArray(all) ? all[0] : all, why = given.message ?? given.error?.message ?? given.error ?? given.detail
     if (typeof why === "string") return why
   } catch {}
   return undefined
@@ -117,13 +130,13 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
 /** Asks which models there are. It costs nothing anywhere. */
 export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_000): Promise<Model[]> {
   const { fetch } = guarded(to, withinMs, 8 << 20), late = AbortSignal.timeout(withinMs), key = to.key
-  const headers: Record<string, string> = { "user-agent": "fenir", accept: "application/json" }
-  if (to.style === "anthropic") headers["anthropic-version"] = "2023-06-01"
-  if (key !== undefined) Object.assign(headers, to.style === "anthropic" ? { "x-api-key": key } : { authorization: `Bearer ${key}` })
+  const headers: Record<string, string> = { "user-agent": "fenir", accept: "application/json" }, format = to.provider ?? to.style
+  if (format === "anthropic") headers["anthropic-version"] = "2023-06-01"
+  if (key !== undefined) Object.assign(headers, format === "anthropic" ? { "x-api-key": key } : format === "google" ? { "x-goog-api-key": key } : { authorization: `Bearer ${key}` })
   const none = () => new EngineError("no-list", `${to.name} doesn't say which models it has. Type in their names.`)
   let text: string
   try {
-    const res = await fetch(`${to.address}${to.style === "anthropic" ? "/v1/models?limit=1000" : "/models"}`, { headers, signal: AbortSignal.any([signal, late]) })
+    const res = await fetch(`${to.address}${providers[format!].list}`, { headers, signal: AbortSignal.any([signal, late]) })
     text = await res.text()
   } catch (e) {
     signal.throwIfAborted()
@@ -132,11 +145,13 @@ export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_00
     throw e
   }
   let all: unknown
-  try { all = JSON.parse(text).data } catch {}
+  try { const given = JSON.parse(text); all = given.data ?? (format === "google" ? given.models : undefined) } catch {}
   if (!Array.isArray(all)) throw none()
   const models = new Map<string, Model>()
-  for (const m of all as Record<string, unknown>[]) {
-    if (typeof m?.id !== "string" || !m.id) continue
+  for (const given of all as Record<string, unknown>[]) {
+    if (!given) continue
+    const m = format === "google" ? { id: String(given.name).replace(/^models\//, ""), name: given.displayName } as Record<string, unknown> : given
+    if (typeof m.id !== "string" || !m.id) continue
     const name = [m.display_name, m.name].find((n) => typeof n === "string" && n) as string | undefined
     // Each kind of server has a word of its own for it.
     const context = [m.max_input_tokens, m.context_length, m.max_model_len, m.max_context_length].find((n) => Number.isSafeInteger(n) && (n as number) > 0) as number | undefined

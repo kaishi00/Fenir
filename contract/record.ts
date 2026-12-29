@@ -31,7 +31,7 @@ async function house(dir: string) {
   const pieces: (() => void)[] = []
   const ai = standin({ between: () => new Promise((go) => pieces.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12 })
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -353,6 +353,32 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/models")
     await say(ana, `/v1/chats/${fenir.chat}`, "say Anyone there?")
     await ana.updates(done)
+  },
+  // A new key while the provider is down: the one before stays, and the new one takes over when the provider is back. The next one is refused.
+  "key-pending": async (h, ana) => {
+    await home(h, ana)
+    const id = randomUUID(), at = `/v1/accounts/${id}`, key = h.home.key!
+    h.home.models = [{ id: "claude-sonnet-4-6", display_name: "Claude Sonnet 4.6" }]
+    await ana.ask("POST", "/v1/accounts", { id, kind: "key", provider: "anthropic", key })
+    await ana.updates(changed("models"))
+    await ana.ask("GET", "/v1/models")
+    while (h.home.looks < 2) await new Promise((r) => setTimeout(r, 1)) // the look beside it
+    for (const next of ["another-key-of-hers", "a-key-with-a-typo-in-it"]) {
+      h.home.down = true
+      let back!: () => void
+      await ana.ask("PUT", at, { key: next })
+      h.home.held = new Promise((r) => { back = r }) // a try waits until everything is recorded
+      h.home.down = false
+      if (next === "another-key-of-hers") h.home.key = next
+      await ana.updates(changed("models"))
+      await ana.ask("GET", "/v1/accounts")
+      back()
+      h.home.held = undefined
+      await ana.updates(changed("models"))
+      await ana.ask("GET", "/v1/accounts")
+    }
+    await ana.ask("PUT", at, { pending: null })
+    await ana.updates(changed("models"))
   },
   // They live in one house and use it at once. Ana gets nothing of Ben's.
   "two-people": async (h, ana) => {

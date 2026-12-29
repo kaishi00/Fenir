@@ -29,7 +29,7 @@ export function openModels(server: Server, accounts: Accounts, chatgpt: ChatGPT,
 
   function sources(a: Access): Source[] {
     const plan: Source[] = chatgpt.allowed(a) && chatgpt.signedIn(a) ? [{ account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) }] : []
-    return [...plan, ...accounts.list(a).map(({ id, name }) => ({ account: id, name, models: accounts.asks(a, id) }))]
+    return [...plan, ...accounts.list(a).filter((x) => x.kind === "address" || x.key !== null).map(({ id, name }) => ({ account: id, name, models: accounts.asks(a, id) }))]
   }
 
   async function renew(a: Access, { account, models }: Source): Promise<void> {

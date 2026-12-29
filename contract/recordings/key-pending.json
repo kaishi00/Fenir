@@ -1,0 +1,382 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing"
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/accounts",
+    "body": {
+     "id": "account-1",
+     "kind": "key",
+     "provider": "anthropic",
+     "key": "a-key-of-the-home-server"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "key",
+     "provider": "anthropic",
+     "name": "Anthropic",
+     "address": null,
+     "key": "rver",
+     "models": null,
+     "pending": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/models"
+   },
+   "status": 200,
+   "answer": {
+    "models": [
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "name": "Stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "name": "Another stand-in",
+      "accountName": "Stand-in",
+      "context": null
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "claude-sonnet-4-6"
+      },
+      "name": "Claude Sonnet 4.6",
+      "accountName": "Anthropic",
+      "context": 1000000
+     }
+    ],
+    "problems": [],
+    "loading": []
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/accounts/account-1",
+    "body": {
+     "key": "another-key-of-hers"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "key",
+     "provider": "anthropic",
+     "name": "Anthropic",
+     "address": null,
+     "key": "rver",
+     "models": null,
+     "pending": {
+      "key": "hers",
+      "why": "Anthropic answered with an error (503): Down for repairs",
+      "again": 1767604021000
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts"
+   },
+   "status": 200,
+   "answer": {
+    "accounts": [
+     {
+      "id": "account-1",
+      "kind": "key",
+      "provider": "anthropic",
+      "name": "Anthropic",
+      "address": null,
+      "key": "rver",
+      "models": null,
+      "pending": {
+       "key": "hers",
+       "why": "Anthropic answered with an error (503): Down for repairs",
+       "again": 1767604021000
+      }
+     }
+    ]
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts"
+   },
+   "status": 200,
+   "answer": {
+    "accounts": [
+     {
+      "id": "account-1",
+      "kind": "key",
+      "provider": "anthropic",
+      "name": "Anthropic",
+      "address": null,
+      "key": "hers",
+      "models": null,
+      "pending": null
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/accounts/account-1",
+    "body": {
+     "key": "a-key-with-a-typo-in-it"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "key",
+     "provider": "anthropic",
+     "name": "Anthropic",
+     "address": null,
+     "key": "hers",
+     "models": null,
+     "pending": {
+      "key": "n-it",
+      "why": "Anthropic answered with an error (503): Down for repairs",
+      "again": 1767604201000
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts"
+   },
+   "status": 200,
+   "answer": {
+    "accounts": [
+     {
+      "id": "account-1",
+      "kind": "key",
+      "provider": "anthropic",
+      "name": "Anthropic",
+      "address": null,
+      "key": "hers",
+      "models": null,
+      "pending": {
+       "key": "n-it",
+       "why": "Anthropic answered with an error (503): Down for repairs",
+       "again": 1767604201000
+      }
+     }
+    ]
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts"
+   },
+   "status": 200,
+   "answer": {
+    "accounts": [
+     {
+      "id": "account-1",
+      "kind": "key",
+      "provider": "anthropic",
+      "name": "Anthropic",
+      "address": null,
+      "key": "hers",
+      "models": null,
+      "pending": {
+       "key": "n-it",
+       "why": "Anthropic answered with an error (401): Incorrect API key provided: [key]",
+       "again": null
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/accounts/account-1",
+    "body": {
+     "pending": null
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "key",
+     "provider": "anthropic",
+     "name": "Anthropic",
+     "address": null,
+     "key": "hers",
+     "models": null,
+     "pending": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -408,6 +408,8 @@ An address is OpenAI-style or Anthropic-style, with or without a key, and its mo
 
 Providers at first: OpenAI, Anthropic, Google, OpenRouter. A new key is tried with the provider's free list of models. Refused: not saved, with the reason. Not reachable: saved as `pending`, and the working key stays in use. Fenir tries it again after 1, 5 and 30 minutes, then hourly, and switches when it works. A replaced key finishes what is running, and a removed one cancels it. A key is never sent back to any app. Apps see its last 4 characters.
 
+Anyone in the house can add a key, in their own space. A provider says no to a key with an error 4xx other than 404, 408, 425 and 429. Anything else counts as not reachable. OpenRouter is asked for `/models/user`, since its plain list answers to any key. Offered are the models that both the provider and Pi's library know, so a brand-new model shows up with the library's next version. `Account.pending` says which new key waits, why and until when, and `again: null` that it was refused and forgotten.
+
 **Behaviors:** `models.keys` (`real: ["Server"]`), `settings.live`, both joined.
 
 - [ ] Every way through: works, refused, down then up, down then refused. A working key is never replaced by an unproven one.

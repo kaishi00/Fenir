@@ -1,16 +1,19 @@
 // The only file that knows the model library, Pi's `pi-ai`.
 import {
-  createModels, createProvider, type Api, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type Models, type Model as PiModel,
+  createModels, createProvider, type Api, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type Models, type Model as PiModel, type Provider as PiProvider,
   type SimpleStreamOptions, type ToolCall as PiToolCall,
 } from "@earendil-works/pi-ai"
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy"
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy"
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic"
+import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
-import { guarded, listed, said, unreachedIn, whyIn, type Endpoint } from "./providers.ts"
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
+import { guarded, listed, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
 import { EngineError, type Answer, type Asker, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
-export { styles, tidyAddress, type Endpoint, type Style } from "./providers.ts"
+export { providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
 export * from "./types.ts"
 
 const provider = "openai"
@@ -108,30 +111,64 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
   }
 }
 
-/** An address of someone's own, or a provider's. */
+const sellers: Record<Provider, () => PiProvider> = { openai: openaiProvider, anthropic: anthropicProvider, google: googleProvider, openrouter: openrouterProvider }
+const none = { env: async () => undefined, fileExists: async () => false }
+const identity = { userAgent: { custom: "fenir" } }
+
+/** An address of someone's own. The library knows nothing about its models. */
+function atAddress(to: Endpoint, id: string): { models: Models; model: PiModel<Api> } {
+  const models = createModels({ authContext: none, identity }), openai = to.style === "openai"
+  const model: PiModel<Api> = {
+    id, name: id, api: openai ? "openai-completions" : "anthropic-messages", provider: to.id, baseUrl: to.address, reasoning: false, input: ["text"],
+    // Anthropic's format has to say how long an answer may get, and older models take no more than this.
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: 8192,
+    ...(openai ? { compat: { supportsStore: new URL(to.address).host === "api.openai.com" } } : {}), // a small server may refuse what it doesn't know
+  }
+  models.setProvider(createProvider<Api>({
+    id: to.id, baseUrl: to.address, models: [model], api: openai ? openAICompletionsApi() : anthropicMessagesApi(),
+    // The library insists on a key. Without one, `guarded` takes it out again.
+    auth: { apiKey: { name: "Key", resolve: async () => ({ auth: { apiKey: to.key ?? "none" } }) } },
+  }))
+  return { models, model }
+}
+
+/** A provider with a key. The library knows its models, and nothing is asked of one it doesn't know. */
+function withKey(to: Endpoint, provider: Provider): { models: Models; find(id: string): PiModel<Api> | undefined } {
+  const saved: Credential = { type: "api_key", key: to.key! }
+  const models = createModels({
+    authContext: none, identity,
+    credentials: { read: async () => saved, list: async () => [{ providerId: provider, type: "api_key" }], modify: async () => saved, delete: async () => {} },
+  })
+  models.setProvider(sellers[provider]())
+  return {
+    models,
+    find(id) {
+      const m = models.getModel(provider, id)
+      return m && { ...m, baseUrl: m.api === "anthropic-messages" ? to.address.replace(/\/v1$/, "") : to.address }
+    },
+  }
+}
+
+/** An address of someone's own, or a provider with a key. */
 export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: number } = {}): Asker {
   return {
-    models: (signal) => listed(to, signal, o.listMs),
+    async models(signal) {
+      const all = await listed(to, signal, o.listMs)
+      if (!to.provider) return all
+      const { find } = withKey(to, to.provider)
+      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: known.contextWindow }] : [] })
+    },
     async ask(r) {
-      const { fetch, found } = guarded(to, o.quietMs), openai = to.style === "openai"
-      const models = createModels({ authContext: { env: async () => undefined, fileExists: async () => false }, identity: { userAgent: { custom: "fenir" } } })
-      // Anthropic's format has to say how long an answer may get, and older models take no more than this.
-      const model: PiModel<Api> = {
-        id: r.model, name: r.model, api: openai ? "openai-completions" : "anthropic-messages", provider: to.id, baseUrl: to.address, reasoning: false, input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: 8192,
-        ...(openai ? { compat: { supportsStore: new URL(to.address).host === "api.openai.com" } } : {}), // a small server may refuse what it doesn't know
-      }
-      models.setProvider(createProvider<Api>({
-        id: to.id, baseUrl: to.address, models: [model], api: openai ? openAICompletionsApi() : anthropicMessagesApi(),
-        // The library insists on a key. Without one, `guarded` takes it out again.
-        auth: { apiKey: { name: "Key", resolve: async () => ({ auth: { apiKey: to.key ?? "none" } }) } },
-      }))
+      const { fetch, found } = guarded(to, o.quietMs)
+      const seller = to.provider && withKey(to, to.provider), { models, model } = seller ? { models: seller.models, model: seller.find(r.model) } : atAddress(to, r.model)
+      if (!model) throw new EngineError("unknown-model", `${to.name} has no model called ${r.model}. Choose another one.`)
       const m = await run(models, model, r, {
-        fetch,
-        ...(openai ? { onPayload: (p) => { const { max_tokens: _, max_completion_tokens: __, ...rest } = p as Record<string, unknown>; return rest } } : {}),
+        fetch, disableContinuation: true, // nothing of a chat stays with the provider
+        ...(to.style === "openai" ? { onPayload: (p) => { const { max_tokens: _, max_completion_tokens: __, ...rest } = p as Record<string, unknown>; return rest } } : {}),
       })
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
-      throw found() ?? new EngineError("failed", /ended (without|before)/.test(m.errorMessage ?? "") ? `${to.name} ended the connection before the answer was finished.` : said(to, undefined, m.errorMessage ?? ""))
+      const problem = m.errorMessage ?? ""
+      throw found() ?? new EngineError("failed", /ended (without|before)/.test(problem) ? `${to.name} ended the connection before the answer was finished.` : said(to, undefined, problem))
     },
   }
 }

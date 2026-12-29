@@ -91,6 +91,16 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "Not tried with a real model on a real server yet. Comes with the end of stage 2.",
   },
+  "models.keys": {
+    promise: "A person's own key at a provider is used only once it has worked, and the one before stays in use until then.",
+    real: ["Server"],
+    joined: true,
+    open: "Not tried with a real key on a real server yet. Comes with the end of stage 2.",
+  },
+  "settings.live": {
+    promise: "A changed setting counts from the next request on, without a restart and without interrupting anyone else.",
+    joined: true,
+  },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],
