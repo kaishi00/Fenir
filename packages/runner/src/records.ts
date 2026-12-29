@@ -96,7 +96,8 @@ export function openRecords(dir: string): Records {
   const { id: recordId } = read(recordFile) as { id: string }
   if (!isId(recordId)) throw new Error(`${recordFile} is damaged`)
   const changesFile = path.join(dir, "changes.json")
-  let { changes } = (read(changesFile) ?? { changes: 0 }) as { changes: number }
+  const counted = read(changesFile) as { changes: number } | null | undefined
+  let changes = counted === undefined ? 0 : counted?.changes as number
   if (!Number.isSafeInteger(changes)) throw new Error(`${changesFile} is damaged`)
 
   const folder = (id: string) => (isId(id) ? path.join(dir, id) : (() => { throw new Error("Not a command id") })())

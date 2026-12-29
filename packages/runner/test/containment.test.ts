@@ -261,8 +261,8 @@ test("on Windows, a command that can't open its job's folder doesn't run elsewhe
 test("on Windows, a script such as pnpm's runs where the account's own setting allows none", { skip: !windows }, (t) => {
   const dir = folder(t), script = path.join(dir, "tool.ps1")
   fs.writeFileSync(script, "'ran'")
-  const run = (before: string) => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Restricted", "-Command", `${before}\n& '${script}'`], { encoding: "utf8" })
-  assert.match(run("").stderr, /disabled on this system/)
+  const run = (before: string) => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Restricted", "-Command", `${before}\n& '${script.replaceAll("'", "''")}'`], { encoding: "utf8" })
+  assert.match(run("").stderr, /UnauthorizedAccess/) // the same in every language
   const { stdout, stderr } = run(ownFolders(dir, path.join(dir, "home"), dir))
   assert.equal(stdout.trim(), "ran", stderr)
 })

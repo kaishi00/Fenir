@@ -49,8 +49,10 @@ test("a damaged count of changes says which file it is, and a lost one counts as
   const records = openRecords(dir)
   records.receive(command("command-1"))
   const file = path.join(dir, "changes.json")
-  fs.writeFileSync(file, "{\"changes\":")
-  assert.throws(() => openRecords(dir), /changes\.json is damaged/)
+  for (const damaged of ["{\"changes\":", "null", "{}"]) {
+    fs.writeFileSync(file, damaged)
+    assert.throws(() => openRecords(dir), /changes\.json is damaged/, damaged)
+  }
   fs.rmSync(file)
   assert.equal(openRecords(dir).id, records.id)
   assert.ok(openRecords(dir).changes < records.changes)
