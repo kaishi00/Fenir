@@ -1,5 +1,5 @@
-// A household with a marker in everything that belongs to one person, and for
-// each route the ways someone else could try to get at it.
+// A household with a marker in everything that belongs to one person. For each
+// route, cases/ holds the ways someone else could try to get at it.
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import { randomBytes } from "node:crypto"
@@ -12,6 +12,10 @@ import { openPairing } from "../packages/server/src/pairing.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer, type Role } from "../packages/server/src/storage.ts"
 import { openai } from "../packages/server/test/openai.ts"
+import * as chatgpt from "./cases/chatgpt.ts"
+import * as commands from "./cases/commands.ts"
+import * as people from "./cases/people.ts"
+import * as runners from "./cases/runners.ts"
 
 export type Marker = { owner: string; where: string; text: string }
 export type Captured = { person: string; from: string; text: string }
@@ -23,7 +27,10 @@ export type Person = {
   done: string; running: string
 }
 export type Household = Awaited<ReturnType<typeof household>>
+/** By the route's name. */
+export type Cases = Record<string, (h: Household) => Promise<void>>
 
+const areas = () => [runners, people, commands, chatgpt]
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -122,187 +129,23 @@ export async function household(t: TestContext) {
     assert.deepEqual(none, real)
   }
 
-  return {
+  const h = {
     server, ai, people, project, shared, markers, logs, call, ok, same, sync, command, madeUp, open,
+    /** Every space there is, the project first. */
+    spaces: [project, ...Object.values(people).map((p) => p.space)],
     /** All that each person can get out of the server, and what each one's computer was told. */
     async everything(): Promise<Captured[]> {
-      const spaces = [project, ...Object.values(people).map((p) => p.space)]
-      const ids = [shared, ...Object.values(people).flatMap((p) => [p.done, p.running])]
-      for (const p of Object.values(people))
-        for (const at of ["/v1/me", "/v1/runners", "/v1/chatgpt", "/v1/chatgpt/models", ...spaces.flatMap((s) => [`/v1/spaces/${s}/runners`, ...ids.map((id) => `/v1/spaces/${s}/commands/${id}`)])])
-          await call(p.key, "GET", at)
+      for (const p of Object.values(people)) for (const at of areas().flatMap((a) => a.reads(h))) await call(p.key, "GET", at)
       return [...answers]
     },
   }
+  return h
 }
 
 /** Every other person's things, tried by each person who shouldn't get them. */
-async function others(h: Household, f: (me: Person, them: Person) => Promise<void>): Promise<void> {
+export async function others(h: Household, f: (me: Person, them: Person) => Promise<void>): Promise<void> {
   const all = Object.values(h.people)
   for (const me of all) for (const them of all) if (me !== them) await f(me, them)
 }
 
-/** Who is signed in to a ChatGPT plan of their own. */
-async function signedIn(h: Household): Promise<string[]> {
-  const all = Object.values(h.people), answers = await Promise.all(all.map((p) => h.ok(p.key, "GET", "/v1/chatgpt")))
-  return all.filter((_, i) => answers[i].signedIn).map((p) => p.name)
-}
-
-/** While it is off for others, they are all refused. A computer's secret, or nothing, is never enough. */
-async function offForOthers(h: Household, method: string, at: string, body?: unknown): Promise<void> {
-  const { ana, ben, gia } = h.people, asked = h.ai.sent.length, before = await signedIn(h)
-  for (const none of [undefined, ana.secret, ben.secret, gia.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
-  await h.ok(ana.key, "PUT", "/v1/chatgpt/others", { on: false })
-  for (const p of [ben, gia])
-    assert.deepEqual(await h.call(p.key, method, at, body), { status: 409, body: { error: "The owner hasn't turned on ChatGPT plans for others." } }, `${p.name}: ${method} ${at}`)
-  await h.ok(ana.key, "PUT", "/v1/chatgpt/others", { on: true })
-  assert.equal(h.ai.sent.length, asked)
-  assert.deepEqual(await signedIn(h), before)
-}
-
-export const cases: Record<string, (h: Household) => Promise<void>> = {
-  "pair": async (h) => {
-    const { ana, ben } = h.people
-    const { runner } = await h.ok(undefined, "POST", "/v1/pair", { code: ben.code, name: "spare", platform: "linux" })
-    assert.ok((await h.ok(ben.key, "GET", "/v1/runners")).runners.some((r: any) => r.id === runner))
-    assert.ok(!(await h.ok(ana.key, "GET", "/v1/runners")).runners.some((r: any) => r.id === runner))
-    const used = await h.call(undefined, "POST", "/v1/pair", { code: ben.code, name: "x", platform: "x" })
-    assert.deepEqual(used, await h.call(undefined, "POST", "/v1/pair", { code: "WRONG234", name: "x", platform: "x" }))
-    assert.equal(used.status, 403)
-  },
-  "runner-sync": (h) => others(h, async (me, them) => {
-    const before = await h.ok(them.key, "GET", `/v1/spaces/${them.space}/commands/${them.running}`)
-    const end = { state: "settled", outcome: { kind: "ended", exitCode: 0 } } as const
-    // Named with their space, with my own space, and one that doesn't exist: all three read the same.
-    for (const [id, space] of [[them.running, them.space], [them.running, me.space], [h.madeUp, h.madeUp]] as const) {
-      const answer = await h.sync(me, [...h.open.get(me.name)!, { id, space, ...end }])
-      assert.deepEqual(answer, { run: [], stop: [], settled: [], notFound: [id] })
-    }
-    assert.deepEqual(await h.ok(them.key, "GET", `/v1/spaces/${them.space}/commands/${them.running}`), before)
-    assert.equal((await h.call(me.key, "POST", "/v1/runner/sync", {})).status, 401)
-  }),
-  "runners": (h) => others(h, async (me, them) => {
-    const { runners } = await h.ok(me.key, "GET", "/v1/runners")
-    assert.ok(runners.some((r: any) => r.id === me.runner))
-    assert.ok(!runners.some((r: any) => r.id === them.runner))
-    assert.equal((await h.call(me.secret, "GET", "/v1/runners")).status, 401, "a runner's secret isn't a person's key")
-    assert.equal((await h.call(undefined, "GET", "/v1/runners")).status, 401)
-  }),
-  "space-runners": async (h) => {
-    await others(h, (me, them) => h.same(me.key, "GET", `/v1/spaces/${them.space}/runners`, `/v1/spaces/${h.madeUp}/runners`))
-    await h.same(h.people.gia.key, "GET", `/v1/spaces/${h.project}/runners`, `/v1/spaces/${h.madeUp}/runners`)
-    const { runners } = await h.ok(h.people.ben.key, "GET", `/v1/spaces/${h.project}/runners`)
-    assert.deepEqual(runners.map((r: any) => r.id), [h.people.ana.runner])
-    // A Windows computer can't work for two people. The list says so, and the queue refuses.
-    const { ana, ben } = h.people
-    const pc = await h.ok(undefined, "POST", "/v1/pair", { code: (await h.ok(ana.key, "POST", "/v1/runners/code")).code, name: "pc", platform: "win32" })
-    await h.ok(ana.key, "PUT", `/v1/runners/${pc.runner}/spaces/${h.project}`)
-    const listed = (await h.ok(ben.key, "GET", `/v1/spaces/${h.project}/runners`)).runners
-    assert.deepEqual(listed.map((r: any) => [r.id === pc.runner, r.unusable !== undefined]).sort(), [[false, false], [true, true]])
-    assert.equal((await h.call(ben.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(pc.runner, "echo x"))).status, 409)
-  },
-  "runner-code": async (h) => {
-    assert.equal((await h.call(h.people.ana.secret, "POST", "/v1/runners/code")).status, 401)
-  },
-  "runner-remove": (h) => others(h, async (me, them) => {
-    await h.same(me.key, "DELETE", `/v1/runners/${them.runner}`, `/v1/runners/${h.madeUp}`)
-    assert.ok((await h.ok(them.key, "GET", "/v1/runners")).runners.some((r: any) => r.id === them.runner))
-  }),
-  "runner-offer": async (h) => {
-    await others(h, async (me, them) => {
-      await h.same(me.key, "PUT", `/v1/runners/${them.runner}/spaces/${me.space}`, `/v1/runners/${h.madeUp}/spaces/${me.space}`)
-      await h.same(me.key, "PUT", `/v1/runners/${me.runner}/spaces/${them.space}`, `/v1/runners/${me.runner}/spaces/${h.madeUp}`)
-    })
-    await h.same(h.people.gia.key, "PUT", `/v1/runners/${h.people.gia.runner}/spaces/${h.project}`, `/v1/runners/${h.people.gia.runner}/spaces/${h.madeUp}`)
-  },
-  "runner-withdraw": (h) => others(h, (me, them) =>
-    h.same(me.key, "DELETE", `/v1/runners/${them.runner}/spaces/${h.project}`, `/v1/runners/${h.madeUp}/spaces/${h.project}`)),
-  "me": (h) => others(h, async (me) => {
-    assert.deepEqual(await h.ok(me.key, "GET", "/v1/me"), { person: me.id, space: me.space })
-  }),
-  "command-queue": async (h) => {
-    await others(h, async (me, them) => {
-      await h.same(me.key, "POST", `/v1/spaces/${them.space}/commands`, `/v1/spaces/${h.madeUp}/commands`, h.command(them.runner, "echo x"))
-      const at = `/v1/spaces/${me.space}/commands`
-      const theirs = await h.call(me.key, "POST", at, h.command(them.runner, "echo x"))
-      assert.deepEqual(theirs, { status: 404, body: { error: "not found" } }, `${me.name} used ${them.name}'s computer`)
-      assert.deepEqual(await h.call(me.key, "POST", at, h.command(h.madeUp, "echo x")), theirs)
-    })
-    // In the project Ben may use Ana's computer, but only contained.
-    const { ben, ana } = h.people
-    for (const level of ["ask", "trusted"])
-      assert.equal((await h.call(ben.key, "POST", `/v1/spaces/${h.project}/commands`, { ...h.command(ana.runner, "echo x"), level })).status, 409)
-  },
-  "command": async (h) => {
-    await others(h, async (me, them) => {
-      await h.same(me.key, "GET", `/v1/spaces/${them.space}/commands/${them.done}`, `/v1/spaces/${h.madeUp}/commands/${h.madeUp}`)
-      await h.same(me.key, "GET", `/v1/spaces/${me.space}/commands/${them.done}`, `/v1/spaces/${me.space}/commands/${h.madeUp}`)
-    })
-    // Sharing a project shows Ben the project's commands, not Ana's own on the same computer.
-    const { ana, ben, gia } = h.people
-    await h.ok(ben.key, "GET", `/v1/spaces/${h.project}/commands/${h.shared}`)
-    await h.same(ben.key, "GET", `/v1/spaces/${h.project}/commands/${ana.done}`, `/v1/spaces/${h.project}/commands/${h.madeUp}`)
-    await h.same(gia.key, "GET", `/v1/spaces/${h.project}/commands/${h.shared}`, `/v1/spaces/${h.madeUp}/commands/${h.shared}`)
-  },
-  "command-stop": (h) => others(h, async (me, them) => {
-    await h.same(me.key, "POST", `/v1/spaces/${them.space}/commands/${them.running}/stop`, `/v1/spaces/${h.madeUp}/commands/${h.madeUp}/stop`)
-    await h.same(me.key, "POST", `/v1/spaces/${me.space}/commands/${them.running}/stop`, `/v1/spaces/${me.space}/commands/${h.madeUp}/stop`)
-    const answer = await h.sync(them, [...h.open.get(them.name)!, { id: h.madeUp, space: "nowhere", state: "running" }])
-    assert.deepEqual(answer.stop, [])
-  }),
-  "chatgpt": async (h) => {
-    assert.deepEqual(await signedIn(h), ["ana", "ben"])
-    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/chatgpt")).status, 401)
-  },
-  "chatgpt-others": async (h) => {
-    const { ana, ben, gia } = h.people, at = "/v1/chatgpt/others"
-    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at, { on: false })).status, 401)
-    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", at, { on: false })).status, 409)
-    assert.equal((await h.call(ana.key, "PUT", at, { on: "yes" })).status, 400)
-    assert.equal((await h.ok(gia.key, "GET", "/v1/chatgpt")).allowed, true)
-    await h.ok(ana.key, "PUT", at, { on: false })
-    for (const p of [ben, gia]) {
-      assert.equal((await h.call(p.key, "PUT", at, { on: true })).status, 409)
-      assert.equal((await h.ok(p.key, "GET", "/v1/chatgpt")).allowed, false)
-    }
-    await h.ok(ana.key, "PUT", at, { on: true })
-  },
-  "chatgpt-models": async (h) => {
-    const at = "/v1/chatgpt/models"
-    await offForOthers(h, "GET", at)
-    for (const p of [h.people.ana, h.people.ben]) {
-      const before = h.ai.sent.length
-      assert.ok((await h.ok(p.key, "GET", at)).models.length > 0)
-      assert.deepEqual(h.ai.sent.slice(before).map((s) => h.markers.find((m) => m.text === s.token)?.owner), [p.name])
-    }
-    const before = h.ai.sent.length
-    assert.equal((await h.call(h.people.gia.key, "GET", at)).status, 409) // she has no plan
-    assert.equal(h.ai.sent.length, before)
-  },
-  "chatgpt-check": async (h) => {
-    const { ana, ben, gia } = h.people, ask = { model: "gpt-5.4" }
-    await offForOthers(h, "POST", "/v1/chatgpt/check", ask)
-    for (const p of [ana, ben]) {
-      const before = h.ai.asks().length
-      await h.ok(p.key, "POST", "/v1/chatgpt/check", ask)
-      const used = h.ai.asks().slice(before).map((s) => h.markers.find((m) => m.text === s.token)?.owner)
-      assert.ok(used.length > 0 && used.every((owner) => owner === p.name), `${p.name} used the plan of ${used}`)
-    }
-    const before = h.ai.sent.length
-    assert.equal((await h.call(gia.key, "POST", "/v1/chatgpt/check", ask)).status, 409) // she has none
-    assert.equal(h.ai.sent.length, before)
-  },
-  // Two people signing in at once are tried in chatgpt.test.ts, since a sign-in holds a port of the whole computer.
-  "chatgpt-sign-in": (h) => offForOthers(h, "POST", "/v1/chatgpt/sign-in"),
-  "chatgpt-finish": (h) => offForOthers(h, "POST", "/v1/chatgpt/sign-in/finish", { address: "http://127.0.0.1:1455/auth/callback?code=x&state=y" }),
-  "chatgpt-sign-out": async (h) => {
-    const { ana, ben, gia } = h.people, at = "/v1/chatgpt", before = await signedIn(h)
-    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "DELETE", at)).status, 401)
-    await h.ok(gia.key, "DELETE", at)
-    assert.deepEqual(await signedIn(h), before)
-    await h.ok(ben.key, "DELETE", at)
-    assert.deepEqual(await signedIn(h), ["ana"])
-    const told = h.ai.sent.filter((s) => s.url.endsWith("/revoke")).map((s) => h.markers.find((m) => m.text === s.body.token)?.owner)
-    assert.deepEqual(told, ["ben"])
-  },
-}
+export const cases: Cases = Object.assign({}, ...areas().map((a) => a.cases))

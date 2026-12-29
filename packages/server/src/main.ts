@@ -16,6 +16,8 @@ const { values, positionals: [action, ...rest] } = parseArgs({
     // Other computers reach it through something that adds HTTPS, such as Tailscale Serve.
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8420" },
+    // A folder of built files, the web app.
+    web: { type: "string" },
     // Seconds without a word before a computer counts as out of reach.
     "gone-after": { type: "string", default: "60" },
   },
@@ -30,6 +32,6 @@ if (action === "add-person") {
 } else if (action === "serve") {
   const goneAfterMs = Number(values["gone-after"]) * 1000
   if (!(goneAfterMs > 0 && goneAfterMs <= 86_400_000)) throw new Error("--gone-after takes a number of seconds, up to a day")
-  const web = serve(openServer(values.dir), { goneAfterMs })
+  const web = serve(openServer(values.dir), { goneAfterMs, ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`))
 } else throw new Error("Usage: serve | add-person <name> <role>")

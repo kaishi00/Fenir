@@ -7,6 +7,7 @@ import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { isId } from "@fenir/protocol"
 import { openSecrets, type Secrets } from "./secrets.ts"
+import { houseSteps, spaceSteps, type Step } from "./tables.ts"
 
 export type Db = DatabaseSync
 export type Role = "owner" | "member" | "guest"
@@ -48,50 +49,46 @@ export function transaction<T>(db: Db, f: () => T): T {
     db.exec("COMMIT")
     return result
   } catch (e) {
-    db.exec("ROLLBACK")
+    if (db.isTransaction) db.exec("ROLLBACK") // some errors have already done it
     throw e
   }
 }
 
-function open(file: string, schema: string): Db {
+/** Its `code` is the step's name, which is all that a log says. */
+export class StepFailed extends Error {
+  readonly code: string
+  constructor(file: string, step: string, cause: unknown) {
+    super(`${file} couldn't be brought up to date: step "${step}" failed (${(cause as Error).message}). It is as it was before that step.`, { cause })
+    this.name = "StepFailed"
+    this.code = step
+  }
+}
+
+export function open(file: string, steps: Step[]): Db {
   const db = new DatabaseSync(file)
   // FULL: what was saved before an answer is still there after a power cut.
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
-  db.exec(schema)
+  db.exec("CREATE TABLE IF NOT EXISTS steps (name TEXT PRIMARY KEY) STRICT")
+  for (const { name, sql } of steps) {
+    try {
+      transaction(db, () => {
+        // Looked up inside, since two programs can open a database at once.
+        if (db.prepare("SELECT 1 FROM steps WHERE name = ?").get(name)) return
+        db.exec(sql)
+        db.prepare("INSERT INTO steps (name) VALUES (?)").run(name)
+      })
+    } catch (e) {
+      db.close()
+      throw new StepFailed(file, name, e)
+    }
+  }
   return db
 }
-
-const serverSchema = `
-CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS spaces (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, space TEXT NOT NULL REFERENCES spaces) STRICT;
-CREATE TABLE IF NOT EXISTS members (space TEXT NOT NULL REFERENCES spaces, person TEXT NOT NULL REFERENCES people, PRIMARY KEY (space, person)) STRICT;
-CREATE TABLE IF NOT EXISTS keys (fingerprint TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people) STRICT;
-CREATE TABLE IF NOT EXISTS codes (fingerprint TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people, expires INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0) STRICT;
-CREATE TABLE IF NOT EXISTS runners (
-  id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people, name TEXT NOT NULL, platform TEXT NOT NULL,
-  fingerprint TEXT UNIQUE,                    -- none once it is removed
-  record TEXT, changes INTEGER,               -- its record as last seen
-  seen INTEGER, closed INTEGER NOT NULL DEFAULT 0
-) STRICT;
-CREATE TABLE IF NOT EXISTS offers (runner TEXT NOT NULL REFERENCES runners, space TEXT NOT NULL REFERENCES spaces, PRIMARY KEY (runner, space)) STRICT;
-`
-
-const spaceSchema = `
-CREATE TABLE IF NOT EXISTS commands (
-  id TEXT PRIMARY KEY, runner TEXT NOT NULL, person TEXT NOT NULL, created INTEGER NOT NULL,
-  command TEXT NOT NULL,                      -- the whole Command, as JSON
-  state TEXT NOT NULL DEFAULT 'queued', stop INTEGER NOT NULL DEFAULT 0,
-  outcome TEXT, output TEXT
-) STRICT;
-CREATE INDEX IF NOT EXISTS commands_open ON commands (runner) WHERE state <> 'settled';
-CREATE TABLE IF NOT EXISTS sign_ins (provider TEXT PRIMARY KEY, sealed TEXT NOT NULL) STRICT;
-`
 
 export function openServer(dir: string): Server {
   fs.mkdirSync(path.join(dir, "spaces"), { recursive: true, mode: 0o700 })
   const secrets = openSecrets(dir)
-  const db = open(path.join(dir, "server.db"), serverSchema)
+  const db = open(path.join(dir, "server.db"), houseSteps)
   const spaces = new Map<string, Db>()
   /** Checked again at every use, so access that was taken away stops at once. */
   const checks = new WeakMap<Access, () => boolean>()
@@ -157,7 +154,7 @@ export function openServer(dir: string): Server {
       if (!found) {
         const at = path.join(dir, "spaces", a.space)
         fs.mkdirSync(at, { recursive: true, mode: 0o700 })
-        found = open(path.join(at, "space.db"), spaceSchema)
+        found = open(path.join(at, "space.db"), spaceSteps)
         spaces.set(a.space, found)
       }
       return found
