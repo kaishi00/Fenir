@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { checkWindowsDependenciesAsync, getWindowsSandboxUserStatusAsync, resolveSrtWin, SandboxManager, VENDORED_SRT_WIN_EXE } from "@anthropic-ai/sandbox-runtime"
 import type { Command } from "@fenir/protocol"
+import { writeDurable } from "./records.ts"
 
 const windows = process.platform === "win32"
 
@@ -48,6 +49,22 @@ const trusted = Object.fromEntries(["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CUR
   .flatMap((name) => { const file = process.env[name]; return file && fs.existsSync(file) ? [[name, file]] : [] })) as Record<string, string>
 
 /**
+ * Two runners on one Windows computer would each keep only its own commands
+ * apart, so the first to contain one is noted for the whole computer. A second
+ * takes over only when the first one's folder is gone.
+ */
+function onlyRunner(user: string, runner: string): void {
+  const file = path.join(process.env.ProgramData ?? "C:\\ProgramData", "fenir-runner.json")
+  for (const last of [false, true]) {
+    if (writeDurable(file, JSON.stringify({ user, runner }), { exclusive: true })) return
+    const first = JSON.parse(fs.readFileSync(file, "utf8")) as { user: string; runner: string }
+    if (first.user === user && (first.runner === runner || process.env.FENIR_TEST_MANY_RUNNERS)) return
+    if (last || first.user !== user || fs.existsSync(first.runner)) throw new Error(`Another runner already contains commands on this computer, and Windows can't keep the two apart. If it is gone, delete ${file}`)
+    fs.rmSync(file, { force: true })
+  }
+}
+
+/**
  * Windows runs every contained command as one account, and lets that account
  * keep reading each folder it was ever given. So before a command starts, the
  * folders of all other spaces are closed again. No command of another space
@@ -56,10 +73,7 @@ const trusted = Object.fromEntries(["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CUR
 async function closeOtherSpaces(runner: string, space: string): Promise<string> {
   const srtWin = resolveSrtWin({ path: VENDORED_SRT_WIN_EXE })
   const { persistentGrants, sid, realUserSid } = await getWindowsSandboxUserStatusAsync({ srtWin })
-  // Windows says which folders are open for this Windows user alone. Another's could still be, so there may be no other.
-  const first = path.join(process.env.ProgramData ?? "C:\\ProgramData", "fenir-runner-user")
-  try { fs.writeFileSync(first, realUserSid, { flag: "wx" }) } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e }
-  if (fs.readFileSync(first, "utf8") !== realUserSid) throw new Error(`Another person's runner already contains commands on this computer, and Windows can't keep the two apart. If it is gone, delete ${first}`)
+  onlyRunner(realUserSid, runner)
   if (persistentGrants?.state === "unknown") throw new Error(`Windows can't say which folders contained commands can read: ${persistentGrants.reason}`)
   const key = (p: string) => p.replace(/^\\\\\?\\/, "").toLowerCase() + "\\"
   const others = (persistentGrants?.roots ?? []).filter((p) => key(p).startsWith(key(runner)) && !key(p).startsWith(key(space)))

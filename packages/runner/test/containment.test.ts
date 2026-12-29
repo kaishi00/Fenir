@@ -183,13 +183,22 @@ test("on Windows, commands of two people never run at once", { skip: !windows },
   await c.end(bens)
 })
 
-test("on Windows, a second Windows user's runner contains nothing", { skip: !windows }, async (t) => {
-  const c = computer(t), { ProgramData } = process.env
-  t.after(() => { process.env.ProgramData = ProgramData })
-  process.env.ProgramData = c.dir
-  fs.writeFileSync(path.join(c.dir, "fenir-runner-user"), "S-1-5-21-1-2-3-1001")
-  const { outcome } = await c.end(c.start("echo no"))
-  assert.match(outcome.kind === "refused" ? outcome.why : outcome.kind, /Another person's runner/)
+test("on Windows, a second runner contains nothing, whoever it belongs to", { skip: !windows }, async (t) => {
+  const { ProgramData, FENIR_TEST_MANY_RUNNERS } = process.env
+  t.after(() => { Object.assign(process.env, { ProgramData, FENIR_TEST_MANY_RUNNERS }) })
+  process.env.ProgramData = folder(t)
+  delete process.env.FENIR_TEST_MANY_RUNNERS
+  const note = path.join(process.env.ProgramData, "fenir-runner.json")
+  const [first, second] = [computer(t), computer(t)]
+  const tried = async (c: typeof first) => { const { outcome } = await c.end(c.start("echo hello")); return outcome.kind === "refused" ? outcome.why : outcome.kind }
+  assert.equal(await tried(first), "ended")
+  assert.match(await tried(second), /Another runner already/)
+  assert.equal(await tried(first), "ended")
+  // One whose folder is gone makes way, but not another Windows user's, which can't be looked at.
+  fs.writeFileSync(note, JSON.stringify({ ...JSON.parse(fs.readFileSync(note, "utf8")), runner: path.join(first.dir, "gone") }))
+  assert.equal(await tried(second), "ended")
+  fs.writeFileSync(note, JSON.stringify({ user: "S-1-5-21-1-2-3-1001", runner: path.join(first.dir, "gone") }))
+  assert.match(await tried(second), /Another runner already/)
 })
 
 test("a command stopped while its containment is being prepared never runs", async (t) => {

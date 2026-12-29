@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import path from "node:path"
 import { test } from "node:test"
 import type { Command, Report, SyncRequest } from "@fenir/protocol"
 import { folder } from "../../runner/test/helpers.ts"
@@ -162,4 +164,11 @@ test("a held request ends when there is work, and when a later one comes", async
   await assert.rejects(commands.syncHeld(runner, early, o), Refused, "one that was stuck on the way changes nothing")
   commands.requestStop(mine, id)
   assert.deepEqual((await second).stop, [id])
+})
+
+test("a wrong --gone-after is refused", (t) => {
+  for (const wrong of ["0", "-1", "Infinity", "86401", "soon"]) {
+    const run = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "serve", "--dir", folder(t), "--port", "0", `--gone-after=${wrong}`], { encoding: "utf8", timeout: 20_000 })
+    assert.match(run.stderr, /--gone-after takes/, wrong)
+  }
 })

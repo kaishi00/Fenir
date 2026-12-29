@@ -9,6 +9,7 @@ import type { Command } from "@fenir/protocol"
 import { openRecords, type Records } from "../src/records.ts"
 
 export const windows = process.platform === "win32"
+process.env.FENIR_TEST_MANY_RUNNERS = "1" // tests have a runner each, and Windows allows one
 export const holderFile = path.join(import.meta.dirname, "..", "src", "holder.ts")
 export const fixture = (name: string) => path.join(import.meta.dirname, "fixtures", name)
 
