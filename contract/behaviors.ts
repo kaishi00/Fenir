@@ -75,6 +75,11 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
   },
+  "web.read": {
+    promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
+    joined: true,
+    open: "Bots can't open addresses yet. What they will do it with is there and tested by itself.",
+  },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",
     joined: true,

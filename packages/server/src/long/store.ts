@@ -10,6 +10,7 @@ import { forgotIn } from "../memory/readable.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
+import { tidy } from "../web/open.ts"
 import type { Asked, Found } from "./find.ts"
 import { cut, fits } from "./pieces.ts"
 
@@ -26,8 +27,8 @@ const stretchMs = 8
 
 type Kind = "page" | "search" | "file"
 type Row = { id: string; kind: Kind; name: string; address: string | null; tokens: number; pieces: number }
-/** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. */
-export type NewLong = { kind: Kind; bot: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }> }
+/** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. */
+export type NewLong = { kind: Kind; bot: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }>; links?: string[] }
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
@@ -54,7 +55,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
-  async function save(a: Access, { kind, bot, chat, file, name, address, texts }: NewLong, signal?: AbortSignal): Promise<Saved> {
+  async function save(a: Access, { kind, bot, chat, file, name, address, texts, links = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
     const db = chats.open(a), id = randomUUID(), forgot = () => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot), before = forgot()
     chats.bot(a, bot)
     if (chat !== undefined && chats.get(a, chat).bot !== bot) throw new NotFound()
@@ -83,6 +84,8 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
             tokens += estimate(p.text)
             if (performance.now() > end) return true
           }
+          const lead = db.prepare("INSERT INTO links (address, long) VALUES (?, ?) ON CONFLICT DO NOTHING")
+          for (const link of links) { const it = tidy(link); if (it) lead.run(it, id) }
           db.prepare("UPDATE long SET whole = 1, tokens = ? WHERE id = ?").run(tokens, id)
           return false
         })
