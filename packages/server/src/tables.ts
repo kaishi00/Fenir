@@ -42,6 +42,14 @@ CREATE TABLE uses (
 ) STRICT;
 CREATE INDEX uses_person ON uses (space, account, person, started);
 ` },
+  // The devices that people are told on. `sealed`: the address. They go with their session.
+  { name: "targets", sql: `
+CREATE TABLE targets (
+  id TEXT NOT NULL, person TEXT NOT NULL REFERENCES people, session TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+  transport TEXT NOT NULL, sealed TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE, preview INTEGER NOT NULL, created INTEGER NOT NULL, UNIQUE (person, id)
+) STRICT;
+CREATE INDEX targets_session ON targets (session);
+` },
 ]
 
 /** Each space.db */
@@ -130,5 +138,15 @@ UPDATE chats SET read = coalesce((SELECT max(created) FROM messages WHERE chat =
 ` },
   { name: "sessions-by-use", sql: `
 CREATE INDEX chats_active ON chats (active) WHERE kind = 'session'; -- so that a page of them takes as long with years of them
+` },
+  // Answers that a person may have to be told of. `shared`: it was given to the devices there were, a row for each in
+  // `deliveries` until that is done or given up. A notice goes with its last one, and when its chat goes or is read.
+  { name: "notices", sql: `
+CREATE TABLE notices (
+  id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, message TEXT NOT NULL UNIQUE,
+  why TEXT NOT NULL, created INTEGER NOT NULL, shared INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX notices_chat ON notices (chat);
+CREATE TABLE deliveries (notice TEXT NOT NULL REFERENCES notices ON DELETE CASCADE, device TEXT NOT NULL, tries INTEGER NOT NULL, again INTEGER NOT NULL, PRIMARY KEY (notice, device)) STRICT;
 ` },
 ]

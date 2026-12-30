@@ -1,0 +1,11 @@
+// The devices that a person wants to be told on. Each belongs to the session that set it up.
+import { id, object, text } from "@fenir/protocol"
+import { BadRequest, route } from "../http.ts"
+
+route("notice-device", "PUT", "/v1/notices/device", (c) => {
+  const s = c.session(), b = object(c.body, "body")
+  if (typeof b.preview !== "boolean") throw new BadRequest("Not a valid message: preview")
+  c.notices.put(s.person, { id: id(b.id), session: s.id, transport: text(b.transport, "transport"), address: b.address, preview: b.preview })
+})
+route("notice-device-remove", "DELETE", "/v1/notices/device/:id", (c) => c.notices.remove(c.person(), c.params.id!))
+route("notice-device-test", "POST", "/v1/notices/device/:id/test", async (c) => ({ result: await c.notices.test(c.person(), c.params.id!) }))
