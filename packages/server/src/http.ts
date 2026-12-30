@@ -18,6 +18,7 @@ import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Sessi
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
 import { NotFound, type Server } from "./storage.ts"
 import { openPins, type Pins } from "./pins.ts"
+import { openProfile, type Profile } from "./profile.ts"
 import { openShares, type Shares } from "./shares.ts"
 import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
@@ -36,7 +37,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; updates: Updates; answers: Answers; notices: Notices; push: WebPush
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; notices: Notices; push: WebPush
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -91,7 +92,7 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat. */
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what else a bot can do in a chat. */
 export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[] } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
@@ -101,7 +102,8 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     ...o, port: () => (web.address() as AddressInfo | null)?.port,
     changed: (a, id) => models.changed(a, id),
   })
-  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now, o.tools)
+  const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
+  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now, [profile.tool, ...o.tools ?? []])
   const pins = openPins(server, updates.say)
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const app = o.web === undefined ? undefined : files(o.web)
@@ -132,7 +134,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, updates, answers, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

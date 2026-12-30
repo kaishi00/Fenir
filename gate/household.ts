@@ -12,6 +12,7 @@ import { folder, until } from "../packages/runner/test/helpers.ts"
 import { openChats } from "../packages/server/src/chats.ts"
 import { openClaude } from "../packages/server/src/claude.ts"
 import { openPeople } from "../packages/server/src/people.ts"
+import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer, type Role } from "../packages/server/src/storage.ts"
 import { follow, model as standinModel } from "../packages/server/test/app.ts"
@@ -19,6 +20,7 @@ import { carrier } from "../packages/server/test/carrier.ts"
 import { openai, streams } from "../packages/server/test/openai.ts"
 import { signedIn } from "../packages/server/test/session.ts"
 import { standin } from "../packages/server/test/standin.ts"
+import * as bots from "./cases/bots.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
@@ -41,6 +43,8 @@ export type Person = {
   done: string; running: string
   /** A bot, and a session with it. That and its Bot Chat each have a question and its answer. */
   bot: string; botChat: string; chat: string
+  /** Something that the bot suggested, which they haven't answered. */
+  suggestion: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -48,7 +52,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, bots, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -182,8 +186,12 @@ export async function household(t: TestContext) {
   }
   // A bot, its Bot Chat and a session, with a marker in every name, title, question and answer.
   for (const p of Object.values(people)) {
-    const bot = openChats(server).addBot(server.access(p.id, p.space), mark(p.name, "bot's name"))
+    const texts = () => ({ personality: mark(p.name, "bot's personality"), instructions: mark(p.name, "bot's instructions") }), a = server.access(p.id, p.space), mine = openChats(server)
+    const { bot } = await ok(p.key, "POST", "/v1/bots", { id: randomUUID(), name: mark(p.name, "bot's name"), ...texts() })
     Object.assign(p, { bot: bot.id, botChat: bot.chat, chat: randomUUID() })
+    await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, texts()) // the ones before are older versions now
+    for (const where of ["older profile", "profile"]) await ok(p.key, "PUT", "/v1/profile", { text: mark(p.name, where) })
+    p.suggestion = openProfile(mine, () => {}).suggest(a, bot.chat, { to: "profile", line: mark(p.name, "suggestion") }).id!
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
     for (const chat of [p.botChat, p.chat]) {

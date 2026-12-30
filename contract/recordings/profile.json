@@ -1,0 +1,1993 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/profile"
+   },
+   "status": 200,
+   "answer": {
+    "text": ""
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/profile",
+    "body": {
+     "text": "- I live in Lyon.\n- I teach maths.",
+     "was": ""
+    }
+   },
+   "status": 200,
+   "answer": {
+    "text": "- I live in Lyon.\n- I teach maths."
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "profile"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/profile",
+    "body": {
+     "text": "Something else",
+     "was": ""
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "This was changed on another device meanwhile. Nothing is overwritten."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767604140000,
+     "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767604140000,
+       "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767604140001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 8,
+       "created": 1767604140001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-1",
+         "to": "profile",
+         "line": "I drink tea.",
+         "replaces": null,
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "The person sees this as a card now. It counts once they agree."
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604140001
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 11,
+       "created": 1767604140001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-1",
+         "to": "profile",
+         "line": "I drink tea.",
+         "replaces": null,
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604140000,
+      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767604140001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-1",
+        "to": "profile",
+        "line": "I drink tea.",
+        "replaces": null,
+        "answer": "open"
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/suggestions/did-1",
+    "body": {
+     "add": true,
+     "line": "I drink green tea."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "suggestion": {
+     "kind": "suggested",
+     "id": "did-1",
+     "to": "profile",
+     "line": "I drink green tea.",
+     "replaces": null,
+     "answer": "added"
+    },
+    "text": "- I live in Lyon.\n- I teach maths.\n- I drink green tea."
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604140001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-1",
+         "to": "profile",
+         "line": "I drink green tea.",
+         "replaces": null,
+         "answer": "added"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "profile"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/suggestions/did-1",
+    "body": {
+     "add": false
+    }
+   },
+   "status": 200,
+   "answer": {
+    "suggestion": {
+     "kind": "suggested",
+     "id": "did-1",
+     "to": "profile",
+     "line": "I drink green tea.",
+     "replaces": null,
+     "answer": "added"
+    },
+    "text": "- I live in Lyon.\n- I teach maths.\n- I drink green tea."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 13,
+     "created": 1767604380000,
+     "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 13,
+       "created": 1767604380000,
+       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 15,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604380000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604140001,
+       "answered": 1767604140001
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 16,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 17,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-2",
+         "to": "personality",
+         "line": "Keep answers to a few sentences.",
+         "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 18,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604380000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604140001,
+       "answered": 1767604140001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "The person sees this as a card now. It counts once they agree."
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 19,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604140001,
+       "answered": 1767604380001
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604380001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-2",
+         "to": "personality",
+         "line": "Keep answers to a few sentences.",
+         "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604140000,
+      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604140001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-1",
+        "to": "profile",
+        "line": "I drink green tea.",
+        "replaces": null,
+        "answer": "added"
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 13,
+      "created": 1767604380000,
+      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 20,
+      "created": 1767604380001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-2",
+        "to": "personality",
+        "line": "Keep answers to a few sentences.",
+        "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+        "answer": "open"
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/suggestions/did-2",
+    "body": {
+     "add": true
+    }
+   },
+   "status": 200,
+   "answer": {
+    "suggestion": {
+     "kind": "suggested",
+     "id": "did-2",
+     "to": "personality",
+     "line": "Keep answers to a few sentences.",
+     "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+     "answer": "added"
+    },
+    "text": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Keep answers to a few sentences.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs."
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 21,
+       "name": "Fenir",
+       "model": null,
+       "chat": "chat-1",
+       "created": 1767603720000,
+       "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Keep answers to a few sentences.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+       "instructions": "",
+       "face": {
+        "shape": "wolf",
+        "color": "blue"
+       },
+       "notices": true
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 22,
+       "created": 1767604380001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-2",
+         "to": "personality",
+         "line": "Keep answers to a few sentences.",
+         "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+         "answer": "added"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-5",
+     "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-5",
+     "chat": "chat-2",
+     "n": 23,
+     "created": 1767604560000,
+     "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 23,
+       "created": 1767604560000,
+       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 25,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604560000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604380001,
+       "answered": 1767604380001
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 26,
+       "created": 1767604560001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 27,
+       "created": 1767604560001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-3",
+         "to": "personality",
+         "line": "Use emoji.",
+         "replaces": null,
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 28,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604560000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604380001,
+       "answered": 1767604380001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 0,
+      "text": "The person sees this as a card now. It counts once they agree."
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 29,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604560000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604380001,
+       "answered": 1767604560001
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 30,
+       "created": 1767604560001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-3",
+         "to": "personality",
+         "line": "Use emoji.",
+         "replaces": null,
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604140000,
+      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604140001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-1",
+        "to": "profile",
+        "line": "I drink green tea.",
+        "replaces": null,
+        "answer": "added"
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 13,
+      "created": 1767604380000,
+      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 22,
+      "created": 1767604380001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-2",
+        "to": "personality",
+        "line": "Keep answers to a few sentences.",
+        "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+        "answer": "added"
+       }
+      ]
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 23,
+      "created": 1767604560000,
+      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 30,
+      "created": 1767604560001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-3",
+        "to": "personality",
+        "line": "Use emoji.",
+        "replaces": null,
+        "answer": "open"
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/suggestions/did-3",
+    "body": {
+     "add": false
+    }
+   },
+   "status": 200,
+   "answer": {
+    "suggestion": {
+     "kind": "suggested",
+     "id": "did-3",
+     "to": "personality",
+     "line": "Use emoji.",
+     "replaces": null,
+     "answer": "declined"
+    },
+    "text": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Keep answers to a few sentences.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs."
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 31,
+       "created": 1767604560001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-3",
+         "to": "personality",
+         "line": "Use emoji.",
+         "replaces": null,
+         "answer": "declined"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-7",
+     "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-7",
+     "chat": "chat-2",
+     "n": 32,
+     "created": 1767604740000,
+     "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-2",
+       "n": 32,
+       "created": 1767604740000,
+       "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 34,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604740000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604560001,
+       "answered": 1767604560001
+      }
+     }
+    },
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 35,
+       "created": 1767604740001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 36,
+       "created": 1767604740001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-4",
+         "to": "profile",
+         "line": "I live in Boston.",
+         "replaces": "I live in Lyon.",
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 37,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604740000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604560001,
+       "answered": 1767604560001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-8",
+      "at": 0,
+      "text": "The person sees this as a card now. It counts once they agree."
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 38,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604740000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604560001,
+       "answered": 1767604740001
+      }
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 39,
+       "created": 1767604740001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-4",
+         "to": "profile",
+         "line": "I live in Boston.",
+         "replaces": "I live in Lyon.",
+         "answer": "open"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604140000,
+      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604140001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-1",
+        "to": "profile",
+        "line": "I drink green tea.",
+        "replaces": null,
+        "answer": "added"
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 13,
+      "created": 1767604380000,
+      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 22,
+      "created": 1767604380001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-2",
+        "to": "personality",
+        "line": "Keep answers to a few sentences.",
+        "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+        "answer": "added"
+       }
+      ]
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 23,
+      "created": 1767604560000,
+      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 31,
+      "created": 1767604560001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-3",
+        "to": "personality",
+        "line": "Use emoji.",
+        "replaces": null,
+        "answer": "declined"
+       }
+      ]
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-2",
+      "n": 32,
+      "created": 1767604740000,
+      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-2",
+      "n": 39,
+      "created": 1767604740001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-4",
+        "to": "profile",
+        "line": "I live in Boston.",
+        "replaces": "I live in Lyon.",
+        "answer": "open"
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/profile",
+    "body": {
+     "text": "- I teach maths."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "text": "- I teach maths."
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "profile"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/suggestions/did-4",
+    "body": {
+     "add": true
+    }
+   },
+   "status": 200,
+   "answer": {
+    "suggestion": {
+     "kind": "suggested",
+     "id": "did-4",
+     "to": "profile",
+     "line": "I live in Boston.",
+     "replaces": "I live in Lyon.",
+     "answer": "open"
+    },
+    "text": "- I teach maths.",
+    "missing": true
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/suggestions/did-4",
+    "body": {
+     "add": true,
+     "anew": true
+    }
+   },
+   "status": 200,
+   "answer": {
+    "suggestion": {
+     "kind": "suggested",
+     "id": "did-4",
+     "to": "profile",
+     "line": "I live in Boston.",
+     "replaces": null,
+     "answer": "added"
+    },
+    "text": "- I teach maths.\n- I live in Boston."
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 40,
+       "created": 1767604740001,
+       "text": "The person sees this as a card now. It counts once they agree.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "suggested",
+         "id": "did-4",
+         "to": "profile",
+         "line": "I live in Boston.",
+         "replaces": null,
+         "answer": "added"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "profile"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/profile/versions"
+   },
+   "status": 200,
+   "answer": {
+    "versions": [
+     {
+      "text": "- I teach maths.",
+      "until": 1767604980000
+     },
+     {
+      "text": "- I live in Lyon.\n- I teach maths.\n- I drink green tea.",
+      "until": 1767604860000
+     },
+     {
+      "text": "- I live in Lyon.\n- I teach maths.",
+      "until": 1767604260000
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604140000,
+      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604140001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-1",
+        "to": "profile",
+        "line": "I drink green tea.",
+        "replaces": null,
+        "answer": "added"
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 13,
+      "created": 1767604380000,
+      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 22,
+      "created": 1767604380001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-2",
+        "to": "personality",
+        "line": "Keep answers to a few sentences.",
+        "replaces": "Start with the answer. Keep it short, and go deeper when they ask or when it matters.",
+        "answer": "added"
+       }
+      ]
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 23,
+      "created": 1767604560000,
+      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 31,
+      "created": 1767604560001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-3",
+        "to": "personality",
+        "line": "Use emoji.",
+        "replaces": null,
+        "answer": "declined"
+       }
+      ]
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-2",
+      "n": 32,
+      "created": 1767604740000,
+      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
+      "from": "person"
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-2",
+      "n": 40,
+      "created": 1767604740001,
+      "text": "The person sees this as a card now. It counts once they agree.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "suggested",
+        "id": "did-4",
+        "to": "profile",
+        "line": "I live in Boston.",
+        "replaces": null,
+        "answer": "added"
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}

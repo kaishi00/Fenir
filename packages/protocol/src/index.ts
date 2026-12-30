@@ -4,7 +4,8 @@
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export * from "./app.ts"
-export { bad, id, integer, isId, list, object, oneOf, text } from "./parse.ts"
+export { personalities } from "./personalities.ts"
+export { bad, id, integer, isId, list, object, oneOf, text, type Fields } from "./parse.ts"
 
 export type Level = "contained" | "ask" | "trusted"
 export type Command = {

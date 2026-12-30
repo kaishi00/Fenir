@@ -9,6 +9,7 @@ import { addedTo, contextOf, fits, joined, turnsOf, type Fit, type For } from ".
 import { dayIn } from "./days.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
+import { profileOf } from "./profile.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
@@ -61,7 +62,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
   /** Who answers in a chat, and with what. */
   function by(a: Access, chat: string, ref: ModelRef): For {
     const { bot, kind } = chats.get(a, chat), able = tools.length > 0 && models.takesTools(a, ref)
-    return { bot: { name: chats.bot(a, bot).name, kind }, ref, context: models.find(a, ref)?.context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
+    const { name, personality, instructions } = chats.bot(a, bot)
+    return { bot: { name, kind, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.find(a, ref)?.context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
   }
   /** What the model gets next, or a refusal that says why it can't. Asked before each request, also between two rounds of an answer, which `answering` is then. */
   function fitting(db: Db, a: Access, chat: string, ref: ModelRef, answering?: string): Omit<Fit, "full"> {

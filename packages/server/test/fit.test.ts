@@ -9,7 +9,7 @@ import { contextOf } from "../src/context.ts"
 import { app, model, type App, type Device } from "./app.ts"
 
 type Answer = Extract<Message, { from: "model" }>
-const small = { account: "stand-in", model: "stand-in-small" } // it takes 1200 tokens, and keeps 300 of them free
+const small = { account: "stand-in", model: "stand-in-small" } // it takes 1600 tokens, and keeps 400 of them free
 const change = (a: App, d: Device, chat: string, model: ModelRef | null) => a.call(d, "PATCH", `/v1/chats/${chat}`, { model })
 /** Sent to the model in the last request. */
 const sent = (a: App) => a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : JSON.parse(m.kept).standin as string))
@@ -208,7 +208,7 @@ describe("a chat that is too long", () => {
     const full = (context: number, kind: "session" | "bot-chat" = "session", ref = model) => contextOf(db, chat, { bot: { name: bot!.name, kind }, ref, context }).full
     await a.send(ana, chat, "hang")
     const estimate = contextOf(db, chat, { bot: { name: bot!.name, kind: "session" }, ref: model }).estimate
-    assert.ok(estimate > 300 && estimate < 600)
+    assert.ok(estimate > 300 && estimate < 700, `${estimate}`)
     assert.equal(full(1000), undefined)
     count(700) // and so 800 with the answer, where 750 fit
     assert.equal(full(1000), "chat")

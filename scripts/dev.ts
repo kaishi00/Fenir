@@ -1,6 +1,7 @@
 // A server to try an app on, with canned answers and two people, each with two bots. It starts in a
 // new folder each time, forgets everything when it stops, and only this computer reaches it.
 //   pnpm dev [--port 8421] [--web <folder of built files>]
+import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import fs from "node:fs"
 import type { AddressInfo } from "node:net"
@@ -25,7 +26,7 @@ people.end(ben.session.person, ben.session.id)
 const chats = openChats(server)
 for (const { person } of [session, ben.session]) {
   const a = server.access(person, server.personalSpace(person))
-  chats.changeBot(a, chats.addBot(a, "Kiko").id, { model: { account: "stand-in", model: "stand-in" } })
+  chats.makeBot(a, randomUUID(), { name: "Kiko", model: { account: "stand-in", model: "stand-in" } })
 }
 
 const web = serve(server, { people, standin: standin(), ...(values.web === undefined ? {} : { web: values.web }) })

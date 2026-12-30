@@ -86,7 +86,7 @@ test("bots and chats are only ever in a person's own account", { tags: ["househo
   // Ana and Ben are both in the project, and still there is no way to put a bot or a chat there.
   for (const p of [ana, ben]) {
     const a = h.server.access(p.id, h.project)
-    for (const f of [() => chats.bots(a), () => chats.addBot(a, "Shared"), () => chats.list(a), () => chats.make(a, "c", p.bot), () => chats.since(a, 0)]) assert.throws(f, /not found/)
+    for (const f of [() => chats.bots(a), () => chats.makeBot(a, "b", { name: "Shared" }), () => chats.list(a), () => chats.make(a, "c", p.bot), () => chats.since(a, 0)]) assert.throws(f, /not found/)
   }
 })
 

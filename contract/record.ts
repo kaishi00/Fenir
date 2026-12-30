@@ -131,7 +131,7 @@ async function house(dir: string) {
     /** A model service of their own. */
     home,
     /** Another bot of a person's. Apps can't make one yet. */
-    addBot: (person: string, name: string) => { openChats(server, now).addBot(server.access(person, server.personalSpace(person)), name) },
+    addBot: (person: string, name: string) => { openChats(server, now).makeBot(server.access(person, server.personalSpace(person)), randomUUID(), { name }) },
     /** Lets the slow answer go on by so many pieces. */
     async more(n: number): Promise<void> {
       for (let i = 0; i < n; i++) {
@@ -263,6 +263,60 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("DELETE", `/v1/chats/${kiko.chat}`)
     await ana.ask("GET", "/v1/bots")
     await ana.ask("GET", "/v1/chats")
+  },
+  // A bot of her own: made, changed on two devices, and deleted. One is refused.
+  "own-bots": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], id = randomUUID(), at = `/v1/bots/${id}`, told = () => ana.updates(kind("bot"))
+    await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model })
+    await told()
+    await ana.ask("POST", "/v1/bots", { id, name: "" })
+    const { bot } = await ana.ask("POST", "/v1/bots", { id, name: "Kiko", personality: "You are a fox.", instructions: "Help with the garden.", face: { shape: "fox", color: "amber" } })
+    await ana.updates(kind("chat")) // its Bot Chat, right after it
+    await say(ana, `/v1/chats/${bot.chat}`, "say Hello from Kiko")
+    await ana.updates(done)
+    await ana.ask("PATCH", at, { name: "Kiki", instructions: "Help with the garden and the bees.", was: { instructions: "Help with the garden." } })
+    await told()
+    await ana.ask("PATCH", at, { instructions: "Help with the pond.", was: { instructions: "Help with the garden." } })
+    await ana.ask("GET", `${at}/versions`)
+    await ana.ask("PATCH", at, { face: null, notices: false })
+    await told()
+    await ana.ask("DELETE", at, { name: "Kiko" })
+    await ana.ask("DELETE", at, { name: "Kiki" })
+    await ana.updates(kind("bot-gone"))
+    await ana.ask("DELETE", `/v1/bots/${fenir.id}`, { name: "Fenir" })
+    await ana.ask("GET", "/v1/bots")
+    await ana.ask("GET", "/v1/chats")
+  },
+  // What she wrote about herself, and what her bot suggests: added, changed first, turned down, and one whose line is gone.
+  "profile": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), put = (text: string, was?: string) => ana.ask("PUT", "/v1/profile", { text, ...(was === undefined ? {} : { was }) })
+    const suggest = async (wish: object): Promise<string> => {
+      await say(ana, one, `use suggest_change 1 ${JSON.stringify(wish)}`)
+      await ana.updates(done)
+      return `/v1/suggestions/${(await ana.ask("GET", `${one}/messages`)).messages.at(-1).did[0].id}`
+    }
+    await ana.ask("GET", "/v1/profile")
+    await put("- I live in Lyon.\n- I teach maths.", "")
+    await ana.updates(changed("profile"))
+    await put("Something else", "")
+    const tea = await suggest({ to: "profile", line: "I drink tea." })
+    await ana.ask("POST", tea, { add: true, line: "I drink green tea." })
+    await ana.updates(changed("profile"))
+    await ana.ask("POST", tea, { add: false })
+    const short = await suggest({ to: "personality", line: "Keep answers to a few sentences.", replaces: "Start with the answer. Keep it short, and go deeper when they ask or when it matters." })
+    await ana.ask("POST", short, { add: true })
+    await ana.updates(kind("message"))
+    const no = await suggest({ to: "personality", line: "Use emoji." })
+    await ana.ask("POST", no, { add: false })
+    await ana.updates(kind("message"))
+    const move = await suggest({ to: "profile", line: "I live in Boston.", replaces: "I live in Lyon." })
+    await put("- I teach maths.")
+    await ana.updates(changed("profile"))
+    await ana.ask("POST", move, { add: true })
+    await ana.ask("POST", move, { add: true, anew: true })
+    await ana.updates(changed("profile"))
+    await ana.ask("GET", "/v1/profile/versions")
+    await ana.ask("GET", `${one}/messages`)
   },
   "first-chat": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot]

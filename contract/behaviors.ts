@@ -84,6 +84,21 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,
   },
+  "bot.make": {
+    promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
+    joined: true,
+    open: "The server can do it. The app has no screens for it yet.",
+  },
+  "bot.personality": {
+    promise: "Each bot has its own personality, in all of its chats and however long they get, and only the person changes it.",
+    joined: true,
+    open: "The server can do it. The app has no screens for it yet.",
+  },
+  "profile.everywhere": {
+    promise: "All of a person's bots know their profile, and only the person changes it.",
+    joined: true,
+    open: "The server can do it. The app has no screens for it yet.",
+  },
   "chat.activity": {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,

@@ -129,20 +129,31 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (db.isOpen && !indexed(db)) later(space)
     }, restMs).unref())
   }
-  /** Puts messages that wait into the index, the newest first, for a moment. Whether that was all. */
+  /** Puts messages that wait into the index, the newest first, for a moment, and then takes out what was deleted. Whether that was all. */
   function indexed(db: Db): boolean {
-    if (!db.prepare("SELECT 1 FROM to_index LIMIT 1").get()) return true
-    return transaction(db, () => {
+    if (!db.prepare("SELECT 1 FROM to_index UNION ALL SELECT 1 FROM to_unindex LIMIT 1").get()) return true
+    let taken = false
+    const all = transaction(db, () => {
       const end = performance.now() + stretchMs
-      const add = db.prepare("INSERT INTO indexed (message) VALUES (?) RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE nr = ?")
+      const add = db.prepare("INSERT INTO indexed (nr, message) SELECT 1 + max(coalesce((SELECT max(nr) FROM indexed), 0), coalesce((SELECT max(nr) FROM to_unindex), 0)), ? RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE nr = ?")
       const some = db.prepare("SELECT t.nr, t.message, m.text FROM to_index t JOIN messages m ON m.id = t.message ORDER BY t.nr DESC LIMIT 500").all() as { nr: number; message: string; text: string }[]
-      for (const [i, m] of some.entries()) {
+      for (const m of some) {
         words.run(add.get(m.message)!.nr!, withoutSecrets(m.text).normalize("NFC"))
         done.run(m.nr)
-        if (performance.now() > end) return i + 1 === some.length && some.length < 500
+        if (performance.now() > end) return false
       }
-      return some.length < 500
+      if (some.length === 500) return false
+      const old = db.prepare("SELECT nr FROM to_unindex LIMIT 500").all() as { nr: number }[], out = db.prepare("DELETE FROM message_words WHERE rowid = ?"), gone = db.prepare("DELETE FROM to_unindex WHERE nr = ?")
+      for (const { nr } of old) {
+        out.run(nr)
+        gone.run(nr)
+        if (performance.now() > end) return false
+      }
+      taken = old.length > 0
+      return old.length < 500
     })
+    if (all && taken) emptyLog(db)
+    return all
   }
   chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db) }) // it may have stopped before either was done
   chats.onChange(later)

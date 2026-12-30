@@ -10,7 +10,7 @@
 //   limit           the plan's limit, or with a time after it, until then
 //   call <text>     an answer that also calls a tool, which nobody offered
 //   no count <text> an answer without token counts. "slow no count" too
-//   use <tool> <n> <text>  calls the tool with the text, <n> times one after the other, and answers with the last
+//   use <tool> <n> <text>  calls the tool with the text, or with all of its input as JSON, <n> times one after the other, and answers with the last
 //                   result. What follows a "/" is said beside each call, and what follows "//" is done after the last result.
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Wait } from "@fenir/engine"
@@ -23,7 +23,7 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void>; loo
     asked, notes,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
-      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1200 },
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1600 },
     ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
@@ -44,7 +44,7 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void>; loo
       if (text) r.write(text)
       const tokens = { input: 20 + 10 * results.length, output: 5, cached: 10 * results.length }
       r.heard({ id: `standin-${asked.length}`, tokens })
-      return { text, calls: calls ? [{ id: `c${results.length + 1}`, name: name!, input: { text: input } }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
+      return { text, calls: calls ? [{ id: `c${results.length + 1}`, name: name!, input: input!.startsWith("{") ? JSON.parse(input!) : { text: input } }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
     const [, how = "say", given] = /^(?:(say|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
     if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")

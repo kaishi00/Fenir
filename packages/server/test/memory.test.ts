@@ -19,7 +19,7 @@ function home(t: TestContext) {
   const person = (name: string) => {
     const id = server.addPerson(name, "member"), a = server.access(id, server.personalSpace(id))
     chats.open(a).exec("PRAGMA synchronous = OFF") // no test cuts the power
-    return { a, first: chats.bots(a)[0]!, second: chats.addBot(a, "Second") }
+    return { a, first: chats.bots(a)[0]!, second: chats.makeBot(a, randomUUID(), { name: "Second" }) }
   }
   /** A message as it is once it was sent or has ended. */
   const say = (a: Access, chat: string, text: string, from: "person" | "model" = "person", state = "done") => {
@@ -332,12 +332,12 @@ test("a chat and a bot are deleted while their messages are being indexed", asyn
   h.chats.remove(a, chat)
   assert.ok((await search).passages.every((p) => p.chat === second.chat)) // it was looking when they went
   assert.ok((await h.memory.search(a, second.id, "persimmons")).passages.every((p) => p.chat === second.chat))
-  // As deleting a bot will do it.
-  db.exec("BEGIN")
-  db.prepare("DELETE FROM chats WHERE bot = ?").run(second.id)
-  db.prepare("DELETE FROM bots WHERE id = ?").run(second.id)
-  db.exec("COMMIT")
-  await until("the rest", () => !waiting())
+  h.chats.removeBot(a, second.id, "Second")
+  const leaving = () => Number(db.prepare("SELECT count(*) AS n FROM to_unindex").get()!.n)
+  assert.ok(leaving() > 100, "the delete doesn't wait for the index")
+  h.say(a, first.chat, "Something about medlars") // it gets a place that none of the old words are in
+  assert.equal((await h.memory.search(a, first.id, "medlars")).passages.length, 1)
+  await until("the rest", () => !waiting() && !leaving())
   for (const index of ["memory_words", "message_words"]) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${index} WHERE ${index} MATCH 'persimmons'`).get()!.n, 0)
   await until("a clean disk", () => { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); return ["", "-wal"].every((end) => !/persimmons/i.test(fs.readFileSync(h.file(a) + end, "latin1"))) })
   await assert.rejects(h.memory.search(a, second.id, "persimmons"), NotFound)

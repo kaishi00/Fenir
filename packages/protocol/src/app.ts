@@ -61,7 +61,22 @@ export type Spent = { day: string; account: string; purpose: string; totals: Tot
  * `chat` is its Bot Chat, the one that keeps going. `n` rises with every change in the person's account, so
  * of two copies the one with the higher `n` is newer.
  */
-export type Bot = { id: string; n: number; name: string; model: Choice | null; chat: string }
+export type Bot = {
+  id: string; n: number; name: string; model: Choice | null; chat: string; created: number
+  /** Who it is: how it talks and what it cares about. And what it is for. Both go with each of its requests, and may be empty. */
+  personality: string; instructions: string
+  /** Null: the first letter of its name. */
+  face: Look | null
+  /** Whether it may notice by itself what is worth remembering. */
+  notices: boolean
+}
+export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
+export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
+export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
+/** How many characters fit into each. All but the name are paid for in every request. */
+export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300 } as const
+/** A text that was there before, and until when. */
+export type Version = { text: string; until: number }
 const kinds = ["bot-chat", "session"] as const
 /** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
 const doings = ["nothing", "thinking", "writing"] as const
@@ -97,9 +112,11 @@ export type Update =
   | { kind: "start" }
   /** The place in the list isn't known here. Load everything again. */
   | { kind: "start-over" }
-  /** Too much has changed to send it all. What the app has may still be shown, while it loads the lists and the open chat. `gone`: the chats that were deleted meanwhile. */
-  | { kind: "far-behind"; gone: string[] }
+  /** Too much has changed to send it all. What the app has may still be shown, while it loads the lists and the open chat. `gone` and `bots`: the chats and the bots that were deleted meanwhile. The chats of those bots aren't named. */
+  | { kind: "far-behind"; gone: string[]; bots: string[] }
   | { kind: "bot"; bot: Bot }
+  /** It was deleted, and everything of it. */
+  | { kind: "bot-gone"; bot: string }
   | { kind: "chat"; chat: Chat }
   | { kind: "message"; message: Message }
   /** Goes into the message's text at `at`, in place of all that was there and after. One that would leave no more text than before came late, and changes nothing. */
@@ -159,8 +176,18 @@ export const parseSpent = (x: unknown): Spent[] => list(object(x, "answer").days
 
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")
-  return { id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat") }
+  const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
+  return {
+    id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
+    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false,
+  }
 }
+/** Null for one that only a newer server knows. */
+function parseFace(x: unknown): Look | null {
+  const f = object(x ?? {}, "face"), shape = shapes.find((s) => s === f.shape), color = faceColors.find((c) => c === f.color)
+  return shape && color ? { shape, color } : null
+}
+export const parseVersions = (x: unknown): Version[] => list(x, "versions", (y) => { const v = object(y, "version"); return { text: text(v.text, "text"), until: integer(v.until, "until") } })
 
 export function parseChat(x: unknown): Chat {
   const c = object(x, "chat")
@@ -174,7 +201,7 @@ export function parseChat(x: unknown): Chat {
 }
 
 /** Undefined for one that only a newer server knows. */
-function parseDid(x: unknown): Did | undefined {
+export function parseDid(x: unknown): Did | undefined {
   const d = object(x, "did")
   switch (d.kind) {
     case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true }
@@ -198,7 +225,7 @@ export function parseMessage(x: unknown): Message {
   }
 }
 
-const updates = ["start", "start-over", "far-behind", "bot", "chat", "message", "text", "gone", "pins", "changed"] as const
+const updates = ["start", "start-over", "far-behind", "bot", "bot-gone", "chat", "message", "text", "gone", "pins", "changed"] as const
 /** One that only a newer server sends. */
 function unfamiliar(x: unknown): boolean {
   const { kind, what } = object(x, "update"), among = (all: readonly string[], v: unknown) => typeof v !== "string" || all.includes(v)
@@ -208,8 +235,9 @@ export function parseUpdate(x: unknown): Update {
   const u = object(x, "update"), kind = oneOf(u.kind, "kind", updates)
   switch (kind) {
     case "start": case "start-over": return { kind }
-    case "far-behind": return { kind, gone: list(u.gone, "gone", (c) => id(c, "chat")) }
+    case "far-behind": return { kind, gone: list(u.gone, "gone", (c) => id(c, "chat")), bots: list(u.bots ?? [], "bots", (b) => id(b, "bot")) }
     case "bot": return { kind, bot: parseBot(u.bot) }
+    case "bot-gone": return { kind, bot: id(u.bot, "bot") }
     case "chat": return { kind, chat: parseChat(u.chat) }
     case "message": return { kind, message: parseMessage(u.message) }
     case "text": return { kind, chat: id(u.chat, "chat"), message: id(u.message, "message"), at: integer(u.at, "at"), text: text(u.text, "text") }
@@ -260,9 +288,9 @@ export function parseNext(x: unknown): string | null {
 }
 export const parseMessages = (x: unknown): Message[] => list(object(x, "answer").messages, "messages", parseMessage)
 
-/** `reload`: chats whose messages have to be loaded again when they are shown. `old`: those of them that can have a hole before what is new. `gone`: deleted ones, so that an older copy doesn't bring them back. */
-export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; old: string[]; gone: string[] }
-export const emptyState: AppState = { bots: {}, chats: {}, messages: {}, reload: [], old: [], gone: [] }
+/** `reload`: chats whose messages have to be loaded again when they are shown. `old`: those of them that can have a hole before what is new. `gone` and `goneBots`: deleted ones, so that an older copy doesn't bring them back. */
+export type AppState = { bots: Record<string, Bot>; chats: Record<string, Chat>; messages: Record<string, Message[]>; reload: string[]; old: string[]; gone: string[]; goneBots: string[] }
+export const emptyState: AppState = { bots: {}, chats: {}, messages: {}, reload: [], old: [], gone: [], goneBots: [] }
 
 /** An app may give a chat any ID, also one that every object has something under. */
 const under = <T>(all: Record<string, T>, key: string): T | undefined => (Object.hasOwn(all, key) ? all[key] : undefined)
@@ -281,19 +309,24 @@ export function apply(state: AppState, u: Update): AppState {
     case "start": case "changed": case "pins": return state
     case "start-over": return emptyState
     case "far-behind": {
-      const next = u.gone.reduce((s, chat) => apply(s, { kind: "gone", chat }), state)
+      const chats = u.gone.reduce((s, chat) => apply(s, { kind: "gone", chat }), state), next = u.bots.reduce((s, bot) => apply(s, { kind: "bot-gone", bot }), chats)
       return { ...next, reload: Object.keys(next.messages), old: Object.keys(next.messages) }
     }
     case "bot": {
       const have = under(state.bots, u.bot.id)
-      return have && have.n >= u.bot.n ? state : { ...state, bots: { ...state.bots, [u.bot.id]: u.bot } }
+      return state.goneBots.includes(u.bot.id) || (have && have.n >= u.bot.n) ? state : { ...state, bots: { ...state.bots, [u.bot.id]: u.bot } }
+    }
+    case "bot-gone": {
+      const chats = Object.values(state.chats).filter((c) => c.bot === u.bot).map((c) => c.id)
+      const next = chats.reduce((s, chat) => apply(s, { kind: "gone", chat }), state)
+      return { ...next, bots: without(next.bots, u.bot), goneBots: [...next.goneBots.filter((b) => b !== u.bot), u.bot] }
     }
     case "gone": return {
       ...drop(state, u.chat), gone: [...state.gone.filter((c) => c !== u.chat), u.chat],
     }
     case "chat": {
       const { chat } = u, have = under(state.chats, chat.id)
-      if (state.gone.includes(chat.id) || (have && have.n >= chat.n)) return state
+      if (state.gone.includes(chat.id) || state.goneBots.includes(chat.bot) || (have && have.n >= chat.n)) return state
       return { ...state, chats: { ...state.chats, [chat.id]: chat } }
     }
     case "message": {

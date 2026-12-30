@@ -52,7 +52,7 @@ export function openUpdates(server: Server, people: People, chats: Chats, o: { l
   })
 
   /** Without a person it is for everyone. */
-  function tell(what: "me" | "devices" | "people" | "models", person?: string): void {
+  function tell(what: "me" | "devices" | "people" | "models" | "profile", person?: string): void {
     for (const c of connections) if (person === undefined || c.session.person === person) write(c, { kind: "changed", what })
   }
 
@@ -95,9 +95,9 @@ export function openUpdates(server: Server, people: People, chats: Chats, o: { l
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" })
       res.write("retry: 1000\n\n")
       if (place === undefined) return void write(c, { kind: after === undefined ? "start" : "start-over" }, true)
-      if (far) write(c, { kind: "far-behind", gone: chats.goneSince(account, place) }, true)
+      if (far) write(c, { kind: "far-behind", ...chats.goneSince(account, place) }, true)
       // These have no place, so it may have missed one.
-      for (const what of ["me", "devices", "people", "models"] as const) write(c, { kind: "changed", what })
+      for (const what of ["me", "devices", "people", "profile", "models"] as const) write(c, { kind: "changed", what })
       if (!far) send(c)
     },
     close(): void {

@@ -1,0 +1,680 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-1",
+     "n": 3,
+     "name": "Fenir",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-1",
+     "created": 1767603720000,
+     "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+     "instructions": "",
+     "face": {
+      "shape": "wolf",
+      "color": "blue"
+     },
+     "notices": true
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 3,
+       "name": "Fenir",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-1",
+       "created": 1767603720000,
+       "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+       "instructions": "",
+       "face": {
+        "shape": "wolf",
+        "color": "blue"
+       },
+       "notices": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots",
+    "body": {
+     "id": "bot-2",
+     "name": ""
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "A bot's name is one line of 1 to 40 characters."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots",
+    "body": {
+     "id": "bot-2",
+     "name": "Kiko",
+     "personality": "You are a fox.",
+     "instructions": "Help with the garden.",
+     "face": {
+      "shape": "fox",
+      "color": "amber"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-2",
+     "n": 4,
+     "name": "Kiko",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-2",
+     "created": 1767604020000,
+     "personality": "You are a fox.",
+     "instructions": "Help with the garden.",
+     "face": {
+      "shape": "fox",
+      "color": "amber"
+     },
+     "notices": true
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-2",
+       "n": 4,
+       "name": "Kiko",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-2",
+       "created": 1767604020000,
+       "personality": "You are a fox.",
+       "instructions": "Help with the garden.",
+       "face": {
+        "shape": "fox",
+        "color": "amber"
+       },
+       "notices": true
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 5,
+       "title": "",
+       "model": null,
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say Hello from Kiko"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 6,
+     "created": 1767604080000,
+     "text": "say Hello from Kiko",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 6,
+       "created": 1767604080000,
+       "text": "say Hello from Kiko",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 8,
+       "title": "",
+       "model": null,
+       "created": 1767604020000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 9,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 10,
+       "title": "",
+       "model": null,
+       "created": 1767604020000,
+       "active": 1767604080000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Hello"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": " from"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 10,
+      "text": " Kiko"
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-2",
+       "kind": "bot-chat",
+       "n": 11,
+       "title": "",
+       "model": null,
+       "created": 1767604020000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604080001,
+       "text": "Hello from Kiko",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 4,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "name": "Kiki",
+     "instructions": "Help with the garden and the bees.",
+     "was": {
+      "instructions": "Help with the garden."
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-2",
+     "n": 13,
+     "name": "Kiki",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-2",
+     "created": 1767604020000,
+     "personality": "You are a fox.",
+     "instructions": "Help with the garden and the bees.",
+     "face": {
+      "shape": "fox",
+      "color": "amber"
+     },
+     "notices": true
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-2",
+       "n": 13,
+       "name": "Kiki",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-2",
+       "created": 1767604020000,
+       "personality": "You are a fox.",
+       "instructions": "Help with the garden and the bees.",
+       "face": {
+        "shape": "fox",
+        "color": "amber"
+       },
+       "notices": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "instructions": "Help with the pond.",
+     "was": {
+      "instructions": "Help with the garden."
+     }
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "This was changed on another device meanwhile. Nothing is overwritten."
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-2/versions"
+   },
+   "status": 200,
+   "answer": {
+    "personality": [],
+    "instructions": [
+     {
+      "text": "Help with the garden.",
+      "until": 1767604140000
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "face": null,
+     "notices": false
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-2",
+     "n": 14,
+     "name": "Kiki",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-2",
+     "created": 1767604020000,
+     "personality": "You are a fox.",
+     "instructions": "Help with the garden and the bees.",
+     "face": null,
+     "notices": false
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-2",
+       "n": 14,
+       "name": "Kiki",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-2",
+       "created": 1767604020000,
+       "personality": "You are a fox.",
+       "instructions": "Help with the garden and the bees.",
+       "face": null,
+       "notices": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "name": "Kiko"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "That isn't this bot's name. Nothing was deleted."
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "name": "Kiki"
+    }
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "bot-gone",
+      "bot": "bot-2"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "name": "Fenir"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "This is your only bot. Make another one first."
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 3,
+      "name": "Fenir",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}
