@@ -31,7 +31,7 @@ export async function house(t: TestContext) {
     },
     setUpCode: () => code,
     /** Another device: a browser that shares nothing with the others. */
-    async device(kind: "computer" | "phone" = "computer"): Promise<Page> {
+    async browser(kind: "computer" | "phone" = "computer"): Promise<Page> {
       browser ??= await chromium.launch()
       const context = await browser.newContext(kind === "phone" ? devices["Pixel 7"] : { viewport: { width: 1280, height: 800 } })
       context.setDefaultTimeout(10_000)

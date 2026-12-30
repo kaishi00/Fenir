@@ -3,8 +3,8 @@ import { test } from "node:test"
 import { asked, expect, home, house } from "./house.ts"
 
 test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { tags: ["account.sign-in"] }, async (t) => {
-  const { base: url, setUpCode, device } = await house(t)
-  const ana = await device(), ben = await device("phone")
+  const { base: url, setUpCode, browser } = await house(t)
+  const ana = await browser(), ben = await browser("phone")
   await ana.goto(url)
   await ana.getByLabel("Set-up code").fill(setUpCode())
   await ana.getByRole("button", { name: "Continue" }).click()
@@ -27,7 +27,7 @@ test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { ta
   await Promise.all([ana.reload(), ben.reload()])
   await Promise.all([home(ana, "Ana"), home(ben, "Ben")])
   assert.deepEqual([(await asked(ana, "GET", "/v1/me")).answer.name, (await asked(ben, "GET", "/v1/me")).answer.name], ["Ana", "Ben"])
-  const other = await device()
+  const other = await browser()
   await other.goto(link)
   await expect(other.getByRole("heading", { name: "This link doesn’t work" })).toBeVisible()
 
