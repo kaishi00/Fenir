@@ -221,15 +221,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (await ended()) return
     for (const page of new Set(pages())) {
       const tab = c.tabs.find((x) => x.page === page), { context } = b, inFront = front(c) === tab
-      if (!tab || !context) continue
-      const address = webAddress(tab.wants ?? page.url())
-      await Promise.race([page.close().catch(() => {}), pause(actMs)])
-      if (!page.isClosed()) continue
+      if (!tab || !context || ![...pages()].includes(page)) continue // it can have answered while another was replaced
+      const address = webAddress(tab.wants ?? page.url()), again = await context.then((x) => x.newPage()).catch(() => undefined)
+      if (!again) continue
       lose(b, c, tab)
       c.notes.push("A page didn't answer anymore and was opened again. What was typed but not sent is gone.")
-      const again = await context.then((x) => x.newPage()).catch(() => undefined)
-      if (!again) continue
       await adopt(b, c, again, inFront, address)
+      await Promise.race([page.close().catch(() => {}), pause(actMs)])
       if (address) void again.goto(address, { waitUntil: "commit", timeout: loadMs }).catch(() => {})
     }
     if (await ended()) return
