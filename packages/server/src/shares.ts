@@ -7,8 +7,8 @@ import { transaction, type Access, type Server } from "./storage.ts"
 export interface Shares {
   /** What the owner set for an account of theirs. Null: it isn't shared. */
   of(a: Access, account: string): Share | null
-  /** `limits`: all there are from now on. Left out, they stay. Off works at once, and ends what others are writing with it. */
-  set(a: Access, account: string, on: boolean, limits?: Limit[]): void
+  /** `limits`: all there are from now on. Left out, they stay, and so does `fast`. Off works at once, and ends what others are writing with it. */
+  set(a: Access, account: string, on: boolean, o?: { limits?: Limit[]; fast?: boolean }): void
   /** The account is gone. */
   forget(a: Access, account: string): void
   /** What someone else shares with the person of `a`, with the access it is used by. */
@@ -20,7 +20,7 @@ export interface Shares {
   /** `since`: or the last 30 days. `zone`: whose days, such as Europe/Berlin. */
   uses(a: Access, account: string, since: number | undefined, zone: string): Use[]
 }
-export type Shared = { account: string; owner: Access; from: string }
+export type Shared = { account: string; owner: Access; from: string; fast: boolean }
 type Row = { person: string; name: string; started: number; counted: string; estimate: number; input: number | null; output: number | null; cached: number | null }
 
 const day = 86_400_000
@@ -43,12 +43,12 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
 
   return {
     of(a, account) {
-      const row = db.prepare("SELECT shared FROM shares WHERE space = ? AND account = ?").get(a.space, account)
+      const row = db.prepare("SELECT shared, fast FROM shares WHERE space = ? AND account = ?").get(a.space, account)
       if (!row?.shared) return null
-      return { limits: db.prepare("SELECT person, tokens, days FROM limits WHERE space = ? AND account = ? ORDER BY rowid").all(a.space, account) as Limit[] }
+      return { fast: !!row.fast, limits: db.prepare("SELECT person, tokens, days FROM limits WHERE space = ? AND account = ? ORDER BY rowid").all(a.space, account) as Limit[] }
     },
-    set(a, account, on, limits) {
-      if (!on && limits) throw new Refused("Limits can only be set while it is shared.")
+    set(a, account, on, { limits, fast } = {}) {
+      if (!on && (limits || fast !== undefined)) throw new Refused("How others use it can only be set while it is shared.")
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role !== "owner") throw new Refused("Only the owner can share a model.")
       if (limits) {
         const known = db.prepare("SELECT 1 FROM people WHERE id = ? AND id <> ?")
@@ -57,6 +57,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
       }
       transaction(db, () => {
         db.prepare("INSERT INTO shares (space, account, person, shared) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET shared = excluded.shared").run(a.space, account, a.person, Number(on))
+        if (fast !== undefined) db.prepare("UPDATE shares SET fast = ? WHERE space = ? AND account = ?").run(Number(fast), a.space, account)
         if (!limits) return
         db.prepare("DELETE FROM limits WHERE space = ? AND account = ?").run(a.space, account)
         for (const l of limits) db.prepare("INSERT INTO limits (space, account, person, tokens, days) VALUES (?, ?, ?, ?, ?)").run(a.space, account, l.person, l.tokens, l.days)
@@ -68,8 +69,8 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
       end(a, account)
     },
     others(a) {
-      const rows = db.prepare("SELECT s.account, s.space, s.person, p.name FROM shares s JOIN people p ON p.id = s.person WHERE s.shared = 1 AND s.person <> ? AND p.role = 'owner' ORDER BY s.rowid").all(a.person)
-      return rows.map((r) => ({ account: r.account as string, owner: server.access(r.person as string, r.space as string), from: r.name as string }))
+      const rows = db.prepare("SELECT s.account, s.space, s.person, s.fast, p.name FROM shares s JOIN people p ON p.id = s.person WHERE s.shared = 1 AND s.person <> ? AND p.role = 'owner' ORDER BY s.rowid").all(a.person)
+      return rows.map((r) => ({ account: r.account as string, owner: server.access(r.person as string, r.space as string), from: r.name as string, fast: !!r.fast }))
     },
     begin({ owner, account, from }, person, request, estimate) {
       const at = now()

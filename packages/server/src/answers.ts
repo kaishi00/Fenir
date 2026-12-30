@@ -2,7 +2,7 @@
 // before it is sent, and no request is ever sent again by itself.
 import { randomUUID } from "node:crypto"
 import { EngineError, runTurn, type Answer, type Turn, type Wait } from "@fenir/engine"
-import type { Count, Message, ModelRef, State } from "@fenir/protocol"
+import type { Choice, Count, Message, ModelRef, State } from "@fenir/protocol"
 import { nextN, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { contextOf, fits, type Fit } from "./context.ts"
@@ -203,8 +203,9 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
       else chats.saved(a.space)
       return { id, chat, ...sent, text, from: "person" }
     },
-    /** Throws if the chat is too long to go on with this model. Null: its bot's. */
-    checkModel(a: Access, chat: string, model: ModelRef | null): void {
+    /** Throws if the chat is too long to go on with this model, or the model can't answer that way. Null: its bot's. */
+    checkModel(a: Access, chat: string, model: Choice | null): void {
+      if (model) models.check(a, model)
       const ref = chats.wouldUse(a, chat, model), found = ref && models.find(a, ref)
       if (found && !fits(chats.open(a), chat, botOf(a, chat), ref!, found.context)) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
     },

@@ -3,15 +3,16 @@
 // change takes the next number there, `n`, in the same transaction. Nothing else
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
-import type { Bot, Chat, Message, ModelRef, Update } from "@fenir/protocol"
+import type { Bot, Chat, Choice, Message, Update } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
 import { requestsOf } from "./tokens.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
 const page = 50, sessionsPage = 100, longestTitle = 200
 
-type BotRow = { id: string; n: number; name: string; account: string | null; model: string | null; chat: string }
-type ChatRow = { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; account: string | null; model: string | null; created: number; active: number }
+type Chosen = { account: string | null; model: string | null; effort: string | null; fast: number }
+type BotRow = Chosen & { id: string; n: number; name: string; chat: string }
+type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number }
 type MessageRow = {
   id: string; chat: string; n: number; created: number; text: string; sender: Message["from"]
   account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null
@@ -46,9 +47,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
   /** Tells the apps. Only after the change is saved. */
   const saved = (space: string) => { for (const f of listeners) f(space) }
 
-  const refOf = (r: { account: string | null; model: string | null }): ModelRef | null => r.account === null ? null : { account: r.account, model: r.model! }
-  const botRows = "SELECT b.id, b.n, b.name, b.account, b.model, c.id AS chat FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat'"
-  const botOf = (r: BotRow): Bot => ({ id: r.id, n: r.n, name: r.name, model: refOf(r), chat: r.chat })
+  const choiceOf = (r: Chosen): Choice | null => r.account === null ? null : { account: r.account, model: r.model!, ...(r.effort === null ? {} : { effort: r.effort as Choice["effort"] & {} }), ...(r.fast ? { fast: true } : {}) }
+  /** The other way round, in the order of `chosen`. */
+  const cells = (c: Choice | null | undefined) => [c?.account ?? null, c?.model ?? null, c?.effort ?? null, Number(c?.fast ?? false)], chosen = "account = ?, model = ?, effort = ?, fast = ?"
+  const botRows = "SELECT b.id, b.n, b.name, b.account, b.model, b.effort, b.fast, c.id AS chat FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat'"
+  const botOf = (r: BotRow): Bot => ({ id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat })
   function findBot(db: Db, bot: string): BotRow {
     const row = db.prepare(`${botRows} WHERE b.id = ?`).get(bot) as BotRow | undefined
     if (!row) throw new NotFound()
@@ -67,7 +70,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   }
   const ended = (a: Access, chat: string) => (open(a).prepare("SELECT state FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)?.state ?? null) as Chat["ended"]
   const chatOf = (a: Access, r: ChatRow): Chat => { const now = doing(a, r.id); return {
-    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? ended(a, r.id) : null,
+    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? ended(a, r.id) : null,
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
@@ -104,11 +107,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return this.bot(a, id)
     },
     /** For each of its conversations without a model of its own, from the next message on. */
-    changeBot(a: Access, bot: string, o: { model: ModelRef }): Bot {
+    changeBot(a: Access, bot: string, o: { model: Choice }): Bot {
       const db = open(a)
       transaction(db, () => {
         findBot(db, bot)
-        db.prepare("UPDATE bots SET n = ?, account = ?, model = ? WHERE id = ?").run(nextN(db), o.model.account, o.model.model, bot)
+        db.prepare(`UPDATE bots SET n = ?, ${chosen} WHERE id = ?`).run(nextN(db), ...cells(o.model), bot)
       })
       saved(a.space)
       return this.bot(a, bot)
@@ -126,37 +129,36 @@ export function openChats(server: Server, now: () => number = Date.now) {
     },
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** What answers in this chat now. */
-    modelOf(a: Access, chat: string): ModelRef | null {
+    modelOf(a: Access, chat: string): Choice | null {
       const db = open(a), c = find(db, chat)
-      return refOf(c) ?? refOf(findBot(db, c.bot))
+      return choiceOf(c) ?? choiceOf(findBot(db, c.bot))
     },
     /** The model it has or would have with this one of its own, null for its bot's. */
-    wouldUse(a: Access, chat: string, model: ModelRef | null): ModelRef | null {
+    wouldUse(a: Access, chat: string, model: Choice | null): Choice | null {
       const db = open(a)
-      return model ?? refOf(findBot(db, find(db, chat).bot))
+      return model ?? choiceOf(findBot(db, find(db, chat).bot))
     },
     /** A new session. The app makes the ID. If it asks again because it got no answer, there is still one. */
-    make(a: Access, id: string, bot: string, o: { title?: string; model?: ModelRef | null } = {}): Chat {
+    make(a: Access, id: string, bot: string, o: { title?: string; model?: Choice | null } = {}): Chat {
       const db = open(a), name = title(o.title ?? "")
       const made = transaction(db, () => {
         findBot(db, bot)
         if (db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(id)) throw new Refused("This chat was deleted.")
-        return db.prepare("INSERT INTO chats (id, bot, kind, n, title, account, model, created, active) VALUES (?, ?, 'session', ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-          .run(id, bot, nextN(db), name, o.model?.account ?? null, o.model?.model ?? null, now(), now()).changes
+        return db.prepare("INSERT INTO chats (id, bot, kind, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'session', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+          .run(id, bot, nextN(db), name, ...cells(o.model), now(), now()).changes
       })
       if (made) saved(a.space)
       const chat = this.get(a, id)
       if (chat.bot !== bot || chat.kind !== "session") throw new Refused("Another chat already has this ID.")
       return chat
     },
-    change(a: Access, chat: string, o: { title?: string; model?: ModelRef | null }): Chat {
+    change(a: Access, chat: string, o: { title?: string; model?: Choice | null }): Chat {
       const db = open(a)
       transaction(db, () => {
-        const row = find(db, chat), model = o.model === undefined ? refOf(row) : o.model
+        const row = find(db, chat), model = o.model === undefined ? choiceOf(row) : o.model
         if (o.title !== undefined && row.kind === "bot-chat") throw new Refused("A Bot Chat goes by its bot's name.")
-        if (!model && !refOf(findBot(db, row.bot)) && refOf(row)) throw new Refused("Its bot has no model yet. Choose one for the bot first.")
-        db.prepare("UPDATE chats SET n = ?, title = ?, account = ?, model = ? WHERE id = ?")
-          .run(nextN(db), o.title === undefined ? row.title : title(o.title), model?.account ?? null, model?.model ?? null, chat)
+        if (!model && !choiceOf(findBot(db, row.bot)) && choiceOf(row)) throw new Refused("Its bot has no model yet. Choose one for the bot first.")
+        db.prepare(`UPDATE chats SET n = ?, title = ?, ${chosen} WHERE id = ?`).run(nextN(db), o.title === undefined ? row.title : title(o.title), ...cells(model), chat)
       })
       saved(a.space)
       return this.get(a, chat)

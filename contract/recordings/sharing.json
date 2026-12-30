@@ -172,6 +172,7 @@
      ],
      "pending": null,
      "share": {
+      "fast": false,
       "limits": []
      }
     }
@@ -269,6 +270,7 @@
      ],
      "pending": null,
      "share": {
+      "fast": false,
       "limits": [
        {
         "person": "person-2",
@@ -310,6 +312,7 @@
       ],
       "pending": null,
       "share": {
+       "fast": false,
        "limits": [
         {
          "person": "person-2",

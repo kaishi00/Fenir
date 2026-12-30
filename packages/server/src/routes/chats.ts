@@ -1,5 +1,5 @@
 // Bots, chats, their messages, and the connection that keeps an app current.
-import { id, object, parseModelRef, text } from "@fenir/protocol"
+import { id, object, parseChoice, text } from "@fenir/protocol"
 import { route, Stream, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
@@ -13,16 +13,21 @@ route("updates", "GET", "/v1/updates", (c) => {
 })
 
 route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
-route("bot-change", "PATCH", "/v1/bots/:bot", (c) => ({ bot: c.chats.changeBot(account(c), c.params.bot!, { model: parseModelRef(object(c.body, "body").model) }) }))
+route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
+  const a = account(c), model = parseChoice(object(c.body, "body").model)
+  c.models.check(a, model)
+  return { bot: c.chats.changeBot(a, c.params.bot!, { model }) }
+})
 
 route("chats", "GET", "/v1/chats", (c) => c.chats.list(account(c), c.query.get("before") ?? undefined))
 route("chat-make", "POST", "/v1/chats", (c) => {
-  const a = account(c), b = object(c.body, "body")
-  return { chat: c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.model === undefined || b.model === null ? {} : { model: parseModelRef(b.model) }) }) }
+  const a = account(c), b = object(c.body, "body"), model = b.model === undefined || b.model === null ? undefined : parseChoice(b.model)
+  if (model) c.models.check(a, model)
+  return { chat: c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(model ? { model } : {}) }) }
 })
 route("chat", "GET", "/v1/chats/:chat", (c) => ({ chat: c.chats.get(account(c), c.params.chat!) }))
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
-  const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseModelRef(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
+  const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseChoice(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
   if (model !== undefined) c.answers.checkModel(a, c.params.chat!, model)
   return { chat: c.chats.change(a, c.params.chat!, { ...title, ...(model === undefined ? {} : { model }) }) }
 })

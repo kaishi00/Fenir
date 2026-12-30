@@ -1,7 +1,7 @@
 // Where a request goes, and what is let through on the way there and back. An
 // address that someone typed in can be anything, so nothing it does may hold
 // Fenir up, lead a request elsewhere or put the key into an error.
-import { EngineError, type Model, type Tokens } from "./types.ts"
+import { EngineError, efforts, type Effort, type Model, type Tokens } from "./types.ts"
 
 export const styles = ["openai", "anthropic"] as const
 export type Style = (typeof styles)[number]
@@ -147,6 +147,21 @@ export async function lookedUp(to: Endpoint, id: string, signal: AbortSignal): P
   return input && output ? { input, output, cached: count("native_tokens_cached") } : undefined
 }
 
+/** A provider's word for how much a model thinks. */
+export const effortOf = (x: unknown): Effort | undefined => (x === "none" ? "off" : efforts.find((e) => e === x))
+export const effortsOf = (all: unknown[]): Effort[] => all.flatMap((x) => effortOf(x) ?? [])
+
+/** What a provider's list says about how much a model thinks. OpenAI's and Google's say nothing of it. */
+function thinks(provider: Provider, m: Record<string, any>): Pick<Model, "efforts" | "effort"> {
+  if (provider === "openrouter" && m.reasoning) {
+    const { supported_efforts: some, default_effort, default_enabled, mandatory } = m.reasoning, effort = default_enabled === false ? "off" : effortOf(default_effort)
+    return { efforts: Array.isArray(some) ? effortsOf(some) : efforts.filter((e) => e !== "off" || !mandatory), ...(effort ? { effort } : {}) }
+  }
+  if (provider === "anthropic" && m.capabilities?.effort)
+    return { efforts: efforts.filter((e) => (e === "off" ? m.capabilities.thinking?.types?.disabled : m.capabilities.effort[e])?.supported) }
+  return {}
+}
+
 /** Asks which models there are. It costs nothing anywhere. */
 export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_000): Promise<Model[]> {
   const { fetch } = guarded(to, withinMs, 8 << 20), late = AbortSignal.timeout(withinMs), key = to.key
@@ -176,7 +191,7 @@ export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_00
     // Each kind of server has a word of its own for it.
     const size = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : undefined), route = size((m.top_provider as Record<string, unknown> | null | undefined)?.context_length)
     const most = [m.max_input_tokens, given.inputTokenLimit, m.context_length, m.max_model_len, m.max_context_length].map(size).find((n) => n !== undefined), context = most && route ? Math.min(most, route) : most
-    models.set(m.id, { id: m.id, name: name ?? m.id, ...(context ? { context } : {}) })
+    models.set(m.id, { id: m.id, name: name ?? m.id, ...(context ? { context } : {}), ...(to.provider ? thinks(to.provider, given) : {}) })
   }
   return [...models.values()]
 }

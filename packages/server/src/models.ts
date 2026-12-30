@@ -1,7 +1,7 @@
 // The models each person can use. Which there are is saved, so nobody waits for
 // a provider to see them. Each look at the list brings it up to date beside it.
 import { EngineError, type Answer, type Asker, type AskRequest, type Model, type Wait } from "@fenir/engine"
-import type { Account, Count, ModelRef, Models as Listed, Offered } from "@fenir/protocol"
+import type { Account, Choice, Count, ModelRef, Models as Listed, Offered } from "@fenir/protocol"
 import { saveList, savedList, type Accounts } from "./accounts.ts"
 import type { ChatGPT } from "./chatgpt.ts"
 import type { Claude } from "./claude.ts"
@@ -14,8 +14,10 @@ export interface Models {
   list(a: Access): Promise<Listed>
   /** One of them, from the same lists. Undefined if it isn't there, or no list has come yet. */
   find(a: Access, ref: ModelRef): Offered | undefined
-  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. */
-  ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
+  /** Throws if the model can't answer the way that was chosen. */
+  check(a: Access, choice: Choice): void
+  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. */
+  ask(a: Access, choice: Choice, r: Omit<AskRequest, "model" | "effort" | "fast"> & { id: string }): Promise<Answer | Wait>
   /** Asks an account what one of the person's requests took. Undefined if it has no way to say. */
   looksUp(a: Access, account: string): Asker["lookUp"]
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
@@ -30,8 +32,8 @@ export interface Models {
   forget(a: Access, account: string): void
   close(): void
 }
-/** `at`: whose account it is. `from`: the name of who shares it, if it isn't the person's own. */
-type Source = { at: Access; from: string | null; account: string; name: string; models: Asker["models"] | undefined }
+/** `at`: whose account it is. `from`: the name of who shares it, if it isn't the person's own. `slow`: they don't let others have faster answers. */
+type Source = { at: Access; from: string | null; account: string; name: string; models: Asker["models"] | undefined; slow?: boolean }
 const unusable = "This shared model can't be used right now. Choose another one, or try again later."
 /** `problem`: what the last try ended with. */
 type Look = { at: number; busy: boolean; problem?: string | undefined }
@@ -46,11 +48,11 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     if (chatgpt.allowed(a) && chatgpt.signedIn(a)) plans.push({ at: a, from: null, account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) })
     if (claude.on() && claude.hasFolder(a)) plans.push({ at: a, from: null, account: "claude", name: "Claude plan", models: (signal) => claude.models(a, signal) })
     const all = accounts.list(a), usable = (x: Account) => x.kind === "address" || x.key !== null
-    const source = (at: Access, from: string | null, { id, name }: Account): Source => ({ at, from, account: id, name, models: accounts.asks(at, id) })
+    const source = (at: Access, from: string | null, { id, name }: Account, slow = false): Source => ({ at, from, account: id, name, models: accounts.asks(at, id), slow })
     return [
       ...plans, ...all.filter(usable).map((x) => source(a, null, x)),
       // Their own goes first, should two have the same ID.
-      ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, { ...x, name: x.address && x.name === new URL(x.address).host ? `${s.from}'s model` : x.name }))), // without a name of its own it is called by its address, which is the owner's to know
+      ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, { ...x, name: x.address && x.name === new URL(x.address).host ? `${s.from}'s model` : x.name }, !s.fast))), // without a name of its own it is called by its address, which is the owner's to know
     ]
   }
 
@@ -98,19 +100,29 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   let canned: Model[] | undefined
   void o.standin?.models(closing.signal).then((all) => { canned = all })
 
+  const offered = (s: Pick<Source, "account" | "name" | "from" | "slow">, m: Model): Offered => ({
+    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: m.efforts ?? [], effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null,
+  })
+  const standing = { account: "stand-in", name: "Stand-in", from: null }
+
   return {
     find(a, ref) {
       const s = ref.account === "stand-in" ? undefined : sources(a).find((s) => s.account === ref.account)
       const m = (ref.account === "stand-in" ? canned : s && savedList(server.space(s.at), s.account))?.find((m) => m.id === ref.model)
-      return m && { ref, name: m.name, accountName: s?.name ?? "Stand-in", from: s?.from ?? null, context: m.context ?? null }
+      return m && offered(s ?? standing, m)
+    },
+    check(a, choice) {
+      if (!choice.effort && !choice.fast) return
+      const m = this.find(a, choice), name = m?.name ?? "This model"
+      if (choice.effort && !m?.efforts.includes(choice.effort)) throw new Refused(`${name} doesn't have this effort. Choose another one.`)
+      if (choice.fast && !m?.fast) throw new Refused(`${name} can't be used in fast mode.`)
     },
     async list(a) {
       const all: Listed = { models: [], problems: [], loading: [] }
-      const add = (account: string, accountName: string, from: string | null, models: Model[]) => all.models.push(...models.map((m): Offered => ({ ref: { account, model: m.id }, name: m.name, accountName, from, context: m.context ?? null })))
-      if (o.standin) add("stand-in", "Stand-in", null, await o.standin.models(closing.signal))
+      if (o.standin) all.models.push(...(await o.standin.models(closing.signal)).map((m) => offered(standing, m)))
       for (const s of sources(a)) {
         const saved = savedList(server.space(s.at), s.account), why = looks.get(key(s.at, s.account))?.problem
-        if (saved) add(s.account, s.name, s.from, saved)
+        if (saved) all.models.push(...saved.map((m) => offered(s, m)))
         if (why !== undefined) all.problems.push({ account: s.account, why: s.from === null ? why : unusable })
         else if (!saved) all.loading.push(s.account)
         void renew(s).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
@@ -118,7 +130,8 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       return all
     },
     async ask(a, ref, { id, ...r }) {
-      const request = { ...r, model: ref.model }
+      const m = ref.effort || ref.fast ? this.find(a, ref) : undefined
+      const request: AskRequest = { ...r, model: ref.model, ...(ref.effort && m?.efforts.includes(ref.effort) ? { effort: ref.effort } : {}), ...(ref.fast && m?.fast ? { fast: true } : {}) }
       if (ref.account === "chatgpt") return chatgpt.ask(a, request)
       if (ref.account === "claude") return claude.ask(a, request)
       if (ref.account === "stand-in" && o.standin) return o.standin.ask(request)

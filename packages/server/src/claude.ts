@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { createInterface } from "node:readline"
-import { EngineError, keptAs, textOf, type Answer, type AskRequest, type Model, type Tokens } from "@fenir/engine"
+import { EngineError, efforts, keptAs, textOf, type Answer, type AskRequest, type Model, type Tokens } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -55,7 +55,7 @@ const gone = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }
 type Line = {
   type: string; is_error?: boolean; api_error_status?: number | null; result?: string; error?: string
   event?: { type: string; message?: { id?: string; usage?: Usage }; delta?: { type?: string; text?: string; stop_reason?: string | null }; usage?: Usage }
-  response?: { response?: { models?: { value: string; displayName?: string }[] } }
+  response?: { response?: { models?: { value: string; displayName?: string; supportedEffortLevels?: string[]; supportsFastMode?: boolean }[] } }
 }
 type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }
 
@@ -176,7 +176,10 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       let found: Model[] | undefined
       // It says so without asking a model anything.
       await run(a, plain, signal, "pipe", `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, (line) => {
-        found = parse(line)?.response?.response?.models?.map((m) => ({ id: m.value, name: m.displayName ?? m.value, context: smallest })) ?? found
+        found = parse(line)?.response?.response?.models?.map((m) => ({
+          id: m.value, name: m.displayName ?? m.value, context: smallest,
+          ...(m.supportedEffortLevels?.length ? { efforts: efforts.filter((e) => m.supportedEffortLevels!.includes(e)) } : {}), ...(m.supportsFastMode ? { fast: { costs: "credits" as const } } : {}),
+        })) ?? found
       })
       if (!found?.length) throw failed("Claude Code didn't say which models the plan offers. It may need an update.")
       return found
@@ -196,7 +199,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       }
       try {
         fs.writeFileSync(system, r.system, { mode: 0o600 })
-        await run(a, [...plain, "--model", r.model, "--system-prompt-file", system], r.signal, "pipe", input, (line, end) => {
+        await run(a, [...plain, "--model", r.model, "--system-prompt-file", system, ...(r.effort ? ["--effort", r.effort] : []), ...(r.fast ? ["--settings", '{"fastMode":true}'] : [])], r.signal, "pipe", input, (line, end) => {
           const l = parse(line), e = l?.event
           if (again || !l) return
           if (l.type === "result") last = l

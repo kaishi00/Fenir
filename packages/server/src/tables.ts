@@ -42,6 +42,10 @@ CREATE TABLE uses (
 ) STRICT;
 CREATE INDEX uses_person ON uses (space, account, person, started);
 ` },
+  // Whether others may choose faster answers, which cost its owner more.
+  { name: "fast", sql: `
+ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+` },
 ]
 
 /** Each space.db */
@@ -122,5 +126,12 @@ ALTER TABLE requests ADD COLUMN look_at INTEGER;
 CREATE INDEX requests_look_at ON requests (look_at) WHERE look_at IS NOT NULL;
 CREATE INDEX requests_started ON requests (started);
 CREATE INDEX requests_chat ON requests (chat, started);
+` },
+  // How the chosen model is to answer. No effort: as it does by itself.
+  { name: "effort", sql: `
+ALTER TABLE bots ADD COLUMN effort TEXT;
+ALTER TABLE bots ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN effort TEXT;
+ALTER TABLE chats ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
 ]
