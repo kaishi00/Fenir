@@ -154,6 +154,18 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     await expect(last(page).getByText("+1 added")).toBeVisible()
   })
 
+  test("a formula that couldn't be drawn is drawn once a later one can be", async ({ page, open }) => {
+    let off = true
+    await page.route(/assets\/katex-.*\.js/, (r) => (off ? r.abort() : r.continue()))
+    const server = await open("first-chat", inChat)
+    drawn.says(server, "The area is $\\pi r^2$.")
+    await expect(last(page)).toContainText("The area is $\\pi r^2$.")
+    await page.waitForTimeout(200)
+    off = false
+    drawn.says(server, "The way round is $2 \\pi r$.", "done", "later")
+    await expect(page.locator(".katex")).toHaveCount(2)
+  })
+
   test("without a connection the words are there, and the drawing comes when it is back", async ({ page, open }) => {
     let off = true
     await page.route(/assets\/katex-.*\.js/, (r) => (off ? r.abort() : r.continue()))

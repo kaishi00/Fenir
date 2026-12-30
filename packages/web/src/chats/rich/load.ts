@@ -13,24 +13,28 @@ Object.assign(globalThis, { async fenirLoad<T>(files: string[], load: () => Prom
   return load()
 } })
 
-const all = new Map<string, { asked: Promise<unknown>; have?: unknown }>()
-/** Undefined until it is there, and null once it couldn't come. Then the next one that needs it asks again, and so does this one when there is a connection. */
+const all = new Map<string, { have?: unknown }>()
+/** Those that need something that hasn't come, by its name. */
+const waiting = new Map<string, Set<() => void>>()
+/** Undefined until it is there, and null once it couldn't come. Then the next one that needs it asks again, for all that wait, and so does this one when there is a connection. */
 export function useLoaded<T>(name: string, load: () => Promise<T>): T | undefined | null {
   const [failed, setFailed] = useState(false), [, again] = useState(0), have = all.get(name)?.have as T | undefined
   useEffect(() => {
     if (have) return
-    let here = true
+    const others = waiting.get(name) ?? new Set()
+    waiting.set(name, others)
+    const told = () => { setFailed(!all.get(name)?.have); again((n) => n + 1) }
     const ask = () => {
-      let one = all.get(name)
-      if (!one) {
-        const mine: { asked: Promise<unknown>; have?: unknown } = { asked: load().then((x) => { mine.have = x }, () => { all.delete(name) }) }
-        all.set(name, one = mine)
-      }
-      void one.asked.then(() => { if (!here) return; setFailed(!all.get(name)?.have); again((n) => n + 1) })
+      if (all.has(name)) return
+      const mine: { have?: unknown } = {}
+      all.set(name, mine)
+      void load().then((x) => { mine.have = x }, () => { all.delete(name) }).then(() => { for (const tell of [...others]) tell() })
     }
-    ask()
+    others.add(told)
+    if (all.get(name)?.have) told()
+    else ask()
     addEventListener("online", ask)
-    return () => { here = false; removeEventListener("online", ask) }
+    return () => { others.delete(told); removeEventListener("online", ask) }
   }, [name, load, have])
   return have ?? (failed ? null : undefined)
 }
