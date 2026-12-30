@@ -23,13 +23,14 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
   /** Seconds or a date. */
   const wait = (after: string | null) => Math.max(0, (after && !/^\d+$/.test(after) ? Date.parse(after) - now() : Number(after) * 1000) || 0)
   type Pair = { x: string; y: string; d: string }
-  const pair = (): Pair => JSON.parse(server.secrets.unseal(server.setting("push-key", () => server.secrets.seal(JSON.stringify(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" })), "push-key")), "push-key"))
+  let mine: Pair | undefined // it never changes
+  const pair = (): Pair => mine ??= JSON.parse(server.secrets.unseal(server.setting("push-key", () => server.secrets.seal(JSON.stringify(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" })), "push-key")), "push-key"))
   const publicKey = ({ x, y }: Pair) => Buffer.concat([Buffer.from([4]), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]).toString("base64url")
   function says(origin: string): string {
-    const mine = pair(), { x, y, d } = mine
+    const p = pair(), { x, y, d } = p
     const head = `${b64(JSON.stringify({ typ: "JWT", alg: "ES256" }))}.${b64(JSON.stringify({ aud: origin, exp: Math.floor(now() / 1000) + 12 * hour, sub: contact }))}`
     const key = createPrivateKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x, y, d } })
-    return `vapid t=${head}.${sign("sha256", Buffer.from(head), { key, dsaEncoding: "ieee-p1363" }).toString("base64url")}, k=${publicKey(mine)}`
+    return `vapid t=${head}.${sign("sha256", Buffer.from(head), { key, dsaEncoding: "ieee-p1363" }).toString("base64url")}, k=${publicKey(p)}`
   }
 
   return {
