@@ -9,6 +9,7 @@ import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openClaude, type Claude } from "./claude.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
+import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
 import { openModels, type Models } from "./models.ts"
 import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Session } from "./people.ts"
@@ -155,8 +156,10 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     const [status, body, headers] = await answer(req, gone)
     if (res.destroyed) return
     if (body instanceof Stream) return body.start(res)
-    res.writeHead(status, { ...headers, "content-type": "application/json", "cache-control": "no-store" })
-    res.end(JSON.stringify(body))
+    const said = await smaller(req, Buffer.from(JSON.stringify(body)))
+    if (res.destroyed) return
+    res.writeHead(status, { ...headers, ...said.headers, "content-type": "application/json", "cache-control": "no-store" })
+    res.end(said.data)
   })
   const lookUps = openLookUps(server, chats, models, o)
   web.on("close", () => { lookUps.close(); answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close() })

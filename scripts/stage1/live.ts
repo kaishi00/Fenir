@@ -15,17 +15,27 @@ export type Live = {
   watchMs?: number
   /** How long a command runs that has to outlast what the person does. */
   seconds?: number
+  /** The most minutes to wait for anything, where nobody has to walk to a computer first. */
+  patience?: number
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-async function until<T>(minutes: number, what: string, look: () => Promise<T | undefined | false>): Promise<T> {
-  for (const end = Date.now() + minutes * 60_000; Date.now() < end; await pause(1000)) {
-    // The way to the server can be what is being cut.
-    const found = await look().catch(() => undefined)
-    if (found) return found
+/** An answer that never comes counts as none, or the wait would never end. */
+const answerWithin = 30_000
+
+async function until<T>(l: Live, minutes: number, what: string, look: () => Promise<T | undefined | false>): Promise<T> {
+  const most = Math.min(minutes, l.patience ?? Infinity)
+  let last = "nothing was asked yet"
+  for (const end = Date.now() + most * 60_000; Date.now() < end; await pause(1000)) {
+    let late: NodeJS.Timeout | undefined
+    try {
+      const found = await Promise.race([look(), new Promise<never>((_, no) => { late = setTimeout(() => no(new Error("no answer came")), answerWithin) })])
+      if (found) return found
+      last = "the server answered, and it hadn't happened"
+    } catch (e) { last = (e as Error).message } finally { clearTimeout(late) } // the way to the server can be what is being cut
   }
-  throw new Error(`Gave up waiting ${minutes} minutes for ${what}`)
+  throw new Error(`Gave up waiting ${most} minutes for ${what}. At the last look: ${last}`)
 }
 /** Fenir did something it shouldn't. Any other error means that the check showed nothing. */
 export class Broken extends Error {}
@@ -65,14 +75,14 @@ function commands(l: Live) {
     async start(seconds: number): Promise<string> {
       const id = await queue(windows ? `Add-Content tally x\n1..${seconds} | ForEach-Object { Start-Sleep 1 }\n'finished'`
         : `echo x >> tally\ni=0; while [ $i -lt ${seconds} ]; do sleep 1; i=$((i+1)); done; echo finished`)
-      await until(2, "the command to start", async () => (await view(id)).state === "running")
+      await until(l, 2, "the command to start", async () => (await view(id)).state === "running")
       await pause(2000) // time to leave its line
       return id
     },
     /** How often it ran, read on the computer itself. */
     async ran(): Promise<number> {
       const id = await queue(windows ? "@(Get-Content tally -ErrorAction SilentlyContinue).Count" : "cat tally 2>/dev/null | wc -l")
-      const v = await until(5, "the computer to count the runs", async () => { const v = await view(id); return v.state === "settled" && v })
+      const v = await until(l, 5, "the computer to count the runs", async () => { const v = await view(id); return v.state === "settled" && v })
       const n = Number.parseInt(v.output?.head, 10)
       needs(Number.isInteger(n), `The runs couldn't be counted: ${said(l, v.outcome)}`)
       return n
@@ -94,14 +104,14 @@ async function off(l: Live, c: ReturnType<typeof commands>, how: "restart" | "po
   const id = await c.start(l.seconds ?? 3600)
   l.tell(`${how === "restart" ? "Restart that computer now, the normal way. When it is back, start the runner again."
     : "Pull the plug of that computer now. After 2 minutes plug it back in, start it, and start the runner again."} If the server is on it too, start the server first and the runner 2 minutes later.`)
-  const away = await until(15, "the computer to go away", async () => { const v = await c.view(id); return v.connection !== "connected" && v })
+  const away = await until(l, 15, "the computer to go away", async () => { const v = await c.view(id); return v.connection !== "connected" && v })
   const confirmed = away.connection === "shut-down"
   needs(how === "restart" || !confirmed, "The computer confirmed a shutdown, so its power wasn't cut")
   if (confirmed) {
     must(away.state === "settled" && away.outcome.kind === "unknown", `After the shutdown the command was ${away.state}`)
   } else must(away.state === "running" && /may still be running/.test(away.waiting), `While the computer was away the command was ${away.state}`)
   l.tell("It is away. Waiting for it to come back.")
-  const back = await until(30, "the computer to come back and settle the command", async () => { const v = await c.view(id); return v.connection === "connected" && v.state === "settled" && v })
+  const back = await until(l, 30, "the computer to come back and settle the command", async () => { const v = await c.view(id); return v.connection === "connected" && v.state === "settled" && v })
   must(back.outcome.kind === "unknown", `The command's outcome is ${said(l, back.outcome)}`)
   const first = await c.ran()
   l.tell("It is back. Watching for a second run.")
@@ -123,7 +133,7 @@ async function away(l: Live, c: ReturnType<typeof commands>, how: "sleep" | "net
   l.tell(how === "sleep" ? "Put that computer to sleep within 4 minutes. Wake it 10 minutes later."
     : "Move that computer from Wi-Fi to your phone's connection now, and leave it there.")
   let gone = false
-  const v = await until(60, "the result", async () => { const v = await c.view(id); gone ||= v.connection !== "connected"; return v.state === "settled" && v })
+  const v = await until(l, 60, "the result", async () => { const v = await c.view(id); gone ||= v.connection !== "connected"; return v.state === "settled" && v })
   must(v.outcome.kind === "ended" && v.outcome.exitCode === 0, `The command's outcome is ${said(l, v.outcome)}`)
   needs(how !== "sleep" || gone, "The computer was never away, so this shows nothing. Try again with a longer sleep")
   const n = await c.ran()
