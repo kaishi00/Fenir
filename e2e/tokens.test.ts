@@ -6,9 +6,8 @@ import { until } from "../packages/runner/test/helpers.ts"
 import { house } from "./house.ts"
 import { provider } from "./provider.ts"
 
-// Without its behavior's id until a browser takes part.
 for (const style of ["openai", "anthropic"] as const)
-  test(`when a provider in ${style}'s format closes the socket halfway, two devices show an estimate, and the totals keep it apart`, async (t) => {
+  test(`when a provider in ${style}'s format closes the socket halfway, two devices show an estimate, and the totals keep it apart`, { tags: ["tokens.every-request"] }, async (t) => {
     const p = await provider(), h = await house(t)
     t.after(() => p.close())
     const ana = await h.owner("Ana"), phone = await h.device("Ana"), account = randomUUID()

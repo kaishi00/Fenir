@@ -40,6 +40,16 @@ export async function house(t: TestContext, ...more: string[]) {
       context.setDefaultTimeout(10_000)
       return context.newPage()
     },
+    /** The same, with someone who is there already signed in on it. */
+    async enter(name: string, kind: "computer" | "phone" = "computer"): Promise<Page> {
+      const page = await h.browser(kind)
+      await page.goto(h.base)
+      await page.getByLabel("Name").fill(name)
+      await page.getByLabel("Password", { exact: true }).fill(`${name}'s own password`)
+      await page.getByRole("button", { name: "Sign in", exact: true }).click()
+      await home(page, name)
+      return page
+    },
     kill: async () => { if (p && p.exitCode === null && p.signalCode === null) await kill(p) },
     /** What no app can do, done with the server's own code while the server is off. */
     async inside(f: (server: Server) => void): Promise<void> {
@@ -132,3 +142,5 @@ export const asked = (page: Page, method: string, where: string, body?: unknown)
   }, [method, where, body === undefined ? undefined : JSON.stringify(body)] as const)
 
 export const home = (page: Page, name: string) => expect(page.getByRole("heading", { name: `What’s on your mind, ${name}?` })).toBeVisible()
+export const write = async (page: Page, text: string): Promise<void> => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: "Send", exact: true }).click() }
+export const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getByRole("article")

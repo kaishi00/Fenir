@@ -4,11 +4,9 @@ import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { folder } from "../packages/runner/test/helpers.ts"
-import { expect, home, house, type Page } from "./house.ts"
+import { answers, expect, home, house, write, type Page } from "./house.ts"
 import { provider } from "./provider.ts"
 
-const write = async (page: Page, text: string) => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: "Send", exact: true }).click() }
-const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getByRole("article")
 async function choose(page: Page, model: string): Promise<void> {
   await page.getByRole("button", { name: "Choose a model, model" }).click()
   await page.getByRole("menuitemradio", { name: new RegExp(`^${model}`) }).click()
@@ -46,12 +44,7 @@ test("Ana replaces her key in one browser while Ben's answer is written in anoth
   p.models = [{ id: "gpt-5.4" }]
   await h.join(await h.owner("Ana"), "Ben")
   const [ana, ben] = await Promise.all((["Ana", "Ben"] as const).map(async (name) => {
-    const page = await h.browser(name === "Ben" ? "phone" : "computer")
-    await page.goto(h.base)
-    await page.getByLabel("Name").fill(name)
-    await page.getByLabel("Password", { exact: true }).fill(`${name}'s own password`)
-    await page.getByRole("button", { name: "Sign in", exact: true }).click()
-    await home(page, name)
+    const page = await h.enter(name, name === "Ben" ? "phone" : "computer")
     await page.getByRole("link", { name: /^Add a model/ }).click()
     await page.getByRole("button", { name: /^OpenAI/ }).click()
     await page.getByLabel("Key", { exact: true }).fill(`sk-secret-of-${name}-0001`)
@@ -84,15 +77,7 @@ test("Ana shares her model in one browser, and Ben uses it in another up to the 
   t.after(() => p.close())
   await h.join(owner, "Ben")
   await owner.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", name: "Home server", address: p.address })
-  const [ana, ben] = await Promise.all((["Ana", "Ben"] as const).map(async (name) => {
-    const page = await h.browser(name === "Ben" ? "phone" : "computer")
-    await page.goto(h.base)
-    await page.getByLabel("Name").fill(name)
-    await page.getByLabel("Password", { exact: true }).fill(`${name}'s own password`)
-    await page.getByRole("button", { name: "Sign in", exact: true }).click()
-    await home(page, name)
-    return page
-  })) as [Page, Page]
+  const [ana, ben] = await Promise.all([h.enter("Ana"), h.enter("Ben", "phone")])
   await ana.goto(`${h.base}/settings/models`)
   await ana.getByRole("button", { name: "Change Home server" }).click()
   await ana.getByRole("switch", { name: "Let everyone here use it" }).click()
@@ -119,12 +104,7 @@ test("Ana allows Claude plans, signs in to hers from her browser, and her bot an
   fs.writeFileSync(claude, `#!/bin/sh\nexec "${process.execPath}" "${path.join(server, "test", "claude-stand-in.ts")}" "${path.join(at, "log")}" "$@"\n`, { mode: 0o755 })
   const h = await house(t, "--claude", claude)
   await h.owner("Ana")
-  const page = await h.browser()
-  await page.goto(h.base)
-  await page.getByLabel("Name").fill("Ana")
-  await page.getByLabel("Password", { exact: true }).fill("Ana's own password")
-  await page.getByRole("button", { name: "Sign in", exact: true }).click()
-  await home(page, "Ana")
+  const page = await h.enter("Ana")
   await page.getByRole("link", { name: /^Add a model/ }).click()
   await page.getByRole("switch", { name: "People here may use their own Claude plan" }).click()
   await page.getByRole("button", { name: /^Claude plan/ }).click()

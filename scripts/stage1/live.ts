@@ -1,10 +1,9 @@
 // The checks that need a person: they restart, unplug or carry away a paired
 // computer while a command runs on it, and this watches what the server says.
 import { randomUUID } from "node:crypto"
+import { must, needs, pause, until, type Api } from "../checks.ts"
 
-/** One that never gets an answer has to give up, or a check would wait for ever. */
-export const answerWithin = 30_000
-export type Api = (method: string, at: string, body?: unknown) => Promise<any>
+export { Broken, type Api } from "../checks.ts"
 export type Live = {
   api: Api
   space: string
@@ -19,29 +18,6 @@ export type Live = {
   seconds?: number
   /** The most minutes to wait for anything, where nobody has to walk to a computer first. */
   patience?: number
-}
-
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-async function until<T>(l: Live, minutes: number, what: string, look: () => Promise<T | undefined | false>): Promise<T> {
-  const most = Math.min(minutes, l.patience ?? Infinity)
-  let last = "nothing was asked yet"
-  for (const end = Date.now() + most * 60_000; Date.now() < end; await pause(1000)) {
-    try {
-      const found = await look()
-      if (found) return found
-      last = "the server answered, and it hadn't happened"
-    } catch (e) { last = (e as Error).message } // the way to the server can be what is being cut
-  }
-  throw new Error(`Gave up waiting ${most} minutes for ${what}. At the last look: ${last}`)
-}
-/** Fenir did something it shouldn't. Any other error means that the check showed nothing. */
-export class Broken extends Error {}
-function must(ok: unknown, what: string): asserts ok {
-  if (!ok) throw new Broken(what)
-}
-function needs(ok: unknown, what: string): asserts ok {
-  if (!ok) throw new Error(what)
 }
 
 /** The result goes in a public file. The rest of it can hold a person's folder, so that is only shown. */

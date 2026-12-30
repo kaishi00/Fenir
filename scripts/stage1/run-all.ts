@@ -6,14 +6,13 @@
 //   node scripts/stage1/run-all.ts chatgpt | later         the ChatGPT plan, now and hours later
 // All but the first need FENIR_SERVER (its address), FENIR_NAME and FENIR_PASSWORD.
 // The tests' results go in docs/stage-1-results.md, the others' in contract/checks.json.
-import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { run } from "node:test"
 import { parseArgs } from "node:util"
 import readline from "node:readline/promises"
 import type { System } from "../../contract/behaviors.ts"
-import { record, type Check } from "../../contract/checks.ts"
-import { answerWithin, Broken, chatgpt, chatgptAnswers, goesOff, offShows, outOfReach, unconfirmed, type Api, type Live } from "./live.ts"
+import { keep, signIn, type Api } from "../checks.ts"
+import { chatgpt, chatgptAnswers, goesOff, offShows, outOfReach, unconfirmed, type Live } from "./live.ts"
 import { save, type Row } from "./results.ts"
 
 const root = path.join(import.meta.dirname, "..", "..")
@@ -74,15 +73,8 @@ async function tests(): Promise<void> {
 async function live(): Promise<void> {
   const { FENIR_SERVER: address, FENIR_NAME: name, FENIR_PASSWORD: password } = process.env
   if (!address || !name || !password) throw new Error("Set FENIR_SERVER to the server's address, and FENIR_NAME and FENIR_PASSWORD to yours first")
-  let secret = ""
-  const api: Api = async (method, at, body) => {
-    const r = await fetch(new URL(at, address), { method, signal: AbortSignal.timeout(answerWithin), headers: secret ? { authorization: `Bearer ${secret}` } : {}, ...(body ? { body: JSON.stringify(body) } : {}) })
-    const answer = await r.json() as any
-    if (!r.ok) throw new Error(answer.error ?? `The server answered ${r.status}`)
-    return answer
-  }
-  secret = (await api("POST", "/v1/sign-in", { name, password, device: "Stage 1 checks", keep: "secret" })).secret
-  try { await checkWith(api) } finally { await api("DELETE", "/v1/sign-in").catch(() => console.log("This check is still signed in. End \"Stage 1 checks\" under your devices.")) }
+  const { api, end } = await signIn(address, name, password, "Stage 1 checks")
+  try { await checkWith(api) } finally { await end() }
 }
 
 async function checkWith(api: Api): Promise<void> {
@@ -108,23 +100,9 @@ async function checkWith(api: Api): Promise<void> {
     later: ["ChatGPT plan, hours after the sign-in", () => chatgptAnswers(l, values.model), () => ["chatgpt.sign-in"]],
   }
   const [name, go, shown] = checks[check!]!
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim()
-  const commit = `${git("rev-parse", "--short=7", "HEAD")}${git("status", "--porcelain", "--", "packages") ? " with changes" : ""}`
-  let saw: string, failed: (id: string) => boolean
   try {
-    saw = await go()
-    failed = (id) => id === "work.shutdown.restart" && saw.startsWith(unconfirmed)
-  } catch (e) {
-    process.exitCode = 1
-    if (!(e instanceof Broken)) return console.log(`\n${name}: this showed nothing, so nothing is saved. ${(e as Error).message}`)
-    saw = `failed: ${e.message}`
-    failed = () => true
+    await keep(results, plan ? "Server" : systems[runner.platform]!, name, go, shown, (id, saw) => id === "work.shutdown.restart" && saw.startsWith(unconfirmed))
   } finally { input.close() }
-  const shows: Check["shows"] = Object.fromEntries(shown(saw).map((id) => [id, failed(id) ? "failed" : "passed"]))
-  console.log(`\n${name}: ${saw}`)
-  for (const [id, result] of Object.entries(shows)) console.log(`${id}: ${result}`)
-  if (Object.values(shows).includes("failed")) process.exitCode = 1
-  record(results, { system: plan ? "Server" : systems[runner.platform]!, check: name, date: when, commit, saw, shows })
 }
 
 if (!check) await tests()
