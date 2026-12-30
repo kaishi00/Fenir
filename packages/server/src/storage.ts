@@ -33,7 +33,7 @@ export interface Server {
   addProject(name: string, members: string[]): string
   personalSpace(person: string): string
   access(person: string, space: string): Access
-  /** For a runner: its owner's own space, and the projects it is offered to. */
+  /** For a runner: the space of the person it belongs to, and no other. The household's has everyone's but the owner's. */
   runnerAccess(runner: string, space: string): Access
   runnerSpaces(runner: string): string[]
   space(a: Access): Db
@@ -124,9 +124,8 @@ export function openServer(dir: string): Server {
 
   const isMember = db.prepare("SELECT 1 FROM members WHERE person = ? AND space = ?")
   const reaches = db.prepare(`
-    SELECT s.id FROM runners r JOIN people p ON p.id = r.person JOIN spaces s
-      ON s.id = p.space OR EXISTS (SELECT 1 FROM offers o JOIN members m ON m.space = o.space AND m.person = r.person WHERE o.runner = r.id AND o.space = s.id)
-    WHERE r.id = ? AND r.fingerprint IS NOT NULL ORDER BY s.id`)
+    SELECT p.space AS id FROM runners r JOIN people p ON CASE r.kind WHEN 'household' THEN p.role <> 'owner' ELSE p.id = r.person END
+    WHERE r.id = ? AND r.fingerprint IS NOT NULL`)
   const runnerSpaces = (runner: string) => reaches.all(runner).map((r) => r.id as string)
 
   function grant(person: string, space: string, check: () => boolean): Access {
