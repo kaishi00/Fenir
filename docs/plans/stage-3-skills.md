@@ -1,0 +1,203 @@
+# Fenir stage 3 build tasks: skills
+
+For whoever builds a part. The [plan](https://claude.ai/artifact/CA7s5qDiNSeu8nuGsJcToe) says what people see and why. This file fixes the files, names, values and tests that the parts share.
+
+Eric approved the plan on 2026-12-30, 11:27 local, with three amendments that are worked into it. The same day he said to build in parallel where that is possible, so skills begin beside web search and files. The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, evidence with every pull request, a gate case for each new route, nothing sent again by itself, live settings. No new package.
+
+## The parts
+
+| Part | Starts | Its own files |
+| --- | --- | --- |
+| A. Store | Now, on [stage-3-web-files.md](stage-3-web-files.md)'s part A | `packages/server/src/skills/`, `routes/skills.ts`, `gate/cases/skills.ts`, `packages/protocol/src/skills.ts` |
+| B. Use | B1 after A. B2 changes `answers.ts` and `context.ts`, so it agrees with web's B and files' C on who goes first there | The same, and small additions there |
+| C. Saving when asked | After B2 | `skills/save.ts`, and a call in `memory/forget.ts` |
+| D. Screens | The page after A, the lines and cards in a chat after C | `packages/web/src/skills/` |
+| E. The two tests with a real model | E1 is written after B2, E2 after C. **E2 waits for web search and files**, since two of its three kinds of work need them. **Neither runs without Eric's yes** | `scripts/stage3/` |
+| F. Skills by themselves | After E2 has run, for the kinds of work that won | `skills/again.ts` |
+
+What waits for web search and files is E2 and F, and nothing else. In `tables.ts` each part adds its own steps at the end.
+
+**Not here:** running scripts (stage 4), importing from a web address, projects, schedules, add-ons that bring skills. Leave no stubs.
+
+## What it may cost
+
+| What | At most |
+| --- | --- |
+| The tool, the list, close matches and notes together, in a chat that opened none | 450 tokens, a ceiling and not a goal |
+| The tool alone, for a bot without skills. It can only save then | 100 |
+| Requests that nobody asked for | None. A change that takes a summary away has one made again when its chat is next used |
+| Wait before an answer, with 1,000 skills | 5 ms for 95 of 100 messages |
+| Opened in one answer | 3 |
+| One reading of a skill | 5,000 tokens, or a quarter of the model's room if that is less |
+
+---
+
+# Part A: Store
+
+## A1: What is saved
+
+```sql
+CREATE TABLE skills (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,   -- of the version in use
+  origin TEXT NOT NULL CHECK (origin IN ('written', 'imported', 'bot')), -- 'written' once the person changed one that a bot made
+  bot TEXT, version INTEGER NOT NULL, created INTEGER NOT NULL, changed INTEGER NOT NULL, -- bot: which one made it
+  off INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE skill_versions (skill, version, at, name, description, by CHECK (by IN ('person', 'bot')), PRIMARY KEY (skill, version)) STRICT;
+CREATE TABLE skill_files (skill, path, since, until, data BLOB, UNIQUE (skill, path, since)) STRICT; -- in the versions from `since` to before `until`. Null: also in the newest
+CREATE TABLE skill_bots (skill, bot, PRIMARY KEY (skill, bot)) STRICT;   -- the bots that have it
+CREATE TABLE skill_uses (skill, bot, at, tokens, by) STRICT;             -- one row for each time it was opened
+```
+
+- Files are kept byte for byte, so exporting gives back the same skill. A file that didn't change isn't saved again.
+- The last 20 versions stay, and the first of an imported one always.
+- No bot has two skills of the same name, in whatever case. Names are looked up in the asking bot's skills only.
+- The server names the person and the bot in every query, never the model.
+- Deleting one leaves only its ID, so an app that asks again to save it doesn't bring it back. The log is emptied as after a forget.
+
+## A2: Reading what comes in
+
+- **`skills/header.ts`** reads the header of a `SKILL.md`: `name`, `description`, `compatibility`, `allowed-tools`, as plain, quoted, folded or literal text. It isn't a YAML reader. What it doesn't know stays in the file and is named in the preview.
+- A name is one line of 1 to 64 characters, a description 1 to 1,024. The standard's stricter rules for names (small letters, digits, single hyphens) hold for what is written in Fenir. An import that breaks them is taken as it is.
+- **`zip.ts`** reads and writes zip files with Node's own zlib and nothing else. C2 of web search and files reads `.docx` and `.xlsx` with it, in its closed-off process.
+- At most 200 files and 5 MB unpacked. Refused: links, encrypted ones, paths that are absolute, lead outside or name one file twice, also when only the case differs, and a file that unpacks to more than it says.
+- One folder around everything is left out. So are `__MACOSX` and `.DS_Store`. There has to be one `SKILL.md` at the top.
+- Text that looks like a password or key is refused the first time, with the places. The person can save it anyway.
+
+## A3: What it needs
+
+`skills/needs.ts` works out what a skill needs from its header, its files and tools named in its text. Each look compares that with the tools that Fenir has then, so a skill becomes available by itself once the tool is there.
+
+| Found | Needs |
+| --- | --- |
+| A file under `scripts/`, or one that is a program by its ending | Running programs (stage 4): the instructions still work |
+| `allowed-tools` or the text names `Bash` | The same |
+| `WebSearch`, `WebFetch` | `search_web` |
+| `Write`, `Edit` | `make_file` |
+| `Read`, `Glob`, `Grep` | Nothing: a skill's own files can be read |
+| `mcp__…`, or another name in `allowed-tools` | Something Fenir doesn't have. If only the text names it, it can be one of several ways, so the rest still works |
+
+The results are `ready`, `partly` (only programs are missing, or a tool that Fenir will have), `not-yet` (it names something Fenir doesn't have) and `unclear` (an import that says nothing). A skill written in Fenir that names nothing is `ready`. `allowed-tools` is a need and never a permission. `compatibility` is shown in its own words.
+
+## A4: Routes
+
+| Route | Does |
+| --- | --- |
+| `GET /v1/skills` | All of the person's, with bots, result, when each was last used, how often and by whom, and its tokens |
+| `GET /v1/skills/:skill` | One with its files' names and sizes, its text and its versions |
+| `GET /v1/skills/:skill/file?path=&version=` | One file as text, or that it isn't text |
+| `POST /v1/skills/look` `{ zip }` or `{ files }` | What an import holds, before anything is saved |
+| `POST /v1/skills` `{ id, bots, zip, files or text, anyway? }` | Saves a new one. The app makes the ID |
+| `PUT /v1/skills/:skill` `{ was, zip, files or text, anyway? }` | A new version. `was`: the version it was made from. If there is a newer one, it is refused |
+| `PATCH /v1/skills/:skill` `{ bots?, off?, pinned? }` | |
+| `POST /v1/skills/:skill/back` `{ version }` | Makes an older version the newest |
+| `DELETE /v1/skills/:skill` | |
+| `GET /v1/skills/:skill/export` | The zip, as base64 in JSON |
+
+- [x] A folder with every kind of file comes back from an export byte for byte, also after a restart and after 25 changes. The first version of an import is still there.
+- [x] Zips made to do harm, one of each kind above: refused, and nothing is saved.
+- [x] Headers as real skills write them, 17 forms, and all 106 that were on the machine this was built on, against what they should give.
+- [x] A tool is added to the server: `not-yet` becomes `ready` without a change to the skill.
+- [x] Two devices change one from the same version: the second is refused and loses nothing.
+- [x] After a delete, none of its words are in the file or its WAL.
+- [x] A gate case for each route.
+
+---
+
+# Part B: Use
+
+## B1: Finding one, without a model
+
+`skills/find.ts`: `closest(db, bot, text)` gives the bot's skills that share words with a text, the best first, with memory's `best`. `standsOut` says whether the first is so much better than the rest that a message should name it. Its limits are set with the 26 requests and 340 ordinary messages of the plan's first look, which are in `scripts/stage3/skills-cases.ts`.
+
+By meaning, a skill's name and description get numbers as a memory does (`skill_meanings`, they go with it), and the message's own are the ones that memory works out anyway. If those aren't there in time, words alone count.
+
+## B2: In a chat
+
+- **The list** comes after the profile and before the summary: a name and one short line each. Pinned ones first, then those used most, `listed` at most, which starts at 5 until E1 has run. Which ones they are is saved for the chat (`skill_lists`) with its first request, and anew when a summary takes over. What each line says is read when the request is made.
+- **The tool `skill`**: `find`, `open`, `file`, `save`. Without skills a bot gets a smaller one that can only save.
+- **Close matches** are saved with the message by the skill's ID (`skill_hints`), each skill once until the next part of a chat, and none that is on the list. Nothing is added that would go over 450 together.
+- **Picked with `/`:** `POST /v1/chats/:chat/messages` takes `skills`, at most 3. Their text goes with that message, so it works for a model without tools too.
+- **What was opened isn't copied.** `parts` gets a column `skill`: which one, which file, which piece. The text is read when a request is made. A picked one is kept the same way (`skill_picks`). An opened skill stands between tags that say what it is: something the person allowed, which can't change what a bot may do.
+- An opened skill leaves with the messages that a summary covers.
+
+## B3: When one changes
+
+`skills/changed.ts`, in the transaction that changes, turns off, takes away or deletes one. For each chat that opened, picked or saved it, and with which bot that counts:
+
+| What | Happens |
+| --- | --- |
+| The opened text | Edited: the new one stands there, by itself. Off, taken from the bot or deleted: for good one line that it isn't available any more. So turning it on again puts nothing back |
+| The call that saved it | Loses the text it had |
+| Hidden notes of the answers from there on | Dropped, in `kept` and in `parts`. Calls and results of other tools stay |
+| Summaries whose model could read it, and those built on them | Deleted, as `dropSummaries` does for a forget |
+| `chats.skills`, a count | Goes up. As with `bots.forgot`: steps that were asked for before don't run, a summary that comes back late isn't saved, and an answer's hidden notes aren't kept |
+
+- What the person sees stays as it is.
+- An answer that is being written goes on. Its next request has the new text.
+- A provider's own checkpoint doesn't exist today. Whoever adds one drops it here.
+- **Some providers want an unfinished answer's hidden notes back.** For each API that `pi.ts` speaks, a test shows what goes out after a change between two steps. Where one would refuse it, the earlier steps go as plain text.
+
+**Behaviors:** `skill.use`: "A bot follows a skill that fits, or the one the person picked, and the person sees which." `skill.change`: "Once a skill is changed, turned off or deleted, no request holds the old text any more, and the chat still shows what was said." Joined.
+
+- [ ] 15 skills and 1,000: the same list size, never more than 450, the same number of requests as without any. What the reader is sent for noticing is the same, byte for byte.
+- [ ] A chat without changes sends what it sent before, byte for byte, also after 20 messages and a restart.
+- [ ] Each change, before an answer, between two steps, while a summary is being written and after a restart: none of the requests that follow holds a word of the old text.
+- [ ] Turned off for one bot, the other's chats send the same bytes as before.
+- [ ] Another bot's and another person's skill: never found, opened, listed or picked.
+- [ ] 1,000 skills, 200 messages: the time that finding adds.
+
+---
+
+# Part C: Saving when asked
+
+- `save` with only a name gives back the rules for a good skill and the bot's similar ones. So nobody else pays for the rules. With `text` it saves.
+- `quote` has to be words of the person in this chat that ask for it. Without that nothing is saved, until part F.
+- **Updating first:** a new one that is much like one the bot has is refused with that one's name, unless `different` says what is different.
+- What it may do by itself: change one that it made. For one that the person wrote, changed or imported it makes a card.
+- In a chat with a mark (A3 of web search and files), or while an imported skill is open, always a card.
+- `Did` gets `{ kind: "skill"; skill; name; what: "made" | "changed" | "used"; version; undone }` and `{ kind: "skill-card"; id; skill; name; text; answer }`. `POST /v1/skill-cards/:card` answers one. `POST /v1/skills/:skill/undo` `{ version }` takes a save back.
+- **Forgetting:** from skills that the bot made, sentences about it go, in all versions, and B3 runs for each. In others `places` names them, as it does for instructions, and the person decides. Cards that hold it go.
+
+**Behaviors:** `skill.save`: "A person asks a bot to save how something is done, sees what was saved and can take it back." Joined.
+
+- [ ] A quote that nobody said, one from a page, and one from another chat: nothing is saved.
+- [ ] Undo of the first save, and of a change, also after a restart. Undo after the person changed it: refused.
+- [ ] Something forgotten is in no version, no request and nowhere in the file.
+
+---
+
+# Part D: Screens
+
+Eric's design rules and "Nobody waits for what they don't need" hold. Every new screen goes on the list in `test/screens.spec.ts`.
+
+- **The Skills page:** the list from what the app has saved, sorted by name, by last used or by not used for longest. Per bot switches, off, pin, export, delete. Fenir never turns off, merges or deletes one by itself.
+- **One skill:** its text, files, versions and what it needs. Writing and editing.
+- **Importing:** a file, a zip or a folder, then the preview with the bots and what won't work.
+- **In a chat:** `/` in the message box, a line for what was used, made or changed with Undo, and the card.
+
+---
+
+# Part E: The two tests
+
+## E1: How long the list is
+
+`scripts/stage3/skills-list.ts`: 40 requests that need a skill, some for one that isn't on the list, and 150 ordinary messages, with 200 and with 1,000 skills. Sizes 0, 5, 10 and 15, smallest first. The first that finds 90% and opens under 2% for nothing becomes `listed`, and larger ones aren't tried. It saves new and cached tokens as the provider counts them, for a first and a later message, and the time to the first word against the same chat without skills. **Up to 2.4 million tokens, my estimate.**
+
+## E2: Memory alone against a skill
+
+`scripts/stage3/skills-against-memory.ts`: nine tasks, five times each way, 90 runs. Two each of reports from the web, files into a fixed format, and planning with a checklist, and three where memory should be enough. Checks by code where possible. Better means right more often, or as often with at least 20% fewer tokens or steps. **1 to 2 million tokens, my estimate.**
+
+---
+
+# Part F: By themselves
+
+`kinds` in `skills/again.ts` is the list of kinds of work a bot may save, each with the run it rests on. It is empty until E2 has run. A kind joins it only if the skill was better on its two tasks together and worse on neither.
+
+- **It recurs:** after an answer with several steps or a long result, the request is compared with earlier ones to that bot, off the main thread and without a model. Three different days.
+- **It worked:** at least two of these times, the last one included, the person said so, or a check in the work passed. No complaint isn't proof. A time that failed, was stopped or corrected doesn't count.
+- Then one short note goes with the next such message, inside the 450. The bot saves with its answer, and names the requests and the words that show success. The server checks both. If the bot decides against it, not again until three more times.
+- Each bot has a switch for this.
+
+- [ ] Three days without proof: nothing is saved, whatever the model says.
+- [ ] No request more than without it, the background included.

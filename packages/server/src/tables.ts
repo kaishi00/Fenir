@@ -401,4 +401,37 @@ CREATE TABLE pieces (
   heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
 ) STRICT;
 ` },
+  // How to do one kind of work, as a folder with a SKILL.md. What it is called and what it says it is for, tokens and needs are those of the version in
+  // use, worked out from its files. `bot`: which one made it. A file is in the versions from `since` on and before `until`, null: also in the newest.
+  // A use holds no words. Of a deleted skill only its ID stays. A bot takes along what it made, unless another one has that too.
+  { name: "skills", sql: `
+CREATE TABLE skills (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, origin TEXT NOT NULL CHECK (origin IN ('written', 'imported', 'bot')),
+  bot TEXT REFERENCES bots ON DELETE SET NULL, version INTEGER NOT NULL, created INTEGER NOT NULL, changed INTEGER NOT NULL,
+  off INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, needs TEXT NOT NULL, tokens INTEGER NOT NULL
+) STRICT;
+CREATE TABLE skill_versions (
+  skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, version INTEGER NOT NULL, at INTEGER NOT NULL,
+  by TEXT NOT NULL CHECK (by IN ('person', 'bot')), PRIMARY KEY (skill, version)
+) STRICT;
+CREATE TABLE skill_files (
+  skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, path TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER,
+  data BLOB NOT NULL, PRIMARY KEY (skill, path, since)
+) STRICT;
+CREATE TABLE skill_bots (
+  skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, PRIMARY KEY (skill, bot)
+) STRICT;
+CREATE INDEX skill_bots_bot ON skill_bots (bot);
+CREATE TABLE skill_uses (
+  nr INTEGER PRIMARY KEY, skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  at INTEGER NOT NULL, tokens INTEGER NOT NULL, by TEXT NOT NULL CHECK (by IN ('person', 'bot'))
+) STRICT;
+CREATE INDEX skill_uses_skill ON skill_uses (skill);
+CREATE INDEX skill_uses_bot ON skill_uses (bot);
+CREATE TABLE gone_skills (skill TEXT PRIMARY KEY) STRICT;
+CREATE TRIGGER skills_out AFTER DELETE ON skills BEGIN INSERT INTO gone_skills (skill) VALUES (OLD.id); END;
+CREATE TRIGGER bots_skills BEFORE DELETE ON bots BEGIN
+  DELETE FROM skills WHERE origin = 'bot' AND bot = OLD.id AND NOT EXISTS (SELECT 1 FROM skill_bots WHERE skill = skills.id AND bot <> OLD.id);
+END;
+` },
 ]
