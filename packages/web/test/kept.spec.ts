@@ -236,6 +236,18 @@ test("a slow answer and a chat's title stay with whoever they were for", { tag: 
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["fenir.names"])
 })
 
+test("what someone was writing is gone when another person comes in from another tab", { tag: "@account.end-session" }, async ({ page, open }) => {
+  await open("first-chat", inChat)
+  await box(page).fill("only for me")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("fenir.drafts"))).toContain("only for me")
+  await page.route("**/v1/me", (r) => r.fulfill({ json: { person: "person-2", name: "Ben", role: "member", session: "session-9" } }))
+  const other = await page.context().newPage()
+  await other.goto(new URL("/icon.svg", page.url()).href) // no app of its own that could clear anything
+  await Promise.all([page.waitForEvent("load"), other.evaluate(() => localStorage.setItem("fenir.me", JSON.stringify({ person: "person-2", name: "Ben", role: "member", session: "session-9" })))])
+  await expect(box(page)).toHaveValue("")
+  expect(await page.evaluate(() => localStorage.getItem("fenir.drafts"))).toBeNull()
+})
+
 test("a slow deletion leaves one where one has gone", async ({ page, open }) => {
   await open("first-chat", { signedIn: true, after: "POST /v1/chats #2", path: "/chat/chat-3" })
   let go = () => {}

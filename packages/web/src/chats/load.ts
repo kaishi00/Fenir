@@ -19,7 +19,7 @@ const failed = new Map<string, () => Promise<void>>()
 function once(what: string, f: () => Promise<void>, page = false): Promise<void> {
   const have = running.get(what)
   if (have) return have
-  const p = f().catch((e) => { if (e instanceof Over) return; if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e); if (page && e instanceof NoAnswer) failed.set(what, f); again() }).finally(() => { if (running.get(what) === p) running.delete(what) })
+  const p = f().catch((e) => { if (e instanceof Over) return; if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e); if (page) failed.set(what, f); again() }).finally(() => { if (running.get(what) === p) running.delete(what) })
   running.set(what, p)
   return p
 }

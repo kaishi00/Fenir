@@ -23,7 +23,9 @@ export function useSessions(): Chat[] {
     document.addEventListener("visibilitychange", back)
     return () => document.removeEventListener("visibilitychange", back)
   }, [])
-  const known = order.current, fresh = now.filter((c) => !known.has(c.id))
+  const known = order.current
+  if (known.size > now.length) { const here = new Set(now.map((c) => c.id)); for (const id of known.keys()) if (!here.has(id)) known.delete(id) }
+  const fresh = now.filter((c) => !known.has(c.id))
   if (fresh.length) {
     const oldest = known.size ? Math.min(...now.filter((c) => known.has(c.id)).map((c) => c.active)) : Infinity
     const above = known.size ? fresh.filter((c) => c.active > oldest) : [], below = fresh.filter((c) => !above.includes(c))
