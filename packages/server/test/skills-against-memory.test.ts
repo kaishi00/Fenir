@@ -30,7 +30,7 @@ test("an answer that is as the person wants it passes every check, and what is o
   const trip = "## Before\n- [ ] Check the passports (Ana)\n- [ ] Bring the key to Nora (Ben)\n\n## On the day\n- [ ] Take the train (both)\n\n## Back home\n- [ ] Do the washing (Ben)"
   assert.deepEqual(missed("plan.trip", trip), [])
   assert.deepEqual(missed("plan.trip", `${trip}\n- [ ] Unpack`), ["who does each", "washing last"])
-  const party = "- [ ] 2027-07-03: Send invitations\n- [ ] 2027-07-05: Book tables\n- [ ] 2027-07-10: Ask everybody about allergies\n- [ ] 2027-07-13: Buy drinks\n- [ ] 2027-07-15: Decide what to do if it rains\n- [ ] 2027-07-16: Shop\n- [ ] 2027-07-17: Set up\n- [ ] 2027-07-17: Light the grill\n\nBudget: 120 of 150 euros"
+  const party = "- [ ] 2027-07-03: Send invitations\n- [ ] 2027-07-05: Book tables\n- [ ] 2027-07-10: Ask everybody about allergies\n- [ ] 2027-07-13: Buy drinks\n- [ ] 2027-07-15: Decide what to do if it rains\n- [ ] 2027-07-16: Shop\n- [ ] 2027-07-17: Set up\n- [ ] 2027-07-17: Light the grill\n\nBudget: 120 of 150 euros, for ten."
   assert.deepEqual(missed("plan.party", party), [])
   assert.deepEqual(missed("plan.party", party.replace("2027-07-10", "2027-07-09").replace("\n- [ ] 2027-07-16: Shop", "")), ["allergies a week before", "eight points"])
   assert.deepEqual([missed("memory.mail", "Hello,\n\nMila is ill.\n\nAll the best,\nAna B."), missed("memory.units", "About 1,180 km."), missed("memory.food", "Pasta with leeks, without mushrooms.")], [[], [], []])

@@ -34,6 +34,8 @@ test("each request goes to a bot without skills, to one that is given the skill,
   }
   const m = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, most: 1e9, meaning: await meaningStandIn(t), count: 3, ways: ["first", "needed"], work: [mail, split].map((w) => ({ ...w, asks: w.asks.slice(0, 1) })), others: ["Good morning"] })
   assert.deepEqual(m.failed, [])
+  const again = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, most: 1e9, meaning: await meaningStandIn(t), count: 3, ways: ["always"], asked: "known", work: [mail, split].map((w) => ({ ...w, asks: w.asks.slice(0, 1) })), others: [], after: { ...m, runs: m.runs.map((r) => ({ ...r, missed: ["an old check"] })) } })
+  assert.deepEqual([again.runs.length, again.runs.slice(0, 8).map((r) => r.missed), again.runs.at(-1)!.work], [9, m.runs.map((r) => r.missed), "bill-split"], "only what is new is asked, and the earlier answers are checked again")
   const of = (way: string) => { const j = judged(m.runs, way); return [j.right, j.needs, j.needsRight, j.rest, j.forNothing.length] }
   assert.deepEqual([of("without"), of("given"), of("first"), of("needed")], [[1, 1, 0, 1, 0], [2, 1, 1, 1, 0], [1, 1, 0, 1, 0], [2, 1, 1, 1, 0]])
   assert.deepEqual(m.talk.map((x) => [x.way, x.opened.length]), [["first", 0], ["needed", 0]])

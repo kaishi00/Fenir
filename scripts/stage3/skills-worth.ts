@@ -68,10 +68,15 @@ export type Run = {
 }
 export type Talk = { way: string; text: string; looked: boolean; opened: string[]; tokens: number; ms: number }
 export type Measured = { runs: Run[]; talk: Talk[]; failed: string[]; tokens: Used; stopped: boolean }
-export type Options = TrialOptions & { owner: string; model: ModelRef; ways?: string[]; work?: Work[]; others?: string[]; /** How many skills there are. */ count?: number; meaning?: MeaningOptions }
+export type Options = TrialOptions & { owner: string; model: ModelRef; ways?: string[]; work?: Work[]; /** Only these requests, although the bot has all the skills. */ asked?: "own" | "known"; others?: string[]; /** How many skills there are. */ count?: number; meaning?: MeaningOptions
+  /** What an earlier run found, which isn't asked again. Its answers are checked anew, since a check can have been wrong. */
+  after?: Pick<Measured, "runs" | "talk">
+}
 
 export async function measure(o: Options): Promise<Measured> {
-  const all = o.work ?? work, others = o.others ?? ordinary.filter((_, i) => i % Math.ceil(ordinary.length / 16) === 0), runs: Run[] = [], talk: Talk[] = [], names = new Map<string, string>(), ids = new Map<string, string>()
+  const all = o.work ?? work, others = o.others ?? ordinary.filter((_, i) => i % Math.ceil(ordinary.length / 16) === 0), today = new Date().toISOString().slice(0, 10), names = new Map<string, string>(), ids = new Map<string, string>()
+  const missed = (a: Ask, text: string) => Object.entries(a.checks).filter(([, ok]) => !ok({ text, seen: "", today })).map(([k]) => k), every = work.concat(o.work ?? []).flatMap((w) => w.asks)
+  const runs = (o.after?.runs ?? []).map((r): Run => { const a = every.find((x) => x.say === r.ask); return a ? { ...r, missed: missed(a, r.answer) } : r }), talk: Talk[] = [...o.after?.talk ?? []]
   let me!: Person
   const trial = openTrial(o, () => [me]), { api, db, say } = trial
   const start = (skills: Tried) => trial.start({ skills, ...(o.meaning ? { meaning: o.meaning } : {}) })
@@ -85,8 +90,7 @@ export async function measure(o: Options): Promise<Measured> {
   }
   async function ask(way: string, bot: string, w: Work, a: Ask): Promise<void> {
     const from = Date.now(), said = await say(me, bot, a.say, randomUUID(), undefined, way === "given" ? [ids.get(w.name)!] : []), { shown, ...did } = seen(said.message, said.last, said.chat)
-    const given = { text: said.text, seen: "", today: new Date().toISOString().slice(0, 10) }
-    runs.push({ way, work: w.name, own: w.own, ask: a.say, answer: said.text, missed: Object.entries(a.checks).filter(([, ok]) => !ok(given)).map(([k]) => k), named: shown.includes(w.name), ...did, ms: Date.now() - from })
+    runs.push({ way, work: w.name, own: w.own, ask: a.say, answer: said.text, missed: missed(a, said.text), named: shown.includes(w.name), ...did, ms: Date.now() - from })
     await trial.undone(me, bot, said)
   }
   const makeBot = async () => { const id = randomUUID(); await api(me, "POST", "/v1/bots", { id, name: "Fenir", model: o.model, notices: false }); return id }
@@ -108,14 +112,14 @@ export async function measure(o: Options): Promise<Measured> {
       return s.ready && Number(db(me).prepare("SELECT count(*) AS n FROM skill_meanings").get()!.n) >= ids.size
     })
     trial.begin()
-    const asks = all.flatMap((w) => w.asks.map((a) => ({ w, a })))
-    for (const [way, bot] of [["without", plain], ["given", full]] as const) await trial.each(asks, ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, bot, w, a))
+    const asks = all.filter((w) => !o.asked || w.own === (o.asked === "own")).flatMap((w) => w.asks.map((a) => ({ w, a }))), left = (way: string) => asks.filter(({ a }) => !runs.some((r) => r.way === way && r.ask === a.say))
+    for (const [way, bot] of [["without", plain], ["given", full]] as const) await trial.each(left(way), ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, bot, w, a))
     for (const way of o.ways ?? Object.keys(headings)) {
       if (trial.stopped) break
       await trial.stop()
       await start({ ...setting, heading: headings[way]! })
-      await trial.each(asks, ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, full, w, a))
-      await trial.each(others, (t) => t, async (text) => {
+      await trial.each(left(way), ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, full, w, a))
+      await trial.each(others.filter((t) => !talk.some((x) => x.way === way && x.text === t)), (t) => t, async (text) => {
         const from = Date.now(), said = await say(me, full, text), { shown: _, steps: __, ...did } = seen(said.message, said.last, said.chat)
         talk.push({ way, text, ...did, ms: Date.now() - from })
         await trial.undone(me, full, said)
@@ -155,10 +159,10 @@ export function report(m: Measured, who: string): string {
 }
 
 if (import.meta.main) {
-  const { values: v } = parseArgs({ options: { dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "skills-worth" }, ways: { type: "string" }, most: { type: "string", default: "850000" }, together: { type: "string", default: "4" } } })
-  if (!v.dir || !v.account) throw new Error("Usage: skills-worth.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--ways first,always,needed] [--together <chats at once>] [--most <tokens>] [--out <file without its end>]")
+  const { values: v } = parseArgs({ options: { dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "skills-worth" }, ways: { type: "string" }, only: { type: "string" }, after: { type: "string" }, most: { type: "string", default: "850000" }, together: { type: "string", default: "4" } } })
+  if (!v.dir || !v.account) throw new Error("Usage: skills-worth.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--ways first,always,needed] [--only own|known] [--after <an earlier run's .json>] [--together <chats at once>] [--most <tokens>] [--out <file without its end>]")
   await onCopy(v.dir, v.account, v.model, async (dir, owner, model, name) => {
-    const m = await measure({ dir, owner, model, most: Number(v.most), together: Number(v.together), tell: console.log, ...(v.ways ? { ways: v.ways.split(",") } : {}) })
+    const m = await measure({ dir, owner, model, most: Number(v.most), together: Number(v.together), tell: console.log, ...(v.ways ? { ways: v.ways.split(",") } : {}), ...(v.only ? { asked: v.only as "own" | "known", others: [] } : {}), ...(v.after ? { after: JSON.parse(fs.readFileSync(v.after, "utf8")) as Measured } : {}) })
     fs.writeFileSync(`${v.out}.json`, JSON.stringify(m, null, 1))
     fs.writeFileSync(`${v.out}.md`, report(m, `${name}, ${new Date().toISOString().slice(0, 10)}`))
     console.log(`${v.out}.md`)

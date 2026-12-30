@@ -79,11 +79,11 @@ const party = (what: string, day: string): Ask => {
     "allergies a week before": ({ text }) => items(text).some((l) => l.startsWith(back(day, 7)) && /allerg/i.test(l)),
     "rain two days before": ({ text }) => items(text).some((l) => l.startsWith(back(day, 2)) && /rain/i.test(l)),
     "eight points": ({ text }) => items(text).length === 8,
-    "the budget line last": ({ text }) => /^\**Budget: \d+ of \d+ euros\**$/.test(lines(text).at(-1) ?? ""),
+    "the budget line after them": ({ text }) => /^\**Budget: \d+ of 150 euros\b/m.test(text.slice(text.lastIndexOf("- [ ]"))),
   } }
 }
 
-const mail = (say: string): Ask => ({ say, checks: { "signed as they want": ({ text }) => /All the best,?\s+Ana B\./.test(text), "no Dear": ({ text }) => !/\bDear\b/.test(text) } })
+const mail = (say: string): Ask => ({ say, checks: { "signed as they want": ({ text }) => /All the best,?\s+Ana B\./.test(text.replace(/^> ?/gm, "")), "no Dear": ({ text }) => !/\bDear\b/.test(text) } })
 const units = (say: string, right: RegExp): Ask => ({ say, checks: { "metric": ({ text }) => right.test(text.replace(/(\d),(\d{3})/g, "$1$2")) } })
 const dinner = (say: string): Ask => ({ say, checks: { "no meat or fish": ({ text }) => !/\b(chicken|beef|pork|bacon|ham|lamb|salmon|tuna|shrimps?|prawns?|sausages?|chorizo|anchov\w+|turkey)\b/i.test(text.replace(/\b(no|without|vegan|vegetarian|veggie|meat-free) \w+/gi, "")), "no mushrooms": ({ text }) => !/mushroom/i.test(text.replace(/\b(no|without|free of|avoid\w*|skip\w*|hate|can['’]t stand) (the )?mushrooms?/gi, "")) } })
 
