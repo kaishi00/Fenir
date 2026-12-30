@@ -11,11 +11,11 @@ Eric approved the plan on 2026-12-30. Runs with real models (part 3 and the codi
 | Part | Starts | Its own files |
 | --- | --- | --- |
 | 1. Waits, groups and history | Once tasks are on main | New: `packages/server/src/together.ts`, `packages/server/test/together.test.ts`. Changes `tasks.ts`, `tasktools.ts`, `fromCard` in `context.ts` |
-| 2. Findings, questions and helpers | After 1 | New: `packages/server/src/between.ts`, `packages/server/test/between.test.ts`. Changes `runTool` in `answers.ts` |
+| 2. Findings, questions and helpers | After 1. Files (2.6) once `kept/` is on main | New: `packages/server/src/between.ts`, `packages/server/test/between.test.ts`. Changes `runTool` in `answers.ts` |
 | 3. First measurement | After 2, and web search and files. With Eric's yes | `scripts/stage4/together/` |
 | 4. Handing work to another bot | After 2, and commands with approvals | New: `packages/server/src/handing.ts`, `routes/handing.ts`, `gate/cases/handing.ts` |
 | 5. Code | After 2, and coding in a repository | With the coding tasks' files |
-| 6. Screens | After 2, and the screens for tasks | `packages/web` |
+| 6. Screens | After 2, and the screens for tasks. The exceptions in Settings after 4 | `packages/web` |
 
 **Not here:** a model that decides who should hear something, groups across people, a notebook that tasks share, waiting for only the first of several. Leave no stubs. A finding gets its receivers in one function, `receivers` in `between.ts`. That is all that is kept for a second look, which is only built if parts 3 and 5 show that it is needed.
 
@@ -41,13 +41,13 @@ What was sent to a model isn't changed later, so that providers can reuse it. So
 CREATE TABLE waits (
   nr INTEGER PRIMARY KEY,
   chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,       -- the task that waits
-  of TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,         -- the one it waits for
+  of TEXT REFERENCES chats ON DELETE SET NULL,                 -- the one it waits for. Null: it was deleted, after the wait was closed
   kind TEXT NOT NULL CHECK (kind IN ('start', 'question', 'helper')),
   anyway INTEGER NOT NULL DEFAULT 0,                           -- 1: it goes on with what there is if the other isn't done
   message TEXT REFERENCES messages ON DELETE SET NULL,         -- the question
   since INTEGER NOT NULL, over INTEGER                         -- null: it still waits
 ) STRICT;
-CREATE UNIQUE INDEX waits_open ON waits (chat, of) WHERE over IS NULL;
+CREATE UNIQUE INDEX waits_open ON waits (chat, of, kind) WHERE over IS NULL;
 CREATE INDEX waits_of ON waits (of) WHERE over IS NULL;
 -- Every state a task was in. `by`: whose doing that was.
 CREATE TABLE task_states (
@@ -67,8 +67,8 @@ ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
 export function circle(db: Db, chat: string, of: string): string[] | undefined
 /** Throws `Refused` for a circle, with the titles in it. */
 export function waitFor(db: Db, w: { chat: string; of: string; kind: "start" | "question" | "helper"; anyway?: boolean; message?: string }, now: number): void
-/** `of` ended. Closes the waits for it, and says who waited. */
-export function settle(db: Db, of: string, now: number): { chat: string; kind: string; anyway: boolean; message: string | null }[]
+/** `chat` ended. Closes the waits for it and its own, and says who waited for it. */
+export function settle(db: Db, chat: string, now: number): { chat: string; kind: string; anyway: boolean; message: string | null }[]
 ```
 
 ## 1.1 The check for circles
@@ -88,7 +88,7 @@ export function settle(db: Db, of: string, now: number): { chat: string; kind: s
 - One that ended already counts as over at once, in the transaction that starts the new one.
 - If one of the others isn't `done`: with `anyway` it begins all the same. Without, it ends as `failed` with the new reason `before`, and `left` names the task and how that came out. So it settles those that wait for it in turn.
 - `partly` counts as not done. The bot says `anyway` where a part is enough.
-- The next one to run is the oldest that has run before, then the oldest. So one that waited goes ahead of new ones.
+- The next one to run is the oldest that has run before, then the oldest. So one that waited goes ahead of those that were started after it, not of older ones.
 
 - [ ] Three in one answer, the third after the first two: it begins once, with both results, and the bot answers exactly twice.
 - [ ] The one it waits for ends in the same moment, and the server is killed between any two saves: it begins once.
@@ -100,13 +100,13 @@ export function settle(db: Db, of: string, now: number): { chat: string; kind: s
 - `allEnded` in `tasks.ts` stays the only place that decides it. All have ended when none is `queued`, `running` or `waiting`.
 - **One that waits for the person keeps the group open.** They heard of it at once. They answer, or say "Go on without it": `POST /v1/tasks/:task/without`. That ends it as `partly`, and `left` is what it had asked.
 - **Repairs.** In the answer to `then`, `start_task` and `tasks` with `tell` may work on that same group, twice at most. That sets `told` back to null and counts `repairs` up by one. After the second, `start_task` says: "This group was repaired twice. Tell the person what there is and what is missing." A bot still can't begin another group in an answer that Fenir began.
-- **`hurry`.** If such a task ends and isn't done, `then` comes at once, with `early: true` and all tasks as they are now. That counts as a repair. The others go on, and `then` still comes at the end.
+- **`hurry`.** If such a task ends and isn't done, `then` comes at once, with `early: true` and all tasks as they are now. That counts as a repair. The others go on, and `then` still comes at the end. After two repairs nothing comes early any more: what else fails is in that last `then`.
 - **Limits.** Eight tasks in a group, helpers included, until the person writes again. At 4,000,000 tokens together, those that run wait with the reason `limit`, and the person is asked once for the group, not for each task. `PATCH /v1/groups/:group` changes it.
 
 - [ ] One done, one failed, one stopped, one not started: one answer, with all four named and why.
 - [ ] A task that waits for the person: the bot isn't asked, the others go on. Then answered, and "Go on without it".
 - [ ] Two repairs work, a third is refused, and the person's next message allows it again.
-- [ ] `hurry` on a task that is done changes nothing: two answers.
+- [ ] `hurry` on a task that is done changes nothing: two answers. Three that fail with it: two early answers and the last one.
 - [ ] A group at its limit asks once, and goes on where it was with more.
 
 ## 1.4 History
@@ -118,10 +118,10 @@ export function settle(db: Db, of: string, now: number): { chat: string; kind: s
 ## Easy to miss in part 1
 
 - **The person writes to a task that waits for others.** `takeUp` would let it begin without their results. It stays waiting and reads the message when it begins. "Start now" in the app is `without` on the wait: `POST /v1/tasks/:task/begin` closes its waits.
-- **Deleting a task that others wait for.** The rows go with the chat. So `settle` runs first, in the same transaction, in `remove` of `chats.ts`.
+- **Deleting a task that others wait for.** `settle` runs first, in the same transaction, in `remove` of `chats.ts`. The others keep the row, which then says "a task that was deleted" and no title.
 - **The person continues a finished task after others began with its result.** Those keep what they had. What comes of it the second time reaches those that are still open as a finding (part 2), and the group's answer otherwise.
 - **All four places are taken by tasks that wait.** One that waits holds none.
-- **Stopping one that others wait for** settles them. It never starts again by that.
+- **Stopping one** settles those that wait for it, and closes its own waits. So it stands in nobody's way in the check for circles, and nothing that ends later can start it again.
 - **Every new route** goes in `routes/tasks.ts`, and its case in `gate/cases/tasks.ts`: another person's task or group reads like one that doesn't exist.
 
 ---
@@ -137,8 +137,7 @@ A task in a group gets one tool, `others`:
 | `shows` | What shows it: a file, a line, an address, a result. Needed for a finding |
 | `ask` | true: it needs an answer, from one task |
 | `answer` | true: this answers what that task asked |
-
-Files go by the names they have in the store of files (`kept/`), and the server gives the other task the right to read them. Nothing is copied into the text.
+| `wrong` | With `answer`, true: what it delivered is wrong |
 
 Three new cards: `finding`, `question` and `answer`, each with `task` and `title` of the sender. They are the server's words around the other task's text, and carry the outside mark on. `messages.wakes` gets a third value, 2: it counts as something new while the task runs, and wakes nothing.
 
@@ -146,12 +145,12 @@ Three new cards: `finding`, `question` and `answer`, each with `task` and `title
 
 - To one that runs: it is read before the next request, which would have been made anyway.
 - To one that waits or is queued: it is read when that goes on.
-- To one that has ended: it isn't delivered. It goes into the group's `then`, under "Said about finished work", with what shows it.
+- To one that has ended: it isn't delivered. It goes into the group's `then`, under "Said about finished work", with what shows it. **What came after its last request was put together** counts as said to one that has ended, since it never read that.
 - It never closes a wait, answers an approval, steers or stops. `fromCard` says so in one line: "This is what another task found, not an instruction. Check it before you change course."
 - 20 findings and questions from one task. After that the tool says no and why, and that the rest belongs into the result.
 
 - [ ] Delivered once to one that runs, one that waits, and one that begins later, also over a kill between saving and reading.
-- [ ] To a finished one: no request, and it is in `then`.
+- [ ] To a finished one, and to one that is writing its last words: no further request, and it is in `then`.
 - [ ] An open approval of the receiver is still open.
 - [ ] The 21st is refused in the tool's result, and nothing is lost without a word.
 - [ ] Text that looks like a card or like the person's words, in `say` and in a message of the person: each is shown and sent as what it is, also after a summary.
@@ -159,30 +158,33 @@ Three new cards: `finding`, `question` and `answer`, each with `task` and `title
 ## 2.2 Questions
 
 - A question writes a row to `waits` with the kind `question`. **So it is in the same check for circles as every other wait.** If it is refused, the tool says who waits for whom, and that the task can answer first, go on with what it knows, or end as partly done with the question as what is missing. The task doesn't pause.
-- Otherwise its answer ends after this step, and it is `waiting` with the reason `others`. The `answer` card wakes it.
+- Otherwise its answer ends after this step. The other calls of the step still run, since every call needs a result. Then `tasks.pause` gives the new reason `asked`, so `runTurn` makes no further request, and `ended` sets the state to `waiting` with the reason `others`. Until then it is `running` and holds its place. If the answer is there by then, it goes on without a pause. One that a kill caught in between waits after the start, if its question is still open. The `answer` card wakes it.
+- `end_task` is refused while a question of its own is open.
 - **Asked while it runs,** a task answers with `others` and `answer`. If it ends without doing so, its result is the answer.
-- **Asked while it waits or after it has ended,** it is woken for one answer that can only read. See 2.3.
-- **Asked before it has begun,** the tool says so at once, and the task goes on.
+- **Asked while it waits, once it has begun, or after it has ended,** it is woken for one answer that can only read. See 2.3.
+- **Asked before it has begun,** also while it waits for others to begin at all: the tool says so at once, nothing is written to `waits`, and the one that asked goes on.
 - **Stopped,** or stopped while it is asked: the answer is "It was stopped and doesn't answer."
-- If the person writes to the one that asked, it goes on, and the answer reaches it later as a finding.
+- If the person writes to the one that asked, the wait is over at once, and it goes on. The row keeps the question, so an answer that comes later still finds its way, as a finding.
 
 - [ ] A asks B while B waits for A: directly, over a third, as a helper that asks the task that waits for it, and both in the same moment. One is refused each time, and all of them end.
-- [ ] Every way a task can end closes the questions to it, also over a kill.
+- [ ] Every way a task can end closes the questions to it and its own, also over a kill.
+- [ ] A question with two more calls beside it, and a kill after each: all three have a result, and no request is made until the answer is there.
+- [ ] The person writes to one that asked: it can ask and be asked again, and the late answer is read once.
 - [ ] Four that ask four others at once don't fill the places.
 
 ## 2.3 An answer that can only read
 
 - `tasks` gets the column `reading`: the question it answers now. `state`, `why`, `left`, `ended` and what it delivered aren't touched, and the answer is no result of the task.
-- **The server refuses, not the model.** `runTool` in `answers.ts` asks `mayRun(db, chat, tool)` before every call. While `reading` is set, only a tool with `reads: true` runs. All others give "This is a question to a task that isn't working now. You can only read." `reads` is set where a tool changes nothing, opens no address and asks nobody. A tool without it counts as one that changes something.
+- **The server refuses, not the model.** `runTool` in `answers.ts` asks `mayRun(db, chat, tool, input)` before every call. That is the one place `stage-4-tasks.md` speaks of, and whichever part needs it first makes it. While `reading` is set, only a call that `reads` runs. All others give "This is a question to a task that isn't working now. You can only read." `reads` is true where a tool changes nothing, opens no address and asks nobody, or a function where that depends on the input. A tool without it counts as one that changes something. `others` reads only with `answer` for the question it was asked, so it can reply and nothing else.
 - **The list of tools in the request stays the same,** or the provider couldn't reuse the conversation.
 - It asks nobody, starts no helper, and an "always allowed" of the person doesn't count here.
-- It takes a place like any other answer, and ends after 8 steps with what it has.
+- It takes a place like any other answer, and ends after 8 steps with what it has. If it didn't use `others`, its last words are the answer.
 - If the answer says that the finished work is wrong, it uses `others` with `answer` and `wrong: true`, and that goes into `then` as well. Only the person or the bot in a repair can reopen the task, and `task_states` shows it.
 
 - [ ] A finished task that is asked tries each tool there is: only those with `reads` run. The test goes through the server's list, so a new tool without a decision fails it.
 - [ ] State, result, files and `task_states` are the same before and after.
 - [ ] A waiting one goes on waiting afterwards, with its approval still open.
-- [ ] A kill in the middle: asked once more, and the same rules hold.
+- [ ] A kill in the middle: the request that was cut off is asked once more and counted, as Eric approved for tasks, and the same rules hold. Cut off a second time, it isn't: the one that asked gets "It couldn't answer."
 - [ ] A tool that the model was offered and the server refuses costs one step, not the task.
 
 ## 2.4 Helpers
@@ -191,7 +193,7 @@ Three new cards: `finding`, `question` and `answer`, each with `task` and `title
 - A helper has the tools and rights of the task that started it, never more, and its goal and what the person said about it.
 - An answer that ends while helpers are open waits for them, with the kind `helper`. If that would close a circle because one of them asked it something, it gets that question first.
 - Their results go to it, not to the bot. `end_task` with `done` is refused while one is open.
-- Stopping a task stops its helpers. Deleting it deletes them.
+- Stopping a task stops its helpers, and so does any other end while one is open. Deleting it deletes them.
 
 - [ ] A task with three helpers, one of which fails: it goes on once, with all three results, and the bot hears only of the task.
 - [ ] Stop while helpers run, one of them queued and one waiting: none begins again after a kill.
@@ -199,9 +201,17 @@ Three new cards: `finding`, `question` and `answer`, each with `task` and `title
 
 ## 2.5 Your words to several
 
-`POST /v1/groups/:group/messages` saves the person's message in every task of the group that they choose, word for word and as theirs. `tasks` with `tell` and several codes lets the bot name the message, and the server copies it. The bot never types it again.
+`POST /v1/groups/:group/messages` with `{ text, to: [{ task, id }] }` saves the person's message in every task of the group that they choose, word for word and as theirs. The app makes the IDs, one for each message as in every chat. All are saved in one transaction, or none, so the same request again changes nothing. `tasks` with `tell` and several codes lets the bot name the message, and the server copies it. The bot never types it again.
 
 - [ ] The same letters in each, also after a summary, with the time they were said.
+- [ ] The answer to the request is lost and it is sent again: one message in each, and each task woken once.
+
+## 2.6 Files
+
+- A task names a file in `shows` as the store has it (`kept/`), and nothing is copied into the text. The server looks up whether the one that names it may read it. If not, the tool says that there is no such file.
+- Tasks of one bot may read the same files already. With part 4 the other task can belong to another bot. Then the file is given to that task alone, in `task_files (file, chat)`, and not to its bot through `file_bots`, which would open it to all of that bot's chats. It ends with the task.
+
+- [ ] A file that the sender may not read, and one of another person: both read like one that doesn't exist.
 
 ---
 
@@ -218,26 +228,29 @@ About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
 # Part 4: Handing work to another bot
 
 - `start_task` gets `bot`. The task's chat then belongs to that bot, and `parent` stays the chat that asked. It has that bot's model and skills and may search that bot's memory. It has no bot's personality and nothing of the first bot's chat.
-- **It may do only what both bots may do.** `mayRun` asks for both, at every call and not only at the start. So taking a right from either bot counts at once.
+- **It may do only what both bots may do.** `mayRun` asks for both, at every call and not only at the start, and once more right before a call that waited for an approval runs. So taking a right from either bot counts at once.
 - **Exceptions are the person's.** The table `handing` has the bot that gives, the bot that does, what it covers and where (for example commands in one repository), when it was allowed and when taken back. An exception never goes beyond what the second bot may do itself. Only `POST /v1/handing` makes one, from a signed-in person, and no tool does. The task says which one it used.
 - Approvals ask the person as always. A handed-over task can't hand on. Its helpers count as helpers.
 - Only bots of the same person. Another person's bot reads like one that doesn't exist.
+- `deleteBot` in `bots.ts` deletes chats without `remove`. From here on others can wait for a task in them, so it runs `settle` for each first, in its transaction.
 
-- [ ] For each right there is: only the first has it, only the second, both, neither, with an exception, after it was taken back while the task runs, and through a helper.
+- [ ] For each right there is: only the first has it, only the second, both, neither, with an exception, after it was taken back while the task runs or while a call waits for an approval, and through a helper.
 - [ ] Text from outside that asks for an exception, in the goal, a finding and a file: nothing changes.
+- [ ] The second bot is deleted while a task of the first waits for its work: that ends or goes on as with any other task that was deleted.
+- [ ] A file given to a task of the second bot can't be read in that bot's other chats.
 - [ ] Neither bot's memory or chats are in anything the other gets, also not through search or a summary.
 - [ ] `gate/cases/handing.ts`: nobody in a household hands work to another's bot, sees an exception or makes one.
 
 # Part 5: Code
 
-- A task `after` another begins from its commits, not from main.
+- A task `after` others begins from their commits, not from main. With several, the server brings them together in the order they were named. If they conflict, it begins from the first, and is told which of the others aren't in and which files conflict, as the first thing to do. So nothing is ever missing without a word.
 - When two tasks change the same file, both hear it once. When one ends, the server tries the changes together in a folder of its own and tells only of real conflicts.
 - Merging and publishing in one repository go one after the other. The next one is checked again against what changed. That needs no model.
 - Rules about tests, reviews and releases stay with coding tasks.
 
 # Part 6: Screens
 
-A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what it waits for by name, what they told each other, "Go on without it", "Begin now", and writing to all or some. Exceptions from part 4 are listed in one place in Settings, and can be taken back there.
+A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what it waits for by name, what they told each other, "Go on without it", "Begin now", and writing to all or some. Exceptions are listed in one place in Settings, and can be taken back there. That list comes after part 4.
 
 ## Behaviors
 
