@@ -21,15 +21,15 @@ const beside = 3, besideLetters = 600
 const text = (description: string) => ({ type: "string", description })
 const described = {
   search_memory: {
-    name: "search_memory", description: "Looks through your memories and your old chats with this person. Use it when they mention something from before that isn't here.",
-    input: { type: "object", properties: { words: text("A few words that would be in it"), around: text("Instead: the code of an old message, such as p-1a2b3c4d, to read what was said beside it") } },
+    name: "search_memory", description: "Looks through your memories and your old chats with this person. Use it for something from before that isn't here.",
+    input: { type: "object", properties: { words: text("A few words from it"), around: text("Instead: code of an old message, such as p-1a2b3c4d, to read around it") } },
   },
   remember: {
     name: "remember",
-    description: "Keeps one fact about the person for all your chats with them. Use it when they ask, or say something lasting that will matter later. Not for small talk, secrets or one-time questions, and for health, beliefs or other people's private matters only if they ask. How they want you to talk isn't a fact: do it here, and say you can't keep it yet. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If that isn't clear, keep both.",
+    description: "Keeps one fact about the person for all your chats with them. Use it when they ask, or say something that will matter later. Not for small talk, secrets or one-time questions, and for health, beliefs or other people's private matters only if they ask. How they want you to talk isn't a fact: use suggest_change for that. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If unsure, keep both.",
     input: {
       type: "object", properties: {
-        text: text("One short fact: Prefers tea in the evening"), applies: text("The situation it holds for, if not always"), quote: text("The person's exact words for it"),
+        text: text("One short fact: Prefers tea in the evening"), applies: text("When it holds, if not always"), quote: text("The person's exact words for it"),
         replaces: { type: "array", items: { type: "string" }, description: "Codes of memories, such as m-1a2b3c4d" }, change: text("With replaces: their exact words that say it changed"),
         forget: { type: "array", items: { type: "string" }, description: "If they ask: codes of what to forget, and text says it" },
       },

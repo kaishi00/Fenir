@@ -16,11 +16,11 @@ test("a request holds the bot and its own chat, and nothing else", { tags: ["bot
   await a.send(ana, chat, "say Hello")
   await a.answered(ana, chat)
   const first = a.ai.asked.at(-1)!
-  assert.deepEqual([first.model, first.tools, first.messages], ["stand-in", [], [{ from: "person", text: "say Hello" }]])
+  assert.deepEqual([first.model, first.tools.map((x) => x.name), first.messages], ["stand-in", [], [{ from: "person", text: "say Hello" }]])
   // All of the system prompt, so that nobody adds to what every request costs without seeing it here.
-  assert.match(first.system, /^You are a personal assistant in Fenir, [^]*\n\nYour name is Fenir\.$/)
-  assert.ok(estimate(first.system) <= 600, `${estimate(first.system)} tokens`)
-  assert.ok(estimate(JSON.stringify([first.system, first.messages])) < 700)
+  assert.match(first.system, /^You are a personal assistant in Fenir, [^]*\n\nYour name is Fenir\.\n\n# Who you are\n\nYou are calm, [^]* are theirs\.$/)
+  const core = estimate(first.system.slice(0, first.system.indexOf("# Who you are"))), own = estimate(first.system) - core
+  assert.ok(core <= 510 && own <= 300, `${core} and ${own} tokens`)
   assert.ok(!JSON.stringify(first.messages).includes("tomatoes"))
 })
 
@@ -112,13 +112,12 @@ test("a Bot Chat that left out older messages says the day with the first one th
 })
 
 test("the first request of a new chat stays small, with tools too", async (t) => {
-  const tools = ["remember", "forget", "search"].map((name) => ({ name, description: "Does one of the things that a bot does with what it remembers. ".repeat(3), input: { type: "object", properties: { text: { type: "string", description: "What it is about, in a few words." } }, required: ["text"] }, run: async () => ({ text: "" }) }))
-  const a = await app(t, { tools }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
   await a.send(ana, chat, "say Hello")
   await a.answered(ana, chat)
   const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
   assert.equal(sent.length, 3)
-  assert.ok(all < 1200, `${all} tokens`) // the personality comes to 300 more at most
+  assert.ok(all < 1500, `${all} tokens`)
 })
 
 test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {

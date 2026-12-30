@@ -70,13 +70,15 @@ export function parse(answer: string): Given | undefined {
 /** In writing with spaces between words, a quote doesn't begin or end inside of one. */
 const letter = "[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]", isLetter = new RegExp(letter, "u")
 /** Where a quote is in a text, also if spaces or quotation marks were changed. Of a very long one, its beginning. */
-export function placeIn(text: string, quote: string): Omit<Place, "message"> | undefined {
+export function placeIn(text: string, quote: string, from = 0): Omit<Place, "message"> | undefined {
   const words = quote.trim().split(/\s+/, 100).filter((w) => w)
   if (!words.length) return undefined
   const loose = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/["“”„«»]/g, "[\"“”„«»]").replace(/['’‘]/g, "['’‘]")).join("\\s+")
   const [first, last] = [words[0]!, words.at(-1)!].map((w, i) => isLetter.test(i ? [...w].at(-1)! : [...w][0]!))
-  const found = new RegExp(`${first ? `(?<!${letter})` : ""}${loose}${last ? `(?!${letter})` : ""}`, "u").exec(text)
-  return found ? { start: found.index, length: found[0].length } : undefined
+  const found = new RegExp(`${first ? `(?<!${letter})` : ""}${loose}${last ? `(?!${letter})` : ""}`, "gu")
+  found.lastIndex = from
+  const it = found.exec(text)
+  return it ? { start: it.index, length: it[0].length } : undefined
 }
 const sentences = new Intl.Segmenter("und", { granularity: "sentence" })
 /** One that is too long ends after its first sentence, or where it is too long. */
@@ -95,8 +97,9 @@ export function draftOf(db: Db, chat: string, from: Draft | undefined, g: Given,
   const left = new Set(g.instructions), found: Place[] = []
   if (left.size) for (const { id, text } of messages.iterate(chat, read.from, read.to) as Iterable<{ id: string; text: string }>) {
     for (const quote of left) {
-      const at = placeIn(text, quote)
-      if (!at || isHidden(db, { message: id, ...at })) continue
+      let at = placeIn(text, quote)
+      while (at && isHidden(db, { message: id, ...at })) at = placeIn(text, quote, at.start + at.length) // they can have said it again
+      if (!at) continue
       left.delete(quote)
       found.push(cut(text, { message: id, ...at }))
     }

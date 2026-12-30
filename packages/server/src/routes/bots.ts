@@ -1,15 +1,53 @@
-// A person's bots.
-import { object, parseChoice } from "@fenir/protocol"
+// A person's bots, what they wrote about themselves, and their answers to what a bot suggests.
+import { bad, faceColors, id, object, oneOf, parseChoice, shapes, text, type Fields } from "@fenir/protocol"
+import type { About } from "../bots.ts"
 import { route, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
+const yes = (x: unknown, what: string): boolean => (typeof x === "boolean" ? x : bad(what))
+const maybe = <K extends string>(b: Fields, ...names: K[]): { [N in K]?: string } => Object.fromEntries(names.flatMap((n) => (b[n] === undefined ? [] : [[n, text(b[n], n)]]))) as { [N in K]?: string }
+
+function aboutIn(b: Fields): About {
+  const face = b.face === undefined || b.face === null ? b.face : object(b.face, "face")
+  return {
+    ...maybe(b, "name", "personality", "instructions"),
+    ...(face === undefined ? {} : { face: face && { shape: oneOf(face.shape, "shape", shapes), color: oneOf(face.color, "color", faceColors) } }),
+    ...(b.notices === undefined ? {} : { notices: yes(b.notices, "notices") }),
+    ...(b.model === undefined ? {} : { model: parseChoice(b.model) }),
+  }
+}
 
 route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
-route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
-  const a = account(c), model = parseChoice(object(c.body, "body").model)
-  c.models.check(a, model)
-  const bot = c.chats.changeBot(a, c.params.bot!, { model })
-  c.pins.used(a, model)
+/** The app makes its ID. Asked again, there is still one, as it is by then. */
+route("bot-make", "POST", "/v1/bots", (c) => {
+  const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
+  if (about.model) c.models.check(a, about.model)
+  const bot = c.chats.makeBot(a, id(b.id), { ...about, name: text(b.name, "name") })
+  if (about.model) c.pins.used(a, about.model)
   return { bot }
+})
+/** `was`: the texts as they were when the person began. If one was changed since, somewhere else, it is refused. */
+route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
+  const a = account(c), b = object(c.body, "body"), about = aboutIn(b)
+  if (!Object.keys(about).length) bad("nothing to change")
+  if (about.model) c.models.check(a, about.model)
+  const bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
+  if (about.model) c.pins.used(a, about.model)
+  return { bot }
+})
+/** With all that is its own. `name`: what the person typed, which has to be the bot's. */
+route("bot-remove", "DELETE", "/v1/bots/:bot", (c) => {
+  const a = account(c)
+  for (const chat of c.chats.removeBot(a, c.params.bot!, text(object(c.body, "body").name, "name"))) c.answers.drop(a, chat)
+})
+route("bot-versions", "GET", "/v1/bots/:bot/versions", (c) => c.chats.versions(account(c), c.params.bot!))
+
+route("profile", "GET", "/v1/profile", (c) => ({ text: c.profile.get(account(c)) }))
+route("profile-change", "PUT", "/v1/profile", (c) => { const { text: now, was } = maybe(object(c.body, "body"), "text", "was"); return { text: c.profile.put(account(c), text(now, "text"), was) } })
+route("profile-versions", "GET", "/v1/profile/versions", (c) => ({ versions: c.profile.versions(account(c)) }))
+/** `line`: as the person changed it. `anew`: also if what it was to replace isn't there any more. */
+route("suggestion", "POST", "/v1/suggestions/:id", (c) => {
+  const b = object(c.body, "body")
+  return c.profile.answer(account(c), c.params.id!, { add: yes(b.add, "add"), ...maybe(b, "line"), ...(b.anew === undefined ? {} : { anew: yes(b.anew, "anew") }) })
 })

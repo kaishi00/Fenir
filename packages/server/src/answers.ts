@@ -11,6 +11,7 @@ import { forgotIn, readable } from "./memory/readable.ts"
 import type { Memory } from "./memory/store.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
+import { profileOf } from "./profile.ts"
 import { limitsOf, nextOf } from "./reader/next.ts"
 import type { Reader } from "./reader/run.ts"
 import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
@@ -43,7 +44,8 @@ type Begun = { forgot: number; began: number; id: string; sent: boolean; message
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
   const able = tools.length > 0 && models.takesTools(a, ref)
-  return { bot: { name: chats.bot(a, chats.get(a, chat).bot).name }, ref, context: models.known(a, ref).context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
+  const { name, personality, instructions } = chats.bot(a, chats.get(a, chat).bot)
+  return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
 }
 
 export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Memory, "give" | "ended">) {

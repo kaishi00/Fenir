@@ -55,6 +55,9 @@ test("Ana's chat goes on past what its model can read: she sees all of it, waits
   await expect(page.getByText("Part 1:").first()).toBeAttached()
   await expect(page.locator(".note")).toHaveCount(0)
 
+  await page.getByRole("button", { name: "Fenir reads a summary of what is above" }).click()
+  await expect(page.getByText("The story has a green canoe.")).toBeVisible()
+
   // What stays word for word is more than the small one holds, so that waits for a summary of its own.
   wait("- The canoe is still green.")
   await pick(page, "Tiny")

@@ -165,7 +165,7 @@ test("an empty chat catches up after a long time away", async ({ page, open }) =
   const asked = () => server.asked.filter((a) => a === "GET /v1/chats/empty/messages").length
   let had = -1
   await expect.poll(() => { const now = asked(), still = now === had; had = now; return still }, { intervals: [500] }).toBe(true) // opening is over
-  server.tell({ kind: "far-behind", gone: [] })
+  server.tell({ kind: "far-behind", gone: [], bots: [] })
   await expect.poll(asked).toBe(had + 1)
 })
 

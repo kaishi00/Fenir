@@ -1,0 +1,198 @@
+// Making, changing and deleting bots, and what a person's bots know about them, against what a real server was recorded saying.
+import type { Page } from "@playwright/test"
+import { answers, button, expect, lists, problem, test } from "./app.ts"
+
+const field = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true })
+const profile = (page: Page) => page.getByRole("complementary", { name: "About this chat" })
+const kiko = { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }
+async function open(page: Page, part: RegExp): Promise<void> {
+  if (!await profile(page).isVisible()) await button(page, "Profile").click()
+  await profile(page).getByRole("button", { name: part }).click()
+}
+
+test("a new bot is made from a starting point that can be written over, and nothing of it is lost on the way", { tag: "@bot.make" }, async ({ page, open }) => {
+  const server = await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1" })
+  await (await lists(page)).getByRole("link", { name: "New bot" }).click()
+  await button(page, "Make it").click()
+  await expect(problem(page)).toHaveText("Give it a name first.")
+  await expect(field(page, "Name")).toBeFocused()
+  await field(page, "Name").fill("Kiko")
+  await page.getByRole("radio", { name: "Fox" }).click()
+  await page.getByRole("radio", { name: "Amber" }).click()
+  await field(page, "What it’s for").fill("Help with the garden.")
+  await field(page, "Personality, in words").fill("You are a fox.")
+  // A look at another starting point, and a reload, take nothing away.
+  await page.getByRole("radio", { name: /^Coach/ }).click()
+  await expect(field(page, "Personality, in words")).toHaveValue(/^You are steady/)
+  await page.reload()
+  await page.getByRole("radio", { name: /^Like Fenir/ }).click()
+  await expect(field(page, "Personality, in words")).toHaveValue("You are a fox.")
+  await expect(field(page, "Name")).toHaveValue("Kiko")
+  await expect(page.getByText("Adds about 9 tokens to every message.")).toBeVisible()
+
+  // Its answer is lost, and it is still made once.
+  server.lost = ["POST /v1/bots"]
+  await button(page, "Make Kiko").click()
+  await expect(problem(page)).toContainText("What you wrote is kept here.")
+  server.lost = []
+  await button(page, "Make Kiko").click()
+  await expect(page.getByRole("heading", { level: 1, name: "Kiko" })).toBeVisible()
+  await expect((await lists(page)).getByRole("link", { name: /^Kiko/ })).toHaveCount(1)
+  await (await lists(page)).getByRole("link", { name: "New bot" }).click()
+  await expect(field(page, "Name")).toHaveValue("")
+})
+
+test("what is changed while a bot is being made goes to it too", { tag: "@bot.make" }, async ({ page, open }) => {
+  const server = await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1" }), sent: unknown[] = []
+  await page.route("**/v1/bots/*", async (r) => {
+    const change = r.request().postDataJSON(), { bots } = await (await fetch(`${server.url}/v1/bots`, { headers: await r.request().allHeaders() })).json()
+    sent.push(change)
+    await r.fulfill({ json: { bot: { ...bots.at(-1), id: r.request().url().split("/").at(-1), ...change, n: 900 } } })
+  })
+  await (await lists(page)).getByRole("link", { name: "New bot" }).click()
+  await field(page, "Name").fill("Kiko")
+  await page.getByRole("radio", { name: "Fox" }).click()
+  await page.getByRole("radio", { name: "Amber" }).click()
+  await field(page, "What it’s for").fill("Help with the garden.")
+  await field(page, "Personality, in words").fill("You are a fox.")
+  server.slowMs = 800
+  await button(page, "Make Kiko").click()
+  await field(page, "What it’s for").fill("Help with the garden and the bees.")
+  await expect.poll(() => sent).toEqual([{ instructions: "Help with the garden and the bees." }])
+  await expect(page).toHaveURL(/\/chat\//)
+})
+
+test("a bot is changed beside its chat, and each change shows on the rest of the page", { tag: "@bot.make" }, async ({ page, open: start }, { project }) => {
+  await start("own-bots", kiko)
+  await open(page, /^What it’s for/)
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the garden.")
+  await expect(button(page, "Save")).toHaveCount(0)
+  await field(page, "What it’s for").fill("Help with the garden and the bees.")
+  await button(page, "Save").click()
+  await expect(profile(page).getByText("Saved", { exact: true })).toBeVisible()
+  await field(page, "Name").fill("Kiki")
+  await field(page, "Name").press("Enter")
+  if (project.name === "computer") await expect(page.getByRole("heading", { level: 1, name: "Kiki" })).toBeVisible()
+  await button(page, "Older versions").click()
+  await expect(profile(page).getByText("Help with the garden.", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: /^Put back/ }).click()
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the garden.")
+  await button(page, "Undo").click()
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the garden and the bees.")
+  await page.getByRole("button", { name: "Change Kiki’s face" }).click()
+  await page.getByRole("radio", { name: "Owl" }).click()
+  await expect(page.getByRole("radio", { name: "Owl" })).toBeChecked()
+})
+
+test("what is being written survives a lost connection and a reload, and goes out by itself", { tag: "@bot.make" }, async ({ page, open: start }) => {
+  const server = await start("own-bots", kiko)
+  await open(page, /^What it’s for/)
+  await expect(answers(page)).toContainText("Hello from Kiko")
+  await page.waitForTimeout(1500) // until the page's own copy is saved
+  await field(page, "What it’s for").fill("Help with the garden and the bees.")
+  server.down = true
+  await button(page, "Save").click()
+  await expect(profile(page).getByText("Not saved yet.")).toBeVisible()
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the garden and the bees.")
+  await page.reload()
+  await open(page, /^What it’s for/)
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the garden and the bees.")
+  server.down = false
+  await expect.poll(() => server.asked.filter((a) => a.startsWith("PATCH /v1/bots/")).length, { timeout: 15_000 }).toBe(1)
+  await expect(profile(page).getByText("Saved", { exact: true })).toBeVisible()
+})
+
+test("what another device changed shows by itself, and never takes the place of what is being written", { tag: ["@bot.make", "@profile.everywhere"] }, async ({ page, open: start }) => {
+  const server = await start("own-bots", { ...kiko, after: "PATCH /v1/bots/bot-2 #2" })
+  await open(page, /^What it’s for/)
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the garden and the bees.")
+  const bot = (n: number, instructions: string) => server.tell({ kind: "bot", bot: { ...now, n, instructions } })
+  const now = (await page.evaluate(async () => (await (await fetch("/v1/bots")).json()).bots)).find((b: { name: string }) => b.name === "Kiki")
+  bot(900, "Help with the roses.")
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the roses.")
+  await field(page, "What it’s for").fill("Help with the pond.")
+  bot(901, "Help with the fence.")
+  await expect(page.getByText("This was changed on another device while you wrote.")).toBeVisible()
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the pond.")
+  await button(page, "Take the other one").click()
+  await expect(field(page, "What it’s for")).toHaveValue("Help with the fence.")
+})
+
+test("a bot is deleted with all that is its own once its name is typed, and the only one can't be", { tag: "@bot.make" }, async ({ page, open: start }) => {
+  await start("own-bots", { ...kiko, after: "PATCH /v1/bots/bot-2 #5" })
+  await open(page, /^Delete Kiki/)
+  await expect(profile(page)).toContainText("Nothing of it can be brought back.")
+  await button(page, "Delete Kiki").click()
+  await expect(problem(page)).toHaveText("Type Kiki to delete it.")
+  await page.getByLabel("Type Kiki to delete it").fill("Kiki")
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/$/)
+  const list = await lists(page)
+  await expect(list.getByRole("link", { name: /^Fenir/ })).toHaveCount(1)
+  await expect(list.getByRole("link", { name: /^Kiki/ })).toHaveCount(0)
+  await list.getByRole("link", { name: /^Fenir/ }).click()
+  if (await button(page, "Profile").getAttribute("aria-expanded") === "false") await button(page, "Profile").click() // it stays open on a computer
+  await expect(page.getByText("Fenir is your only bot, so it can’t be deleted.")).toBeVisible()
+})
+
+test("a chat opened by its address goes with its bot, also while it is loading", { tag: "@bot.make" }, async ({ page, open: start }) => {
+  let go = () => {}
+  const held = new Promise<void>((done) => { go = done })
+  await page.route("**/v1/chats", async (r) => { const res = await r.fetch(), x = await res.json(); await r.fulfill({ json: { ...x, chats: x.chats.filter((c: { id: string }) => c.id !== "chat-2") } }) })
+  await page.route("**/v1/chats/chat-2", async (r) => { const res = await r.fetch(); await held; await r.fulfill({ response: res }) })
+  const server = await start("own-bots", kiko)
+  await expect(answers(page)).toContainText("Hello from Kiko")
+  server.tell({ kind: "bot-gone", bot: "bot-2" })
+  await page.waitForTimeout(500) // on a phone, nothing on this screen says that the news is here
+  go()
+  await expect(page.getByRole("heading", { name: "This chat isn’t here" })).toBeVisible()
+  await expect(answers(page)).toHaveCount(0)
+})
+
+const about = (page: Page) => field(page, "About you")
+test("what a person wrote about themselves is there at once, and theirs to change", { tag: "@profile.everywhere" }, async ({ page, open }) => {
+  const server = await open("profile", { signedIn: true, path: "/settings/about" })
+  await expect(about(page)).toHaveValue("")
+  await about(page).fill("- I live in Lyon.\n- I teach maths.")
+  await expect(page.getByText("Room for 1,966 more characters")).toBeVisible()
+  await button(page, "Save").click()
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  server.slowMs = 3000
+  await page.reload()
+  await expect(about(page)).toHaveValue("- I live in Lyon.\n- I teach maths.", { timeout: 2000 })
+  await about(page).fill("x".repeat(2003))
+  await expect(page.getByText("3 characters too long")).toBeVisible()
+})
+
+test("a bot's suggestion changes nothing until the person adds it, as it is or changed first", { tag: ["@profile.everywhere", "@bot.personality"] }, async ({ page, open }) => {
+  const at = (after: string) => open("profile", { signedIn: true, after, path: "/chat/chat-2" })
+  await at("POST /v1/chats/chat-2/messages")
+  const card = page.getByRole("group", { name: "Fenir’s suggestion" })
+  await expect(card).toContainText("I drink tea.")
+  await card.getByRole("button", { name: "Edit" }).click()
+  await card.getByRole("textbox", { name: "The line" }).fill(" ")
+  await card.getByRole("button", { name: "Add", exact: true }).click()
+  await expect(card.getByRole("alert")).toHaveText("Write the line first.")
+  await card.getByRole("textbox", { name: "The line" }).fill("I drink green tea.")
+  await card.getByRole("button", { name: "Add", exact: true }).click()
+  await expect(card).toHaveCount(0)
+  await expect(answers(page).last()).toContainText("Added to what your bots know about you.")
+
+  await at("POST /v1/chats/chat-2/messages #2")
+  await expect(card).toContainText("would change a line in Fenir’s personality")
+  await expect(card.getByRole("deletion")).toContainText("Start with the answer.")
+  await expect(card).toContainText("Keep answers to a few sentences.")
+  await card.getByRole("button", { name: "Change it" }).click()
+  await expect(answers(page).last()).toContainText("Added to Fenir’s personality.")
+
+  await at("POST /v1/chats/chat-2/messages #3")
+  await card.getByRole("button", { name: "No", exact: true }).click()
+  await expect(answers(page).last()).toContainText("Not added to Fenir’s personality.")
+
+  // The line that this one would replace was taken out meanwhile.
+  await at("PUT /v1/profile #3")
+  await card.getByRole("button", { name: "Change it" }).click()
+  await expect(card.getByRole("alert").first()).toContainText("isn’t there any more")
+  await card.getByRole("button", { name: "Add it anyway" }).click()
+  await expect(answers(page).last()).toContainText("Added to what your bots know about you.")
+})

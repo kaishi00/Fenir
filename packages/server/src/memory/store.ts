@@ -3,12 +3,12 @@
 // has. A memory is never changed: a correction is a new one, and the old one
 // becomes its history.
 import { randomUUID } from "node:crypto"
-import { isId, type Memory as Remembered } from "@fenir/protocol"
-import type { Chats } from "../chats.ts"
+import { isId, most, type Memory as Remembered } from "@fenir/protocol"
+import { showAgain, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate } from "../tokens.ts"
-import { countOf, ended, forget, lookFor, showAgain, takeBack, type Forgotten } from "./forget.ts"
+import { countOf, ended, forget, lookFor, takeBack, type Forgotten } from "./forget.ts"
 import { changedSince, give, shown } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
@@ -41,7 +41,7 @@ export type Added = { memory: MemoryRow; known: boolean; similar: MemoryRow[] }
 /** `now`: what replaced something that was said there. */
 export type Found = { memories: MemoryRow[]; passages: (Passage & { now?: MemoryRow })[] }
 
-const longest = 300, mostSimilar = 5, mostFound = 10, page = 50
+const longest = most.memory, mostSimilar = 5, mostFound = 10, page = 50
 /** Beside its text, each takes a date and a line of its own. */
 const around = 8
 /** How long a forget can be taken back. */
@@ -113,8 +113,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (o.basis === "said" && m.basis === "noticed") throw new Refused("What a person said isn't replaced by something that was only noticed.")
       if (same(o, text, m)) throw new Refused("This is what is remembered already.")
     }
-    const memory = insert(db, bot, text, m)
-    for (const id of old) db.prepare("UPDATE memories SET replaced_by = ?, replaced = ?, change = ?, change_chat = ? WHERE id = ?").run(memory.id, now(), change, m.chat ?? null, id)
+    const last = Number(db.prepare("SELECT max(nr) AS nr FROM memories").get()!.nr), memory = insert(db, bot, text, m), joined = Number(db.prepare("SELECT nr FROM memories WHERE id = ?").get(memory.id)!.nr) <= last
+    for (const id of old) db.prepare("UPDATE memories SET replaced_by = ?, replaced = ?, change = ?, change_chat = ?, joined = ? WHERE id = ?").run(memory.id, now(), change, m.chat ?? null, joined ? memory.id : null, id)
     return memory
   }
 
@@ -183,10 +183,12 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         const m = get(db, bot, id)
         if (!m) throw new NotFound()
         if (m.replaced_by !== null) throw new Refused("This was corrected since. Take that back first.")
-        db.prepare("UPDATE memories SET replaced_by = NULL, replaced = NULL, change = NULL, change_chat = NULL WHERE replaced_by = ?").run(id)
+        const own = !db.prepare("SELECT 1 FROM memories WHERE joined = ?").get(id) // also if this was asked before, and the answer was lost
+        db.prepare("UPDATE memories SET replaced_by = NULL, replaced = NULL, change = NULL, change_chat = NULL WHERE replaced_by = ? AND (? OR joined = ?)").run(id, Number(own), id)
+        if (!own) return // it was remembered before it took their place
         db.prepare("DELETE FROM memories WHERE id = ?").run(id)
         db.prepare("UPDATE forgotten SET undone = 1 WHERE id = ?").run(id)
-        showAgain(db, bot, [id])
+        showAgain(db, id)
       })
       emptyLog(db)
       chats.saved(a.space)
@@ -238,7 +240,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (!row) throw new NotFound()
       if (row.undone) return
       if (!f || until(a.space, id) === null) throw new Refused("This can't be taken back any more. Fenir keeps what was forgotten for ten minutes, and only until it restarts.")
-      transaction(db, () => takeBack(db, bot, f))
+      const all = [...forgets.values()], later = all.slice(all.indexOf(f) + 1).filter((x) => x.space === a.space && db.prepare("SELECT 1 FROM forgets WHERE id = ? AND bot = ?").get(x.id, bot))
+      transaction(db, () => takeBack(db, bot, f, later))()
       clearTimeout(f.timer)
       forgets.delete(id)
       chats.saved(a.space)

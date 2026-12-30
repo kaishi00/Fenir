@@ -172,6 +172,24 @@ test("a model that is too small for a chat waits for its summary, says so, and t
   await expect(chat(page).locator(".note")).toHaveCount(0)
 })
 
+test("where the summary of a long chat ends, a line says so and opens it", { tag: "@chat.long" }, async ({ page, open }) => {
+  const server = await open("chat-summary", { signedIn: true, after: "POST /v1/chats/chat-2/messages #10", path: "/chat/chat-2" })
+  const line = page.getByRole("button", { name: "Fenir reads a summary of what is above" }), told = chat(page).getByText("The story has eight parts.")
+  // It stands before the first message that the model still gets as it was.
+  await expect(line).toHaveCount(1)
+  const { upto } = (await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2")).json()).chat.summary)) as { upto: number }
+  const { messages } = (await page.evaluate(async () => (await fetch("/v1/chats/chat-2/messages")).json())) as { messages: { id: string; created: number }[] }
+  expect(await line.evaluate((e) => (e.closest(".recap")!.nextElementSibling as HTMLElement).dataset.row)).toBe(messages.find((m) => m.created > upto)!.id)
+  server.lost = ["GET /v1/chats/chat-2/summary"]
+  await line.press("Enter")
+  await expect(chat(page).getByRole("alert")).not.toHaveText("")
+  server.lost = []
+  await chat(page).getByRole("button", { name: "Try again" }).click()
+  await expect(told).toBeVisible()
+  await line.click()
+  await expect(told).toHaveCount(0)
+})
+
 test("a long Bot Chat says that it is read from further up, until that message is there too", async ({ page, open }) => {
   let go = () => {}
   const held = new Promise<void>((done) => { go = done }) // a short page asks for them by itself

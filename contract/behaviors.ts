@@ -88,6 +88,18 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,
   },
+  "bot.make": {
+    promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
+    joined: true,
+  },
+  "bot.personality": {
+    promise: "Each bot has its own personality, in all of its chats and however long they get, and only the person changes it.",
+    joined: true,
+  },
+  "profile.everywhere": {
+    promise: "All of a person's bots know their profile, and only the person changes it.",
+    joined: true,
+  },
   "chat.activity": {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,
@@ -157,7 +169,6 @@ export const behaviors: Record<string, Behavior> = {
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
-    open: "The web app doesn't show what was saved yet, and a model without tools has no button for it.",
   },
   "memory.correct": {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",

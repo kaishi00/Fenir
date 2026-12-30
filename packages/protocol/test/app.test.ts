@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { apply, emptyState, loaded, parseChats, parseMessage, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
 
-const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c" }
+const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c", created: 1, personality: "", instructions: "", face: null, notices: true }
 const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing", ended: null, read: 0, answered: null })
 const answer = (n: number, text: string, state: "writing" | "done" = "writing"): Message => ({ id: "m2", chat: "c", n, created: 2, text, from: "model", model: { account: "a", model: "m" }, state })
 const question: Message = { id: "m1", chat: "c", n: 1, created: 1, text: "Hi", from: "person" }
@@ -86,7 +86,7 @@ test("updates from a newer server that this app doesn't know are left out, and i
 test("an app that was away too long keeps what it shows, and ends up with what is there now", { tags: ["app.saved-copy"] }, () => {
   const person = (i: number): Message => ({ ...question, id: `p${i}`, n: i, created: i })
   const away = run(emptyState, { kind: "bot", bot }, { kind: "chat", chat: chat(3) }, { kind: "chat", chat: { ...chat(3), id: "gone" } }, { kind: "message", message: { ...question, chat: "gone" } }, ...[1, 2, 3].map((i) => ({ kind: "message" as const, message: person(i) })))
-  const back = run(away, { kind: "far-behind", gone: ["gone", "never-seen"] })
+  const back = run(away, { kind: "far-behind", gone: ["gone", "never-seen"], bots: [] })
   assert.deepEqual([back.bots, Object.keys(back.chats), back.messages, back.reload], [away.bots, ["c"], { c: away.messages.c }, ["c"]], "all that wasn't deleted stays on the screen")
   const now = run(back, { kind: "chat", chat: chat(8, "Later") }, { kind: "chat", chat: { ...chat(3), id: "gone" } })
   assert.deepEqual([Object.keys(now.chats), now.chats.c!.title], [["c"], "Later"])
@@ -94,6 +94,22 @@ test("an app that was away too long keeps what it shows, and ends up with what i
   const open = loaded(run(now, { kind: "message", message: person(20) }), "c", [18, 19, 20].map(person))
   assert.deepEqual([open.messages.c!.map((m) => m.id), open.reload], [["p18", "p19", "p20"], []])
   assert.deepEqual(loaded(open, "c", [16, 17].map(person), "older").messages.c!.map((m) => m.id), ["p16", "p17", "p18", "p19", "p20"])
+})
+
+test("a bot that was deleted goes with its chats, and no older copy brings it back", { tags: ["bot.make"] }, () => {
+  const other = { ...bot, id: "b2", chat: "d" }, theirs = { ...chat(3), id: "d", bot: "b2" }
+  const both = run(emptyState, { kind: "bot", bot }, { kind: "bot", bot: other }, { kind: "chat", chat: chat(3) }, { kind: "chat", chat: theirs }, { kind: "message", message: question })
+  for (const u of [{ kind: "bot-gone", bot: "b" }, { kind: "far-behind", gone: [], bots: ["b"] }] as Update[]) {
+    const after = run(both, parseUpdate(JSON.parse(JSON.stringify(u))), { kind: "bot", bot: { ...bot, n: 99 } }, { kind: "chat", chat: chat(99) }, { kind: "chat", chat: { ...chat(99), id: "never seen" } }, { kind: "message", message: { ...question, n: 99 } })
+    assert.deepEqual([Object.keys(after.bots), Object.keys(after.chats), after.messages], [["b2"], ["d"], {}])
+  }
+})
+
+test("what an older server doesn't say of a bot, and a face only a newer one knows, do no harm", () => {
+  const { personality: _, instructions: __, face: ___, notices: ____, created: _____, ...old } = bot
+  assert.deepEqual(parseUpdate({ kind: "bot", bot: old }), { kind: "bot", bot: { ...bot, created: 0 } })
+  const seen = (face: unknown) => (parseUpdate({ kind: "bot", bot: { ...bot, face } }) as { bot: Bot }).bot.face
+  assert.deepEqual([seen({ shape: "wolf", color: "ice" }), seen({ shape: "dragon", color: "ice" }), seen({ shape: "wolf", color: "beige" })], [{ shape: "wolf", color: "ice" }, null, null])
 })
 
 test("loading older messages doesn't stand for loading the latest", { tags: ["chat.reconnect"] }, () => {

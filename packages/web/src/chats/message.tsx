@@ -8,6 +8,8 @@ import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
 import { Markdown } from "./markdown.tsx"
+import { RememberedBy, useMessageMenu } from "./remembered.tsx"
+import { Suggested } from "./suggested.tsx"
 import type { Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
 import { nameOf, unkept } from "./state.ts"
@@ -27,9 +29,9 @@ function useFlight(id: string) {
   }, [id])
   return bubble
 }
-export const Said = memo(function Said({ id, text }: { id: string; text: string }) {
-  const bubble = useFlight(id)
-  return <p className="said" ref={bubble}><span className="unseen">You: </span>{text}</p>
+export const Said = memo(function Said({ id, text, chat, bot }: { id: string; text: string; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
+  const bubble = useFlight(id), { menu, below } = useMessageMenu({ bot, chat, message: id, text, whose: "your message" })
+  return <><div className="mine">{menu}<p className="said" ref={bubble}><span className="unseen">You: </span>{text}</p></div>{below}</>
 })
 
 /** Under a message that is still on its way. */
@@ -92,17 +94,19 @@ export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Ans
     move(all.current!.querySelector(".face"), [{ transform: "scale(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], 320, { easing: spring, delay: 120 })
     for (const e of [...all.current!.children].slice(1)) move(e, [{ opacity: 0 }, { opacity: 1 }], 200, { delay: 200 })
   }, [])
-  const card = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: m.text, whose: "this answer" })
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
   return <article className="reply" ref={all} aria-busy={writing}>
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now lost={told} wrote={m.text !== ""} model={model} />}
+    {m.did?.map((d) => d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" && <RememberedBy key={d.memory} of={d} bot={bot} />)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{(end.more(!m.text) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>
         {last && m.state !== "too-long" && <Again of={m} />}</div>
     </div>}
-    {!writing && <p className="small muted by">{[model, count].filter(Boolean).join(", ")}</p>}
+    {!writing && <div className="by"><p className="small muted">{[model, count].filter(Boolean).join(", ")}</p>{m.text && menu}</div>}
+    {below}
   </article>
 })

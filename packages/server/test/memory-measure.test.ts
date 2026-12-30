@@ -6,6 +6,7 @@ import type { AskRequest } from "@fenir/engine"
 import { folder } from "../../runner/test/helpers.ts"
 import { cases } from "../../../scripts/stage3/cases.ts"
 import { measure, report } from "../../../scripts/stage3/measure.ts"
+import { openChats } from "../src/chats.ts"
 import { openServer } from "../src/storage.ts"
 import { standin } from "./standin.ts"
 
@@ -59,4 +60,39 @@ test("it stops when it has used as much as it may", async (t) => {
   assert.equal(m.stopped, true)
   assert.ok(m.tokens.input + m.tokens.output < 400)
   assert.match(report(m, "A stand-in"), /stopped early/)
+})
+
+test("what a question made the bot save or forget doesn't change the next one", async (t) => {
+  const dir = folder(t), server = openServer(dir), owner = server.addPerson("Ana", "owner"), { ai } = scripted(), ask = ai.ask, notes: string[] = []
+  server.close()
+  let going = 0, most = 0
+  ai.ask = async (r: AskRequest) => {
+    const last = r.messages.findLast((m) => m.from === "person")!
+    if (!last.text.endsWith("?") || r.messages.at(-1)!.from === "tool") return ask(r)
+    notes.push(last.notes ?? "")
+    most = Math.max(most, ++going)
+    await new Promise((go) => setTimeout(go, 20))
+    going--
+    if (r.tools.length) { ai.next.push({ name: "remember", input: { text: `They asked: ${last.text}` } }); return ask({ ...r, messages: [{ from: "person", text: "x" }] }) }
+    return ask(r)
+  }
+  const m = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, some: some.filter((c) => c.id === "corrected.moved"), ways: ["with tools", "found for it"], standin: ai, most: 1e9 })
+  assert.deepEqual(m.failed, [])
+  assert.ok(notes.length >= 4)
+  assert.equal(most, 1, "one case's questions go one after the other")
+  assert.doesNotMatch(notes.join("\n"), /They asked:/)
+})
+
+test("nothing that was in the folder goes to the model, and a count that nobody gave isn't a zero", async (t) => {
+  const dir = folder(t), server = openServer(dir), owner = server.addPerson("Ana", "owner"), db = openChats(server).open(server.access(owner, server.personalSpace(owner)))
+  db.prepare("INSERT INTO bots (id, n, name, account, model, created) VALUES ('old', 0, 'Old', 'stand-in', 'stand-in', 0)").run()
+  db.prepare("INSERT INTO chats (id, bot, kind, n, title, created, active) VALUES ('old-chat', 'old', 'session', 0, 'Old', 0, 0)").run()
+  server.close()
+  let left: unknown
+  const m = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, some: some.slice(0, 1), ways: ["found for it"], standin: scripted().ai, most: 1e9 })
+  const after = openServer(dir)
+  left = openChats(after).open(after.access(owner, after.personalSpace(owner))).prepare("SELECT 1 FROM chats WHERE id = 'old-chat'").get()
+  after.close()
+  assert.equal(left, undefined)
+  assert.match(report({ ...m, tokens: { ...m.tokens, cached: null } }, "A stand-in"), /how many of them were cached isn't known/)
 })

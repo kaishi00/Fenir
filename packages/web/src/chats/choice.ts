@@ -7,6 +7,9 @@ export type Where = {
   bot: Bot | undefined; chat: Chat | undefined
   /** What was picked for a session that is about to start, and what keeps it. Without `onPick` and `chat`, that one is still on its way. */
   picked?: Choice | null; onPick?: (c: Choice | null) => void
+  /** Said beside the chosen one, where it isn't for a chat. */
+  goes?: string
+  side?: "left" | "right"
   /** For all that the bot does. */
   everywhere?: boolean
   onProblem: (why: string) => void

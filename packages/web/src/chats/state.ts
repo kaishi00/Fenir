@@ -1,6 +1,6 @@
 // What the app knows of a person's bots and chats. Everything shown comes from here, never straight from an
 // answer, so a slow or lost connection changes how new it is and not whether it's there.
-import { apply, emptyState, loaded, parseModels, type AppState, type Bot, type Chat, type Choice, type Message, type Models, type ModelRef, type Offered, type Update } from "@fenir/protocol"
+import { apply, emptyState, loaded, parseBot, parseModels, type AppState, type Bot, type Chat, type Choice, type Message, type Models, type ModelRef, type Offered, type Update } from "@fenir/protocol"
 import { ask } from "../server.ts"
 import { store } from "../store.ts"
 import * as saves from "./saves.ts"
@@ -57,11 +57,12 @@ export async function open(person: string, still: () => boolean, late: () => voi
     late()
   })
   if (!saved) { app.set({ ...nothing, person }); return }
-  const { head: { bots, chats, reload, old, gone, person: _, ...head }, messages, unsent } = saved
+  const { head: { bots: were, chats, reload, old, gone, goneBots = [], person: _, ...head }, messages, unsent } = saved
   try {
+    const bots = Object.fromEntries(Object.entries(were).map(([id, b]) => [id, parseBot(b)])) // an older version of the app saved less of each
     // A copy from an older version of the app, or half a one. Loading again costs less than an app that won't open.
     for (const c of Object.values(chats)) if (typeof c.active !== "number" || !Object.hasOwn(bots, c.bot)) throw new Error("not whole")
-    app.set({ ...nothing, ...head, models: head.models && parseModels(head.models), person, data: { bots, chats, messages, reload, old, gone }, unsent: onTheirWay(unsent) })
+    app.set({ ...nothing, ...head, models: head.models && parseModels(head.models), person, data: { bots, chats, messages, reload, old, gone, goneBots }, unsent: onTheirWay(unsent) })
   } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent) }) }
 }
 /** Nothing of this person stays on the device. */
@@ -113,6 +114,18 @@ export const readUpTo = (a: App, c: Chat): number => Math.max(c.read ?? 0, a.rea
 /** Whether its last answer was read nowhere yet. */
 export const isUnread = (a: App, c: Chat): boolean => (c.answered ?? 0) > readUpTo(a, c)
 const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
+
+/** Called with each bot that is gone from now on, however this device came to know of it. */
+export function onGoneBot(f: (bot: string) => void): void {
+  let had = app.get().data.goneBots
+  app.on(() => {
+    const now = app.get().data.goneBots
+    if (now === had) return
+    const news = now.filter((b) => !had.includes(b))
+    had = now
+    for (const b of news) f(b)
+  })
+}
 
 /** What came over the connection, in order. Several at once are one drawing. */
 export function take(updates: { place?: string; update: Update }[]): void {
@@ -209,6 +222,8 @@ export function sessions(a: App): Chat[] {
   else sessionsOf = { chats: a.data.chats, unsent: a.unsent, all }
   return sessionsOf.all
 }
+/** The oldest first, so that a new one moves none of the others. */
+export const inOrder = (bots: Record<string, Bot>): Bot[] => Object.values(bots).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1))
 const noMessages: Message[] = []
 export const messagesIn = (a: App, chat: string): Message[] => (Object.hasOwn(a.data.messages, chat) ? a.data.messages[chat]! : noMessages)
 export const modelFor = (a: App, chat: Chat | undefined, bot: Bot | undefined): Choice | null => chat?.model ?? bot?.model ?? null

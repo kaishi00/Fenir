@@ -65,7 +65,7 @@ export async function app(t: TestContext, o: { small?: number; more?: Model[]; s
     get base() { return base },
     person: (name: string, role: Role = "member") => device(server.addPerson(name, role)),
     /** Another bot of theirs, with the stand-in as its model. */
-    bot: (d: Device, name: string): Bot => { const a = server.access(d.person, d.space), chats = openChats(server); return chats.changeBot(a, chats.addBot(a, name).id, { model }) },
+    bot: (d: Device, name: string): Bot => { return openChats(server).makeBot(server.access(d.person, d.space), randomUUID(), { name, model }) },
     bots: async (d: Device): Promise<Bot[]> => parseBots(await ok(d, "GET", "/v1/bots")),
     /** A new session that uses a ChatGPT plan, which they are signed in to. Its answers come from openai.ts. */
     async planChat(d: Device): Promise<string> {

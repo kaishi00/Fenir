@@ -17,24 +17,32 @@ export function factOf(text: string): Fact {
 const needed = (fact: Fact, least: number) => Math.min(least, fact.length)
 
 const between = new Intl.Segmenter("und", { granularity: "sentence" })
-type Sentence = { start: number; length: number; text: string }
+/** `lead`: the line that begins the list it is in, such as "Allergic to:". */
+type Sentence = { start: number; length: number; text: string; lead?: string }
+const inList = /^\s*(?:[-*•–]|\d+[.)])\s/
 /** A line ends one too, as in a list. */
 export function sentencesOf(text: string): Sentence[] {
   const found: Sentence[] = []
-  for (const line of text.matchAll(/[^\r\n]+/g)) for (const s of between.segment(line[0])) {
-    const part = s.segment.trim()
-    if (part) found.push({ start: line.index + s.index + s.segment.indexOf(part), length: part.length, text: part })
+  let lead: string | undefined
+  for (const line of text.matchAll(/[^\r\n]+/g)) {
+    const whole = line[0].trim(), item = inList.test(line[0])
+    if (!whole) continue
+    for (const s of between.segment(line[0])) {
+      const part = s.segment.trim()
+      if (part) found.push({ start: line.index + s.index + s.segment.indexOf(part), length: part.length, text: part, ...(item && lead ? { lead } : {}) })
+    }
+    if (!item) lead = /[:：]\**$/.test(whole) ? whole : undefined
   }
   return found
 }
 
 /** The first letters of each word, for a quick look at what can't have it. */
 const startOf = (word: string) => (/^[\x00-\x7f]*$/.test(word) ? word.slice(0, 3) : word.normalize("NFD").replace(/\p{M}/gu, "").slice(0, 3))
-/** A condition for texts that could be about one of the facts. `column` is ours. SQLite's LIKE knows capitals only of the letters from a to z, so a word with others has to be let through. */
+/** A condition for texts that could be about one of the facts. `column` is ours. SQLite's LIKE knows only the letters from a to z, so a word or a text with others has to be let through. */
 export function couldBe(facts: Fact[], column: string, least = 2): { sql: string; values: string[] } {
   const values: string[] = []
   const each = facts.filter((f) => f.length).map((f) => `${f.map((w) => { const s = startOf(w); return /^[a-z0-9]+$/.test(s) && s === w.slice(0, s.length) ? (values.push(`%${s}%`), `(${column} LIKE ?)`) : "1" }).join(" + ")} >= ${needed(f, least)}`)
-  return { sql: each.length ? `(${each.join(" OR ")})` : "0", values }
+  return { sql: each.length ? `(${each.join(" OR ")} OR length(${column}) <> octet_length(${column}))` : "0", values }
 }
 
 const plain = (text: string) => (/^[\x00-\x7f]*$/.test(text) ? text : text.normalize("NFD").replace(/\p{M}/gu, "")).toLowerCase()
@@ -78,7 +86,7 @@ export function about(db: Db, facts: Fact[], texts: string[], least = 2): boolea
 
 /** The sentences of these messages that are about one of the facts. */
 export function placesIn(db: Db, facts: Fact[], messages: { id: string; text: string }[], least = 2): Place[] {
-  const could = quick(facts, least), all = messages.filter((m) => could(m.text)).flatMap((m) => sentencesOf(m.text).map((s) => ({ message: m.id, ...s }))), is = about(db, facts, all.map((s) => s.text), least)
+  const could = quick(facts, least), all = messages.filter((m) => could(m.text)).flatMap((m) => sentencesOf(m.text).map((s) => ({ message: m.id, ...s }))), is = about(db, facts, all.map((s) => (s.lead ? `${s.lead} ${s.text}` : s.text)), least)
   return all.flatMap(({ message, start, length }, i) => (is[i] ? [{ message, start, length }] : []))
 }
 

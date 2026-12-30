@@ -10,7 +10,7 @@ import { contextOf } from "../src/context.ts"
 import { app, model, type App, type Device } from "./app.ts"
 
 type Answer = Extract<Message, { from: "model" }>
-const small = { account: "stand-in", model: "stand-in-small" } // it takes 1200 tokens, and keeps 300 of them free
+const small = { account: "stand-in", model: "stand-in-small" } // it takes 1600 tokens, and keeps 400 of them free
 const change = (a: App, d: Device, chat: string, model: ModelRef | null) => a.call(d, "PATCH", `/v1/chats/${chat}`, { model })
 /** Sent to the model in the last request. */
 const sent = (a: App) => a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : JSON.parse(m.kept).standin as string))
@@ -195,7 +195,7 @@ describe("a chat that is too long", () => {
     const all = (context: number, ref = model) => contextOf(db, chat, { bot: { name: bot!.name }, ref, context }).since === undefined, other = { ...model, model: "stand-in-2" }
     await a.send(ana, chat, "hang")
     const estimate = contextOf(db, chat, { bot: { name: bot!.name }, ref: model }).estimate
-    assert.ok(estimate > 300 && estimate < 600)
+    assert.ok(estimate > 300 && estimate < 700, `${estimate}`)
     assert.equal(all(1000), true)
     count(700) // and so 800 with the answer, where 750 fit
     assert.equal(all(1000), false)
@@ -208,5 +208,11 @@ describe("a chat that is too long", () => {
     // It still says how much more than we think this language takes.
     count(estimate * 3)
     assert.deepEqual([all(2000, other), all(4000, other)], [false, true])
+    // What is said about the bot since then comes on top of what was counted.
+    const taken = (personality: string) => contextOf(db, chat, { bot: { name: bot!.name, personality }, ref: model, context: 100_000 }).estimate
+    const raw = db.prepare("SELECT raw FROM requests WHERE chat = ? AND counted = 'final'").get(chat)!.raw as number
+    count(raw)
+    const before = taken(""), more = taken("word ".repeat(2000)) - before
+    assert.ok(more > 1500 && more < 3500, `${more}`)
   })
 })

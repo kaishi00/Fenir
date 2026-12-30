@@ -20,6 +20,7 @@ import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Sessi
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
 import { NotFound, type Server } from "./storage.ts"
 import { openPins, type Pins } from "./pins.ts"
+import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openShares, type Shares } from "./shares.ts"
 import { openLookUps } from "./tokens.ts"
@@ -39,7 +40,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; updates: Updates; answers: Answers; reader: Reader; memory: Memory; notices: Notices; push: WebPush
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Memory; notices: Notices; push: WebPush
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -104,8 +105,10 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     ...o, port: () => (web.address() as AddressInfo | null)?.port,
     changed: (a, id) => models.changed(a, id),
   })
+  const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
-  const memory = openMemory(server, chats, o.now, (person) => updates.tell("memory", person)), own = memoryTools(memory, chats, (name) => tools.some((t) => t.name === name && t.outside)), tools = o.tools?.(own) ?? own
+  const memory = openMemory(server, chats, o.now, (person) => updates.tell("memory", person))
+  const own: Tool[] = [...memoryTools(memory, chats, (name) => tools.some((t) => t.name === name && t.outside)), profile.tool], tools: Tool[] = o.tools?.(own) ?? own
   const reader = openReader(server, chats, models, asksOf(chats, models, tools), o), answers = openAnswers(chats, models, updates, reader, o.now, tools, memory)
   const pins = openPins(server, updates.say)
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
@@ -137,7 +140,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, updates, answers, reader, memory, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

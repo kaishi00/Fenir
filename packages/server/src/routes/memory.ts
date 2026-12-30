@@ -1,6 +1,6 @@
 // What a person's bots remember: the memory page, and the button on a message.
 import { id, integer, list, object, oneOf, text, type Memory } from "@fenir/protocol"
-import { dayIn } from "../days.ts"
+import { dayIn, parseZone } from "../days.ts"
 import { route, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
@@ -30,9 +30,9 @@ route("memory-forget", "DELETE", "/v1/bots/:bot/memory/:memory", (c) => {
 })
 route("memory-forget-undo", "POST", "/v1/bots/:bot/forgets/:forget/undo", (c) => { c.memory.undoForget(account(c), c.params.bot!, c.params.forget!) })
 
-/** Everything, to keep or to take elsewhere. */
+/** Everything, to keep or to take elsewhere. `zone`: whose days it is written in, such as Europe/Berlin. */
 route("memory-download", "GET", "/v1/memory/download", (c) => {
-  const a = account(c), as = oneOf(c.query.get("as") ?? "json", "as", ["json", "markdown"])
+  const a = account(c), as = oneOf(c.query.get("as") ?? "json", "as", ["json", "markdown"]), zone = parseZone(c.query.get("zone"))
   const bots = c.chats.bots(a).map((bot) => {
     const memories: Memory[] = []
     for (let before: string | undefined; ;) {
@@ -43,6 +43,6 @@ route("memory-download", "GET", "/v1/memory/download", (c) => {
     }
   })
   if (as === "json") return { bots }
-  const line = (m: { text: string; created: number }) => `${m.text} (${dayIn("UTC", m.created)})`
+  const line = (m: { text: string; created: number }) => `${m.text} (${dayIn(zone, m.created)})`
   return { markdown: `# What Fenir's bots remember\n${bots.map((b) => `\n## ${b.name}\n\n${b.memories.map((m) => `- ${line(m)}\n${m.applies === null ? "" : `  - Only for: ${m.applies}\n`}${m.history.map((h) => `  - Before: ${line(h)}\n`).join("")}`).join("") || "Nothing yet.\n"}`).join("")}` }
 })

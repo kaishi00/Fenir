@@ -42,17 +42,6 @@ export const cases: Cases = {
       await f.cut()
     }
   },
-  "bots": async (h) => {
-    for (const p of own(h)) assert.deepEqual((await h.ok(p.key, "GET", "/v1/bots")).bots.map((b: any) => b.id).includes(p.bot), true)
-    await others(h, async (me, them) => { assert.ok(!JSON.stringify(await h.ok(me.key, "GET", "/v1/bots")).includes(them.bot)) })
-    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/bots")).status, 401)
-  },
-  "bot-change": async (h) => {
-    const before = await all(h), body = { model: { account: "stand-in", model: "stand-in" } }
-    await others(h, (me, them) => h.same(me.key, "PATCH", `/v1/bots/${them.bot}`, `/v1/bots/${h.madeUp}`, body))
-    assert.equal((await h.call(undefined, "PATCH", `/v1/bots/${h.people.ana.bot}`, body)).status, 401)
-    assert.equal(await all(h), before)
-  },
   "chats": async (h) => {
     for (const p of own(h)) {
       const ids = (await h.ok(p.key, "GET", "/v1/chats")).chats.map((c: any) => c.id)

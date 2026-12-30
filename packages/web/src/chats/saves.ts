@@ -41,7 +41,7 @@ export async function read(person: string): Promise<Saved | undefined> {
     return { head: head ?? empty(person), messages, unsent }
   } catch { return undefined } // it isn't allowed here, or is broken. The server has everything but what wasn't sent
 }
-export const empty = (person: string): Head => ({ person, place: undefined, bots: {}, chats: {}, reload: [], old: [], gone: [], next: null, listed: false, older: {}, models: undefined, reads: {} })
+export const empty = (person: string): Head => ({ person, place: undefined, bots: {}, chats: {}, reload: [], old: [], gone: [], goneBots: [], next: null, listed: false, older: {}, models: undefined, reads: {} })
 
 /** `changed`: the chats whose messages changed. Without any, they go. */
 export const write = (head: Head, changed: [chat: string, messages: Message[] | undefined][]): Promise<unknown> => shelfFor("readwrite", (s) => {

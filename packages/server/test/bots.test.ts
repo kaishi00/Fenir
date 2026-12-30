@@ -1,0 +1,203 @@
+// People's own bots: who they are, what each request says of that, and what is left of one that was deleted.
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { describe, test, type TestContext } from "node:test"
+import { most, personalities, type Bot, type Message, type Version } from "@fenir/protocol"
+import { DatabaseSync } from "node:sqlite"
+import path from "node:path"
+import { folder, until } from "../../runner/test/helpers.ts"
+import { openMemory } from "../src/memory/store.ts"
+import { openChats } from "../src/chats.ts"
+import { spaceSteps } from "../src/tables.ts"
+import { app, model, type App, type Device } from "./app.ts"
+
+const change = async (a: App, d: Device, bot: string, body: object): Promise<Bot> => (await a.ok(d, "PATCH", `/v1/bots/${bot}`, body)).bot
+/** Says something, and gives the system prompt that went with it. */
+async function told(a: App, d: Device, chat: string, text = "say Hi"): Promise<string> {
+  await a.send(d, chat, text)
+  await a.answered(d, chat)
+  return a.ai.asked.at(-1)!.system
+}
+const count = (text: string, part: string) => text.split(part).length - 1
+const setup = async (t: TestContext) => { const a = await app(t), ana = a.person("Ana", "owner"), [fenir] = await a.bots(ana) as [Bot]; return { a, ana, fenir } }
+
+describe("a person's own bots", { tags: ["bot.make"] }, () => {
+  test("one is made once, with what was asked for, and answers as that", async (t) => {
+    const { a, ana, fenir } = await setup(t), id = randomUUID()
+    await change(a, ana, fenir.id, { model: { ...model, effort: "low" } })
+    const want = { id, name: "  Kiko ", personality: "You are a fox.\r\n\r\n- Be sly.\n", instructions: "Help with the garden.", face: { shape: "fox", color: "amber" } }
+    const { bot } = await a.ok(ana, "POST", "/v1/bots", want)
+    assert.deepEqual({ ...bot, n: 0, chat: "", created: 0 }, { id, n: 0, name: "Kiko", model: { ...model, effort: "low" }, chat: "", created: 0, personality: "You are a fox.\n\n- Be sly.", instructions: "Help with the garden.", face: want.face, notices: true })
+    await change(a, ana, id, { name: "Kiki" })
+    assert.equal((await a.ok(ana, "POST", "/v1/bots", want)).bot.name, "Kiki", "asked again after a lost connection, it stays as it is")
+    assert.deepEqual((await a.bots(ana)).map((b) => b.name), ["Fenir", "Kiki"])
+    const system = await told(a, ana, bot.chat)
+    assert.ok(system.endsWith("\n\nYour name is Kiki.\n\n# Who you are\n\nYou are a fox.\n\n- Be sly.\n\n# What you are for\n\nHelp with the garden."), system)
+    // With nothing but a name, there is nothing but the name.
+    const plain = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiki", face: null })).bot as Bot
+    assert.deepEqual([plain.personality, plain.instructions, plain.face], ["", "", null])
+    assert.ok((await told(a, ana, plain.chat)).endsWith("\n\nYour name is Kiki."))
+  })
+
+  test("what isn't valid is refused, and changes nothing", async (t) => {
+    const { a, ana, fenir } = await setup(t), make = (o: object) => a.call(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", ...o })
+    for (const [o, status] of [[{ name: " " }, 409], [{ name: "a\nb" }, 409], [{ name: "x".repeat(41) }, 409], [{ name: undefined }, 400], [{ personality: "x".repeat(most.personality + 1) }, 409], [{ instructions: "x".repeat(most.instructions + 1) }, 409],
+      [{ face: { shape: "dragon", color: "ice" } }, 400], [{ face: { shape: "wolf" } }, 400], [{ notices: 1 }, 400], [{ id: "../up" }, 400]] as const) {
+      assert.equal((await make(o)).status, status, JSON.stringify(o).slice(0, 60))
+      if (!("id" in o)) assert.equal((await a.call(ana, "PATCH", `/v1/bots/${fenir.id}`, o)).status, "name" in o && o.name === undefined ? 400 : status, JSON.stringify(o).slice(0, 60))
+    }
+    assert.deepEqual(await a.bots(ana), [fenir])
+  })
+
+  test("a change is in the next request of its Bot Chat and its sessions, and in none of another bot", async (t) => {
+    const { a, ana, fenir } = await setup(t), other = a.bot(ana, "Kiko"), session = await a.chat(ana, fenir.id)
+    await change(a, ana, fenir.id, { model })
+    for (const chat of [fenir.chat, session, other.chat]) await told(a, ana, chat)
+    const bot = await change(a, ana, fenir.id, { personality: "Talk like a pirate.", instructions: "Plan the boat." })
+    assert.deepEqual([bot.personality, bot.instructions, bot.model, bot.face], ["Talk like a pirate.", "Plan the boat.", { ...model }, { shape: "wolf", color: "blue" }])
+    for (const chat of [fenir.chat, session]) {
+      const system = await told(a, ana, chat)
+      assert.deepEqual([count(system, "Talk like a pirate."), count(system, "Plan the boat."), count(system, "You are calm")], [1, 1, 0])
+    }
+    assert.ok(!/pirate|boat|calm/.test(await told(a, ana, other.chat)))
+  })
+
+  test("another device's change isn't overwritten by one that began before it", async (t) => {
+    const { a, ana, fenir } = await setup(t), was = { instructions: "" }
+    await change(a, ana, fenir.id, { instructions: "From the phone", was })
+    const late = await a.call(ana, "PATCH", `/v1/bots/${fenir.id}`, { instructions: "From the laptop", name: "Other", was })
+    assert.equal(late.status, 409)
+    assert.match(late.body.error, /another device/)
+    await change(a, ana, fenir.id, { instructions: "From the phone", was }) // the same again, after a lost connection
+    assert.deepEqual((await a.bots(ana)).map((b) => [b.name, b.instructions]), [["Fenir", "From the phone"]])
+    await change(a, ana, fenir.id, { instructions: "Both", was: { instructions: "From the phone" } })
+    assert.equal((await a.bots(ana))[0]!.instructions, "Both")
+  })
+
+  test("the last 20 versions of each text are kept, and putting one back is a change like any other", async (t) => {
+    const { a, ana, fenir } = await setup(t), versions = async (field: "personality" | "instructions"): Promise<Version[]> => (await a.ok(ana, "GET", `/v1/bots/${fenir.id}/versions`))[field]
+    assert.deepEqual([await versions("personality"), await versions("instructions")], [[], []])
+    for (let i = 1; i <= 23; i++) await change(a, ana, fenir.id, { instructions: `Version ${i}` })
+    await change(a, ana, fenir.id, { instructions: "Version 23", name: "Same text" })
+    assert.deepEqual((await versions("instructions")).map((v) => v.text), Array.from({ length: 20 }, (_, i) => `Version ${22 - i}`))
+    await change(a, ana, fenir.id, { instructions: "Version 10" })
+    const now = (await versions("instructions")).map((v) => v.text)
+    assert.deepEqual([now[0], now.includes("Version 10"), now.length], ["Version 23", false, 20])
+    await change(a, ana, fenir.id, { personality: "" })
+    assert.deepEqual((await versions("personality")).map((v) => v.text), [personalities[0].text])
+  })
+
+  test("a bot is changed and deleted while others are answering, and theirs go on", async (t) => {
+    const { a, ana, fenir } = await setup(t), ben = a.person("Ben"), kiko = a.bot(ana, "Kiko"), theirs = await a.chat(ben), mine = await a.chat(ana, fenir.id), long = "one two three four five six seven eight nine ten"
+    for (const [d, chat] of [[ben, theirs], [ana, mine], [ana, kiko.chat]] as const) await a.send(d, chat, `slow ${long}`)
+    await until("words from all", async () => (await Promise.all([a.messages(ben, theirs), a.messages(ana, mine), a.messages(ana, kiko.chat)])).every((m) => m.at(-1)!.text))
+    await change(a, ana, kiko.id, { personality: "Someone else" })
+    await a.ok(ana, "DELETE", `/v1/bots/${kiko.id}`, { name: "Kiko" })
+    for (const [d, chat] of [[ben, theirs], [ana, mine]] as const) assert.deepEqual([(await a.answered(d, chat)).text, (await a.answered(d, chat)).state], [long, "done"])
+    assert.deepEqual(a.db(ana).prepare("SELECT state FROM requests WHERE chat = ?").all(kiko.chat).map((r) => r.state), ["stopped"])
+    assert.equal((await a.call(ana, "GET", `/v1/chats/${kiko.chat}/messages`)).status, 404)
+  })
+
+  test("deleting one needs its name, and the last one stays", async (t) => {
+    const { a, ana, fenir } = await setup(t), kiko = a.bot(ana, "Kiko"), remove = (bot: string, body: object) => a.call(ana, "DELETE", `/v1/bots/${bot}`, body)
+    assert.deepEqual([(await remove(kiko.id, { name: "kiko!" })).status, (await remove(kiko.id, {})).status, (await a.bots(ana)).length], [409, 400, 2])
+    assert.equal((await remove(kiko.id, { name: " Kiko " })).status, 200)
+    assert.equal((await remove(kiko.id, { name: "Kiko" })).status, 404)
+    assert.match((await remove(fenir.id, { name: "Fenir" })).body.error, /only bot/)
+    assert.deepEqual((await a.call(ana, "POST", "/v1/bots", { id: kiko.id, name: "Kiko" })).body, { error: "This bot was deleted." })
+    // The first one can go too, and doesn't come back.
+    const next = a.bot(ana, "Rufus")
+    assert.equal((await remove(fenir.id, { name: "Fenir" })).status, 200)
+    await a.stop(); await a.start()
+    assert.deepEqual((await a.bots(ana)).map((b) => b.id), [next.id])
+  })
+
+  test("nothing of a deleted bot is left in any table, whichever there are", async (t) => {
+    const { a, ana, fenir } = await setup(t), kiko = a.bot(ana, "Kiko"), chats = [kiko.chat, await a.chat(ana, kiko.id)], mark = "marigold"
+    const memory = openMemory(a.server, openChats(a.server)), at = a.server.access(ana.person, ana.space)
+    await change(a, ana, kiko.id, { personality: `${mark} one`, instructions: `${mark} two` })
+    await change(a, ana, kiko.id, { personality: `${mark} three`, instructions: `${mark} four` })
+    for (const chat of chats) {
+      await a.send(ana, chat, `say ${mark}`)
+      await a.answered(ana, chat)
+      await a.send(ana, chat, `end early ${mark}`)
+      await a.answered(ana, chat)
+      const [{ id: message }] = await a.messages(ana, chat) as Message[] as [Message]
+      memory.add(at, kiko.id, { text: `${mark} in ${chat}`, basis: "said", chat, message, quote: mark })
+    }
+    await memory.search(at, kiko.id, mark) // which puts them into the index
+    t.after(() => memory.close())
+    a.server.space(at).prepare("INSERT INTO suggestions (id, bot, chat, field, line) VALUES ('s', ?, ?, 'profile', ?)").run(kiko.id, chats[0]!, mark)
+    const db = a.db(ana), tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name as string)
+    /** The tables that hold any of these. */
+    const holding = (...what: string[]) => tables.filter((table) => db.prepare(`SELECT * FROM "${table}"`).all().some((row) => { const all = Object.values(row).map((v) => (v instanceof Uint8Array ? Buffer.from(v).toString("latin1") : String(v))).join(" "); return what.some((w) => all.includes(w)) }))
+    assert.ok(["bots", "chats", "messages", "memories", "versions", "suggestions"].every((x) => holding(kiko.id, mark, ...chats).includes(x)), "it finds them")
+    assert.ok(holding(mark).length > 5)
+    await a.ok(ana, "DELETE", `/v1/bots/${kiko.id}`, { name: "Kiko" })
+    await until("the index", async () => { await memory.search(at, fenir.id, mark); return !db.prepare("SELECT 1 FROM to_unindex").get() })
+    assert.deepEqual(holding(mark), [])
+    assert.deepEqual(holding(kiko.id), ["gone_bots"])
+    assert.deepEqual(holding(...chats), ["requests"], "what they cost stays")
+    assert.deepEqual((await a.bots(ana)).map((b) => b.id), [fenir.id])
+  })
+
+  test("an app that was away while a bot was deleted doesn't show it any more", async (t) => {
+    for (const mostMissed of [200, 0]) {
+      const a = await app(t, { mostMissed }), ana = a.person("Ana", "owner"), kiko = a.bot(ana, "Kiko"), chat = await a.chat(ana, kiko.id)
+      await told(a, ana, chat)
+      const f = a.follow(ana, { state: await a.fresh(ana) })
+      await f.has("start")
+      await f.cut()
+      await change(a, ana, kiko.id, { name: "Kiki" })
+      await a.ok(ana, "DELETE", `/v1/bots/${kiko.id}`, { name: "Kiki" })
+      await a.stop(); await a.start()
+      const back = a.follow(ana, { after: f.place!, state: f.state })
+      await back.has(mostMissed === 0 ? "far-behind" : "bot-gone")
+      assert.deepEqual([Object.values(back.state.bots).map((b) => b.name), Object.values(back.state.chats).map((c) => c.bot).includes(kiko.id), back.state.messages[chat]], [["Fenir"], false, undefined])
+      await back.cut()
+    }
+  })
+})
+
+describe("a bot's personality", { tags: ["bot.personality"] }, () => {
+  test("it is in every request of a Bot Chat that left out nearly all of its messages, once and in the same place", async (t) => {
+    const { a, ana, fenir } = await setup(t), own = "You are a lighthouse keeper. Speak of the sea."
+    await change(a, ana, fenir.id, { model: { ...model, model: "stand-in-small" }, personality: own })
+    const all = new Set<string>()
+    for (let n = 0; n < 50; n++) all.add(await told(a, ana, fenir.chat, `no count ${`Message ${n} `.repeat(30)}`))
+    // What changes is only the summary of what was left out, which comes after it.
+    const systems = [...all], begins = (s: string) => s.slice(0, s.indexOf(own) + own.length)
+    assert.deepEqual([new Set(systems.map(begins)).size, new Set(systems.map((s) => count(s, own)))], [1, new Set([1])])
+    assert.ok(systems.some((s) => s.indexOf("<summary>") > s.indexOf(own)))
+    assert.ok(a.ai.asked.at(-1)!.messages.length < 20)
+  })
+
+  test("the starting points fit, and look alike", () => {
+    for (const { id, text } of personalities) if (id !== "blank") {
+      assert.ok(text.length <= most.personality && Buffer.byteLength(text) / 4 <= 300, `${id}: ${Buffer.byteLength(text) / 4} tokens`)
+      assert.match(text, /^You are [^\n]+\n(\n- [^\n]+)(\n- [^\n]+){8}$/, id)
+    }
+  })
+
+  test("bots from before get what a first bot starts with if they are called Fenir, and apps hear of it", (t) => {
+    const db = new DatabaseSync(path.join(folder(t), "old.db")), step = spaceSteps.findIndex((s) => s.name === "own-bots")
+    for (const s of spaceSteps.slice(0, step)) db.exec(s.sql)
+    for (const [i, name] of ["Fenir", "Kiko"].entries()) db.prepare("INSERT INTO bots (id, n, name, created) VALUES (?, ?, ?, 1)").run(`b${i}`, i + 1, name)
+    db.exec("UPDATE counter SET n = 7")
+    db.exec(spaceSteps[step]!.sql)
+    assert.deepEqual(db.prepare("SELECT n, personality, shape, notices FROM bots").all().map((r) => Object.values(r)), [[8, personalities[0].text, "wolf", 1], [9, "", null, 1]])
+    assert.equal(db.prepare("SELECT n FROM counter").get()!.n, 9)
+    db.close()
+  })
+
+  test("of corrections from before, it is known which gave way to something that was remembered already", (t) => {
+    const db = new DatabaseSync(path.join(folder(t), "old.db")), step = spaceSteps.findIndex((s) => s.name === "own-bots")
+    for (const s of spaceSteps.slice(0, step)) db.exec(s.sql)
+    db.exec("INSERT INTO bots (id, n, name, created) VALUES ('b', 1, 'Kiko', 1)")
+    const add = db.prepare("INSERT INTO memories (id, bot, text, basis, created, replaced_by, replaced) VALUES (?, 'b', ?, 'said', ?, ?, ?)")
+    for (const m of [["there", "Lives in Lyon", 1000, null, null], ["joined", "Lives in Boston", 2000, "there", 90_000], ["new", "Drinks tea", 90_000, null, null], ["corrected", "Drinks coffee", 3000, "new", 90_004]] as const) add.run(...m)
+    db.exec(spaceSteps[step]!.sql)
+    assert.deepEqual(db.prepare("SELECT id, joined FROM memories ORDER BY nr").all().map((r) => Object.values(r)), [["there", null], ["joined", "there"], ["new", null], ["corrected", null]])
+    db.close()
+  })
+})

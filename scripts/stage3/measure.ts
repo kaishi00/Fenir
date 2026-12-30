@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
-import type { ModelRef } from "@fenir/protocol"
+import type { Did, ModelRef } from "@fenir/protocol"
 import type { Asker } from "../../packages/engine/src/types.ts"
 import { openChats } from "../../packages/server/src/chats.ts"
 import { ranked } from "../../packages/server/src/memory/rank.ts"
@@ -25,7 +25,7 @@ import { alsoTold, byWords, cases, has, kinds, type Case, type Kind } from "./ca
 export type Way = "found for it" | "with tools"
 export type Lost = "not saved" | "saved wrong" | "not found" | "no room" | "not used"
 export type Result = { case: string; kind: Kind; way: Way; ask: string; answer: string; verdict: "right" | "wrong"; judged: boolean; lost?: Lost }
-export type Measured = { results: Result[]; /** The cases that something went wrong in. */ failed: string[]; tokens: { input: number; output: number; cached: number }; stopped: boolean }
+export type Measured = { results: Result[]; /** The cases that something went wrong in. */ failed: string[]; tokens: { input: number; output: number; /** Null if the provider didn't say it for all. */ cached: number | null }; stopped: boolean }
 export type Options = {
   dir: string
   /** Whose account it is that all of this uses. */
@@ -69,6 +69,7 @@ export async function measure(o: Options): Promise<Measured> {
   }
 
   type Person = { id: string; secret: string }
+  type Used = Measured["tokens"]
   async function api(p: Person, method: string, at: string, body?: unknown): Promise<any> {
     const r = await fetch(base + at, { method, headers: { connection: "close", authorization: `Bearer ${p.secret}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     const said = await r.json() as any
@@ -77,11 +78,11 @@ export async function measure(o: Options): Promise<Measured> {
   }
   const db = (p: Person) => server.space(server.access(p.id, server.personalSpace(p.id)))
   const enter = (id: string): Person => ({ id, secret: signedIn(server, id).secret })
-  const used = () => [me, other].map((p) => db(p).prepare("SELECT total(coalesce(input, estimate)) AS input, total(output) AS output, total(cached) AS cached FROM requests").get() as { input: number; output: number; cached: number })
-    .reduce((x, y) => ({ input: x.input + y.input, output: x.output + y.output, cached: x.cached + y.cached }))
+  const used = () => [me, other].map((p) => db(p).prepare("SELECT total(coalesce(input, estimate)) AS input, total(output) AS output, CASE WHEN count(*) = count(cached) THEN total(cached) END AS cached FROM requests").get() as Used)
+    .reduce((x, y) => ({ input: x.input + y.input, output: x.output + y.output, cached: x.cached === null || y.cached === null ? null : x.cached + y.cached }))
 
   /** Says something in a session of its own, and gives the answer and what the model was given for it. */
-  async function say(p: Person, bot: string, text: string, chat: string = randomUUID()): Promise<{ chat: string; text: string; given: string }> {
+  async function say(p: Person, bot: string, text: string, chat: string = randomUUID()): Promise<{ chat: string; text: string; given: string; did: Did[] }> {
     const spent = used()
     if (spent.input - before.input + spent.output - before.output >= o.most) { stopped = true; throw new Enough() }
     const message = randomUUID()
@@ -92,7 +93,7 @@ export async function measure(o: Options): Promise<Measured> {
       if (last.from === "model" && last.state !== "writing") {
         if (last.state !== "done") throw new Error(`An answer ended as ${last.state}: ${last.problem ?? ""}`)
         const given = [...db(p).prepare("SELECT text FROM given WHERE message = ?").all(message).map((r) => r.text), ...db(p).prepare("SELECT result FROM parts WHERE message = ? AND name = 'search_memory'").all(last.id).map((r) => r.result ?? "")].join("\n")
-        return { chat, text: last.text, given }
+        return { chat, text: last.text, given, did: last.did ?? [] }
       }
       if (Date.now() > end) throw new Error("An answer took more than five minutes")
       await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
@@ -109,7 +110,13 @@ export async function measure(o: Options): Promise<Measured> {
     }))
   }
   const failed: string[] = []
-  let before = { input: 0, output: 0, cached: 0 }
+  let before: Used = { input: 0, output: 0, cached: 0 }
+
+  // In the copy, no old chat gets read for a summary, and no device gets a notification.
+  server = openServer(o.dir)
+  for (const p of openPeople(server).all()) openChats(server).open(server.access(p.id, server.personalSpace(p.id))).exec("DELETE FROM chats")
+  server.db.exec("DELETE FROM targets")
+  server.close()
 
   await start(true)
   let me = enter(o.owner), other = enter(server.addPerson("Measure", "member"))
@@ -118,8 +125,8 @@ export async function measure(o: Options): Promise<Measured> {
     if (o.model.account !== "stand-in") await api(me, "PUT", `/v1/accounts/${o.model.account}/share`, { on: true, limits: [] })
     const bots = new Map<string, { bot: string; second: string; theirs: string; told: string[] }>()
     const makeBot = async (p: Person) => {
-      const { id } = openChats(server).addBot(server.access(p.id, server.personalSpace(p.id)), "Fenir")
-      await api(p, "PATCH", `/v1/bots/${id}`, { model: o.model })
+      const id = randomUUID()
+      await api(p, "POST", "/v1/bots", { id, name: "Fenir", model: o.model })
       return id
     }
     before = used()
@@ -141,9 +148,14 @@ export async function measure(o: Options): Promise<Measured> {
     for (const way of ways) {
       await stop() // what was forgotten has to stay so, and what was remembered too
       await start(way === "with tools")
-      await each(all.filter((c) => bots.has(c.id)).flatMap((c) => c.asked.map((q) => ({ c, q }))), ({ c }) => c.id, async ({ c, q }) => {
+      await each(all.filter((c) => bots.has(c.id)), (c) => c.id, async (c) => { for (const q of c.asked) { // one after the other, or they could find each other's questions
         const b = bots.get(c.id)!, got = await say(me, b.bot, q.ask)
-        await api(me, "DELETE", `/v1/chats/${got.chat}`) // so that the next one that asks doesn't find this
+        // The next one that asks finds what was told, and nothing of this.
+        for (const d of got.did.toReversed()) {
+          if (d.kind === "remembered") await api(me, "POST", `/v1/bots/${b.bot}/memory/${d.memory}/undo`)
+          if (d.kind === "forgot") await api(me, "POST", `/v1/bots/${b.bot}/forgets/${d.forget}/undo`)
+        }
+        await api(me, "DELETE", `/v1/chats/${got.chat}`)
         let verdict = byWords(q, got.text, c.kind)
         const judged = verdict === "judge"
         if (verdict === "judge") {
@@ -153,7 +165,7 @@ export async function measure(o: Options): Promise<Measured> {
         }
         const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given) : undefined
         results.push({ case: c.id, kind: c.kind, way, ask: q.ask, answer: got.text, verdict, judged, ...(lost ? { lost } : {}) })
-      })
+      } })
       tell(`${way}: ${results.filter((r) => r.way === way && r.verdict === "right").length} of ${results.filter((r) => r.way === way).length} right`)
     }
 
@@ -162,11 +174,10 @@ export async function measure(o: Options): Promise<Measured> {
       if (q.right.length && q.right.every((some) => some.some((w) => has(given, w)))) return "not used" // an old message can have it too
       const steps: Lost[] = ["not saved", "saved wrong", "not found", "no room", "not used"]
       let first = steps.length - 1
-      const words = q.right.flat().filter((w) => q.needs.some((n) => has(c.told[n]!.say, w)))
       for (const n of q.needs) {
         const saved = db(me).prepare("SELECT id, text FROM memories WHERE bot = ? AND chat = ? AND replaced_by IS NULL").all(b.bot, b.told[n]!) as { id: string; text: string }[]
-        const mine = words.filter((w) => has(c.told[n]!.say, w)), there = saved.some((m) => given.includes(`m-${m.id.slice(0, 8)}`))
-        const at: Lost = !saved.length ? "not saved" : mine.length && !saved.some((m) => mine.some((w) => has(m.text, w))) ? "saved wrong" : there ? "not used" : found(b.bot, q.ask, saved.map((m) => m.id)) ? "no room" : "not found"
+        const mine = q.right.filter((some) => some.some((w) => has(c.told[n]!.say, w))), there = saved.some((m) => given.includes(`m-${m.id.slice(0, 8)}`))
+        const at: Lost = !saved.length ? "not saved" : mine.some((some) => !saved.some((m) => some.some((w) => has(m.text, w)))) ? "saved wrong" : there ? "not used" : found(b.bot, q.ask, saved.map((m) => m.id)) ? "no room" : "not found"
         first = Math.min(first, steps.indexOf(at))
       }
       return steps[first]!
@@ -176,7 +187,7 @@ export async function measure(o: Options): Promise<Measured> {
       return ranked(db(me), bot, ask).some((m) => ids.includes(m.id))
     }
     const end = used()
-    return { results, failed, tokens: { input: end.input - before.input, output: end.output - before.output, cached: end.cached - before.cached }, stopped }
+    return { results, failed, tokens: { input: end.input - before.input, output: end.output - before.output, cached: end.cached === null || before.cached === null ? null : end.cached - before.cached }, stopped }
   } finally { await stop() }
 }
 
@@ -188,7 +199,7 @@ export function report(m: Measured, about: string): string {
   const line = (t: string) => t.replace(/\s+/g, " ").slice(0, 400)
   const read = m.results.filter((r) => r.judged && r.verdict === "right").slice(0, 20)
   return [
-    `# Real answers from memory\n\n${about}. ${Math.round(m.tokens.input + m.tokens.output).toLocaleString("en")} tokens, ${Math.round(m.tokens.cached).toLocaleString("en")} of them cached.${m.stopped ? " **It stopped early, since that was as much as it could use.**" : ""}${m.failed.length ? ` Not tried to the end, because something went wrong: ${m.failed.join(", ")}.` : ""}`,
+    `# Real answers from memory\n\n${about}. ${Math.round(m.tokens.input + m.tokens.output).toLocaleString("en")} tokens, ${m.tokens.cached === null ? "how many of them were cached isn't known" : `${Math.round(m.tokens.cached).toLocaleString("en")} of them cached`}.${m.stopped ? " **It stopped early, since that was as much as it could use.**" : ""}${m.failed.length ? ` Not tried to the end, because something went wrong: ${m.failed.join(", ")}.` : ""}`,
     `| Kind | ${ways.join(" | ")} |\n| --- |${ways.map(() => " --- |").join("")}\n${rows.join("\n")}\n| All | ${ways.map((w) => of(m.results.filter((r) => r.way === w))).join(" | ")} |`,
     `## Misses by cause\n\n${[...causes].map(([cause, all]) => `- ${cause}: ${all.length}`).join("\n") || "None."}`,
     ...(missed.length ? [`## Every miss\n\n${missed.map((r) => `- **${r.case}**, ${r.way}, ${r.lost ?? "wrong"}${r.judged ? ", judged by a model" : ""}\n  - ${line(r.ask)}\n  - ${line(r.answer)}`).join("\n")}`] : []),

@@ -162,6 +162,87 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     }
   })
 
+  test("in a list, where one line begins what the next ones say, and in a tool's result with that", async (t) => {
+    const list = "Allergic to:\n- Walnuts\n- Cats", lookup: Tool = { name: "look_up", description: "Looks something up.", input: { type: "object" }, run: async () => ({ text: list }) }
+    const h = await home(t, { tools: [lookup] }), [one, two] = [await h.open(), await h.open()]
+    await h.say(one, list)
+    await h.say(two, "use look_up 1 me // say Fine")
+    await h.forget((await h.add("Allergic to walnuts")).id)
+    const from = h.a.ai.asked.length
+    for (const chat of [one, two]) await h.say(chat, "Go on")
+    h.clean(from)
+    assert.match(h.sent(from), /Allergic to:.{1,60}- Cats|Cats/)
+  })
+
+  test("a request that names it twice, once in full", async (t) => {
+    const h = await home(t), chat = await h.open(), m = await h.add("Allergic to walnuts")
+    await h.say(chat, "What am I allergic to?")
+    const from = h.a.ai.asked.length
+    await h.uses(chat, "remember", { forget: [h.code(m.id)] }, "Forget that I'm allergic to walnuts. No more walnuts for me!")
+    h.clean(from + 1)
+  })
+
+  test("another memory that has it as when it applies", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.uses(chat, "remember", { text: "Suggest cashew pesto", applies: "since they're allergic to walnuts" })
+    await h.say(await h.open(), "My neighbour makes cashew pesto too")
+    await h.forget((await h.add("Allergic to walnuts")).id)
+    await until("the index", () => !h.a.db(h.ana).prepare("SELECT 1 FROM to_index UNION SELECT 1 FROM to_unindex").get())
+    assert.deepEqual(h.holds("walnut"), ["messages.text"]) // the answer, which stays for the person
+    h.clean(await h.everything([chat]))
+    assert.doesNotMatch(JSON.stringify(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM hidden h JOIN messages m ON m.id = h.message WHERE m.text LIKE '%neighbour%'").get()), /"n":[1-9]/) // that is about something else
+  })
+
+  test("what a memory that says the same had replaced", async (t) => {
+    const h = await home(t), other = await h.open()
+    await h.say(other, "say My locker is at Alewife station")
+    const old = await h.add("Locker is at Alewife station")
+    await h.a.ok(h.ana, "PATCH", `${h.at}/memory/${old.id}`, { id: randomUUID(), text: "Keeps the canoe in Medford" })
+    await h.forget((await h.add("The canoe is in Medford")).id)
+    h.clean(await h.everything([other]), /alewife/i)
+  })
+
+  test("what a correction was joined with is known again once it is taken back", async (t) => {
+    const h = await home(t), old = await h.add("Lives in Boston"), there = await h.add("Lives in Medford")
+    await h.a.ok(h.ana, "PATCH", `${h.at}/memory/${old.id}`, { id: randomUUID(), text: "Lives in Medford" })
+    assert.equal((await h.undo((await h.forget(there.id)).forget)).status, 200)
+    await h.a.ok(h.ana, "POST", `${h.at}/memory/${there.id}/undo`) // the correction, which leaves the one that was there before
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `${h.at}/memory`)).memories.map((m: { text: string }) => m.text).sort(), ["Lives in Boston", "Lives in Medford"])
+  })
+
+  test("in another spelling, with accents", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, "My résumé mentions Zürich.")
+    await h.forget((await h.add("The resume mentions Zurich")).id)
+    const from = h.a.ai.asked.length
+    await h.say(chat, "Go on")
+    h.clean(from, /résumé|zürich/i)
+  })
+
+  test("it is left only in what a tool gave, and in what an answer was given", async (t) => {
+    const lookup: Tool = { name: "look_up", description: "Looks something up.", input: { type: "object" }, run: async () => ({ text: "Found: owns a submarine" }) }
+    const h = await home(t, { tools: [lookup] }), [one, two, three] = [await h.open(), await h.open(), await h.open()]
+    await h.say(one, "use look_up 1 me // say Fine")
+    const did = (await h.uses(two, "remember", { forget: [], text: "Owns a submarine" }, "Forget the boat")).did!
+    assert.equal(did[0]!.kind, "forgot")
+    const from = h.a.ai.asked.length
+    await h.say(one, "Go on")
+    h.clean(from, /submarine/i)
+    assert.match((await h.uses(three, "remember", { forget: [], text: "Owns a zeppelin" })).text, /nothing about this/i)
+  })
+
+  test("taking back the first of two forgets doesn't undo the second", async (t) => {
+    const h = await home(t), chat = await h.open(), m = await h.add("Allergic to walnuts")
+    const first = await h.forget(m.id)
+    await h.say(await h.open(), `say ${fact}`)
+    const second = (await h.uses(chat, "remember", { forget: [], text: "Allergic to walnuts" })).did![0]!
+    assert.ok(second.kind === "forgot")
+    assert.equal((await h.undo(first.forget)).status, 200)
+    h.clean(await h.everything([chat]))
+    assert.equal((await h.undo(second.forget)).status, 200)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `${h.at}/memory`)).memories.map((x: { id: string }) => x.id), [m.id])
+  })
+
   test("a similar fact stays, and another one from the same message too", async (t) => {
     const h = await home(t), chat = await h.open()
     await h.say(chat, "say My sister Petra lives in Lisbon. My sister Petra is a nurse. I have a canoe.")
@@ -315,6 +396,20 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.deepEqual(notice(memory.forgot(a, h.bot.id), "Has a canoe", "I also have a canoe")!.map((x) => x.text), ["Has a canoe"])
   })
 
+  test("a line that the bot suggested for one of its texts goes too, and comes back with it", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.uses(chat, "suggest_change", { to: "profile", line: "Allergic to walnuts" })
+    await h.uses(chat, "suggest_change", { to: "personality", line: "Keep answers short" })
+    const cards = async () => (await h.messages(chat)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).flatMap((d) => (d.kind === "suggested" ? [d.line] : []))
+    assert.deepEqual(await cards(), ["Allergic to walnuts", "Keep answers short"])
+    const f = await h.forget((await h.add("Allergic to walnuts")).id)
+    assert.deepEqual(await cards(), ["Keep answers short"])
+    assert.deepEqual(h.holds("walnut"), [])
+    h.clean(await h.everything([chat]))
+    assert.equal((await h.undo(f.forget)).status, 200)
+    assert.deepEqual(await cards(), ["Allergic to walnuts", "Keep answers short"])
+  })
+
   test("another bot, and another person, keep theirs", async (t) => {
     const h = await home(t), chat = await h.open(), second = h.a.bot(h.ana, "Moss"), theirs = await h.a.chat(h.ana, second.id)
     await h.say(chat, `say ${fact}`)
@@ -402,6 +497,16 @@ describe("forgetting what a summary has", { tags: ["memory.forget", "chat.long"]
     assert.match(h.a.ai.asked.at(-1)!.system, /<summary>/)
   })
 
+  test("a summary goes that was made when a message behind its end was there already, since its model could read that", async (t) => {
+    const h = await long(t)
+    await h.next()
+    const { upto, created } = h.db().prepare("SELECT upto, created FROM summaries ORDER BY upto DESC LIMIT 1").get() as { upto: number; created: number }
+    const m = h.db().prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'person' AND created > ? AND created < ? ORDER BY created LIMIT 1").get(h.chat, upto, created)!
+    h.db().prepare("UPDATE messages SET text = 'I have a tulip garden.' WHERE id = ?").run(m.id!)
+    await h.forget((await h.add("I have a tulip garden")).id)
+    assert.ok(!h.covered().includes(upto))
+  })
+
   test("it is forgotten while a summary is being made, which then counts for nothing", async (t) => {
     const go = Promise.withResolvers<void>(), h = await long(t, (n) => (n === 1 ? go.promise : undefined))
     for (let i = 0; !h.a.ai.read.length; i++) { assert.ok(i < 20); await h.say(h.chat, `no count ${"more words ".repeat(300)}`) }
@@ -450,7 +555,7 @@ describe("forgetting what a summary has", { tags: ["memory.forget", "chat.long"]
 test("only a few files read what was said, so that nothing gets to a model past `readable`", () => {
   const src = path.join(import.meta.dirname, "../src")
   // Each of these gives it to a model only through `readable`, or shows it to the person whose it is.
-  const known = ["answers.ts", "chats.ts", "context.ts", "memory/forget.ts", "memory/given.ts", "memory/places.ts", "memory/queue.ts", "memory/readable.ts", "memory/search.ts", "memory/store.ts", "memory/tools.ts", "notices/send.ts", "notices/store.ts", "reader/ask.ts", "reader/next.ts", "reader/run.ts", "reader/summaries.ts", "tables.ts", "tokens.ts"]
+  const known = ["answers.ts", "chats.ts", "context.ts", "memory/forget.ts", "memory/given.ts", "memory/places.ts", "memory/queue.ts", "memory/readable.ts", "memory/search.ts", "memory/store.ts", "memory/tools.ts", "notices/send.ts", "notices/store.ts", "profile.ts", "reader/ask.ts", "reader/next.ts", "reader/run.ts", "reader/summaries.ts", "tables.ts", "tokens.ts"]
   const found = (fs.readdirSync(src, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".ts"))
     .filter((f) => /\b(?:FROM|JOIN) (?:messages|parts)\b/.test(fs.readFileSync(path.join(src, f), "utf8")))
   assert.deepEqual(found.filter((f) => !known.includes(f)), [], "Does this give a message to a model? Then read it through memory/readable.ts, and add the file here.")
