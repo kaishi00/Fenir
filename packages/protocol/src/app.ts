@@ -3,8 +3,18 @@
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export type ModelRef = { account: string; model: string }
-/** A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. `from`: who shares it with them. Null if it is their own. */
-export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null }
+/** How much a model thinks before it answers, from nothing to all it can. */
+export const efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
+export type Effort = (typeof efforts)[number]
+/** A model and how it is to answer. `effort`: left out, it does what it does by itself. `fast`: faster, for more. */
+export type Choice = ModelRef & { effort?: Effort; fast?: true }
+/** What a faster answer costs. "plan": the plan runs out sooner. "credits": it is paid for on top of the plan. "price": `times` the normal price. */
+export type Fast = { costs: "plan" | "credits" } | { costs: "price"; times: number }
+/**
+ * A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. `from`: who shares it with them. Null if it is their own.
+ * `efforts`: what can be chosen for it, the least first. None if there is nothing to choose. `effort`: what it does by itself. Null if nobody said. `fast`: null if it can't, or its owner doesn't let them.
+ */
+export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null; efforts: Effort[]; effort: Effort | null; fast: Fast | null }
 /**
  * What `GET /v1/models` answers with, at once, from the lists saved last. `problems`: accounts whose list couldn't
  * be brought up to date, and why. Of a shared one it never says why. `loading`: those that have none yet. An update says when there is something new.
@@ -23,8 +33,8 @@ export type Account = { id: string; kind: "key" | "address"; provider: (typeof p
  */
 export type PendingKey = { key: string; why: string; again: number | null }
 
-/** How others may use an account. Whoever has no limit has none. */
-export type Share = { limits: Limit[] }
+/** How others may use an account. Whoever has no limit has none. `fast`: whether they may choose faster answers, which cost its owner more. */
+export type Share = { limits: Limit[]; fast: boolean }
 /** At most so many tokens in the last so many days. */
 export type Limit = { person: string; tokens: number; days: number }
 /** What a person used of a shared account on a day, such as 2026-01-05. */
@@ -50,7 +60,7 @@ export type Spent = { day: string; account: string; purpose: string; totals: Tot
  * `chat` is its Bot Chat, the one that keeps going. `n` rises with every change in the person's account, so
  * of two copies the one with the higher `n` is newer.
  */
-export type Bot = { id: string; n: number; name: string; model: ModelRef | null; chat: string }
+export type Bot = { id: string; n: number; name: string; model: Choice | null; chat: string }
 const kinds = ["bot-chat", "session"] as const
 /** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
 const doings = ["nothing", "thinking", "writing"] as const
@@ -60,7 +70,7 @@ const doings = ["nothing", "thinking", "writing"] as const
  * `answered`: the `created` of the last answer that ended, null before the first one. `read`: up to which the person has
  * read, on any of their devices. An answer after that is unread.
  */
-export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: ModelRef | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null }
+export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   | { from: "person" }
@@ -91,7 +101,22 @@ function parseModel(x: unknown): ModelRef {
   const m = object(x, "model")
   return { account: id(m.account, "account"), model: text(m.model, "model") }
 }
-export { parseModel as parseModelRef }
+export function parseChoice(x: unknown): Choice {
+  const { effort, fast } = object(x, "model")
+  if (fast !== undefined && fast !== true) bad("fast")
+  return { ...parseModel(x), ...(effort === undefined ? {} : { effort: oneOf(effort, "effort", efforts) }), ...(fast ? { fast: true } : {}) }
+}
+/** A newer server may know more efforts, here and below. */
+const known = (x: unknown): Effort | undefined => efforts.find((e) => e === x)
+function parseChosen(x: unknown): Choice {
+  const c = object(x, "model"), effort = known(c.effort)
+  return { ...parseModel(c), ...(effort ? { effort } : {}), ...(c.fast === true ? { fast: true } : {}) }
+}
+function parseFast(x: unknown): Fast | null {
+  const f = object(x, "fast")
+  if (f.costs === "plan" || f.costs === "credits") return { costs: f.costs }
+  return f.costs === "price" ? { costs: "price", times: typeof f.times === "number" && f.times > 0 ? f.times : bad("times") } : null
+}
 
 function parseCount(x: unknown): Count {
   const c = object(x, "count"), kind = oneOf(c.kind, "count's kind", ["final", "estimated", "unknown"])
@@ -121,14 +146,14 @@ export const parseSpent = (x: unknown): Spent[] => list(object(x, "answer").days
 
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")
-  return { id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseModel(b.model), chat: id(b.chat, "chat") }
+  return { id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat") }
 }
 
 export function parseChat(x: unknown): Chat {
   const c = object(x, "chat")
   return {
     id: id(c.id), bot: id(c.bot, "bot"), kind: oneOf(c.kind, "kind", kinds), n: integer(c.n, "n"), title: text(c.title, "title"),
-    model: c.model === null ? null : parseModel(c.model), created: integer(c.created, "created"), active: integer(c.active, "active"),
+    model: c.model === null ? null : parseChosen(c.model), created: integer(c.created, "created"), active: integer(c.active, "active"),
     doing: doings.find((d) => d === text(c.doing, "doing")) ?? "nothing", // a newer server may know more, here and below, and an older one has no `ended`, `read` or `answered`
     ended: c.ended === null || c.ended === undefined ? null : states.find((s) => s !== "writing" && s === text(c.ended, "ended")) as Chat["ended"] ?? null,
     read: c.read === undefined ? 0 : integer(c.read, "read"), answered: c.answered === null || c.answered === undefined ? null : integer(c.answered, "answered"),
@@ -172,7 +197,10 @@ export function parseModels(x: unknown): Models {
   return {
     models: list(a.models, "models", (y) => {
       const m = object(y, "model")
-      return { ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), from: m.from === null ? null : text(m.from, "from"), context: m.context === null ? null : integer(m.context, "context") }
+      return {
+        ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), from: m.from === null ? null : text(m.from, "from"), context: m.context === null ? null : integer(m.context, "context"),
+        efforts: list(m.efforts ?? [], "efforts", known).filter((e) => e !== undefined), effort: known(m.effort) ?? null, fast: parseFast(m.fast ?? {}), // an older server has none of them
+      }
     }),
     problems: list(a.problems, "problems", (y) => { const p = object(y, "problem"); return { account: id(p.account, "account"), why: text(p.why, "why") } }),
     loading: list(a.loading, "loading", (y) => id(y, "account")),
@@ -184,7 +212,7 @@ export function parseAccount(x: unknown): Account {
     id: id(a.id), kind: oneOf(a.kind, "kind", ["key", "address"]), provider: oneOf(a.provider, "provider", providers), name: text(a.name, "name"), address: a.address === null ? null : text(a.address, "address"),
     key: a.key === null ? null : text(a.key, "key"), models: a.models === null ? null : list(a.models, "models", (m) => text(m, "model")),
     pending: a.pending === null ? null : parsePending(object(a.pending, "pending")),
-    share: a.share === null ? null : { limits: parseLimits(object(a.share, "share").limits) },
+    share: a.share === null ? null : parseShare(object(a.share, "share")),
   }
 }
 export const parseLimits = (x: unknown): Limit[] => list(x, "limits", (y) => { const l = object(y, "limit"); return { person: id(l.person, "person"), tokens: integer(l.tokens, "tokens"), days: integer(l.days, "days") } })
@@ -192,6 +220,7 @@ export const parseUses = (x: unknown): Use[] => list(object(x, "answer").uses, "
   const u = object(y, "use")
   return { person: id(u.person, "person"), name: text(u.name, "name"), day: text(u.day, "day"), totals: parseTotals(u.totals) }
 })
+const parseShare = (s: Record<string, unknown>): Share => ({ limits: parseLimits(s.limits), fast: s.fast === true })
 const parsePending = (p: Record<string, unknown>): PendingKey => ({ key: text(p.key, "key"), why: text(p.why, "why"), again: p.again === null ? null : integer(p.again, "again") })
 export const parseAccounts = (x: unknown): Account[] => list(object(x, "answer").accounts, "accounts", parseAccount)
 export const parseBots = (x: unknown): Bot[] => list(object(x, "answer").bots, "bots", parseBot)

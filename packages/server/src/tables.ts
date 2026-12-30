@@ -50,6 +50,10 @@ CREATE TABLE targets (
 ) STRICT;
 CREATE INDEX targets_session ON targets (session);
 ` },
+  // Whether others may choose faster answers, which cost its owner more.
+  { name: "fast", sql: `
+ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+` },
 ]
 
 /** Each space.db */
@@ -148,5 +152,12 @@ CREATE TABLE notices (
 ) STRICT;
 CREATE INDEX notices_chat ON notices (chat);
 CREATE TABLE deliveries (notice TEXT NOT NULL REFERENCES notices ON DELETE CASCADE, device TEXT NOT NULL, tries INTEGER NOT NULL, again INTEGER NOT NULL, PRIMARY KEY (notice, device)) STRICT;
+` },
+  // How the chosen model is to answer. No effort: as it does by itself.
+  { name: "effort", sql: `
+ALTER TABLE bots ADD COLUMN effort TEXT;
+ALTER TABLE bots ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN effort TEXT;
+ALTER TABLE chats ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
 ]

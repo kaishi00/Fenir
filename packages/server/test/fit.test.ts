@@ -91,6 +91,15 @@ describe("a chat that is too long", () => {
     assert.equal((await change(a, ana, chat, { ...model, model: "stand-in-2" })).status, 200)
   })
 
+  test("a session that got too long for the model it has can still say how that one answers", { tags: ["chat.switch-model"] }, async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), [bot] = await a.bots(ana), to = async (choice: ModelRef | null) => (await change(a, ana, chat, choice)).status
+    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model })
+    assert.equal(await to(null), 200)
+    await talk(a, ana, chat, 1, 4)
+    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small }) // so it has that one now, though it doesn't fit
+    assert.deepEqual([await to(small), await to(model), await to(small)], [200, 200, 409])
+  })
+
   test("a session's next message is refused and not saved, and a new session works", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = await a.chat(ana)
     await change(a, ana, chat, small)

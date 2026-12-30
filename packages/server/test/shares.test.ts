@@ -32,14 +32,14 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     const { p, a, ana, ben, gia, id, at, chats } = await house(t)
     for (const [d, c] of [[ben, chats.ben], [gia, chats.gia]] as const) {
       const { models } = await shown(a, d)
-      assert.deepEqual(models[0], { ref: { account: id, model: "small" }, name: "Small", accountName: "Family", from: "Ana", context: 32_000 })
+      assert.deepEqual(models[0], { ref: { account: id, model: "small" }, name: "Small", accountName: "Family", from: "Ana", context: 32_000, efforts: [], effort: null, fast: null })
       assert.equal((await said(a, d, c, "say Hello")).text, "Hello")
       assert.deepEqual(parseAccounts(await a.ok(d, "GET", "/v1/accounts")), [])
       for (const [method, where, body] of [["PUT", at, { name: "Mine" }], ["DELETE", at], ["PUT", `${at}/share`, { on: false }], ["GET", `${at}/uses`]] as const) assert.equal((await a.call(d, method, where, body)).status, 404)
     }
     assert.equal((await shown(a, ana)).models[0]!.from, null)
     assert.equal(p.asked.length, 2)
-    assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [] })
+    assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [], fast: false })
   })
 
   test("a session that is too long for it says so, as with a model of their own", async (t) => {
@@ -84,7 +84,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     for (const [body, status] of [
       [{}, 400], [{ on: "yes" }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 1.5, days: 1 }] }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 0, days: 1 }] }, 409],
       [{ on: true, limits: [{ person: ben.person, tokens: 5, days: 0 }] }, 409], [{ on: true, limits: [{ person: ana.person, tokens: 5, days: 1 }] }, 409], [{ on: true, limits: [{ person: randomUUID(), tokens: 5, days: 1 }] }, 409],
-      [{ on: false, limits: [] }, 409], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
+      [{ on: false, limits: [] }, 409], [{ on: false, fast: true }, 409], [{ on: true, fast: "yes" }, 400], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
     ] as const) assert.equal((await a.call(ana, "PUT", `${at}/share`, body)).status, status, JSON.stringify(body))
   })
 

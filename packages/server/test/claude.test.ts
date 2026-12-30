@@ -67,7 +67,9 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     t.after(() => { delete process.env.ANTHROPIC_API_KEY })
     claude.allow(ana, true)
     await claude.signIn(ana)
-    assert.deepEqual(await claude.models(ana, AbortSignal.timeout(20_000)), [{ id: "sonnet", name: "Sonnet", context: 200_000 }, { id: "opus", name: "Opus", context: 200_000 }])
+    assert.deepEqual(await claude.models(ana, AbortSignal.timeout(20_000)), [
+      { id: "sonnet", name: "Sonnet", context: 200_000, efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "opus", name: "Opus", context: 200_000, efforts: ["low", "high"], fast: { costs: "credits" } },
+    ])
     const first = await claude.ask(ana, asks("say Hello", { write: (x) => pieces.push(x), heard: (h) => heard.push(h) }))
     assert.deepEqual([first.text, first.tokens, first.cut, pieces], ["Hello", { input: 17, output: 5, cached: 3 }, false, ["He", "llo"]])
     assert.deepEqual(heard, [{ id: "msg_1", tokens: { input: 17, cached: 3, output: 1 } }, { tokens: { input: 17, cached: 3, output: 5 } }])
@@ -89,6 +91,15 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     assert.equal(two!.system, "A secret instruction.")
     assert.ok(!args.join(" ").includes("secret instruction"))
     assert.deepEqual(fs.readdirSync(dir(ana)).filter((f) => f.endsWith(".txt")), [])
+  })
+
+  test("a chosen effort and fast mode go along, and without them Claude Code decides", { tags: ["models.effort"] }, async (t) => {
+    const { claude, ana, asked } = setup(t)
+    claude.allow(ana, true)
+    await claude.signIn(ana)
+    for (const more of [{}, { effort: "max" }, { model: "opus", effort: "low", fast: true }] as const) await claude.ask(ana, asks("say Hi", more))
+    const after = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+    assert.deepEqual(asked().map(({ args }) => [after(args, "--model"), after(args, "--effort"), after(args, "--settings")]), [["sonnet", undefined, undefined], ["sonnet", "max", undefined], ["opus", "low", '{"fastMode":true}']])
   })
 
   test("what goes wrong is told apart, and nothing is asked twice", async (t) => {
