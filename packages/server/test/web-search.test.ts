@@ -65,6 +65,8 @@ test("Firecrawl's answer counts only with the address where it ended, and an old
   const { it } = await open(t), at = "https://beans.example/", draw = () => drawn(it.base, at, never, 1000), why = () => draw().then(() => "", (e: Error) => e.message)
   assert.deepEqual([(await draw()).address, (await draw()).links, (await draw()).title], [at, ["https://beans.example/on"], "Drawn"])
   const says = it.firecrawl
+  it.firecrawl = (_, r) => json(r, 200, { data: { markdown: "[A](https://a.example/Bean_(plant)) [B](https://a.example/b)", metadata: { url: at } } })
+  assert.deepEqual((await draw()).links, ["https://a.example/Bean_(plant)", "https://a.example/b"])
   it.firecrawl = (q, r) => { if (q.path === "/v2/scrape") r.writeHead(404).end(); else says(q, r) }
   assert.equal((await draw()).address, at)
   for (const [metadata, reason] of [[{ sourceURL: at }, /didn't say which address/], [{ url: at, statusCode: 404 }, /error 404/]] as const) { it.firecrawl = (_, r) => json(r, 200, { success: true, data: { markdown: "x", metadata } }); assert.match(await why(), reason) }

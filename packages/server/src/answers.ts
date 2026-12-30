@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as Described, type ToolCall, type ToolResult, type Turn, type Wait } from "@fenir/engine"
 import type { Choice, Message, ModelRef, State } from "@fenir/protocol"
-import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
+import { addDid, nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
@@ -324,7 +324,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           delete b.step
           // In order, since a model can give two calls the same ID.
           db.prepare("UPDATE parts SET result = ?2, failed = ?3 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: message, 2: given.text, 3: Number(given.failed ?? false) })
-          if (given.did) db.prepare("UPDATE messages SET did = CASE WHEN ?1 = 'web' AND did LIKE '%\"web\"%' THEN did ELSE json_insert(coalesce(did, '[]'), '$[#]', json(?2)) END, n = ?3 WHERE id = ?4").run({ 1: given.did.kind, 2: JSON.stringify(given.did), 3: nextN(db), 4: message }) // all that it did on the web is one
+          if (given.did) addDid(db, message, given.did)
         })
         if (given.did) chats.saved(a.space)
         reader.look(a, chat) // one answer can fill the room by itself

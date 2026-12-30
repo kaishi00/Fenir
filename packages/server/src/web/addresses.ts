@@ -9,8 +9,8 @@ import { tidy } from "./open.ts"
 const behind = /[)\]}>.,;:!?'"*_~…’”»]$/, mostBehind = 10, longest = 4000
 /** Every address in a text, also one written without `https://`. An end that may not belong to it is tried both ways. */
 export function* addressesIn(text: string): Generator<string> {
-  for (const [word] of text.matchAll(/https?:\/\/[^\s<>"`]+|(?<![\p{L}\p{N}@/:.\0-])[\p{L}\p{N}](?:[\p{L}\p{N}-]*\.)+\p{L}{2,}(?![\p{L}\p{N}@\0])(?::\d{1,5})?(?:[/?][^\s<>"`]*)?/giu)) {
-    if (word.length > longest || word.includes("\0")) continue // a part of it was forgotten
+  for (const { 0: word, index } of text.matchAll(/https?:\/\/[^\s<>"`]+|(?<![\p{L}\p{N}@/:.\0-])[\p{L}\p{N}](?:[\p{L}\p{N}-]*\.)+\p{L}{2,}(?![\p{L}\p{N}@\0])(?::\d{1,5})?(?:[/?][^\s<>"`]*)?/giu)) {
+    if (word.length > longest || word.includes("\0") || text[index + word.length] === "\0") continue // a part of it was forgotten
     for (let some = word, n = 0; some && n <= mostBehind; some = some.slice(0, -1), n++) {
       for (const whole of /^https?:/i.test(some) ? [some] : [`https://${some}`, `http://${some}`]) { const it = tidy(whole); if (it) yield it }
       if (!behind.test(some)) break

@@ -47,6 +47,12 @@ test("many long results fit, each with its beginning", async (t) => {
   // The answer's room is for searches and reading together.
   for (let i = 0; i < 8; i++) h.a.ai.next.push({ name: "search_web", input: q })
   assert.match((await h.say(h.ana, chat)).text, /has read as much as it can/)
+  // An address is whole or not there.
+  h.a.ai.next.length = 0
+  const long = "x".repeat(1500)
+  h.s.parallel = (r, res) => json(res, 200, result(r.body.id, Array.from({ length: 8 }, (_, i) => ({ url: `https://a.example/${i}/${long}/end`, title: "Long", publish_date: null, excerpts: ["word ".repeat(300)] }))))
+  const lines = (await h.search(h.ana, await h.a.chat(h.ana))).text.split("\n").filter((l) => l.startsWith("https://"))
+  assert.ok(lines.length > 0 && lines.every((l) => l.endsWith("/end")))
 })
 
 test("searching is off until the owner turns it on, and each change counts at once, also while an answer is being written", { tags: ["web.search", "settings.live"] }, async (t) => {
@@ -179,6 +185,28 @@ test("a forget takes out the words of a search and what it found", { tags: ["web
   await h.a.ok(h.ana, "DELETE", `/v1/bots/${bot}/memory/${memory.id}`)
   assert.deepEqual(h.web((await h.a.messages(h.ana, chat)).at(-1) as never), { kind: "web", searches: [{ words: null }], pages: [] })
   assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM long").get()!.n, 0)
+  // Its words didn't say it, but what it found does.
+  h.s.parallel = (r, res) => json(res, 200, result(r.body.id, [{ url: "https://nuts.example/", title: "Nuts", publish_date: null, excerpts: ["Someone with a cashew allergy can still eat seeds."] }]))
+  await h.search(h.ana, chat, { goal: "Find out what to bake", words: ["baking ideas"] })
+  const other = (await h.a.ok(h.ana, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text: "Has a cashew allergy" })).memory
+  await h.a.ok(h.ana, "DELETE", `/v1/bots/${bot}/memory/${other.id}`)
+  assert.deepEqual(h.web((await h.a.messages(h.ana, chat)).at(-1) as never)!.searches, [{ words: null }])
+  assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM long").get()!.n, 0)
+})
+
+test("a search that was sent is shown at once, and stays when the answer is stopped", { tags: ["web.search"] }, async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana), f = h.a.follow(h.ana)
+  await h.set({ on: true })
+  h.s.parallel = () => {}
+  h.a.ai.next.push({ name: "search_web", input: q })
+  await h.a.send(h.ana, chat, "When do I sow beans?")
+  const searches = (m: Message | undefined) => (m?.from === "model" ? h.web(m)?.searches : undefined)
+  await until("the words", () => f.got.some((u) => u.kind === "message" && u.message.from === "model" && u.message.state === "writing" && searches(u.message)?.length === 1))
+  const m = (await h.a.messages(h.ana, chat)).at(-1)!
+  await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/stop`, { message: m.id })
+  await h.a.answered(h.ana, chat)
+  assert.deepEqual(searches((await h.a.messages(h.ana, chat)).find((x) => x.id === m.id)), [{ words: [q.goal, ...q.words].join("\n") }])
+  await f.cut()
 })
 
 test("what a search found can't make a bot save anything without the person", { tags: ["web.outside"] }, async (t) => {

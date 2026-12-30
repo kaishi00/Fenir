@@ -19,5 +19,5 @@ export async function drawn(server: string, address: string, signal: AbortSignal
   if (typeof text !== "string") throw new Refused("Firecrawl gave an answer that can't be read. Check that the address is right.")
   if (typeof about.url !== "string") throw new Refused("Firecrawl didn't say which address it ended at, so what it gave isn't used.")
   if (typeof about.statusCode === "number" && about.statusCode > 299) throw new Refused(`The site answered with the error ${about.statusCode}.`)
-  return { address: about.url, ...(typeof about.title === "string" ? { title: about.title } : {}), text, links: [...new Set([...text.matchAll(/\]\((https?:\/\/[^\s)]+)/g)].map((m) => m[1]!))].slice(0, mostLinks) }
+  return { address: about.url, ...(typeof about.title === "string" ? { title: about.title } : {}), text, links: [...new Set([...text.matchAll(/\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)/g)].map((m) => m[1]!))].slice(0, mostLinks) }
 }

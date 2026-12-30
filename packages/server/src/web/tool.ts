@@ -1,10 +1,11 @@
 // The tool with which a bot searches the web. All that a search gives is kept
 // for the chat, and the bot gets the beginnings of it.
 import type { Tool } from "../answers.ts"
-import type { Chats } from "../chats.ts"
+import { addDid, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { fits } from "../long/pieces.ts"
 import type { Long } from "../long/store.ts"
+import { transaction } from "../storage.ts"
 import { didOnWeb, mayUseWeb, writingIn } from "./pages.ts"
 import type { Hit } from "./search.ts"
 import type { WebSettings } from "./settings.ts"
@@ -44,18 +45,27 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
       long.room(a, chat)
       let nr: number | undefined
       try {
-        const { hits } = await web.search({ person: a.person, chat: `${a.space}/${chat}` }, { goal, words }, signal, (sent) => { nr = Number(db.prepare("INSERT INTO web (message, kind, text, at) VALUES (?, 'search', ?, ?) RETURNING nr").get(message, sent, now())!.nr) })
+        const { hits } = await web.search({ person: a.person, chat: `${a.space}/${chat}` }, { goal, words }, signal, (sent) => {
+          transaction(db, () => {
+            nr = Number(db.prepare("INSERT INTO web (message, kind, text, at) VALUES (?, 'search', ?, ?) RETURNING nr").get(message, sent, now())!.nr)
+            addDid(db, message, { kind: "web", id: message }) // shown from now on, also if the answer is stopped
+          })
+          chats.saved(a.space)
+        })
         if (!hits.length) {
           db.prepare("UPDATE web SET done = 1 WHERE nr = ?").run(nr!)
           return { text: "This search found nothing.", ...didOnWeb(db, message) }
         }
         const { id } = await long.save(a, { kind: "search", bot, chat, name: words[0]!, texts: hits.map((h) => ({ text: `## ${h.title}\n\n${from(h)}\n\n${h.text}` })), links: hits.map((h) => h.address) }, signal)
         db.prepare("UPDATE web SET long = ?, done = 1 WHERE nr = ?").run(id, nr!)
-        const shown = hits.slice(0, mostShown), tops = shown.map((h, i) => `${i + 1}. ${h.title.slice(0, 200).toWellFormed()}\n${from(h)}\n`), size = (x: string) => Buffer.byteLength(x)
+        const size = (x: string) => Buffer.byteLength(x), all = hits.slice(0, mostShown).map((h, i) => ({ text: h.text, top: `${i + 1}. ${h.title.slice(0, 200).toWellFormed()}\n${from(h)}\n` }))
         return {
           text: long.give(a, chat, id, `${hits.length} ${hits.length === 1 ? "result" : "results"}`, (room) => {
-            const most = fair(shown.map((h) => size(h.text)), room - size(tops.join("")) - shown.length * 5) // "…" and two new lines
-            return shown.map((h, i) => `${tops[i]}${size(h.text) > most ? `${h.text.slice(0, fits(h.text, most))}…` : h.text}`).join("\n\n")
+            // No address is cut: those that would take more than half of the room together are left out.
+            let used = 0
+            const shown = all.filter((h) => { const n = size(h.top); if (used + n > room / 2) return false; used += n; return true })
+            const most = fair(shown.map((h) => size(h.text)), room - used - shown.length * 5) // "…" and two new lines
+            return shown.map((h) => `${h.top}${size(h.text) > most ? `${h.text.slice(0, fits(h.text, most))}…` : h.text}`).join("\n\n")
           }), ...didOnWeb(db, message),
         }
       } catch (e) {
