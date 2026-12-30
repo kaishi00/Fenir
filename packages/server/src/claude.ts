@@ -42,6 +42,8 @@ const settings = {
 }
 /** A chat and nothing else: no tools, no files, nothing kept, none of the computer's own set-up. */
 const plain = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence", "--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--tools", ""]
+/** Claude Code doesn't say how much each model takes. None takes less than this. */
+const smallest = 200_000
 const intro = "This is a conversation between a person and you. What each of you said stands between tags. Answer the person's last message, without tags."
 
 /** One line of what Claude Code prints. */
@@ -54,6 +56,8 @@ type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_t
 
 /** `program`: how to start Claude Code. */
 export function openClaude(server: Server, program: string[] = ["claude"]): Claude {
+  // Claude Code runs in a folder of its own, where a path from here would lead nowhere. A bare name is looked up in PATH.
+  const command = /[\\/]/.test(program[0]!) ? path.resolve(program[0]!) : program[0]!, root = path.resolve(server.dir)
   const running = new Set<{ person: string; stop: AbortController }>()
   const off = "The owner hasn't turned on Claude plans."
   const on = () => server.setting("claude-plans", () => "off") === "on"
@@ -65,7 +69,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     const p = server.db.prepare("SELECT space FROM people WHERE id = ?").get(a.person)
     server.space(a)
     if (p?.space !== a.space) throw new Refused("A Claude plan works only in the person's own space.")
-    return path.join(server.dir, "claude", a.space)
+    return path.join(root, "claude", a.space)
   }
   const hasFolder = (a: Access) => fs.existsSync(own(a))
   function usable(a: Access): void {
@@ -77,7 +81,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     const folder = own(a), [home, config, work, tmp] = ["home", "claude", "work", "tmp"].map((x) => path.join(folder, x)) as [string, string, string, string]
     for (const f of [home, config, work, tmp]) fs.mkdirSync(f, { recursive: true, mode: 0o700 })
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => passed.includes(name.toUpperCase())))
-    return spawn(program[0]!, [...program.slice(1), ...args], {
+    return spawn(command, [...program.slice(1), ...args], {
       cwd: work, stdio: stdio === "inherit" ? "inherit" : ["pipe", "pipe", "ignore"], windowsHide: true,
       env: { ...env, ...settings, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, CLAUDE_CONFIG_DIR: config, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
     })
@@ -124,10 +128,11 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     async signIn(a) {
       if (!on()) throw new Refused(off)
       const before = hasFolder(a)
-      await run(a, ["auth", "login"], undefined, "inherit")
-      if (await signedIn(a)) return true
-      if (!before) fs.rmSync(own(a), { recursive: true, force: true })
-      return false
+      let done = false
+      try {
+        // With an earlier sign-in still there, being signed in doesn't say that this one worked.
+        return done = (await run(a, ["auth", "login"], undefined, "inherit")) === 0 && await signedIn(a)
+      } finally { if (!done && !before) fs.rmSync(own(a), { recursive: true, force: true }) }
     },
     async signOut(a) {
       const folder = own(a)
@@ -145,7 +150,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       let found: Model[] | undefined
       // It says so without asking a model anything.
       await run(a, plain, signal, "pipe", `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, (line) => {
-        found = parse(line)?.response?.response?.models?.map((m) => ({ id: m.value, name: m.displayName ?? m.value })) ?? found
+        found = parse(line)?.response?.response?.models?.map((m) => ({ id: m.value, name: m.displayName ?? m.value, context: smallest })) ?? found
       })
       if (!found?.length) throw failed("Claude Code didn't say which models the plan offers. It may need an update.")
       return found
@@ -160,7 +165,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false
       const count = (u: Usage | undefined, id?: string) => {
         const input = u?.input_tokens === undefined ? undefined : u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
-        heard = { ...heard, ...(input ? { input, cached: u?.cache_read_input_tokens ?? 0 } : {}), ...(u?.output_tokens ? { output: u.output_tokens } : {}) }
+        heard = { ...heard, ...(input ? { input, ...(u?.cache_read_input_tokens === undefined ? {} : { cached: u.cache_read_input_tokens }) } : {}), ...(u?.output_tokens ? { output: u.output_tokens } : {}) }
         r.heard({ ...(id ? { id } : {}), tokens: heard })
       }
       try {

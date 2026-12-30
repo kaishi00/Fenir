@@ -297,4 +297,4 @@ export function keptAs(model: string, text: string, tokens: Tokens | null): stri
   return JSON.stringify(m)
 }
 /** What an earlier answer said, for something that takes only text. */
-export const textOf = (kept: string): string => (JSON.parse(kept) as AssistantMessage).content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")
+export const textOf = (kept: string): string => ((JSON.parse(kept) as Partial<AssistantMessage>).content ?? []).flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")

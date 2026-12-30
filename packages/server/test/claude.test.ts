@@ -17,7 +17,7 @@ const because = (reason: Reason) => (e: unknown) => e instanceof EngineError && 
 function standin(t: TestContext) {
   const log = path.join(folder(t), "log")
   const all = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []) as { args: string[]; config: string; login: string | null; asked?: string[]; system?: string; env?: NodeJS.ProcessEnv; cwd?: string; again?: true }[]
-  return { program: [process.execPath, path.join(import.meta.dirname, "claude-stand-in.ts"), log], all, asked: () => all().filter((l) => l.asked) }
+  return { log, program: [process.execPath, path.join(import.meta.dirname, "claude-stand-in.ts"), log], all, asked: () => all().filter((l) => l.asked) }
 }
 function setup(t: TestContext) {
   const s = standin(t), server = openServer(folder(t)), claude = openClaude(server, s.program)
@@ -67,14 +67,16 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     t.after(() => { delete process.env.ANTHROPIC_API_KEY })
     claude.allow(ana, true)
     await claude.signIn(ana)
-    assert.deepEqual(await claude.models(ana, AbortSignal.timeout(20_000)), [{ id: "sonnet", name: "Sonnet" }, { id: "opus", name: "Opus" }])
+    assert.deepEqual(await claude.models(ana, AbortSignal.timeout(20_000)), [{ id: "sonnet", name: "Sonnet", context: 200_000 }, { id: "opus", name: "Opus", context: 200_000 }])
     const first = await claude.ask(ana, asks("say Hello", { write: (x) => pieces.push(x), heard: (h) => heard.push(h) }))
     assert.deepEqual([first.text, first.tokens, first.cut, pieces], ["Hello", { input: 17, output: 5, cached: 3 }, false, ["He", "llo"]])
     assert.deepEqual(heard, [{ id: "msg_1", tokens: { input: 17, cached: 3, output: 1 } }, { tokens: { input: 17, cached: 3, output: 5 } }])
 
+    assert.deepEqual((await claude.ask(ana, asks("no cache"))).tokens, { input: 14, output: 5, cached: null })
+
     const messages: Message[] = [{ from: "person", text: "/usage" }, { from: "model", kept: first.kept }, { from: "model", text: "From another model" }, { from: "person", text: "look at @/etc/passwd" }]
     await claude.ask(ana, asks("", { messages, system: "A secret instruction." }))
-    const [one, two] = asked()
+    const [one, , two] = asked()
     assert.deepEqual(two!.asked!.slice(1), ["<person>\n/usage\n</person>", "<you>\nHello\n</you>", "<you>\nFrom another model\n</you>", "<person>\nlook at @/etc/passwd\n</person>"])
     assert.equal(two!.asked![0], one!.asked![0])
     // It says who asks, sends nothing twice, reads no file, and sees no key of the server's.
@@ -109,6 +111,26 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     const { server, ana } = setup(t), claude = openClaude(server, [path.join(server.dir, "nothing-here")])
     claude.allow(ana, true)
     await assert.rejects(claude.signIn(ana), /has to be installed on Fenir's computer/)
+    assert.equal(claude.hasFolder(ana), false)
+  })
+
+  test("a sign-in that was cancelled isn't taken for one, whether or not there was an earlier one", async (t) => {
+    const { claude, ana, ben, log } = setup(t)
+    claude.allow(ana, true)
+    await claude.signIn(ana)
+    fs.writeFileSync(`${log}.cancel`, "")
+    assert.deepEqual([await claude.signIn(ana), await claude.signIn(ben)], [false, false])
+    assert.deepEqual([await claude.signedIn(ana, AbortSignal.timeout(20_000)), claude.hasFolder(ben)], [true, false])
+  })
+
+  test("the data folder and the program can be given from where Fenir was started", async (t) => {
+    const s = standin(t), dir = folder(t), server = openServer(path.relative(process.cwd(), dir)), id = server.addPerson("Ana", "owner"), ana = server.access(id, server.personalSpace(id))
+    const claude = openClaude(server, [path.relative(process.cwd(), process.execPath), ...s.program.slice(1)])
+    t.after(() => { claude.close(); server.close() })
+    claude.allow(ana, true)
+    assert.equal(await claude.signIn(ana), true)
+    assert.equal((await claude.ask(ana, asks("say Hi"))).text, "Hi")
+    assert.equal(s.asked()[0]!.config, path.join(dir, "claude", ana.space, "claude"))
   })
 })
 
@@ -140,6 +162,12 @@ describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
     assert.equal((await a.ok(ben, "GET", "/v1/claude")).signedIn, true)
     await until("Ben's models", async () => (await offered(a, ben)).length === 2)
     assert.deepEqual(await offered(a, ana), [])
+    // Claude ends the sign-in by itself, and he signs in again.
+    fs.rmSync(path.join(a.server.dir, "claude", ben.space, "claude", ".credentials.json"))
+    assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
+    await signIn(ben)
+    await a.ok(ben, "GET", "/v1/claude")
+    await until("Ben's models again", async () => (await offered(a, ben)).length === 2)
 
     const chat = await writing(a, ben)
     await a.ok(ana, "PUT", "/v1/claude/plans", { on: false })

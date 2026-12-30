@@ -119,7 +119,7 @@ const checks = {
   "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
   "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
-  "whose Claude sign-in it is": ["claude.ts", "claude", 'path.join(server.dir, "claude", a.space)', 'path.join(server.dir, "claude", "everyone")'],
+  "whose Claude sign-in it is": ["claude.ts", "claude", 'path.join(root, "claude", a.space)', 'path.join(root, "claude", "everyone")'],
   "who may turn on Claude plans": ["claude.ts", "claude-plans", '?.role !== "owner") throw', '?.role === "nobody") throw'],
   "whose updates they are": ["updates.ts", "updates", "c.account.space !== space || c.behind", "c.behind"],
   "whose device it is": ["people.ts", "device-end", "id = ? AND person = ?", "id = ? AND ? <> ''"],

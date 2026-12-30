@@ -3,7 +3,6 @@
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import { randomBytes, randomUUID } from "node:crypto"
-import fs from "node:fs"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
@@ -149,8 +148,10 @@ export async function household(t: TestContext) {
   // The same for Claude plans.
   await ok(people.ana.key, "PUT", "/v1/claude/plans", { on: true })
   for (const p of [people.ana, people.ben]) {
-    assert.ok(await openClaude(server, claude).signIn(server.access(p.id, p.space)))
-    p.claude = fs.readFileSync(path.join(server.dir, "claude", p.space, "claude", ".credentials.json"), "utf8")
+    const plan = openClaude(server, claude), a = server.access(p.id, p.space)
+    assert.ok(await plan.signIn(a))
+    // Asked at once, and not read from where it should be, so that a sign-in kept in the wrong place gets as far as the routes.
+    p.claude = (await plan.ask(a, { model: "sonnet", system: "", messages: [{ from: "person", text: "who" }], tools: [], signal: AbortSignal.timeout(20_000), write() {}, heard() {} }) as { text: string }).text
     markers.push({ owner: p.name, where: "Claude sign-in", text: p.claude })
   }
   // Ana has a model service at home, with a name, a key and a model of her own.

@@ -10,6 +10,8 @@ route("claude", "GET", "/v1/claude", async (c) => {
   const a = own(c), on = c.claude.on(), signedIn = on ? await c.claude.signedIn(a, c.gone) : c.claude.hasFolder(a)
   // They come here after signing in, so the list is asked for again.
   if (signedIn && !c.models.has(a, "claude")) { c.models.again(a, "claude"); c.updates.tell("models", a.person) }
+  // Claude ended the sign-in itself, so what was saved goes.
+  if (on && !signedIn && c.models.has(a, "claude")) { c.models.forget(a, "claude"); c.updates.tell("models", a.person) }
   return { on, signedIn, note: claudeNote, signInWith: `claude-sign-in ${a.person}` }
 })
 route("claude-plans", "PUT", "/v1/claude/plans", (c) => {

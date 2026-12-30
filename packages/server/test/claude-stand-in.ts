@@ -15,6 +15,7 @@ const after = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 if (args[0] === "auth") {
   note({})
+  if (args[1] === "login" && fs.existsSync(`${log}.cancel`)) process.exit(1)
   if (args[1] === "login") fs.writeFileSync(saved, `login-${randomUUID()}`)
   if (args[1] === "logout") fs.rmSync(saved, { force: true })
   if (args[1] === "status") {
@@ -34,7 +35,7 @@ if (args[0] === "auth") {
       say({ type: "result", subtype: "success", is_error: true, api_error_status: status, result })
       process.exitCode = 1
     }
-    const begin = () => event({ type: "message_start", message: { id: "msg_1", usage: { input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 3, cache_creation_input_tokens: 4 } } })
+    const begin = () => event({ type: "message_start", message: { id: "msg_1", usage: { input_tokens: 10, output_tokens: 1, ...(ask === "no cache" ? {} : { cache_read_input_tokens: 3 }), cache_creation_input_tokens: 4 } } })
     const write = (t: string) => event({ type: "content_block_delta", delta: { type: "text_delta", text: t } })
     const stop = (why: string) => event({ type: "message_delta", delta: { stop_reason: why }, usage: { output_tokens: 5 } })
     const errors: Record<string, [number, string]> = { busy: [529, "API Error: 529 busy"], limit: [429, "You've hit your limit"], ended: [401, "Unauthorized"], refuse: [400, "Bad request"], gone: [404, "No such model"] }
