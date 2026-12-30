@@ -21,6 +21,8 @@ export class NotFound extends Error {
 }
 
 export interface Server {
+  /** Where everything of the server is. */
+  readonly dir: string
   readonly db: Db
   readonly secrets: Secrets
   /** A value of the whole server, made the first time it is asked for. */
@@ -112,7 +114,7 @@ export function openServer(dir: string): Server {
   const join = (space: string, person: string) => db.prepare("INSERT INTO members (space, person) VALUES (?, ?)").run(space, person)
 
   return {
-    db, secrets,
+    dir, db, secrets,
     setting(name, make) {
       db.prepare("INSERT INTO settings (name, value) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = ?)").run(name, make(), name)
       return db.prepare("SELECT value FROM settings WHERE name = ?").get(name)!.value as string

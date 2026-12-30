@@ -1,13 +1,15 @@
 // fenir-server: serves one household from one data folder.
 //   node main.ts serve
 //   node main.ts reset-password <name or id>     prints a link's end that sets a new password, once
+//   node main.ts claude-sign-in <name or id>     Claude Code's own sign-in, for this person's chats
 import fs from "node:fs"
 import path from "node:path"
 import os from "node:os"
 import type { AddressInfo } from "node:net"
 import { parseArgs } from "node:util"
 import { providerIds } from "@fenir/engine"
-import { openPeople, plain } from "./people.ts"
+import { claudeNote, openClaude } from "./claude.ts"
+import { openPeople, plain, type People, type Person } from "./people.ts"
 import { serve } from "./routes.ts"
 import { openServer } from "./storage.ts"
 
@@ -24,20 +26,41 @@ const { values, positionals: [action, ...rest] } = parseArgs({
     "gone-after": { type: "string", default: "60" },
     // Another address for a provider, as in anthropic=http://127.0.0.1:9000. For trying Fenir without the real one.
     "provider-at": { type: "string", multiple: true, default: [] },
+    // Where Claude Code is, if the server doesn't find it by its name.
+    claude: { type: "string", default: "claude" },
   },
 })
+
+/** The one person that is meant. If there are several, it lists them. */
+function whoIn(people: People, who: string): Person | undefined {
+  const all = people.all(), byId = all.filter((p) => p.id === who)
+  const found = byId.length ? byId : all.filter((p) => plain(p.name) === plain(who))
+  if (!found.length) throw new Error(`Nobody here is called ${who}`)
+  if (found.length === 1) return found[0]
+  console.log(`Several people are called ${who}. Use the id:\n${found.map((p) => `${p.id} ${p.name}, ${p.role}`).join("\n")}`)
+}
 
 if (action === "reset-password") {
   const who = rest.join(" ").trim()
   if (!who) throw new Error("Usage: reset-password <name or id>")
   const server = openServer(values.dir), people = openPeople(server)
   try {
-    const all = people.all(), byId = all.filter((p) => p.id === who)
-    const found = byId.length ? byId : all.filter((p) => plain(p.name) === plain(who))
-    if (!found.length) throw new Error(`Nobody here is called ${who}`)
-    if (found.length > 1) console.log(`Several people are called ${who}. Use the id:\n${found.map((p) => `${p.id} ${p.name}, ${p.role}`).join("\n")}`)
-    else console.log(`Open this at Fenir's address within an hour to set a new password for ${found[0]!.name}. It works once:\n/join#${people.reset(found[0]!.id)}`)
+    const p = whoIn(people, who)
+    if (p) console.log(`Open this at Fenir's address within an hour to set a new password for ${p.name}. It works once:\n/join#${people.reset(p.id)}`)
   } finally { server.close() }
+} else if (action === "claude-sign-in") {
+  const who = rest.join(" ").trim()
+  if (!who) throw new Error("Usage: claude-sign-in <name or id>")
+  const server = openServer(values.dir), claude = openClaude(server, [values.claude])
+  try {
+    const p = whoIn(openPeople(server), who)
+    if (p) {
+      console.log(`${claudeNote}\n\nThis signs ${p.name} in. ${p.name} has to do it with their own Claude plan.\n`)
+      const done = await claude.signIn(server.access(p.id, server.personalSpace(p.id)))
+      console.log(done ? `${p.name} is signed in. Their models show up in Fenir's settings.` : `${p.name} isn't signed in.`)
+      if (!done) process.exitCode = 1
+    }
+  } finally { claude.close(); server.close() }
 } else if (action === "serve") {
   const goneAfterMs = Number(values["gone-after"]) * 1000
   if (!(goneAfterMs > 0 && goneAfterMs <= 86_400_000)) throw new Error("--gone-after takes a number of seconds, up to a day")
@@ -45,10 +68,10 @@ if (action === "reset-password") {
   const at = values["provider-at"].map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)] as const)
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   const server = openServer(values.dir), people = openPeople(server)
-  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)
     console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`)
   })
-} else throw new Error("Usage: serve | reset-password <name or id>")
+} else throw new Error("Usage: serve | reset-password <name or id> | claude-sign-in <name or id>")

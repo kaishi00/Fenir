@@ -6,5 +6,6 @@ import "./routes/chats.ts"
 import "./routes/models.ts"
 import "./routes/tokens.ts"
 import "./routes/chatgpt.ts"
+import "./routes/claude.ts"
 
 export { routes, serve } from "./http.ts"

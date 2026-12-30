@@ -286,3 +286,15 @@ function answer(m: AssistantMessage): Answer {
     kept: JSON.stringify(m),
   }
 }
+
+/** Keeps an answer that didn't come through the library, so that any model can go on from it. */
+export function keptAs(model: string, text: string, tokens: Tokens | null): string {
+  const input = (tokens?.input ?? 0) - (tokens?.cached ?? 0), output = tokens?.output ?? 0, cacheRead = tokens?.cached ?? 0
+  const m: AssistantMessage = {
+    role: "assistant", content: [{ type: "text", text }], api: "anthropic-messages", provider: "anthropic", model, stopReason: "stop", timestamp: 0,
+    usage: { input, output, cacheRead, cacheWrite: 0, totalTokens: input + output + cacheRead, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  }
+  return JSON.stringify(m)
+}
+/** What an earlier answer said, for something that takes only text. */
+export const textOf = (kept: string): string => (JSON.parse(kept) as AssistantMessage).content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")

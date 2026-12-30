@@ -1,0 +1,200 @@
+// Each person's own Claude plan. Anthropic lets only its own programs use one, so
+// Fenir runs Claude Code as Anthropic publishes it, and each person signs in inside
+// it, on Fenir's computer. Each has a folder and home of their own there. Fenir
+// never reads what is in it, and has no sign-in to Claude of its own.
+import { spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { createInterface } from "node:readline"
+import { EngineError, keptAs, textOf, type Answer, type AskRequest, type Model, type Tokens } from "@fenir/engine"
+import { Refused } from "./commands.ts"
+import type { Access, Server } from "./storage.ts"
+
+/** Shown wherever this can be turned on, and to each person it is on for. */
+export const claudeNote = "Fenir runs Claude Code, Anthropic's own program, on its computer. Each person signs in there with their own Claude plan, and only their own chats use it. Anthropic lets people sign in to an unmodified Claude Code, also where someone else runs it for them, and asks whoever does that to accept its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. It doesn't let other apps send requests through someone's plan, and doesn't say which of the two a home server is, so it could end a person's access. A key from Anthropic has no such risk. The rules, as read on 2026-12-29: https://code.claude.com/docs/en/legal-and-compliance"
+
+export interface Claude {
+  /** Whether anyone here may use a Claude plan. Off until the owner turns it on. */
+  on(): boolean
+  /** Works at once. Turning it off refuses what is asked from then on and ends what is running. The sign-ins stay until each person signs out. */
+  allow(a: Access, on: boolean): void
+  /** Whether they ever signed in here. Only Claude Code knows whether that still counts. */
+  hasFolder(a: Access): boolean
+  /** Asks Claude Code. */
+  signedIn(a: Access, signal: AbortSignal): Promise<boolean>
+  /** Claude Code's own sign-in, in the terminal this was started from. Fenir sees nothing of it. */
+  signIn(a: Access): Promise<boolean>
+  /** False if Claude Code couldn't do it. The folder is gone either way. */
+  signOut(a: Access): Promise<boolean>
+  models(a: Access, signal: AbortSignal): Promise<Model[]>
+  ask(a: Access, r: AskRequest): Promise<Answer>
+  close(): void
+}
+
+/** What a program needs of the server's surroundings. No key of the server's is among it. */
+const passed = ["PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "LANG", "LC_ALL", "TZ", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"]
+const settings = {
+  CLAUDE_AGENT_SDK_CLIENT_APP: "fenir", // says to Anthropic who asks
+  CLAUDE_CODE_DISABLE_ATTACHMENTS: "1", // without this, "@" and a path in a message puts that file of the server's into the question
+  CLAUDE_CODE_MAX_RETRIES: "0", CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1", // no request is sent again by itself
+  DISABLE_COMPACT: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+}
+/** A chat and nothing else: no tools, no files, nothing kept, none of the computer's own set-up. */
+const plain = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence", "--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--tools", ""]
+const intro = "This is a conversation between a person and you. What each of you said stands between tags. Answer the person's last message, without tags."
+
+/** One line of what Claude Code prints. */
+type Line = {
+  type: string; is_error?: boolean; api_error_status?: number | null; result?: string; error?: string
+  event?: { type: string; message?: { id?: string; usage?: Usage }; delta?: { type?: string; text?: string; stop_reason?: string | null }; usage?: Usage }
+  response?: { response?: { models?: { value: string; displayName?: string }[] } }
+}
+type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }
+
+/** `program`: how to start Claude Code. */
+export function openClaude(server: Server, program: string[] = ["claude"]): Claude {
+  const running = new Set<{ person: string; stop: AbortController }>()
+  const off = "The owner hasn't turned on Claude plans."
+  const on = () => server.setting("claude-plans", () => "off") === "on"
+  const failed = (why: string) => new EngineError("failed", why)
+  const notSignedIn = () => new EngineError("not-signed-in", "Not signed in to Claude on Fenir's computer.")
+
+  /** A sign-in is used in the person's own space and nowhere else. */
+  function own(a: Access): string {
+    const p = server.db.prepare("SELECT space FROM people WHERE id = ?").get(a.person)
+    server.space(a)
+    if (p?.space !== a.space) throw new Refused("A Claude plan works only in the person's own space.")
+    return path.join(server.dir, "claude", a.space)
+  }
+  const hasFolder = (a: Access) => fs.existsSync(own(a))
+  function usable(a: Access): void {
+    if (!on()) throw new Refused(off)
+    if (!hasFolder(a)) throw notSignedIn()
+  }
+
+  function start(a: Access, args: string[], stdio: "inherit" | "pipe") {
+    const folder = own(a), [home, config, work, tmp] = ["home", "claude", "work", "tmp"].map((x) => path.join(folder, x)) as [string, string, string, string]
+    for (const f of [home, config, work, tmp]) fs.mkdirSync(f, { recursive: true, mode: 0o700 })
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => passed.includes(name.toUpperCase())))
+    return spawn(program[0]!, [...program.slice(1), ...args], {
+      cwd: work, stdio: stdio === "inherit" ? "inherit" : ["pipe", "pipe", "ignore"], windowsHide: true,
+      env: { ...env, ...settings, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, CLAUDE_CONFIG_DIR: config, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+    })
+  }
+
+  /** Runs it to its end, and gives its exit code. It is ended when `given` is, when the person signs out or when the owner turns this off. */
+  async function run(a: Access, args: string[], given: AbortSignal | undefined, stdio: "inherit" | "pipe", input = "", hear: (line: string, end: () => void) => void = () => {}): Promise<number | null> {
+    const mine = { person: a.person, stop: new AbortController() }, signal = given ? AbortSignal.any([given, mine.stop.signal]) : mine.stop.signal
+    signal.throwIfAborted()
+    const child = start(a, args, stdio), end = () => { child.kill("SIGKILL") }
+    const { promise: over, resolve, reject } = Promise.withResolvers<number | null>()
+    running.add(mine)
+    signal.addEventListener("abort", end, { once: true })
+    child.on("error", () => reject(new EngineError("refused", "Claude Code couldn't be started. It has to be installed on Fenir's computer.")))
+    child.on("close", resolve)
+    if (child.stdout) createInterface({ input: child.stdout }).on("line", (line) => { if (!signal.aborted) hear(line, end) })
+    child.stdin?.on("error", () => {}) // it can end before it has read everything
+    child.stdin?.end(input)
+    try {
+      const code = await over
+      signal.throwIfAborted()
+      return code
+    } finally {
+      running.delete(mine)
+      signal.removeEventListener("abort", end)
+    }
+  }
+  function parse(line: string): Line | undefined {
+    try { return JSON.parse(line) as Line } catch { return undefined }
+  }
+
+  async function signedIn(a: Access, signal?: AbortSignal): Promise<boolean> {
+    return hasFolder(a) && (await run(a, ["auth", "status", "--json"], signal, "pipe")) === 0
+  }
+
+  return {
+    on, hasFolder, signedIn,
+    allow(a, next) {
+      own(a)
+      if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role !== "owner") throw new Refused("Only the owner can change this.")
+      server.changeSetting("claude-plans", next ? "on" : "off")
+      if (!next) for (const r of running) r.stop.abort(failed(off)) // not refused: it may have been sent, and then it counts
+    },
+    async signIn(a) {
+      if (!on()) throw new Refused(off)
+      const before = hasFolder(a)
+      await run(a, ["auth", "login"], undefined, "inherit")
+      if (await signedIn(a)) return true
+      if (!before) fs.rmSync(own(a), { recursive: true, force: true })
+      return false
+    },
+    async signOut(a) {
+      const folder = own(a)
+      if (!hasFolder(a)) return true
+      for (const r of running) if (r.person === a.person) r.stop.abort(failed("You signed out of Claude while this was being written."))
+      let done = false
+      try { done = (await run(a, ["auth", "logout"], AbortSignal.timeout(20_000), "pipe")) === 0 } catch {} // the folder goes all the same
+      await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+      return done
+    },
+    async models(a, given) {
+      usable(a)
+      const signal = AbortSignal.any([given, AbortSignal.timeout(30_000)])
+      if (!(await signedIn(a, signal))) throw notSignedIn()
+      let found: Model[] | undefined
+      // It says so without asking a model anything.
+      await run(a, plain, signal, "pipe", `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, (line) => {
+        found = parse(line)?.response?.response?.models?.map((m) => ({ id: m.value, name: m.displayName ?? m.value })) ?? found
+      })
+      if (!found?.length) throw failed("Claude Code didn't say which models the plan offers. It may need an update.")
+      return found
+    },
+    async ask(a, r) {
+      usable(a)
+      if (r.tools.length || r.messages.some((m) => m.from === "tool")) throw new EngineError("refused", "A Claude plan can't use Fenir's tools. Choose another model.")
+      // One block for each message, always the same, so that what the plan has read before costs less.
+      const said = r.messages.map((m) => (m.from === "model" ? `<you>\n${"kept" in m ? textOf(m.kept) : m.text}\n</you>` : `<person>\n${m.text}\n</person>`))
+      const input = `${JSON.stringify({ type: "user", message: { role: "user", content: [intro, ...said].map((text) => ({ type: "text", text })) } })}\n`
+      const system = path.join(own(a), `${randomUUID()}.txt`) // a file, since every program on the computer can see how another was started
+      let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false
+      const count = (u: Usage | undefined, id?: string) => {
+        const input = u?.input_tokens === undefined ? undefined : u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+        heard = { ...heard, ...(input ? { input, cached: u?.cache_read_input_tokens ?? 0 } : {}), ...(u?.output_tokens ? { output: u.output_tokens } : {}) }
+        r.heard({ ...(id ? { id } : {}), tokens: heard })
+      }
+      try {
+        fs.writeFileSync(system, r.system, { mode: 0o600 })
+        await run(a, [...plain, "--model", r.model, "--system-prompt-file", system], r.signal, "pipe", input, (line, end) => {
+          const l = parse(line), e = l?.event
+          if (again || !l) return
+          if (l.type === "result") last = l
+          if (l.error === "authentication_failed") signedOut = true
+          if (e?.type === "message_start") {
+            if (started) { again = true; return end() } // it goes on by itself after an answer that broke off
+            started = true
+            count(e.message?.usage, e.message?.id)
+          } else if (e?.type === "content_block_delta" && e.delta?.type === "text_delta" && e.delta.text) {
+            text += e.delta.text
+            r.write(e.delta.text)
+          } else if (e?.type === "message_delta") {
+            count(e.usage)
+            stopped = e.delta?.stop_reason ?? stopped
+            if (stopped === "max_tokens") end() // or it would ask for the rest by itself
+          }
+        })
+      } finally { fs.rmSync(system, { force: true }) }
+
+      const status = last?.api_error_status ?? 0, why = (last?.result ?? "").slice(0, 300)
+      if (status === 429) throw new EngineError("refused", `Your Claude plan has reached its limit. Try again later, or choose another model. Claude Code said: ${why}`, status)
+      if (status === 401) throw new EngineError("sign-in-ended", "Claude ended this sign-in. Sign in again on Fenir's computer.")
+      if (signedOut && !started) throw notSignedIn()
+      if (status === 404) throw new EngineError("unknown-model", `Your Claude plan doesn't offer ${r.model}. Choose another model.`)
+      if (stopped !== "max_tokens" && (again || !stopped || !last || last.is_error))
+        throw new EngineError(status >= 400 && status < 500 ? "refused" : "failed", again || !why ? "Claude Code ended before the answer was finished." : `Claude Code answered with an error: ${why}`)
+      const tokens = heard.input === undefined || heard.output === undefined ? null : { input: heard.input, output: heard.output, cached: heard.cached ?? null }
+      return { text, calls: [], tokens, cut: stopped === "max_tokens", kept: keptAs(r.model, text, tokens) }
+    },
+    close() { for (const r of running) r.stop.abort(new Refused("Fenir is closing.")) },
+  }
+}
