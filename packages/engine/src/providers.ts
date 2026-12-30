@@ -154,8 +154,9 @@ export const effortsOf = (all: unknown[]): Effort[] => all.flatMap((x) => effort
 /** What a provider's list says about how much a model thinks. OpenAI's and Google's say nothing of it. */
 function thinks(provider: Provider, m: Record<string, any>): Pick<Model, "efforts" | "effort"> {
   if (provider === "openrouter" && m.reasoning) {
-    const { supported_efforts: some, default_effort, default_enabled, mandatory } = m.reasoning, effort = default_enabled === false ? "off" : effortOf(default_effort)
-    return { efforts: Array.isArray(some) ? effortsOf(some) : efforts.filter((e) => e !== "off" || !mandatory), ...(effort ? { effort } : {}) }
+    // `default_effort` is for once it thinks. Whether it does by itself isn't always said. Null takes every effort, and one that says nothing of them takes none.
+    const { supported_efforts: some, default_effort, default_enabled, mandatory } = m.reasoning, effort = default_enabled === false ? "off" : mandatory || default_enabled ? effortOf(default_effort) : undefined
+    return { efforts: Array.isArray(some) ? effortsOf(some) : some === null ? efforts.filter((e) => e !== "off" || !mandatory) : [], ...(effort ? { effort } : {}) }
   }
   if (provider === "anthropic" && m.capabilities?.effort)
     return { efforts: efforts.filter((e) => (e === "off" ? m.capabilities.thinking?.types?.disabled : m.capabilities.effort[e])?.supported) }

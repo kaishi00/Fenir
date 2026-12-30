@@ -130,13 +130,20 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       return all
     },
     async ask(a, ref, { id, ...r }) {
-      const m = ref.effort || ref.fast ? this.find(a, ref) : undefined
-      const request: AskRequest = { ...r, model: ref.model, ...(ref.effort && m?.efforts.includes(ref.effort) ? { effort: ref.effort } : {}), ...(ref.fast && m?.fast ? { fast: true } : {}) }
-      if (ref.account === "chatgpt") return chatgpt.ask(a, request)
-      if (ref.account === "claude") return claude.ask(a, request)
-      if (ref.account === "stand-in" && o.standin) return o.standin.ask(request)
-      const s = sharedWith(a, ref.account)
-      return s ? askShared(a, s, id, request) : accounts.ask(a, ref.account, request)
+      const m = this.find(a, ref), effort = ref.effort && m?.efforts.includes(ref.effort) ? ref.effort : undefined, fast = ref.fast && m?.fast ? true : undefined
+      const request: AskRequest = { ...r, model: ref.model, ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
+      try {
+        if (ref.account === "chatgpt") return await chatgpt.ask(a, request)
+        if (ref.account === "claude") return await claude.ask(a, request)
+        if (ref.account === "stand-in" && o.standin) return await o.standin.ask(request)
+        const s = sharedWith(a, ref.account)
+        return await (s ? askShared(a, s, id, request) : accounts.ask(a, ref.account, request))
+      } catch (e) {
+        // Perhaps the model lost what was chosen. Then the next message goes without it.
+        const s = (effort || fast) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined
+        if (s) void renew(s).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
+        throw e
+      }
     },
     has: (a, account) => savedList(server.space(a), account) !== undefined,
     changed(a, account, shared = shares.of(a, account) !== null) {

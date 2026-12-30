@@ -32,6 +32,8 @@ export type AskRequest = {
   model: string; system: string; messages: Message[]; tools: Tool[]; signal: AbortSignal
   /** One of the model's own. Left out, it does what its provider has it do when nobody says. */
   effort?: Effort
+  /** What it does by itself, as its list says. Some have to be told that too. */
+  usual?: Effort
   /** Only for a model that has `fast`. */
   fast?: boolean
   /** Each piece of the answer's text, as it comes. */

@@ -506,19 +506,19 @@ What can be chosen comes with each model in `GET /v1/models`, so no app keeps a 
 
 | Where a model comes from | Effort | Fast mode |
 | --- | --- | --- |
-| OpenAI, a key | What Pi's library knows. OpenAI's list says nothing | The models on the price list, read on 2026-12-30 |
+| OpenAI, a key | What Pi's library knows. OpenAI's list says nothing | The models on its price list for it, read on 2026-12-30. For the others, and whenever it is off, Fenir asks for the normal speed, since a project at OpenAI can be set to fast mode |
 | Anthropic, a key | The library's, less what Anthropic's list leaves out | The same |
 | Google, a key | What the library knows | None. Google sells only a place at the front of its queue |
-| OpenRouter, a key | The library's, less what OpenRouter's list leaves out | OpenAI's and Anthropic's models |
+| OpenRouter, a key | The library's, less what OpenRouter's list leaves out. None if it says nothing of efforts | OpenAI's and Anthropic's models that OpenRouter sells that way, read for each on 2026-12-30 |
 | ChatGPT plan | What the plan's list says | What the plan's list says. It uses the plan up sooner |
 | Claude plan | What Claude Code says | What Claude Code says. It is paid for on top of the plan |
 | An address of one's own | None | None |
 
-A choice is part of `model` on a bot or a chat: `{ account, model, effort?, fast? }`. So it belongs to that model, and another one starts from what it does by itself. Without an effort Fenir asks for none, and the model does what its provider has it do. Anthropic's models are told their own default, since they hear it with every message. Until this, Fenir asked every model not to think where it could.
+A choice is part of `model` on a bot or a chat: `{ account, model, effort?, fast? }`. So it belongs to that model, and another one starts from what it does by itself. Without an effort Fenir asks for none, and the model does what its provider has it do. Anthropic's models hear an effort with every message, so without a chosen one they are told what their list says they do by themselves. Anthropic's own list doesn't say it, so there it comes from a table. Until this, Fenir asked every model not to think where it could.
 
-A choice that the model doesn't have is refused. One that it had and lost is left out of the next request, which then goes ahead. Others can use fast mode on a shared account only while its owner lets them: `PUT .../share` takes `fast`, off at first, and turning it off sets their chats back to the normal speed.
+A choice that the model doesn't have is refused. One that it had and lost is left out of the next request, which then goes ahead. If the provider refuses a request that had a choice, Fenir reads that account's list again, so the next message goes without what the model lost. Others can use fast mode on a shared account only while its owner lets them: `PUT .../share` takes `fast`, off at first, and turning it off sets their chats back to the normal speed.
 
-The two tables in `pi.ts`, what each Claude does by itself and what is fast, are read again when the library is updated. A new model that isn't in them has no fast mode, and its default isn't shown.
+The two tables in `pi.ts`, what each Claude does by itself and what is fast at each provider, are read again when the library is updated. A new model that isn't in them has no fast mode, and its default isn't shown.
 
 **Behavior:** `models.effort`.
 

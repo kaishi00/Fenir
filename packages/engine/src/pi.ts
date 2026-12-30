@@ -31,14 +31,20 @@ function claudeEffort(id: string): Effort | undefined {
   return /^claude-((fable|mythos)-5([-.][12])?|opus-5|sonnet-5([-.]5)?)$/.test(bare(id)) ? "high" : undefined
 }
 /**
- * How many times the price a faster answer costs. No list of models says it, so it is from the price lists, as read on 2026-12-30:
- * https://platform.claude.com/docs/en/build-with-claude/fast-mode and https://openrouter.ai/api/v1/models/openai/gpt-6.3-astra/endpoints.
- * Google sells only a place at the front of its queue.
+ * How many times the price a faster answer costs. No list of models says it, so it is from what each sells, as read on 2026-12-30:
+ * https://developers.openai.com/api/docs/pricing, https://platform.claude.com/docs/en/build-with-claude/fast-mode and, for
+ * each model on OpenRouter, https://openrouter.ai/api/v1/models/openai/gpt-6.3-astra/endpoints. Google sells only a place at the front of its queue.
  */
-function fastPrice(id: string): number | undefined {
-  if (/^claude-(fable-5[-.]2|opus-5[-.]5)$/.test(bare(id))) return 2
-  if (bare(id) === "gpt-5.5") return 2.5
-  return /^gpt-(5\.[12]|5\.3-codex|5\.4(-mini)?|(5\.6-(luna|sol|terra)|6-(astra|luna|sol)|6\.1-(sol|terra)|6\.2-(astra|sol)|6\.3-astra)(-pro)?)$/.test(bare(id)) ? 2 : undefined
+const fastPrices: Partial<Record<string, [RegExp, number][]>> = {
+  openai: [
+    [/^gpt-(5\.[12]|5\.3-codex|5\.4(-mini)?|5\.6-(luna|sol|terra)|(6-(astra|luna|sol)|6\.1-(sol|terra)|6\.2-(astra|sol)|6\.3-astra)(-healthcare)?)$/, 2],
+    [/^gpt-5\.5$/, 2.5], [/^gpt-4\.1(-mini)?$/, 1.75], [/^gpt-4o(-mini)?$/, 1.7],
+  ],
+  anthropic: [[/^claude-(fable-5-2|mythos-5-2|opus-5-5)$/, 2]],
+  openrouter: [
+    [/^openai\/gpt-(5\.[12]|5\.3-codex|5\.4(-mini)?|(5\.6-(luna|sol|terra)|6-(astra|luna|sol)|6\.1-(sol|terra)|6\.2-(astra|sol))(-pro)?|6\.3-astra)$/, 2],
+    [/^openai\/gpt-5\.5$/, 2.5], [/^anthropic\/claude-(fable-5\.2|opus-5(\.5)?)$/, 2],
+  ],
 }
 
 /** What can be chosen for a model: what the library can ask for, less what the provider's list leaves out. */
@@ -48,7 +54,7 @@ function choices(model: PiModel<Api>, listed: Pick<Model, "efforts" | "effort" |
   const said = claude && !(model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking ? undefined : listed.efforts
   // Where the library has no word of its own for "minimal", it would do the same as "low".
   const all = getSupportedThinkingLevels(model).filter((e) => (e !== "minimal" || typeof model.thinkingLevelMap?.minimal === "string") && (said?.includes(e) ?? true))
-  const effort = (claude ? claudeEffort(model.id) : undefined) ?? listed.effort, times = fastPrice(model.id)
+  const effort = listed.effort ?? (claude ? claudeEffort(model.id) : undefined), times = fastPrices[model.provider]?.find(([ids]) => ids.test(model.id))?.[1]
   const fast = listed.fast ?? (times && { costs: "price" as const, times })
   return { ...(all.length > 1 ? { efforts: all, ...(effort && all.includes(effort) ? { effort } : {}) } : {}), ...(fast ? { fast } : {}) }
 }
@@ -201,12 +207,13 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
     },
     ...(looksUp(to) ? { lookUp: (id: string, signal: AbortSignal) => lookedUp(to, id, signal) } : {}),
     async ask(r) {
-      const { fetch, found } = guarded(to, o.quietMs ?? (r.effort === "xhigh" || r.effort === "max" ? 15 * 60_000 : undefined)) // it can think for long before its first word
+      const { fetch, found } = guarded(to, o.quietMs ?? (["xhigh", "max"].includes(r.effort ?? r.usual ?? "") ? 15 * 60_000 : undefined)) // it can think for long before its first word
       const seller = to.provider && withKey(to, to.provider), { models, model } = seller ? { models: seller.models, model: seller.find(r.model) } : atAddress(to, r.model)
       if (!model) throw new EngineError("unknown-model", `${to.name} has no model called ${r.model}. Choose another one.`)
       const m = await run(models, model, r, {
         fetch, disableContinuation: true, // nothing of a chat stays with the provider
         ...(to.style === "openai" ? { onPayload: ({ max_tokens: _, max_completion_tokens: __, ...rest }) => rest } : {}),
+        ...(to.provider === "openai" ? { onPayload: (given) => ({ ...given, service_tier: "default" }) } : {}), // or a project that is set to fast mode would use it, and pay for it, though nobody chose it here
       })
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? ""
@@ -234,7 +241,7 @@ function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>)
 
 /** One request, and what became of it. */
 async function run(models: Models, model: PiModel<Api>, r: AskRequest, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
-  const effort = r.effort ?? (model.api === "anthropic-messages" && model.reasoning ? claudeEffort(model.id) : undefined) // Anthropic's models are told in every message
+  const effort = r.effort ?? (model.api === "anthropic-messages" && model.reasoning ? r.usual ?? claudeEffort(model.id) : undefined) // Anthropic's models are told in every message
   const stream = models.streamSimple(model, context(r, model), {
     ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0,
     onPayload: (x) => { const given = x as Record<string, any>; return request(model, r, onPayload?.(given) ?? given) },

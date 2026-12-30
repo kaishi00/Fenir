@@ -21,17 +21,20 @@ async function at(t: TestContext, id: Provider, models: object[]) {
     async sent(model: string, more: Partial<AskRequest> = {}) { assert.ok("text" in await engine.ask(request(model, more))); return p.asked.at(-1)!.body },
   }
 }
-const twice = { costs: "price", times: 2 }
+const costs = (times: number) => ({ costs: "price", times }), twice = costs(2)
+/** What a request in Anthropic's format says of the effort. */
+const told = (body: any) => body.messages.findLast((m: any) => m.output_config)?.output_config.effort ?? body.output_config?.effort
 
 describe("effort and fast mode", { tags: ["models.effort"] }, () => {
   test("OpenAI: what the library knows, and nothing is asked for until someone chooses", async (t) => {
-    const { models, sent } = await at(t, "openai", ["gpt-6.3-astra", "gpt-5.5", "gpt-5.4-nano", "gpt-4.1"].map((id) => ({ id })))
+    const { models, sent } = await at(t, "openai", ["gpt-6.3-astra", "gpt-5.5", "gpt-5.4-nano", "gpt-5.3-codex", "gpt-5.5-pro", "gpt-4.1", "gpt-4o-mini"].map((id) => ({ id })))
     assert.deepEqual(await models(), {
-      "gpt-6.3-astra": ["low medium high xhigh max", undefined, twice], "gpt-5.5": ["off low medium high xhigh", undefined, { costs: "price", times: 2.5 }],
-      "gpt-5.4-nano": ["off low medium high xhigh", undefined, undefined], "gpt-4.1": [undefined, undefined, undefined],
+      "gpt-6.3-astra": ["low medium high xhigh max", undefined, twice], "gpt-5.5": ["off low medium high xhigh", undefined, costs(2.5)],
+      "gpt-5.4-nano": ["off low medium high xhigh", undefined, undefined], "gpt-5.3-codex": ["off low medium high xhigh", undefined, twice], "gpt-5.5-pro": ["medium high xhigh", undefined, undefined],
+      "gpt-4.1": [undefined, undefined, costs(1.75)], "gpt-4o-mini": [undefined, undefined, costs(1.7)],
     })
     const plain = await sent("gpt-5.5")
-    assert.deepEqual([plain.reasoning, plain.service_tier, plain.include], [undefined, undefined, ["reasoning.encrypted_content"]])
+    assert.deepEqual([plain.reasoning, plain.service_tier, plain.include], [undefined, "default", ["reasoning.encrypted_content"]])
     for (const [effort, word] of [["off", "none"], ["low", "low"], ["xhigh", "xhigh"]] as [Effort, string][]) assert.deepEqual((await sent("gpt-5.5", { effort })).reasoning, { effort: word })
     const fast = await sent("gpt-5.5", { fast: true })
     assert.deepEqual([fast.reasoning, fast.service_tier], [undefined, "priority"])
@@ -48,13 +51,12 @@ describe("effort and fast mode", { tags: ["models.effort"] }, () => {
       "claude-opus-5-5": ["low medium high", "medium", twice], "claude-fable-5-2": ["low medium high xhigh max", "high", twice], "claude-sonnet-5": ["off low high", "high", undefined],
       "claude-opus-4-8": ["off low medium high xhigh max", "off", undefined], "claude-haiku-4-5": ["off low medium high", "off", undefined], // an older one thinks by a budget, which the list doesn't call an effort
     })
-    const last = (body: any) => body.messages.findLast((m: any) => m.output_config)?.output_config.effort ?? body.output_config?.effort
     for (const [model, effort, thinking, sentEffort] of [
       ["claude-opus-5-5", undefined, "adaptive", "medium"], ["claude-opus-5-5", "high", "adaptive", "high"], ["claude-fable-5-2", undefined, "adaptive", "high"],
       ["claude-sonnet-5", undefined, "adaptive", "high"], ["claude-sonnet-5", "off", "disabled", undefined], ["claude-opus-4-8", undefined, "disabled", undefined], ["claude-haiku-4-5", "low", "enabled", undefined],
     ] as [string, Effort | undefined, string, string | undefined][]) {
       const body = await sent(model, effort ? { effort } : {})
-      assert.deepEqual([body.thinking?.type, last(body), body.speed], [thinking, sentEffort, undefined], `${model} ${effort}`)
+      assert.deepEqual([body.thinking?.type, told(body), body.speed], [thinking, sentEffort, undefined], `${model} ${effort}`)
     }
     assert.equal((await sent("claude-opus-5-5", { fast: true })).speed, "fast")
   })
@@ -72,18 +74,22 @@ describe("effort and fast mode", { tags: ["models.effort"] }, () => {
   test("OpenRouter: what its list says of each model, whoever made it", async (t) => {
     const { models, sent } = await at(t, "openrouter", [
       { id: "openai/gpt-6.3-astra", reasoning: { mandatory: true, default_enabled: true, supported_efforts: ["max", "high", "low"], default_effort: "low" } },
-      { id: "deepseek/deepseek-v3.2", reasoning: { mandatory: false, default_enabled: false } }, { id: "z-ai/glm-5.2", reasoning: { supported_efforts: ["xhigh", "high", "none", "endless"], default_effort: "endless" } },
-      { id: "anthropic/claude-opus-5.5", reasoning: { mandatory: true, supported_efforts: ["high", "medium", "low"], default_effort: "high" } }, { id: "amazon/nova-lite-v1" },
+      { id: "openai/gpt-6.2-sol-pro" }, { id: "deepseek/deepseek-v3.2", reasoning: { mandatory: false, default_enabled: false, supported_efforts: null } }, { id: "deepseek/deepseek-v3.2-exp", reasoning: { mandatory: false } },
+      { id: "z-ai/glm-5.2", reasoning: { mandatory: true, supported_efforts: ["xhigh", "high", "none", "endless"], default_effort: "endless" } }, { id: "anthropic/claude-opus-5.5", reasoning: { mandatory: true, supported_efforts: ["high", "medium", "low"], default_effort: "high" } },
+      { id: "anthropic/claude-opus-5" }, { id: "anthropic/claude-sonnet-4.6", reasoning: { mandatory: false, supported_efforts: ["high", "medium", "low", "none"], default_effort: "medium" } }, { id: "amazon/nova-lite-v1" },
     ])
     assert.deepEqual(await models(), {
-      "openai/gpt-6.3-astra": ["low high max", "low", twice], "deepseek/deepseek-v3.2": ["off low medium high", "off", undefined], "z-ai/glm-5.2": ["off high xhigh", undefined, undefined],
-      "anthropic/claude-opus-5.5": ["low medium high", "medium", twice], "amazon/nova-lite-v1": [undefined, undefined, undefined], // Claude gets what Fenir asks for, which is Anthropic's own
+      "openai/gpt-6.3-astra": ["low high max", "low", twice], "openai/gpt-6.2-sol-pro": ["low medium high xhigh max", undefined, twice], "deepseek/deepseek-v3.2": ["off low medium high", "off", undefined], "deepseek/deepseek-v3.2-exp": [undefined, undefined, undefined],
+      "z-ai/glm-5.2": ["off high xhigh", undefined, undefined], "anthropic/claude-opus-5.5": ["low medium high", "high", twice], "anthropic/claude-opus-5": ["off low medium high xhigh max", "high", twice],
+      "anthropic/claude-sonnet-4.6": ["off low medium high", "off", undefined], "amazon/nova-lite-v1": [undefined, undefined, undefined], // it doesn't say whether Sonnet thinks by itself, and Anthropic says not
     })
-    assert.equal((await sent("deepseek/deepseek-v3.2")).reasoning, undefined)
+    const plain = await sent("deepseek/deepseek-v3.2")
+    assert.deepEqual([plain.reasoning, plain.service_tier], [undefined, undefined])
     assert.deepEqual((await sent("deepseek/deepseek-v3.2", { effort: "off" })).reasoning, { effort: "none" })
     const both = await sent("openai/gpt-6.3-astra", { effort: "max", fast: true })
     assert.deepEqual([both.reasoning, both.service_tier], [{ effort: "max" }, "priority"])
     assert.equal((await sent("anthropic/claude-opus-5.5", { fast: true })).speed, "fast")
+    for (const [more, effort] of [[{ usual: "high" }, "high"], [{ usual: "high", effort: "low" }, "low"], [{}, "medium"]] as const) assert.equal(told(await sent("anthropic/claude-opus-5.5", more)), effort)
   })
 
   test("an address of one's own has neither, whatever its list says", async (t) => {
@@ -94,8 +100,8 @@ describe("effort and fast mode", { tags: ["models.effort"] }, () => {
       const engine = openEndpoint({ id: "a1", name: "Home", style, address: style === "openai" ? p.address : p.address.replace("/v1", "") })
       assert.deepEqual(await engine.models(soon()), [{ id: "small", name: "small" }])
       await engine.ask(request("small", { effort: "high" }))
-      const { reasoning, reasoning_effort, thinking, output_config } = p.asked.at(-1)!.body
-      assert.deepEqual([reasoning, reasoning_effort, thinking, output_config], [undefined, undefined, undefined, undefined])
+      const { reasoning, reasoning_effort, thinking, output_config, service_tier } = p.asked.at(-1)!.body
+      assert.deepEqual([reasoning, reasoning_effort, thinking, output_config, service_tier], Array(5).fill(undefined))
     }
   })
 
@@ -140,7 +146,9 @@ describe("a chosen effort", { tags: ["models.effort"] }, () => {
     await a.stop()
     await a.start()
     assert.deepEqual((await a.bots(ana))[0]!.model, { ...model, effort: "low", fast: true })
-    const { id } = parseChat((await a.ok(ana, "POST", "/v1/chats", { id: randomUUID(), bot: bot!.id, model: { ...another, effort: "max" } })).chat)
+    const make = { id: randomUUID(), bot: bot!.id, model: { ...another, effort: "max" } }, { id } = parseChat((await a.ok(ana, "POST", "/v1/chats", make)).chat)
+    // Asked once more, by an app that heard no answer, after the model lost that effort.
+    assert.equal(parseChat((await a.ok(ana, "POST", "/v1/chats", { ...make, model: { ...another, effort: "minimal" } })).chat).model!.effort, "max")
     assert.deepEqual(await say(a, ana, id), ["stand-in-2", "max", undefined])
     assert.ok(apps.got.some((u) => u.kind === "chat" && u.chat.model?.effort === "high") && apps.got.some((u) => u.kind === "bot" && u.bot.model?.fast))
   })
@@ -178,6 +186,24 @@ describe("a chosen effort", { tags: ["models.effort"] }, () => {
     assert.deepEqual([found!.efforts, found!.effort], [["low", "high"], "high"])
     assert.equal(await asked(), undefined)
   })
+
+  test("that is refused has its list looked at again, so the next message goes without it", async (t) => {
+    const p = await provider({ key })
+    t.after(() => p.close())
+    const id = randomUUID(), opus = "anthropic/claude-opus-5.5", can = (...supported_efforts: string[]) => [{ id: opus, reasoning: { mandatory: true, supported_efforts, default_effort: "high" } }]
+    p.models = can("max", "high", "low")
+    const a = await app(t, { providers: p.providers, lookAgainMs: 0 }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await a.ok(ana, "POST", "/v1/accounts", { id, kind: "key", provider: "openrouter", key })
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: id, model: opus, effort: "max" } })
+    const say = async (text: string) => { await a.send(ana, chat, text); return [(await a.answered(ana, chat)).state, told(p.asked.at(-1)!.body)] }
+    assert.deepEqual(await say("say Hello"), ["done", "max"])
+    p.models = can("high", "low")
+    const apps = follow(a.base, ana)
+    await apps.has("start")
+    assert.deepEqual(await say("refuse"), ["failed", "max"])
+    await apps.has("changed")
+    assert.deepEqual(await say("say Hello"), ["done", "high"]) // what OpenRouter's list says it does by itself, though Anthropic says medium
+  })
 })
 
 describe("fast mode on a shared model", { tags: ["models.effort", "models.shared"] }, () => {
@@ -208,6 +234,6 @@ describe("fast mode on a shared model", { tags: ["models.effort", "models.shared
     assert.equal(await asked(ben, chats.ben), "priority")
     // Taken back, his chat goes on at the normal speed.
     await share({ on: true, fast: false })
-    assert.deepEqual([await offers(ben), await asked(ben, chats.ben), await asked(ana, chats.ana)], [null, undefined, "priority"])
+    assert.deepEqual([await offers(ben), await asked(ben, chats.ben), await asked(ana, chats.ana)], [null, "default", "priority"])
   })
 })

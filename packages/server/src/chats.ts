@@ -148,12 +148,13 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const db = open(a)
       return model ?? choiceOf(findBot(db, find(db, chat).bot))
     },
-    /** A new session. The app makes the ID. If it asks again because it got no answer, there is still one. */
-    make(a: Access, id: string, bot: string, o: { title?: string; model?: Choice | null } = {}): Chat {
+    /** A new session. The app makes the ID. If it asks again because it got no answer, there is still one. `check` refuses a new one. */
+    make(a: Access, id: string, bot: string, o: { title?: string; model?: Choice | null; check?(): void } = {}): Chat {
       const db = open(a), name = title(o.title ?? "")
       const made = transaction(db, () => {
         findBot(db, bot)
         if (db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(id)) throw new Refused("This chat was deleted.")
+        if (!db.prepare("SELECT 1 FROM chats WHERE id = ?").get(id)) o.check?.()
         return db.prepare("INSERT INTO chats (id, bot, kind, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'session', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
           .run(id, bot, nextN(db), name, ...cells(o.model), now(), now()).changes
       })

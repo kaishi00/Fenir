@@ -22,8 +22,7 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
 route("chats", "GET", "/v1/chats", (c) => c.chats.list(account(c), c.query.get("before") ?? undefined))
 route("chat-make", "POST", "/v1/chats", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined || b.model === null ? undefined : parseChoice(b.model)
-  if (model) c.models.check(a, model)
-  return { chat: c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(model ? { model } : {}) }) }
+  return { chat: c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(model ? { model, check: () => c.models.check(a, model) } : {}) }) }
 })
 route("chat", "GET", "/v1/chats/:chat", (c) => ({ chat: c.chats.get(account(c), c.params.chat!) }))
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
