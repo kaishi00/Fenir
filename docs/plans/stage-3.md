@@ -608,19 +608,18 @@ If "asked in other words" stays under 90% and the misses are "not found", build 
 
 **Built** in `memory/{meaning,meaning-worker,model,near}.ts`, as a switch in Settings, Models that only the owner has. It is on from the start (Eric, 2026-12-30): Fenir downloads it by itself, and tries again if that fails. `serve --no-downloads` starts with it off.
 
-- The model is snowflake-arctic-embed-xs (Apache 2.0), run by onnxruntime-web (MIT) in one worker thread. Five files, 39 MB, from Hugging Face and jsDelivr, each at a fixed version and checked by its SHA-256. No package is added. It knows English best.
+- The model is bekko-embedding-v1-a25m (MIT), made smaller, run by onnxruntime-web (MIT) in one worker thread. It knows many languages, and finds what was told in one with a question in another. Five files, 173 MB, from Hugging Face and jsDelivr, each at a fixed version and checked by its SHA-256. No package is added. Eric chose it for every server (2026-12-30) over snowflake-arctic-embed-xs, 39 MB, which hardly helped in Chinese. How they compare is in docs/stage-3-results.md.
 - A text and a question never leave Fenir's computer for it. What a memory means is kept beside it in its person's own database and goes when it goes.
-- At most 3 memories count as near, from a likeness of 0.5 on. Their list and the one by words become one by rank.
+- At most 3 memories count as near, from a likeness of 0.18 on, which is on this model's own scale. Their list and the one by words become one by rank.
 - An answer waits at most 150 ms for it, a bot's own search 2 seconds. After that, or if it fails, words alone find.
 - Tried without a chat model, `node scripts/stage3/meaning.ts`, on the 98 questions of B4 that need something remembered:
 
 | | 40 other memories: words, with meaning | 193 others: words, with meaning |
 | --- | --- | --- |
-| Found within the 300 tokens | 68, 86 | 68, 80 |
-| Of the 25 asked in other words | 2, 17 | 2, 12 |
-| Tokens with such a question | 23, 51 | 59, 82 |
-| Tokens with a message about nothing remembered | 6, 51 | 19, 62 |
+| Found within the 300 tokens | 68, 85 | 68, 80 |
+| Of the 25 asked in other words | 2, 16 | 2, 12 |
+| Tokens with such a question | 23, 53 | 58, 83 |
+| Tokens with a message about nothing remembered | 6, 34 | 19, 53 |
 
-- Others on the same cases, with 193 others and as many near ones as fit: bge-small-en 83, multilingual-e5-small 81 at 118 MB, this one 85.
-- A question takes 12 to 14 ms, a new memory about 10 ms beside everything else. It takes about 220 MB of memory while it is on.
-- Upkeep: two fixed addresses, and our own code that splits text as the model expects (compared with the original on 609 texts). Another model means new numbers for every memory, which happens by itself.
+- A question takes 21 to 27 ms, 43 ms at the 95th of 100. A new memory takes about 25 ms beside everything else. It takes about 550 MB of memory once started and about 650 MB in use.
+- Upkeep: two fixed addresses, and our own code that splits text as the model expects (compared with the original on 1,477 texts in many languages). Another model means new numbers for every memory and deletes the files of the one before, which happens by itself.

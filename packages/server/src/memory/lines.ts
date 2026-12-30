@@ -21,8 +21,9 @@ export function memoryLine(m: MemoryRow, old: { text: string }[] = []): string {
 }
 /** `day`: where the person was. */
 export type OldMessage = { message: string; from: "person" | "model"; created: number; day?: string | null; text: string; now?: MemoryRow }
+/** That something changed stands before the old words: after them, a model once took the new dose of a pill for the old one. */
 export function passageLine(p: OldMessage): string {
-  return `- [${codeOf("p", p.message)}] ${p.day ?? dayOf(p.created)}, ${p.from === "person" ? "the person" : "you"}: ${plain(p.text)}${p.now ? ` (This changed since: ${plain(p.now.text)})` : ""}`
+  return `- [${codeOf("p", p.message)}] ${p.day ?? dayOf(p.created)}, ${p.from === "person" ? "the person" : "you"}${p.now ? `, before this changed to "${plain(p.now.text)}"` : ""}: ${plain(p.text)}`
 }
 
 const headings = { memories: "What you remember:", passages: "From before, in your chats with them:" }

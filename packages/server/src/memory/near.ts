@@ -3,10 +3,12 @@ import type { Db } from "../storage.ts"
 import { model } from "./model.ts"
 
 /**
- * How many of them count at most, and how near they have to be. Tried with scripts/stage3/meaning.ts: more of them find
- * little more, and all of them cost tokens in every message, also in one that is about nothing that is remembered.
+ * How many of them count at most, and how near they have to be. Tried with scripts/stage3/meaning.ts and this model:
+ * needed ones are as far as 0.18, and unneeded ones are often nearer. So this only keeps some out of a message that is
+ * about nothing remembered. With 5 a small memory finds more and a large one hardly does, and all of them cost tokens
+ * in every message.
  */
-const mostNear = 3, nearFrom = 0.5
+const mostNear = 3, nearFrom = 0.18
 /** How much the first places of a list count against its later ones. */
 const evenly = 60
 

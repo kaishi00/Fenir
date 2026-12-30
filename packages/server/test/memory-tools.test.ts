@@ -165,6 +165,16 @@ describe("corrections", { tags: ["memory.correct"] }, () => {
     assert.match(h.note(), /Lives in Lyon/)
   })
 
+  test("an old message says first that it changed, and so does the bot's answer to it", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, "say I take 20 mg of my blood pressure pill")
+    const old = await h.remember(chat, { text: "Takes 20 mg of their blood pressure pill", quote: "I take 20 mg of my blood pressure pill" })
+    await h.say(chat, "say The doctor raised my blood pressure pill to 40 mg")
+    await h.remember(chat, { text: "Takes 40 mg of their blood pressure pill", replaces: [h.code(old.text)], change: "raised my blood pressure pill to 40 mg" })
+    const lines = (await h.search(await h.open(), { words: "blood pressure pill" })).split("\n").filter((l) => /\[p-.*20 mg/.test(l)), changed = 'before this changed to "Takes 40 mg of their blood pressure pill": '
+    assert.deepEqual(lines.map((l) => l.slice(l.indexOf(", ") + 2)).sort(), [`the person, ${changed}say I take 20 mg of my blood pressure pill`, `you, ${changed}I take 20 mg of my blood pressure pill`])
+  })
+
   test("a search says what changed, and gives an old message only with its correction", async (t) => {
     const h = await home(t), one = await h.open(), two = await h.open()
     await h.say(one, "say The dentist appointment is on Monday at nine")
@@ -174,7 +184,7 @@ describe("corrections", { tags: ["memory.correct"] }, () => {
     await h.remember(two, { text: "Dentist appointment on Friday", replaces: [old], change: "They moved it to Friday" })
     const found = await h.search(await h.open(), { words: "dentist appointment" })
     assert.match(found, /Dentist appointment on Friday[^\n]*[Rr]eplaces "Dentist appointment on Monday"/)
-    assert.match(found, /at nine[^\n]*changed[^\n]*Dentist appointment on Friday/)
+    assert.match(found, /changed to "Dentist appointment on Friday[^\n]*at nine/)
   })
 })
 

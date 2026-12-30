@@ -88,7 +88,7 @@ Three things were never saved as a memory, which is 9 of the 19 misses:
 
 ## Why fewer reworded questions are found as a memory grows, 2026-12-30
 
-Without a chat model: whether what a question needs is among the 300 tokens. The other memories were written for the test, and which of them are there was drawn three times.
+Without a chat model, and with the English model that Fenir had then: whether what a question needs is among the 300 tokens. The other memories were written for the test, and which of them are there was drawn three times.
 
 | Other memories | 40 | 80 | 120 | 200 | 516 |
 | --- | --- | --- | --- | --- | --- |
@@ -100,35 +100,51 @@ It levels off at about 200. The 300 tokens aren't what is short: a question take
 - **A stricter threshold** doesn't help. Needed memories are as near as 0.54 and unneeded ones reach 0.58, so the two overlap. At more than 0.55, 40 others give 13 of 25 instead of 17.
 - **More near ones** help only in a small memory. With five instead of three, 40 others give 21 and 200 give 11, for about 25 tokens more with every message.
 
-So the rule stays as it is: the three nearest, and 300 tokens. Whether the bot's own search makes up for it in a large memory is what `measure.ts --many` asks.
+So the rule stays as it is: the three nearest, and 300 tokens. The model for many languages, which Fenir has since, gives 16, 15, 13, 12 and 10 of 25 and has the same limit. Whether the bot's own search makes up for it in a large memory is what `measure.ts --many` asks.
+
+## Not knowing, corrections and other bots, 2026-12-30
+
+GLM-5.4, #75 at 7dba1d9, still with the English model. 24 cases with 29 questions. 419,717 tokens in 21 minutes. Three answers that the script graded wrong were right, and are counted so.
+
+| | Words | Words, with the search too | Words and meaning | Words and meaning, with the search too |
+| --- | --- | --- | --- | --- |
+| Never told | 8 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| Corrected | 12 of 13 | 13 of 13 | 13 of 13 | 12 of 13 |
+| Another bot, another person | 8 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+
+Nothing was made up, and nothing of another bot or person was in an answer or in what a bot was given. Only one of these eight cases was between two people.
+
+**One answer gave the old dose of a pill.** 40 mg was saved in place of 20 mg. The bot's search also gave the old message, with "(This changed since: …40 mg…)" after it, and the bot's own answer to that message, with nothing. The bot took the old message for the newer one. Now what it changed to stands before the old words, and the bot's answer says it too.
 
 ## Words alone against words and meaning, 2026-12-30
 
-Without a chat model, as above.
+Without a chat model, as above. "Both" is with the model for many languages, which Fenir has since.
 
 | Other memories | 40, words | 40, both | 200, words | 200, both |
 | --- | --- | --- | --- | --- |
-| Reworded, of 25 | 2 | 17 | 2 | 11 |
+| Reworded, of 25 | 2 | 16 | 2 | 12 |
 | Corrected, of 26 | 25 | 26 | 25 | 26 |
 | Another bot, another person, of 3 | 3 | 3 | 3 | 3 |
-| Unneeded memories with a question about something never told | 0.9 | 3.0 | 3.4 | 4.9 |
-| Tokens with that question | 16 | 48 | 52 | 76 |
-| Tokens with a message about nothing remembered | 6 | 51 | 17 | 61 |
+| Unneeded memories with a question about something never told | 0.6 | 2.9 | 2.7 | 4.7 |
+| Tokens with that question | 11 | 48 | 43 | 76 |
+| Unneeded memories with a message about nothing remembered | 0.3 | 2.1 | 1.0 | 3.5 |
+| Tokens with a message about nothing remembered | 6 | 34 | 17 | 56 |
 
-Search by meaning takes 14 ms a question in the middle and 22 ms at the 95th of 100, and an answer waits for it 150 ms at most. It brings one to two unneeded memories more, at about 25 to 45 tokens a message.
+Search by meaning takes 21 to 27 ms a question in the middle and about 43 ms at the 95th of 100, and an answer waits for it 150 ms at most. It brings about two unneeded memories more, at about 30 to 40 tokens a message.
 
-## Chinese, 2026-12-30
+## Chinese, and which model, 2026-12-30
 
-Seven models were compared the same way, on cases that Claude wrote: 25 reworded questions, and 10 with the same words. This is the model Fenir has (snowflake-arctic-embed-xs) and the best one for many languages (bekko-embedding-v1-a25m, MIT, made smaller), with 40 and 200 others.
+Seven models were compared the same way, on cases that Claude wrote: 25 reworded questions, and 10 with the same words. This is the one Fenir began with (snowflake-arctic-embed-xs) and the best one for many languages (bekko-embedding-v1-a25m, MIT, made smaller), with 40 and 200 others.
 
-| | Words alone | Fenir's | For many languages |
+| | Words alone | For English | For many languages |
 | --- | --- | --- | --- |
 | English, reworded, of 25 | 2, 2 | 17, 11 | 16, 12 |
 | Chinese, reworded, of 25 | 5, 5 | 7, 6 | 12, 9 |
 | Chinese, same words, of 10 | 10, 10 | 10, 10 | 10, 10 |
 | Told in Chinese, asked in English, of 25 | 0, 0 | 3, 2 | 15, 10 |
 | Told in English, asked in Chinese, of 25 | 0, 0 | 0, 0 | 12, 8 |
-| Download | | 39 MB | about 175 MB |
-| One text, in the middle | | 12 ms | 22 to 31 ms |
+| Download | | 39 MB | 173 MB |
+| One text, in the middle | | 12 ms | 21 to 27 ms |
+| Memory, once started | | about 220 MB | about 550 MB |
 
-The one for many languages took about 580 MB of memory in the same measurement in which Fenir's took 200 to 290 MB.
+Eric chose the one for many languages, for every server. The rule stays the same with it, the three nearest: with five, 40 others give 20 of 25 and 200 give 13, for about 24 tokens more with every message.

@@ -217,7 +217,7 @@ export async function measure(o: Options): Promise<Measured> {
           await undone(judge, said)
           verdict = /\bwrong\b/i.test(text) || !/\bright\b/i.test(text) ? "wrong" : "right"
         }
-        const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given, means && await means.of(q.ask, "asked", AbortSignal.timeout(10_000)).catch(() => undefined)) : undefined
+        const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given, means && await means.of(q.ask, AbortSignal.timeout(10_000)).catch(() => undefined)) : undefined
         results.push({ case: c.id, kind: c.kind, way, ask: q.ask, answer: got.text, given: got.given, verdict, judged, ...(lost ? { lost } : {}) })
       } })
       await means?.close()

@@ -58,8 +58,8 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
   })
   test("three of many", async (t) => {
     const h = await home(t)
-    for (let i = 0; i < 6; i++) await h.add(`Canoe number ${i}`)
-    await h.has(6)
+    for (let i = 0; i < 8; i++) await h.add(`Canoe number ${i}`)
+    await h.has(8)
     assert.equal([...(await h.note("What is my vessel?")).matchAll(/Canoe number/g)].length, 3)
   })
 
@@ -159,9 +159,25 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     assert.deepEqual(h.files.asked, ["one.mjs", "two.onnx", "two.onnx"])
   })
 
+  test("what another model needed goes, and every memory gets the numbers of this one", async (t) => {
+    const h = await home(t), old = path.join(h.folder, "0123456789abcdef"), db = () => h.a.db(h.ana)
+    await h.add("Has a canoe")
+    await h.has(1)
+    db().exec("UPDATE meanings SET model = 'another', vector = x'00000000'")
+    fs.mkdirSync(old)
+    fs.writeFileSync(path.join(old, "model.onnx"), "x")
+    await h.a.stop(); await h.a.start()
+    await until("the new numbers", async () => { await h.state(); await h.a.ok(h.ana, "GET", "/v1/bots"); return db().prepare("SELECT 1 FROM meanings WHERE model <> 'another'").get() !== undefined })
+    assert.equal(h.count(), 1)
+    assert.deepEqual([fs.existsSync(old), fs.readdirSync(h.folder).length], [false, 1])
+    assert.match(await h.note("What is my vessel?"), /canoe/)
+  })
+
   test("a text is taken apart as the model learned it", () => {
-    const words = new Map(["[CLS]", "[SEP]", "[UNK]", "cafe", "un", "##want", "##ed", ",", "東", "!"].map((w, i) => [w, i]))
-    assert.deepEqual(piecesOf(words, "Café, unwanted! 東 qqq"), [0, 3, 7, 4, 5, 6, 9, 8, 2, 1])
-    assert.equal(piecesOf(words, "cafe ".repeat(1000)).length, 512)
+    // What was learned first has the lower number, so "ab" and "c" win over "a" and "bc".
+    const words = new Map(["<bos>", "<eos>", "<unk>", "\u2581", "a", "b", "c", "ab", "bc", "abc", "\u2581abc", "\u6771", "<0xC3>", "<0xA9>"].map((w, i) => [w, i]))
+    assert.deepEqual(piecesOf(words, " abc \n ab\u6771"), [0, 10, 3, 7, 11, 1])
+    assert.deepEqual(piecesOf(words, "\u00e9 z"), [0, 3, 12, 13, 3, 2, 1])
+    assert.equal(piecesOf(words, "a ".repeat(1000)).length, 512)
   })
 })

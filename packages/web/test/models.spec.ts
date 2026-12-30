@@ -241,7 +241,7 @@ test("a Claude plan can be reached while ChatGPT's part doesn't answer", async (
 })
 
 test("search by meaning says how large it is, how far it is, and why it isn't there", { tag: "@memory.meaning" }, async ({ page, open }) => {
-  let now: object = { on: false, ready: false, size: 38_611_956, got: 0 }
+  let now: object = { on: false, ready: false, size: 173_325_567, got: 0 }
   const asked: unknown[] = []
   await page.route("**/v1/meaning", (r) => {
     if (r.request().method() === "PUT") { const { on } = r.request().postDataJSON(); asked.push(on); now = { ...now, on, got: on ? 12_000_000 : 0, problem: undefined } }
@@ -250,10 +250,10 @@ test("search by meaning says how large it is, how far it is, and why it isn't th
   await open("sign-in", { signedIn: true, after: "GET /v1/bots", path: "/settings/models" })
   const meaning = page.getByRole("switch", { name: "Find memories by meaning" })
   await expect(meaning).not.toBeChecked()
-  await expect(page.getByText("a download of 39 MB")).toBeVisible()
+  await expect(page.getByText("a download of 173 MB")).toBeVisible()
   await meaning.click()
   await expect(meaning).toBeChecked()
-  await expect(page.getByText("Downloading, 12 of 39 MB.")).toBeVisible()
+  await expect(page.getByText("Downloading, 12 of 173 MB.")).toBeVisible()
   now = { ...now, problem: "The download didn't finish. Fenir tries again by itself." }
   await expect(problem(page)).toContainText("The download didn't finish.")
   await meaning.click()
@@ -261,7 +261,7 @@ test("search by meaning says how large it is, how far it is, and why it isn't th
   await meaning.click()
   await expect.poll(() => asked).toEqual([true, false, true])
   await expect(page.getByText(/Downloading/)).toBeVisible()
-  now = { ...now, ready: true, got: 38_611_956 }
+  now = { ...now, ready: true, got: 173_325_567 }
   await expect(page.getByText(/Downloading/)).toHaveCount(0)
   await expect(meaning).toBeChecked()
 })

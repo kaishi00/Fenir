@@ -146,7 +146,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         const m = unmeant(db, failed)
         if (!m) return
         try {
-          const vector = await meaning.of(m.text, "kept", AbortSignal.timeout(stuckMs))
+          const vector = await meaning.of(m.text, AbortSignal.timeout(stuckMs))
           if (db.isOpen) keepMeaning(db, m, vector)
         } catch (e) {
           failed.push(m.nr)
@@ -160,7 +160,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   const kept = (a: Access) => { changed(a.person); setImmediate(() => void fill(a.space)) } // a caller's transaction can still be open
   /** What is found by words and by meaning, or by words alone if the meaning isn't there in time. */
   async function foundBy(a: Access, bot: string, text: string, waitMs: number): Promise<MemoryRow[]> {
-    const vector = await meaning!.of(text, "asked", AbortSignal.timeout(waitMs)).catch(() => undefined)
+    const vector = await meaning!.of(text, AbortSignal.timeout(waitMs)).catch(() => undefined)
     return ranked(open(a, bot), bot, text, vector)
   }
   chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db); setImmediate(() => void fill(space)) }) // it may have stopped before either was done
