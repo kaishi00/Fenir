@@ -2,7 +2,7 @@
 // enters a request. The same chat always gives the same request, and the next
 // one starts with all of it, so that a provider can reuse what it has read.
 import type { Message as Said, Request } from "@fenir/engine"
-import type { Chat, Count, Message } from "@fenir/protocol"
+import type { Chat, Count, Message, ModelRef } from "@fenir/protocol"
 import type { Db } from "./storage.ts"
 import { estimate } from "./tokens.ts"
 
@@ -18,7 +18,7 @@ const core = `You are a personal assistant in Fenir, an app that runs on a serve
 
 const systemOf = (bot: string) => `${core}\n\nYour name is ${bot}.`
 
-type Row = { id: string; sender: Message["from"]; text: string; kept: string | null; count: string | null; since: string | null }
+type Row = { id: string; sender: Message["from"]; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null }
 /** `size`: our estimate. `row`: an answer's. */
 type Part = { id: string; said: Said; size: number; row?: Row }
 
@@ -36,58 +36,66 @@ export type Fit = Omit<Request, "model"> & {
   full?: "chat" | "message"
 }
 
-function read(db: Db, chat: string, all: boolean): Part[] {
+/** What a request is made of. `last`: the last answer that a model was asked for, also when nothing came. */
+function read(db: Db, chat: string, all: boolean): { parts: Part[]; last: Row | undefined } {
   const parts: Part[] = []
-  let answer: Row | undefined
+  let answer: Row | undefined, last: Row | undefined
   const put = () => {
     if (answer) parts.push({ id: answer.id, said: answer.kept === null ? { from: "model", text: answer.text } : { from: "model", kept: answer.kept }, size: estimate(answer.text), row: answer })
     answer = undefined
   }
   // Asking again puts a second answer behind one question. Only the last with something to read counts.
-  for (const m of db.prepare("SELECT id, sender, text, kept, count, since FROM messages WHERE chat = ? ORDER BY created").iterate(chat) as Iterable<Row>) {
-    if (m.sender === "model") { if (m.text || (!answer && m.kept !== null)) answer = m; continue }
+  for (const m of db.prepare("SELECT id, sender, text, kept, count, since, account, model FROM messages WHERE chat = ? ORDER BY created").iterate(chat) as Iterable<Row>) {
+    if (m.sender === "model") {
+      if (m.count !== null) last = m
+      if (m.text || (!answer && m.kept !== null)) answer = m
+      continue
+    }
     put()
     parts.push({ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) })
   }
   if (all) put()
-  return parts
+  return { parts, last }
 }
 
-/** How many tokens the messages from one on take, with the system prompt. */
-function sizes(system: number, parts: Part[]): { from(i: number): number; since: number } {
+/** How many tokens the messages from one on take, with the system prompt, and where the last request to this model began. */
+function sizes(system: number, { parts, last }: ReturnType<typeof read>, ref: ModelRef): { from(i: number): number; since: number } {
   const rest = [0] // what comes from each one on, from the end
   for (const p of parts.toReversed()) rest.push(rest.at(-1)! + p.size)
   const after = (i: number) => rest[parts.length - i]!, start = (r: Row | undefined) => Math.max(0, parts.findIndex((p) => p.id === r?.since))
-  const last = parts.findLast((p) => p.row)?.row, counted = parts.findLastIndex((p) => p.row?.count && (JSON.parse(p.row.count) as Count).kind === "final")
-  if (counted < 0) return { from: (i) => system + after(i), since: start(last) }
-  // The provider's last count is right for what it was sent then. Elsewhere it says how far off we are.
-  const { tokens } = JSON.parse(parts[counted]!.row!.count!) as Extract<Count, { kind: "final" }>, total = tokens.input + tokens.output, begin = start(parts[counted]!.row)
-  const off = Math.max(1, total / (system + after(begin) - after(counted + 1)))
-  return { from: (i) => (i === begin ? total + after(counted + 1) : Math.ceil(off * (system + after(i)))), since: start(last) }
+  const same = (r: Row | undefined) => r?.account === ref.account && r.model === ref.model
+  const since = same(last) ? start(last) : 0 // another model has read nothing yet, so it gets as much as fits
+  const counted = parts.findLastIndex((p) => p.row?.count && (JSON.parse(p.row.count) as Count).kind === "final")
+  if (counted < 0) return { from: (i) => system + after(i), since }
+  // What the provider last counted says how far off our estimates are. For the same model it is also right for all that it covers.
+  // What was said back can't be compared, since it holds thoughts that nobody sees.
+  const row = parts[counted]!.row!, { tokens } = JSON.parse(row.count!) as Extract<Count, { kind: "final" }>, begin = start(row)
+  const off = Math.max(1, tokens.input / (system + after(begin) - after(counted)))
+  return { from: (i) => (same(row) && i === begin ? tokens.input + tokens.output + Math.ceil(off * after(counted + 1)) : Math.ceil(off * (system + after(i)))), since }
 }
 
 /**
  * The request that answers the last thing the person said in a chat. A session goes along whole or not at all. A
  * Bot Chat has to go on, so when it no longer fits into `context`, the model gets its newest messages.
  */
-export function contextOf(db: Db, chat: string, bot: { name: string; kind: Chat["kind"] }, context: number | null = null): Fit {
-  const system = systemOf(bot.name), parts = read(db, chat, false), size = sizes(estimate(system), parts)
+export function contextOf(db: Db, chat: string, bot: { name: string; kind: Chat["kind"] }, ref: ModelRef, context: number | null = null): Fit {
+  const system = systemOf(bot.name), all = read(db, chat, false), { parts } = all, size = sizes(estimate(system), all, ref)
   const given = (i: number, full?: Fit["full"]): Fit => ({
     system, messages: parts.slice(i).map((p) => p.said), tools: [], estimate: size.from(i),
     ...(i ? { since: parts[i]!.id } : {}), ...(full ? { full } : {}),
   })
   const room = context === null ? Infinity : context - forAnswer(context)
   if (size.from(0) <= room) return given(0)
+  if (bot.kind === "bot-chat" && size.since && size.from(size.since) <= room) return given(size.since)
   const newest = parts.length - 1
   if (size.from(newest) > room) return given(0, "message")
   if (bot.kind === "session") return given(0, "chat")
-  if (size.since && size.from(size.since) <= room) return given(size.since)
   const start = parts.findIndex((p, i) => p.said.from === "person" && size.from(i) <= refill * room)
   return given(start < 0 ? newest : start)
 }
 
 /** Whether a chat can go on with a model that has room for `context`. */
-export function fits(db: Db, chat: string, bot: { name: string; kind: Chat["kind"] }, context: number | null): boolean {
+export function fits(db: Db, chat: string, bot: { name: string; kind: Chat["kind"] }, ref: ModelRef, context: number | null): boolean {
   if (context === null || bot.kind === "bot-chat") return true
-  return sizes(estimate(systemOf(bot.name)), read(db, chat, true)).from(0) <= context - forAnswer(context)
+  return sizes(estimate(systemOf(bot.name)), read(db, chat, true), ref).from(0) <= context - forAnswer(context)
 }

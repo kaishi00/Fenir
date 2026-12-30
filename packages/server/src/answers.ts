@@ -17,9 +17,10 @@ const waits: Record<Wait["wait"], string> = {
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
 }
 
+/** Without a count no model read anything, so there is nothing to say about where it began. */
 function close(db: Db, message: string, o: { text: string; state: State; problem?: string | undefined; until?: number | undefined; count?: Count | undefined; kept?: string | undefined }): boolean {
-  return db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, until = ?, count = ?, kept = ? WHERE id = ?")
-    .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, message).changes > 0
+  return db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, until = ?, count = ?, kept = ?, since = CASE WHEN ? THEN since END WHERE id = ?")
+    .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, o.count ? 1 : 0, message).changes > 0
 }
 const noTools = async () => { throw new Error("A chat has no tools") }
 
@@ -44,7 +45,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
   const botOf = (a: Access, chat: string) => { const { bot, kind } = chats.get(a, chat); return { name: chats.bot(a, bot).name, kind } }
   /** What the model gets, or a refusal that says why it can't. */
   function fitting(db: Db, a: Access, chat: string, ref: ModelRef): Omit<Fit, "full"> {
-    const model = models.find(a, ref), { full, ...fit } = contextOf(db, chat, botOf(a, chat), model?.context)
+    const model = models.find(a, ref), { full, ...fit } = contextOf(db, chat, botOf(a, chat), ref, model?.context)
     if (full === "message") throw new Refused(`This message is too long for ${model!.name}. Make it shorter, or choose a model with more room.`)
     if (full === "chat") throw new Refused(`This session is too long for ${model!.name}. Start a new session, or choose a model with more room.`)
     return fit
@@ -204,7 +205,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     /** Throws if the chat is too long to go on with this model. Null: its bot's. */
     checkModel(a: Access, chat: string, model: ModelRef | null): void {
       const ref = chats.wouldUse(a, chat, model), found = ref && models.find(a, ref)
-      if (found && !fits(chats.open(a), chat, botOf(a, chat), found.context)) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
+      if (found && !fits(chats.open(a), chat, botOf(a, chat), ref!, found.context)) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
     },
     /** Ends an answer where it is. One that has ended stays as it is, so that a stop that came late does no harm to the next. */
     stop(a: Access, chat: string, message: string): Message {

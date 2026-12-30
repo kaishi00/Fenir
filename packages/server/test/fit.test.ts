@@ -152,13 +152,47 @@ describe("a chat that is too long", () => {
     assert.ok(!JSON.stringify(a.ai.asked.slice(1)).includes("Only in the session"))
   })
 
+  test("where a Bot Chat's requests begin stays with the model that read them", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, db = a.server.space(a.server.access(ana.person, ana.space))
+    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small })
+    let last = await talk(a, ana, chat, 1, 1, 16)
+    for (let n = 2; !last.since; n++) last = await talk(a, ana, chat, n, n, 16)
+    // Stopped before it said anything: the next one goes on from the same message.
+    await a.send(ana, chat, "hang")
+    await until("the request", () => sent(a).at(-1) === "hang")
+    const stopped = (await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: (await a.messages(ana, chat)).at(-1)!.id })).message
+    assert.equal((await talk(a, ana, chat, 90, 90, 1)).since, stopped.since)
+    last = await talk(a, ana, chat, 91, 120, 16)
+    // Another model has read nothing, so it gets as much as fits, and not the little that was left for this one.
+    const of = (ref: ModelRef, context: number) => contextOf(db, chat, { name: bot!.name, kind: "bot-chat" }, ref, context)
+    await a.send(ana, chat, "hang")
+    const [other, same] = [of(model, 2400), of(small, 2400)]
+    assert.ok(same.since === last.since && other.messages.length > 1.5 * same.messages.length, `${other.messages.length} and ${same.messages.length} messages`)
+  })
+
+  test("an answer that no model was asked for doesn't say from where it was read", async (t) => {
+    const p = await provider()
+    t.after(() => p.close())
+    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1000 }]
+    const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, id = randomUUID()
+    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model })
+    await talk(a, ana, chat, 1, 6)
+    await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", provider: "openai", name: "Home server", address: p.address })
+    await change(a, ana, chat, { account: id, model: "small" })
+    await a.send(ana, chat, "say Hello")
+    assert.ok((await a.answered(ana, chat)).since)
+    await a.send(ana, chat, "refuse")
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.state, m.count, m.since], ["failed", undefined, undefined])
+  })
+
   test("the provider's own count goes before our estimate", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = await a.chat(ana), db = a.server.space(a.server.access(ana.person, ana.space))
     await talk(a, ana, chat, 1, 1)
-    const count = (input: number) => db.prepare("UPDATE messages SET count = ? WHERE chat = ? AND sender = 'model'").run(JSON.stringify({ kind: "final", tokens: { input, output: 100, cached: 0 } }), chat)
-    const full = (context: number, kind: "session" | "bot-chat" = "session") => contextOf(db, chat, { name: bot!.name, kind }, context).full
+    const count = (input: number, output = 100) => db.prepare("UPDATE messages SET count = ? WHERE chat = ? AND sender = 'model'").run(JSON.stringify({ kind: "final", tokens: { input, output, cached: 0 } }), chat)
+    const full = (context: number, kind: "session" | "bot-chat" = "session", ref = model) => contextOf(db, chat, { name: bot!.name, kind }, ref, context).full
     await a.send(ana, chat, "hang")
-    const estimate = contextOf(db, chat, { name: bot!.name, kind: "session" }).estimate
+    const estimate = contextOf(db, chat, { name: bot!.name, kind: "session" }, model).estimate
     assert.ok(estimate > 300 && estimate < 600)
     assert.equal(full(1000), undefined)
     count(700) // and so 800 with the answer, where 750 fit
@@ -166,5 +200,11 @@ describe("a chat that is too long", () => {
     assert.equal(full(1200), undefined)
     count(100) // our estimate would be more
     assert.equal(full(400), undefined)
+    // Another model's own count says nothing exact about this one, and neither do the thoughts in it.
+    count(estimate, 5000)
+    assert.deepEqual([full(4000), full(4000, "session", { ...model, model: "stand-in-2" })], ["chat", undefined])
+    // It still says how much more than we think this language takes.
+    count(estimate * 3)
+    assert.deepEqual([full(1200, "session", { ...model, model: "stand-in-2" }), full(4000, "session", { ...model, model: "stand-in-2" })], ["chat", undefined])
   })
 })
