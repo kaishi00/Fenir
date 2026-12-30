@@ -3657,7 +3657,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1266,
+         "input": 1220,
          "output": 420,
          "cached": null
         }

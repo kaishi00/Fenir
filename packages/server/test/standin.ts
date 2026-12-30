@@ -12,18 +12,19 @@
 //   no count <text> an answer without token counts. "slow no count" too
 //   use <tool> <n> <text>  calls the tool with the text, or with all of its input as JSON, <n> times one after the other, and answers with the last
 //                   result. What follows a "/" is said beside each call, and what follows "//" is done after the last result.
+// What is in `next` it does first, whatever the message says: it calls that tool, and answers with what came back.
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Wait } from "@fenir/engine"
 
-export function standin(o: { slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][] } {
-  const asked: AskRequest[] = [], notes: string[][] = []
+export function standin(o: { slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][]; next: { name: string; input: object }[] } {
+  const asked: AskRequest[] = [], notes: string[][] = [], next: { name: string; input: object }[] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
-    asked, notes,
+    asked, notes, next,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
-      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1600 },
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1400 },
     ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
@@ -36,6 +37,9 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void>; loo
   }
   async function answer(r: AskRequest): Promise<Answer | Wait> {
     const last = r.messages.findLast((m) => m.from === "person")?.text ?? "", { signal } = r
+    const does = r.tools.length ? next.shift() : undefined, came = r.messages.at(-1)
+    if (does) return { text: "", calls: [{ id: `n${asked.length}`, name: does.name, input: { ...does.input } }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.name }) }
+    if (came?.from === "tool" && !last.startsWith("use ")) { r.write(came.text); return { text: came.text, calls: [], tokens: { input: 30, output: 5, cached: 10 }, cut: false, kept: JSON.stringify({ standin: came.text }) } }
     const uses = /^use (\S+) (\d+) ?([^]*?)(?: ?\/ ([^/]*))?(?: ?\/\/ ([^]*))?$/.exec(last)
     if (uses) {
       const [, name, times, input, beside = "", then] = uses, results = r.messages.slice(r.messages.findLastIndex((m) => m.from === "person")).filter((m) => m.from === "tool")

@@ -9,7 +9,7 @@ import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
 import { openSearch } from "../src/memory/search.ts"
 import { openMemory, type NewMemory } from "../src/memory/store.ts"
-import { openServer, openToRead, NotFound, type Access } from "../src/storage.ts"
+import { openServer, openToRead, NotFound, transaction, type Access } from "../src/storage.ts"
 import { spaceSteps } from "../src/tables.ts"
 
 function home(t: TestContext) {
@@ -270,7 +270,7 @@ test("no more is found than there is room for, the best first", (t) => {
 test("secrets, long texts and empty ones are refused, wherever they are", (t) => {
   const h = home(t), { a, first: { id: bot } } = h.person("Ana")
   const old = h.memory.add(a, bot, said("Uses the guest network")).memory
-  const secrets = ["The Wi-Fi password is hunter2!", "password: letmein", "Mein Passwort ist Sommer2024", "PIN: 4821", "The card is 4111\u00a01111\n1111\t1111", "The card is 4111 1111 1111 1111", `Uses sk-ant-${"made-up-".repeat(5)}`, `ghp_${"madeUp1".repeat(5)}`, `AKIA${"MADEUP22".repeat(2)}`, "-----BEGIN OPENSSH PRIVATE KEY-----", "Recovery codes: 8f3k-29dk 1kd9-dk3s", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk"]
+  const secrets = ["The Wi-Fi password is hunter2!", "password: letmein", "Mein Passwort ist Sommer2024", "PIN: 4821", "The card is 4111\u00a01111\n1111\t1111", "The card is 4111 1111 1111 1111", "Fleet card 7111111111111114", `Uses sk-ant-${"made-up-".repeat(5)}`, `ghp_${"madeUp1".repeat(5)}`, `AKIA${"MADEUP22".repeat(2)}`, "-----BEGIN OPENSSH PRIVATE KEY-----", "Recovery codes: 8f3k-29dk 1kd9-dk3s", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk"]
   for (const text of secrets) {
     assert.throws(() => h.memory.add(a, bot, said(text)), (e: Error) => e instanceof Refused && /password|key/.test(e.message) && !e.message.includes(text), text)
     for (const field of ["quote", "applies"]) assert.throws(() => h.memory.add(a, bot, said("Harmless", { [field]: text })), Refused, text)
@@ -279,7 +279,7 @@ test("secrets, long texts and empty ones are refused, wherever they are", (t) =>
   }
   assert.deepEqual(texts(h.memory.find(a, bot, "guest network harmless", 300)), [old.text])
   for (const text of ["", "  \n ", "x".repeat(301)]) assert.throws(() => h.memory.add(a, bot, said(text)), Refused)
-  for (const text of ["Keeps passwords in a password manager", "The vet's phone number is 555 0142", "Their passport runs out in May 2028", "Order number 20261230-1", "Lives at 12 Fenwick Lane, 69003 Lyon", "Likes the band Key and Peele", "The meeting is in room 210", "Password manager: Bitwarden", "The password manager is 1Password", "Passwort-Manager: KeePass", "x".repeat(300)]) h.memory.add(a, bot, said(text))
+  for (const text of ["Keeps passwords in a password manager", "The vet's phone number is 555 0142", "Their passport runs out in May 2028", "Order number 20261230-1", "Lives at 12 Fenwick Lane, 69003 Lyon", "Likes the band Key and Peele", "The meeting is in room 210", "Password manager: Bitwarden", "Moved in 2023 2024 2025 2026", "The password manager is 1Password", "Passwort-Manager: KeePass", "x".repeat(300)]) h.memory.add(a, bot, said(text))
 })
 
 test("a search of old messages gives no secrets", async (t) => {
@@ -288,9 +288,16 @@ test("a search of old messages gives no secrets", async (t) => {
   h.say(a, chat, "The router's password:\nletmein")
   h.say(a, chat, "Router paid with 4111\u00a01111\u00a01111\t1111")
   h.say(a, chat, "Router paid with\n4111 1111\n1111 1111")
+  h.say(a, chat, "Router paid with\r\n4111 1111\r\n1111 1111")
+  h.say(a, h.chats.make(a, randomUUID(), bot).id, "Router in room 12\n4111 1111 1111 1111\n34")
+  h.say(a, chat, "Router 12 3782 822463 10005 7")
+  h.say(a, chat, "Router 12 3056 930902 5904 3")
+  h.say(a, chat, "Router 12 4222 2222 22222 7")
+  const years = "Router replaced in\n2022\n2023\n2024\n2025\n2026"
+  h.say(a, h.chats.make(a, randomUUID(), bot).id, years)
   h.say(a, chat, "The router was a gift")
   const { passages } = await h.memory.search(a, bot, "router password hunter2 letmein")
-  assert.deepEqual(texts(passages).sort(), ["The guest network is slow.\nThe router is in the hall.", "The router was a gift"])
+  assert.deepEqual(texts(passages).sort(), ["The guest network is slow.\nThe router is in the hall.", "The router was a gift", "Router in room 12\n34", years].sort())
 })
 
 test("messages are found once they have ended, and what was there before is indexed beside other work", async (t) => {
@@ -436,4 +443,29 @@ test("the cases for real answers: what the search finds of them without a model"
   }
   t.diagnostic(Object.entries(asked).map(([k, n]) => `${k}: ${n - (lost[k]?.length ?? 0)} of ${n}${lost[k] ? `, not ${lost[k].join(", ")}` : ""}`).join("; "))
   assert.deepEqual(lost.same ?? [], [])
+})
+
+test("what was noticed is saved only with the person's own words, and each by itself", { tags: ["memory.correct"] }, (t) => {
+  const h = home(t), { a, first, second } = h.person("Ana"), db = h.chats.open(a)
+  const boston = h.memory.add(a, first.id, said("Lives in Boston")).memory, astra = h.memory.add(a, first.id, said("Prefers Astra for coding")).memory, theirs = h.memory.add(a, second.id, said("Lives in Rome")).memory
+  const message = h.say(a, first.chat, "We moved to Lyon last week. I like Muse for casual chat"), answer = h.say(a, first.chat, "You like jazz", "model"), other = h.say(a, second.chat, "I like jazz")
+  const code = (m: { id: string }) => `m-${m.id.slice(0, 8)}`
+  const notice = (found: Parameters<typeof h.memory.notice>[2]["found"]) => transaction(db, () => h.memory.notice(a, first.id, { shown: [boston.id, theirs.id], found }))
+  const saved = notice([
+    { text: "Likes jazz", quote: "I like jazz", message },
+    { text: "Likes jazz", quote: "You like jazz", message: answer },
+    { text: "Likes jazz", quote: "I like jazz", message: other },
+    { text: "x".repeat(400), quote: "I like Muse", message },
+    { text: "Prefers Muse for coding", quote: "I like Muse", message, replaces: [code(astra)], change: "I like Muse" }, // it was never shown
+    { text: "Lives in Lyon", quote: "We moved to Lyon", message, replaces: [code(theirs)], change: "We moved to Lyon" },
+    { text: "Lives in Lyon", quote: "We moved to Lyon", message, replaces: [code(boston)], change: "We live in Lyon" },
+    { text: "Lives in Lyon", quote: "we moved  to Lyon", message, replaces: [code(boston)], change: "We moved to Lyon" },
+    { text: "Prefers Muse for casual chat", quote: "I like Muse for casual chat", message, applies: "casual chat" },
+  ])
+  assert.deepEqual(saved.map((m) => [m.text, m.basis, m.chat, m.message, m.applies]), [["Lives in Lyon", "said", first.chat, message, null], ["Prefers Muse for casual chat", "noticed", first.chat, message, "casual chat"]])
+  assert.deepEqual(h.memory.history(a, first.id, saved[0]!.id).map((m) => m.text), ["Lives in Boston"])
+  assert.deepEqual(db.prepare("SELECT text FROM memories WHERE replaced_by IS NULL ORDER BY nr").all().map((r) => r.text), ["Prefers Astra for coding", "Lives in Rome", "Lives in Lyon", "Prefers Muse for casual chat"])
+  // What the caller does with it holds or falls together.
+  assert.throws(() => transaction(db, () => { h.memory.notice(a, first.id, { shown: [], found: [{ text: "Moved last week", quote: "last week", message }, { text: "Moved to Lyon", quote: "moved to Lyon", message }] }); throw new Error("stop") }), /stop/)
+  assert.equal(db.prepare("SELECT count(*) AS n FROM memories").get()!.n, 5)
 })

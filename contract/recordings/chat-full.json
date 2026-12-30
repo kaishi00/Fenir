@@ -220,7 +220,7 @@
     "path": "/v1/chats/chat-2/messages",
     "body": {
      "id": "message-1",
-     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story."
+     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story."
     }
    },
    "status": 200,
@@ -230,7 +230,7 @@
      "chat": "chat-2",
      "n": 5,
      "created": 1767604020000,
-     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
      "from": "person"
     }
    }
@@ -246,7 +246,7 @@
        "chat": "chat-2",
        "n": 5,
        "created": 1767604020000,
-       "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+       "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
        "from": "person"
       }
      }
@@ -920,240 +920,6 @@
      }
     },
     {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 335,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 340,
-      "text": " 1 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 345,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 350,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 355,
-      "text": ". Par"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 360,
-      "text": "t 1 o"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 365,
-      "text": "f the"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 370,
-      "text": " stor"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 375,
-      "text": "y. Pa"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 380,
-      "text": "rt 1 "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 385,
-      "text": "of th"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 390,
-      "text": "e sto"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 395,
-      "text": "ry. P"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 400,
-      "text": "art 1"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 405,
-      "text": " of t"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 410,
-      "text": "he st"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 415,
-      "text": "ory. "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 420,
-      "text": "Part "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 425,
-      "text": "1 of "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 430,
-      "text": "the s"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 435,
-      "text": "tory."
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 440,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 445,
-      "text": " 1 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 450,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 455,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-2",
-      "at": 460,
-      "text": "."
-     }
-    },
-    {
      "place": "place-8",
      "update": {
       "kind": "chat",
@@ -1185,7 +951,7 @@
        "chat": "chat-2",
        "n": 11,
        "created": 1767604020001,
-       "text": "Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+       "text": "Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -1195,8 +961,8 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 927,
-         "output": 116,
+         "input": 849,
+         "output": 84,
          "cached": null
         }
        }
@@ -1211,7 +977,7 @@
     "path": "/v1/chats/chat-2/messages",
     "body": {
      "id": "message-3",
-     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story."
+     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story."
     }
    },
    "status": 200,
@@ -1221,7 +987,7 @@
      "chat": "chat-2",
      "n": 12,
      "created": 1767604080000,
-     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
      "from": "person"
     }
    }
@@ -1237,7 +1003,7 @@
        "chat": "chat-2",
        "n": 12,
        "created": 1767604080000,
-       "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+       "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
        "from": "person"
       }
      }
@@ -1911,240 +1677,6 @@
      }
     },
     {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 335,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 340,
-      "text": " 2 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 345,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 350,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 355,
-      "text": ". Par"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 360,
-      "text": "t 2 o"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 365,
-      "text": "f the"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 370,
-      "text": " stor"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 375,
-      "text": "y. Pa"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 380,
-      "text": "rt 2 "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 385,
-      "text": "of th"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 390,
-      "text": "e sto"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 395,
-      "text": "ry. P"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 400,
-      "text": "art 2"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 405,
-      "text": " of t"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 410,
-      "text": "he st"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 415,
-      "text": "ory. "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 420,
-      "text": "Part "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 425,
-      "text": "2 of "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 430,
-      "text": "the s"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 435,
-      "text": "tory."
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 440,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 445,
-      "text": " 2 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 450,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 455,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-2",
-      "message": "message-4",
-      "at": 460,
-      "text": "."
-     }
-    },
-    {
      "place": "place-14",
      "update": {
       "kind": "chat",
@@ -2176,7 +1708,7 @@
        "chat": "chat-2",
        "n": 18,
        "created": 1767604080001,
-       "text": "Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+       "text": "Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -2186,8 +1718,8 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1161,
-         "output": 116,
+         "input": 1019,
+         "output": 84,
          "cached": null
         }
        }
@@ -2202,7 +1734,7 @@
     "path": "/v1/chats/chat-2/messages",
     "body": {
      "id": "message-5",
-     "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story."
+     "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story."
     }
    },
    "status": 409,
@@ -2277,7 +1809,7 @@
     "path": "/v1/chats/chat-1/messages",
     "body": {
      "id": "message-6",
-     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story."
+     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story."
     }
    },
    "status": 200,
@@ -2287,7 +1819,7 @@
      "chat": "chat-1",
      "n": 20,
      "created": 1767604260000,
-     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+     "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
      "from": "person"
     }
    }
@@ -2303,7 +1835,7 @@
        "chat": "chat-1",
        "n": 20,
        "created": 1767604260000,
-       "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+       "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
        "from": "person"
       }
      }
@@ -2971,240 +2503,6 @@
      }
     },
     {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 335,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 340,
-      "text": " 1 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 345,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 350,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 355,
-      "text": ". Par"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 360,
-      "text": "t 1 o"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 365,
-      "text": "f the"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 370,
-      "text": " stor"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 375,
-      "text": "y. Pa"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 380,
-      "text": "rt 1 "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 385,
-      "text": "of th"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 390,
-      "text": "e sto"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 395,
-      "text": "ry. P"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 400,
-      "text": "art 1"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 405,
-      "text": " of t"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 410,
-      "text": "he st"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 415,
-      "text": "ory. "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 420,
-      "text": "Part "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 425,
-      "text": "1 of "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 430,
-      "text": "the s"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 435,
-      "text": "tory."
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 440,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 445,
-      "text": " 1 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 450,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 455,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-7",
-      "at": 460,
-      "text": "."
-     }
-    },
-    {
      "place": "place-21",
      "update": {
       "kind": "chat",
@@ -3233,7 +2531,7 @@
        "chat": "chat-1",
        "n": 26,
        "created": 1767604260001,
-       "text": "Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+       "text": "Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -3243,8 +2541,8 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 927,
-         "output": 116,
+         "input": 1036,
+         "output": 84,
          "cached": null
         }
        }
@@ -3259,7 +2557,7 @@
     "path": "/v1/chats/chat-1/messages",
     "body": {
      "id": "message-8",
-     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story."
+     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story."
     }
    },
    "status": 200,
@@ -3269,7 +2567,7 @@
      "chat": "chat-1",
      "n": 27,
      "created": 1767604320000,
-     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+     "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
      "from": "person"
     }
    }
@@ -3285,7 +2583,7 @@
        "chat": "chat-1",
        "n": 27,
        "created": 1767604320000,
-       "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+       "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
        "from": "person"
       }
      }
@@ -3325,7 +2623,8 @@
         "account": "stand-in",
         "model": "stand-in-small"
        },
-       "state": "writing"
+       "state": "writing",
+       "since": "message-8"
       }
      }
     },
@@ -3953,240 +3252,6 @@
      }
     },
     {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 335,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 340,
-      "text": " 2 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 345,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 350,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 355,
-      "text": ". Par"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 360,
-      "text": "t 2 o"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 365,
-      "text": "f the"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 370,
-      "text": " stor"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 375,
-      "text": "y. Pa"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 380,
-      "text": "rt 2 "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 385,
-      "text": "of th"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 390,
-      "text": "e sto"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 395,
-      "text": "ry. P"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 400,
-      "text": "art 2"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 405,
-      "text": " of t"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 410,
-      "text": "he st"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 415,
-      "text": "ory. "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 420,
-      "text": "Part "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 425,
-      "text": "2 of "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 430,
-      "text": "the s"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 435,
-      "text": "tory."
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 440,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 445,
-      "text": " 2 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 450,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 455,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-9",
-      "at": 460,
-      "text": "."
-     }
-    },
-    {
      "place": "place-27",
      "update": {
       "kind": "chat",
@@ -4215,18 +3280,19 @@
        "chat": "chat-1",
        "n": 33,
        "created": 1767604320001,
-       "text": "Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+       "text": "Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
        "from": "model",
        "model": {
         "account": "stand-in",
         "model": "stand-in-small"
        },
        "state": "done",
+       "since": "message-8",
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1161,
-         "output": 116,
+         "input": 849,
+         "output": 84,
          "cached": null
         }
        }
@@ -4241,7 +3307,7 @@
     "path": "/v1/chats/chat-1/messages",
     "body": {
      "id": "message-10",
-     "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story."
+     "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story."
     }
    },
    "status": 200,
@@ -4251,7 +3317,7 @@
      "chat": "chat-1",
      "n": 34,
      "created": 1767604380000,
-     "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
+     "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
      "from": "person"
     }
    }
@@ -4267,7 +3333,7 @@
        "chat": "chat-1",
        "n": 34,
        "created": 1767604380000,
-       "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
+       "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
        "from": "person"
       }
      }
@@ -4308,7 +3374,7 @@
         "model": "stand-in-small"
        },
        "state": "writing",
-       "since": "message-10"
+       "since": "message-8"
       }
      }
     },
@@ -4936,240 +4002,6 @@
      }
     },
     {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 335,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 340,
-      "text": " 3 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 345,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 350,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 355,
-      "text": ". Par"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 360,
-      "text": "t 3 o"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 365,
-      "text": "f the"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 370,
-      "text": " stor"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 375,
-      "text": "y. Pa"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 380,
-      "text": "rt 3 "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 385,
-      "text": "of th"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 390,
-      "text": "e sto"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 395,
-      "text": "ry. P"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 400,
-      "text": "art 3"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 405,
-      "text": " of t"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 410,
-      "text": "he st"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 415,
-      "text": "ory. "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 420,
-      "text": "Part "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 425,
-      "text": "3 of "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 430,
-      "text": "the s"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 435,
-      "text": "tory."
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 440,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 445,
-      "text": " 3 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 450,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 455,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-11",
-      "at": 460,
-      "text": "."
-     }
-    },
-    {
      "place": "place-33",
      "update": {
       "kind": "chat",
@@ -5198,19 +4030,19 @@
        "chat": "chat-1",
        "n": 40,
        "created": 1767604380001,
-       "text": "Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
+       "text": "Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
        "from": "model",
        "model": {
         "account": "stand-in",
         "model": "stand-in-small"
        },
        "state": "done",
-       "since": "message-10",
+       "since": "message-8",
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 927,
-         "output": 116,
+         "input": 1019,
+         "output": 84,
          "cached": null
         }
        }
@@ -5225,7 +4057,7 @@
     "path": "/v1/chats/chat-1/messages",
     "body": {
      "id": "message-12",
-     "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story."
+     "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story."
     }
    },
    "status": 200,
@@ -5235,7 +4067,7 @@
      "chat": "chat-1",
      "n": 41,
      "created": 1767604440000,
-     "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
+     "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
      "from": "person"
     }
    }
@@ -5251,7 +4083,7 @@
        "chat": "chat-1",
        "n": 41,
        "created": 1767604440000,
-       "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
+       "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
        "from": "person"
       }
      }
@@ -5292,7 +4124,7 @@
         "model": "stand-in-small"
        },
        "state": "writing",
-       "since": "message-10"
+       "since": "message-12"
       }
      }
     },
@@ -5920,240 +4752,6 @@
      }
     },
     {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 335,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 340,
-      "text": " 4 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 345,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 350,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 355,
-      "text": ". Par"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 360,
-      "text": "t 4 o"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 365,
-      "text": "f the"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 370,
-      "text": " stor"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 375,
-      "text": "y. Pa"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 380,
-      "text": "rt 4 "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 385,
-      "text": "of th"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 390,
-      "text": "e sto"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 395,
-      "text": "ry. P"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 400,
-      "text": "art 4"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 405,
-      "text": " of t"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 410,
-      "text": "he st"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 415,
-      "text": "ory. "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 420,
-      "text": "Part "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 425,
-      "text": "4 of "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 430,
-      "text": "the s"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 435,
-      "text": "tory."
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 440,
-      "text": " Part"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 445,
-      "text": " 4 of"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 450,
-      "text": " the "
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 455,
-      "text": "story"
-     }
-    },
-    {
-     "update": {
-      "kind": "text",
-      "chat": "chat-1",
-      "message": "message-13",
-      "at": 460,
-      "text": "."
-     }
-    },
-    {
      "place": "place-39",
      "update": {
       "kind": "chat",
@@ -6182,19 +4780,19 @@
        "chat": "chat-1",
        "n": 47,
        "created": 1767604440001,
-       "text": "Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
+       "text": "Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
        "from": "model",
        "model": {
         "account": "stand-in",
         "model": "stand-in-small"
        },
        "state": "done",
-       "since": "message-10",
+       "since": "message-12",
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 1161,
-         "output": 116,
+         "input": 849,
+         "output": 84,
          "cached": null
         }
        }
@@ -6216,7 +4814,7 @@
       "chat": "chat-1",
       "n": 20,
       "created": 1767604260000,
-      "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+      "text": "no count Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
       "from": "person"
      },
      {
@@ -6224,7 +4822,7 @@
       "chat": "chat-1",
       "n": 26,
       "created": 1767604260001,
-      "text": "Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
+      "text": "Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story. Part 1 of the story.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -6234,8 +4832,8 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 927,
-        "output": 116,
+        "input": 1036,
+        "output": 84,
         "cached": null
        }
       }
@@ -6245,7 +4843,7 @@
       "chat": "chat-1",
       "n": 27,
       "created": 1767604320000,
-      "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+      "text": "no count Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
       "from": "person"
      },
      {
@@ -6253,18 +4851,19 @@
       "chat": "chat-1",
       "n": 33,
       "created": 1767604320001,
-      "text": "Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
+      "text": "Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story. Part 2 of the story.",
       "from": "model",
       "model": {
        "account": "stand-in",
        "model": "stand-in-small"
       },
       "state": "done",
+      "since": "message-8",
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 1161,
-        "output": 116,
+        "input": 849,
+        "output": 84,
         "cached": null
        }
       }
@@ -6274,7 +4873,7 @@
       "chat": "chat-1",
       "n": 34,
       "created": 1767604380000,
-      "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
+      "text": "no count Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
       "from": "person"
      },
      {
@@ -6282,19 +4881,19 @@
       "chat": "chat-1",
       "n": 40,
       "created": 1767604380001,
-      "text": "Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
+      "text": "Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story. Part 3 of the story.",
       "from": "model",
       "model": {
        "account": "stand-in",
        "model": "stand-in-small"
       },
       "state": "done",
-      "since": "message-10",
+      "since": "message-8",
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 927,
-        "output": 116,
+        "input": 1019,
+        "output": 84,
         "cached": null
        }
       }
@@ -6304,7 +4903,7 @@
       "chat": "chat-1",
       "n": 41,
       "created": 1767604440000,
-      "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
+      "text": "no count Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
       "from": "person"
      },
      {
@@ -6312,19 +4911,19 @@
       "chat": "chat-1",
       "n": 47,
       "created": 1767604440001,
-      "text": "Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
+      "text": "Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story. Part 4 of the story.",
       "from": "model",
       "model": {
        "account": "stand-in",
        "model": "stand-in-small"
       },
       "state": "done",
-      "since": "message-10",
+      "since": "message-12",
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 1161,
-        "output": 116,
+        "input": 849,
+        "output": 84,
         "cached": null
        }
       }

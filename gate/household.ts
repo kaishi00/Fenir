@@ -25,6 +25,7 @@ import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
 import * as commands from "./cases/commands.ts"
+import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
 import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
@@ -45,6 +46,8 @@ export type Person = {
   bot: string; botChat: string; chat: string
   /** Something that the bot suggested, which they haven't answered. */
   suggestion: string
+  /** Something that bot remembers. */
+  memory: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -52,7 +55,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, bots, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, bots, memory, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -194,6 +197,7 @@ export async function household(t: TestContext) {
     p.suggestion = openProfile(mine, () => {}).suggest(a, bot.chat, { to: "profile", line: mark(p.name, "suggestion") }).id!
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
+    p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
     for (const chat of [p.botChat, p.chat]) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await until("the answer", async () => (await ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).state === "done")
@@ -216,9 +220,9 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, house, told, mark, again, ai, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, told, mark, again, ai, canned, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
-    asked: () => [...canned.asked.map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
+    asked: () => [...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */
     spaces: [project, ...Object.values(people).map((p) => p.space)],
     /** All that each person can get out of the server, and what each one's computer was told. */

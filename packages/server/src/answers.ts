@@ -7,6 +7,7 @@ import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.t
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, fits, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
+import type { Memory } from "./memory/store.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
 import { profileOf } from "./profile.ts"
@@ -18,8 +19,8 @@ const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. */
-export type Tool = Described & { run(a: Access, chat: string, input: Record<string, unknown>): Promise<ToolResult & { did?: DidId }> }
+/** Something that a model can do while it answers. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir. */
+export type Tool = Described & { outside?: true; run(a: Access, chat: string, input: Record<string, unknown>): Promise<ToolResult & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -36,7 +37,7 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. */
 type Begun = { id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, now: () => number = Date.now, tools: Tool[] = []) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, now: () => number = Date.now, tools: Tool[] = [], give?: Memory["give"]) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -79,9 +80,33 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?)").run(id, chat, message, ref.account, ref.model, estimate, now())
     return id
   }
+  /**
+   * What the model gets for a new answer. The first time that a message is sent, what the bot remembers about it is saved
+   * with it. After that it goes out as it was. If the chat only fits without that, it goes without.
+   */
+  function withMemory(db: Db, a: Access, chat: string, ref: ModelRef): Omit<Fit, "full"> {
+    const last = db.prepare("SELECT created, since FROM messages m WHERE chat = ? AND sender = 'model' AND EXISTS (SELECT 1 FROM requests WHERE message = m.id) ORDER BY created DESC LIMIT 1").get(chat) as { created: number; since: string | null } | undefined
+    const asks = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'person' ORDER BY created").all(chat, last?.created ?? -1) as { id: string; text: string }[]
+    const message = asks.at(-1)?.id
+    if (!give || !message) return fitting(db, a, chat, ref)
+    const timeOf = (id: string | null | undefined) => (id ? Number(db.prepare("SELECT created FROM messages WHERE id = ?").get(id)?.created ?? 0) : 0)
+    const text = asks.map((m) => m.text).join("\n\n")
+    try {
+      const start = timeOf(last?.since)
+      give(a, chat, message, text, start)
+      const fit = fitting(db, a, chat, ref), begins = timeOf(fit.since)
+      if (begins === start) return fit
+      give(a, chat, message, text, begins) // what was left out with the old messages counts as not sent
+      return fitting(db, a, chat, ref)
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e
+      db.prepare("DELETE FROM given WHERE message = ?").run(message)
+      return fitting(db, a, chat, ref)
+    }
+  }
   /** Saves an answer that is still empty and the request for it. */
   function begin(db: Db, a: Access, chat: string): Begun {
-    const ref = chats.modelOf(a, chat)!, { estimate, since, ...said } = fitting(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat)
+    const ref = chats.modelOf(a, chat)!, { estimate, since, ...said } = withMemory(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat)
     touch(db, chat)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, since) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?)").run(message, chat, nextN(db), created, ref.account, ref.model, since ?? null)
     return { id: enter(db, chat, message, ref, estimate), sent: true, message, ref, request: { ...said, model: ref.model }, before: "", text: "", rounds: 0 }

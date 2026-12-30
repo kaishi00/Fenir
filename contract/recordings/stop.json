@@ -410,7 +410,7 @@
      "count": {
       "kind": "estimated",
       "tokens": {
-       "input": 827,
+       "input": 781,
        "output": 4,
        "cached": null
       }
@@ -462,7 +462,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 827,
+         "input": 781,
          "output": 4,
          "cached": null
         }
@@ -639,7 +639,7 @@
      "count": {
       "kind": "estimated",
       "tokens": {
-       "input": 827,
+       "input": 781,
        "output": 4,
        "cached": null
       }

@@ -31,14 +31,14 @@ const lookUp: Tool = {
   run: async (_, __, { text }) => ({ text: `The note says: ${text}.`, did: { kind: "searched" } }),
 }
 
-async function house(dir: string) {
+async function house(dir: string, suggests: boolean) {
   // The clock stands still, and moves on a minute with each thing the client does.
   const clock = { now: Date.UTC(2026, 0, 5, 9) }, now = () => clock.now
   /** Slow answers that wait for `more` before their next piece. */
   const pieces: (() => void)[] = []
   const ai = standin({ between: () => new Promise((go) => pieces.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: [lookUp] })
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => suggests && t.name === "suggest_change")] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -640,7 +640,7 @@ export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */
 export async function record(scenario: string, dir: string): Promise<{ recording: Recording; state: AppState }> {
-  const h = await house(dir), steps: Step[] = [], ana = h.browser(steps)
+  const h = await house(dir, scenario === "profile"), steps: Step[] = [], ana = h.browser(steps)
   try {
     await scenarios[scenario]!(h, ana)
     if (ana.left) throw new Error(`${scenario} left updates out`)

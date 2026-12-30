@@ -63,7 +63,7 @@ export async function house(t: TestContext, ...more: string[]) {
       try { f(server) } finally { server.close() }
       await h.start()
     },
-    /** One more bot of a person's. Nobody can make one in the app yet. */
+    /** One more bot of a person's. */
     bot: (person: string, name: string): Promise<void> => h.inside((server) => { openChats(server).makeBot(server.access(person, server.personalSpace(person)), randomUUID(), { name }) }),
     /** Sets Fenir up as its owner. */
     async owner(name: string): Promise<Client> {

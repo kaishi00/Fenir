@@ -87,17 +87,14 @@ export const behaviors: Record<string, Behavior> = {
   "bot.make": {
     promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
     joined: true,
-    open: "The server can do it. The app has no screens for it yet.",
   },
   "bot.personality": {
     promise: "Each bot has its own personality, in all of its chats and however long they get, and only the person changes it.",
     joined: true,
-    open: "The server can do it. The app has no screens for it yet.",
   },
   "profile.everywhere": {
     promise: "All of a person's bots know their profile, and only the person changes it.",
     joined: true,
-    open: "The server can do it. The app has no screens for it yet.",
   },
   "chat.activity": {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
@@ -164,5 +161,18 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
     real: ["Server", "Mac"],
     open: "Not tried with a real Claude plan yet. The real Claude Code was, against a stand-in for Anthropic. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
+  },
+  "memory.remember": {
+    promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
+    joined: true,
+    open: "The web app doesn't show what was saved yet, and a model without tools has no button for it.",
+  },
+  "memory.correct": {
+    promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",
+    joined: true,
+  },
+  "memory.own-bot": {
+    promise: "What one bot remembers never reaches another.",
+    joined: true,
   },
 }

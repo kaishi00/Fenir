@@ -10,7 +10,7 @@ type Suggested = Extract<Did, { kind: "suggested" }>
 type Wish = { to: string; line: string; replaces?: string }
 const profile = async (a: App, d: Device): Promise<string> => (await a.ok(d, "GET", "/v1/profile")).text
 async function setup(t: TestContext) {
-  const a = await app(t), ana = a.person("Ana", "owner"), [fenir] = await a.bots(ana) as [Bot]
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), [fenir] = await a.bots(ana) as [Bot]
   await a.ok(ana, "PATCH", `/v1/bots/${fenir.id}`, { model })
   /** Has the bot suggest something, and gives the card and what the model heard. */
   async function suggest(chat: string, wish: Wish): Promise<{ card: Suggested | undefined; heard: string }> {

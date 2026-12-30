@@ -51,7 +51,7 @@ function show<N extends Name>(name: N, all: All[N]): void {
 export function put<N extends Name>(name: N, f: (now: All[N]) => All[N]): void {
   changes.set(name, (changes.get(name) ?? 0) + 1)
   const now = lists.get()[name] as All[N] | undefined
-  if (now) show(name, f(now))
+  if (now !== undefined) show(name, f(now))
 }
 export const get = async <N extends Name>(name: N): Promise<All[N]> => read[name](await ask("GET", name === "tokens" ? `/v1/tokens?since=${daysAgo(longest - 1)}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as All[N]
 /** How many days of tokens the settings can show. */

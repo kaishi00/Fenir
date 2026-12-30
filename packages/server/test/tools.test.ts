@@ -51,7 +51,7 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     await a.send(ana, chat, "say Thanks")
     await a.answered(ana, chat)
     const { asked } = a.ai
-    assert.deepEqual(asked.map((r) => r.tools.map((x) => Object.keys(x))), Array(4).fill(Array(2).fill(["name", "description", "input"])))
+    assert.deepEqual(asked.map((r) => r.tools.map((x) => Object.keys(x))), Array(4).fill(Array(1).fill(["name", "description", "input"])))
     assert.deepEqual(short(asked[3]!.messages), ["person: use note 2 the milk / Let me see.", "kept: Let me see.", "note: noted the milk", "kept: Let me see.", "note: noted the milk", "kept: noted the milk", "person: say Thanks"])
     growing(asked)
     // An app that followed along shows the same as one that opens now.
@@ -110,7 +110,7 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     await f.has("start")
     await a.send(ana, chat, "use note 2 the milk // hang")
     await until("both", () => (f.state.messages[chat]?.at(-1) as Answer | undefined)?.state === "writing" && a.db(ana).prepare("SELECT did FROM messages WHERE did IS NOT NULL").get()?.did === '[{"kind":"remembered","id":"m1"},{"kind":"remembered","id":"m1"}]')
-    assert.equal((await last(a, ana, chat)).did?.length, 0, "nobody here knows how to show it")
+    assert.deepEqual((await last(a, ana, chat)).did, Array(2).fill({ kind: "remembered", memory: "m1", text: null, undone: false }), "there is no such memory")
     let text: string | null = "Milk"
     const chats = openChats(a.server), at = a.server.access(ana.person, ana.space), dids = () => (chats.messages(at, chat).messages.at(-1) as Answer).did
     chats.showsDid("remembered", (_, id): Did => ({ kind: "remembered", memory: id, text, undone: false }))
