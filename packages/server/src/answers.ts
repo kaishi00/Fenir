@@ -5,10 +5,13 @@ import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as 
 import type { Choice, Message, ModelRef, State } from "@fenir/protocol"
 import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
-import { addedTo, contextOf, fits, joined, turnsOf, type Fit, type For } from "./context.ts"
+import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
+import { limitsOf, nextOf } from "./reader/next.ts"
+import type { Reader } from "./reader/run.ts"
+import { inUse, waiting as ready } from "./reader/summaries.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
@@ -35,7 +38,13 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. */
 type Begun = { id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, now: () => number = Date.now, tools: Tool[] = []) {
+/** Who answers in a chat, and with what. */
+export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
+  const able = tools.length > 0 && models.takesTools(a, ref)
+  return { bot: { name: chats.bot(a, chats.get(a, chat).bot).name }, ref, context: models.known(a, ref).context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
+}
+
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = []) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -58,37 +67,36 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
   /** Later than every other message of its chat, also when the clock was set back. */
   const nextTime = (db: Db, chat: string) => Math.max(now(), Number(db.prepare("SELECT max(created) AS last FROM messages WHERE chat = ?").get(chat)!.last ?? 0) + 1)
 
-  /** Who answers in a chat, and with what. */
-  function by(a: Access, chat: string, ref: ModelRef): For {
-    const { bot, kind } = chats.get(a, chat), able = tools.length > 0 && models.takesTools(a, ref)
-    return { bot: { name: chats.bot(a, bot).name, kind }, ref, context: models.find(a, ref)?.context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
+  const by = asksOf(chats, models, tools)
+  function fitting<T extends Fit>(a: Access, ref: ModelRef, fit: T): T {
+    if (fit.full) throw new Refused(`This message is too long for ${models.find(a, ref)?.name}. Make it shorter, or choose a model with more room.`)
+    return fit
   }
   /** What the model gets next, or a refusal that says why it can't. Asked before each request, also between two rounds of an answer, which `answering` is then. */
-  function fitting(db: Db, a: Access, chat: string, ref: ModelRef, answering?: string): Omit<Fit, "full"> {
-    const { full, ...fit } = contextOf(db, chat, by(a, chat, ref), answering), name = models.find(a, ref)?.name
-    if (full === "message") throw new Refused(`This message is too long for ${name}. Make it shorter, or choose a model with more room.`)
-    if (full === "chat") throw new Refused(`This session is too long for ${name}. Start a new session, or choose a model with more room.`)
-    return fit
+  function next(db: Db, a: Access, chat: string, ref: Choice, answering?: string): { fit: ReturnType<typeof nextOf>; request: Request } {
+    const fit = fitting(a, ref, nextOf(db, chat, by(a, chat, ref), limitsOf(db, ref, models.known(a, ref)), now(), answering))
+    return { fit, request: { model: ref.model, system: fit.system, messages: fit.messages, tools: fit.tools } }
   }
 
   /** Saves the request that is sent next. */
-  function enter(db: Db, chat: string, message: string, ref: ModelRef, estimate: number): string {
+  function enter(db: Db, chat: string, message: string, ref: ModelRef, fit: ReturnType<typeof nextOf>): string {
     const id = randomUUID()
-    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?)").run(id, chat, message, ref.account, ref.model, estimate, now())
+    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, raw) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?, ?, ?, ?)")
+      .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw)
     return id
   }
   /** Saves an answer that is still empty and the request for it. */
   function begin(db: Db, a: Access, chat: string): Begun {
-    const ref = chats.modelOf(a, chat)!, { estimate, since, ...said } = fitting(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat)
+    const ref = chats.modelOf(a, chat)!, { fit, request } = next(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat)
     touch(db, chat)
-    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, since) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?)").run(message, chat, nextN(db), created, ref.account, ref.model, since ?? null)
-    return { id: enter(db, chat, message, ref, estimate), sent: true, message, ref, request: { ...said, model: ref.model }, before: "", text: "", rounds: 0 }
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, since) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?)").run(message, chat, nextN(db), created, ref.account, ref.model, fit.since ?? null)
+    return { id: enter(db, chat, message, ref, fit), sent: true, message, ref, request, before: "", text: "", rounds: 0 }
   }
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
-    const { estimate, since, ...said } = fitting(db, a, chat, b.ref, b.message)
-    db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(since ?? null, b.message)
-    Object.assign(b, { id: enter(db, chat, b.message, b.ref, estimate), sent: true, request: { ...said, model: b.ref.model, ...(b.rounds >= mostRounds ? { answerNow: true } : {}) } })
+    const { fit, request } = next(db, a, chat, b.ref, b.message)
+    db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
+    Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, request: { ...request, ...(b.rounds >= mostRounds ? { answerNow: true } : {}) } })
   }
 
   /** Whether the last thing in the chat is something the person said. */
@@ -130,6 +138,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     transaction(db, () => { touch(db, chat); if (b.sent) settled(db, b.id, addedTo(b.before, end.text), how); close(db, b.message, end, now()); if (how.state === "stopped") readTo(db, chat) }) // the finished answer is the last an app hears
     chats.live.delete(b.message)
     chats.saved(a.space)
+    reader.look(a, chat)
   }
 
   function failed(db: Db, a: Access, chat: string, b: Begun, e: unknown): void {
@@ -230,6 +239,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
           if (given.did) db.prepare("UPDATE messages SET did = json_insert(coalesce(did, '[]'), '$[#]', json(?)), n = ? WHERE id = ?").run(JSON.stringify(given.did), nextN(db), message)
         })
         if (given.did) chats.saved(a.space)
+        reader.look(a, chat) // one answer can fill the room by itself
       },
     })
     try {
@@ -272,19 +282,29 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
         db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text) : "", chat)
         readTo(db, chat) // whoever goes on has read what was there
         if (!running.has(at)) first = begin(db, a, chat)
-        else fitting(db, a, chat, chats.modelOf(a, chat)!) // what is still being written isn't in it yet
+        else { // what is still being written isn't in it yet
+          const ref = chats.modelOf(a, chat)!
+          fitting(a, ref, contextOf(db, chat, by(a, chat, ref))) // a summary that leaves no room for it won't be sent
+        }
         return { n, created }
       })
       if (first) void answerAll(db, a, chat, first)
       else chats.saved(a.space)
       return { id, chat, ...sent, text, from: "person" }
     },
-    /** Throws if the chat is too long to go on with this model, or the model can't answer that way. Null: its bot's. */
-    checkModel(a: Access, chat: string, model: Choice | null): void {
+    /**
+     * Whether a chat needs a summary before it fits this model. Then it goes on with the one it has until there is one.
+     * Throws if not even its last exchange fits, or the model can't answer that way. Null: its bot's.
+     */
+    checkModel(a: Access, chat: string, model: Choice | null): { later: boolean } {
       if (model) models.check(a, model)
-      const ref = chats.wouldUse(a, chat, model), now = chats.modelOf(a, chat), found = ref && models.find(a, ref)
+      const ref = chats.wouldUse(a, chat, model), has = chats.modelOf(a, chat), found = ref && models.find(a, ref), db = chats.open(a)
       // The same model in another way takes no more room, and sending says it if there is none.
-      if (found && !(now?.account === ref!.account && now.model === ref!.model) && !fits(chats.open(a), chat, by(a, chat, ref!))) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
+      if (!found?.context || (has?.account === ref!.account && has.model === ref!.model)) return { later: false }
+      const fit = contextOf(db, chat, by(a, chat, ref!), { all: true, summary: ready(db, chat) ?? inUse(db, chat) })
+      if (contextOf(db, chat, by(a, chat, ref!), { all: true }).full) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
+      // Without a model that can make one now, it goes on with the newest messages that fit.
+      return { later: (!!fit.full || fit.needs > limitsOf(db, ref!, models.known(a, ref!)).room) && !!has && !!models.find(a, has) }
     },
     /** Ends an answer where it is. One that has ended stays as it is, so that a stop that came late does no harm to the next. */
     stop(a: Access, chat: string, message: string): Message {
@@ -315,7 +335,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
       return chats.message(a, chat, first.message)
     },
     /** Stops what is being written in a chat that was just deleted. */
-    drop: (a: Access, chat: string): void => halt(chats.open(a), a, chat),
+    drop(a: Access, chat: string): void {
+      halt(chats.open(a), a, chat)
+      reader.drop(a, chat)
+    },
     close(): void {
       closed = true
       for (const r of running.values()) r.stop.abort()

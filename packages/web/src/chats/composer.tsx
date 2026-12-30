@@ -1,5 +1,5 @@
 // The message box. On Home it says where a message goes: on in a bot's Bot Chat, or into a new session.
-import type { Bot, Choice as Chosen } from "@fenir/protocol"
+import type { Bot, Chat, Choice as Chosen } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { move, onPhone, spring } from "../motion.ts"
@@ -14,7 +14,7 @@ import { Menu } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
 import { send, startWith, stop } from "./send.ts"
-import { app, chatIn, messagesIn, modelFor } from "./state.ts"
+import { app, chatIn, messagesIn, modelFor, nameOf } from "./state.ts"
 import { dayOf } from "./when.ts"
 
 const touch = matchMedia("(pointer: coarse)")
@@ -105,6 +105,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
 
   return <>
     <p className="problem small" role="alert">{problem}</p>
+    <Takeover chat={goesTo} bot={bot} />
     <form className="composer" ref={box} onSubmit={submit} data-busy={busy && !told ? "" : undefined}>
       {place.id === "home" && <div className="composer-top">
         <Menu side="left" label={`${bot?.name ?? "Fenir"}, bot`} button={<><Face bot={bot} size="small" /><b>{bot?.name ?? "Fenir"}</b><Icon name="down" size={15} /></>}
@@ -124,4 +125,10 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
       </div>
     </form>
   </>
+}
+
+/** A model that was chosen, but has to wait. Said once, and gone when it takes over. */
+function Takeover({ chat, bot }: { chat: Chat | undefined; bot: Bot | undefined }) {
+  const models = useStore(app, (a) => a.models), next = chat?.next && (chat.next.model ?? bot?.model), now = chat?.model ?? bot?.model
+  return <p className="takes-over small muted" role="status">{next && now ? `${nameOf(models, next)} takes over once the older part of this chat is summarized. ${nameOf(models, now)} answers until then.` : ""}</p>
 }

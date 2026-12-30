@@ -13,13 +13,15 @@ export interface Shares {
   forget(a: Access, account: string): void
   /** What someone else shares with the person of `a`, with the access it is used by. */
   others(a: Access): Shared[]
-  /** Saves that a request is about to be sent. Throws if the person has reached their limit. `signal` ends when it isn't shared any more. */
-  begin(s: Shared, person: string, request: string, estimate: number): { signal: AbortSignal; done: () => void }
+  /** Saves that a request is about to be sent. Throws if the person has reached their limit. `most`: how much of it this request may reach, itself included. Left out, the one that crosses it still goes. `signal` ends when it isn't shared any more. */
+  begin(s: Shared, person: string, request: string, estimate: number, most?: number): { signal: AbortSignal; done: () => void }
   /** What a request came to, now or when it was looked up later. Without a count it cost nothing. */
   counted(request: string, count: Count | undefined): void
   /** `since`: or the last 30 days. `zone`: whose days, such as Europe/Berlin. */
   uses(a: Access, account: string, since: number | undefined, zone: string): Use[]
 }
+/** How much of a limit goes to what nobody asked for. The rest stays for the person's own messages. */
+export const forBackground = 0.8
 export type Shared = { account: string; owner: Access; from: string; fast: boolean }
 type Row = { person: string; name: string; started: number; counted: string; estimate: number; input: number | null; output: number | null; cached: number | null }
 
@@ -73,7 +75,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
       const rows = db.prepare("SELECT s.account, s.space, s.person, s.fast, p.name FROM shares s JOIN people p ON p.id = s.person WHERE s.shared = 1 AND s.person <> ? AND p.role = 'owner' ORDER BY s.rowid").all(a.person)
       return rows.map((r) => ({ account: r.account as string, owner: server.access(r.person as string, r.space as string), from: r.name as string, fast: !!r.fast }))
     },
-    begin({ owner, account, from }, person, request, estimate) {
+    begin({ owner, account, from }, person, request, estimate, most) {
       const at = now()
       transaction(db, () => {
         const limit = db.prepare("SELECT tokens, days FROM limits WHERE space = ? AND account = ? AND person = ?").get(owner.space, account, person) as Omit<Limit, "person"> | undefined
@@ -81,6 +83,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
           const window = limit.days * day
           const uses = db.prepare(`SELECT started, ${spent} AS tokens FROM uses WHERE space = ? AND account = ? AND person = ? AND started > ? ORDER BY started`).all(owner.space, account, person, at - window) as { started: number; tokens: number }[]
           let left = uses.reduce((n, u) => n + u.tokens, 0)
+          if (most !== undefined && left + estimate > most * limit.tokens) throw new Refused("This would leave too little of the limit for the person's own messages.")
           if (left >= limit.tokens) {
             // It opens once enough of them are too long ago to count.
             const last = uses.find((u) => (left -= u.tokens) < limit.tokens)!

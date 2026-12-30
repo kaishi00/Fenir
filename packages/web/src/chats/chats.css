@@ -23,6 +23,8 @@
 .day, .note { justify-self: center; text-align: center; }
 .day { font-weight: 600; padding-top: 6px; }
 .note { max-width: 46ch; text-wrap: balance; }
+.takes-over { text-align: center; text-wrap: balance; }
+.takes-over:empty { display: none; }
 .earlier { justify-self: center; }
 .said { justify-self: end; max-width: 84%; padding: 9px 15px; background: var(--raised-more); border-radius: var(--bubble); overflow-wrap: anywhere; white-space: pre-wrap; }
 .way { justify-self: end; padding-top: 6px; }

@@ -336,6 +336,6 @@ describe("what an answer with tools took", { tags: ["tokens.every-request"] }, (
     await a.send(ana, chat, "use note 1 this")
     const m = await a.answered(ana, chat), all = await a.messages(ana, chat)
     assert.deepEqual([m.state, m.since, a.ai.asked[1]!.messages.length, a.ai.asked[2]!.messages.length], ["done", all[2]!.id, 3, 3])
-    assert.equal(contextOf(a.db(ana), chat, { bot: { name: "Fenir", kind: "bot-chat" }, ref: { ...model, model: "stand-in-small" }, context: 1200, tools: a.ai.asked[0]!.tools }).since, all[2]!.id)
+    assert.equal(contextOf(a.db(ana), chat, { bot: { name: "Fenir" }, ref: { ...model, model: "stand-in-small" }, context: 1200, tools: a.ai.asked[0]!.tools }).since, all[2]!.id)
   })
 })

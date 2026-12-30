@@ -13,21 +13,33 @@
 //   use <tool> <n> <text>  calls the tool with the text, <n> times one after the other, and answers with the last
 //                   result. What follows a "/" is said beside each call, and what follows "//" is done after the last result.
 import { setTimeout as pause } from "node:timers/promises"
-import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Wait } from "@fenir/engine"
+import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Model, type Wait } from "@fenir/engine"
 
-export function standin(o: { slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][] } {
-  const asked: AskRequest[] = [], notes: string[][] = []
+/** What the reader asked for, as the words in which it does show. */
+const isReading = (r: AskRequest) => { const last = r.messages.at(-1); return last?.from === "person" && last.text.includes("Answer with one JSON object and nothing else") }
+/** A summary, as a model gives it. */
+export const summary = (o: { instructions?: string[]; gone?: number[]; asked?: string; decided?: string; open?: string; facts?: string } = {}) => JSON.stringify({ instructions: [], gone: [], asked: "", decided: "", open: "", facts: "- They talked.", ...o })
+
+export function standin(o: { more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][]; read: AskRequest[] } {
+  const asked: AskRequest[] = [], notes: string[][] = [], read: AskRequest[] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
     asked, notes,
+    /** What the reader asked, beside the chats. `reads` answers it. */
+    read,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
-      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1200 },
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1200 }, ...o.more ?? [],
     ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
-    ask(r) {
+    async ask(r) {
+      if (isReading(r)) {
+        const text = await (o.reads?.(r, read.push(r)) ?? summary())
+        r.signal.throwIfAborted()
+        return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: "{}" }
+      }
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
       r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
       asked.push(r)

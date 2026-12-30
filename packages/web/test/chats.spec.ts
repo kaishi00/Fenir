@@ -141,16 +141,35 @@ test("an answer that broke off stays, and is asked for again only when one says 
   expect(server.asked.filter((a) => a.endsWith("/again"))).toHaveLength(1)
 })
 
-test("a Bot Chat that is too long for its model says from where it is read, and a session asks for a new one", async ({ page, open }) => {
+test("a Bot Chat that is too long for its model says from where it is read, and a message that is too long for it isn't sent", async ({ page, open }) => {
   const server = await open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1" })
   await expect(answers(page)).toHaveCount(4)
   await expect(chat(page).getByText("This chat is longer than the model can read. Fenir answers from the messages below, and you still see everything.")).toHaveCount(1)
   const order = await chat(page).evaluate((e) => [...e.querySelectorAll(".note, .said")].map((x) => (x.classList.contains("note") ? "note" : /Part (\d)/.exec(x.textContent!)![1])))
   expect(order).toEqual(["1", "2", "note", "3", "4"])
-  await page.route("**/v1/chats/chat-2/messages", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 409, json: { error: "This session is too long for Small stand-in. Start a new session, or choose a model with more room." } }) : r.fallback()))
+  await page.route("**/v1/chats/chat-2/messages", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 409, json: { error: "This message is too long for Small stand-in. Make it shorter, or choose a model with more room." } }) : r.fallback()))
   await page.goto(`${server.url}/chat/chat-2`)
   await write(page, "And the end?")
-  await expect(chat(page).getByRole("alert")).toContainText("Not sent. This session is too long for Small stand-in.")
+  await expect(chat(page).getByRole("alert")).toContainText("Not sent. This message is too long for Small stand-in.")
+})
+
+test("a model that is too small for a chat waits for its summary, says so, and then takes over", { tag: "@chat.switch-model" }, async ({ page, open }) => {
+  await open("chat-summary", { signedIn: true, after: "POST /v1/chats/chat-2/messages #8", path: "/chat/chat-2" })
+  const says = page.getByRole("status").filter({ hasText: "takes over" }), model = (name: RegExp) => page.getByRole("button", { name })
+  await expect(model(/^Stand-in, .*model$/)).toBeVisible()
+  await pickModel(page, /^Small stand-in/)
+  await expect(says).toHaveText("Small stand-in takes over once the older part of this chat is summarized. Stand-in answers until then.")
+  await model(/^Small stand-in, waiting to take over, model$/).click()
+  await expect(page.getByRole("dialog").getByText("This chat is longer than it can read. Stand-in answers until the older part is summarized.")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await write(page, "say Not yet")
+  await expect(answers(page).last()).toContainText("Not yet")
+  await expect(says).toHaveCount(0)
+  await expect(model(/^Small stand-in, model$/)).toBeVisible()
+  // Nothing of the chat is gone, and nothing says that some of it isn't read.
+  await write(page, "say And now?")
+  await expect(answers(page)).toHaveCount(10)
+  await expect(chat(page).locator(".note")).toHaveCount(0)
 })
 
 test("a long Bot Chat says that it is read from further up, until that message is there too", async ({ page, open }) => {
