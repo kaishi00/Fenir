@@ -154,6 +154,17 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     await expect(last(page).getByText("+1 added")).toBeVisible()
   })
 
+  test("a chart that becomes shorter forgets a place it no longer has", async ({ page, open }) => {
+    const server = await open("first-chat", inChat), of = (x: string[]) => "```chart\n" + JSON.stringify({ kind: "bar", title: "Rain", x, series: [{ y: x.map((_, i) => i + 1) }] }) + "\n```"
+    drawn.says(server, of(["Mon", "Tue", "Wed"]))
+    const plot = last(page).getByRole("slider")
+    await plot.press("End")
+    await expect(plot).toHaveAttribute("aria-valuenow", "3")
+    drawn.says(server, of(["Mon", "Tue"]))
+    await expect(plot).toHaveAttribute("aria-valuemax", "2")
+    await expect(plot).toHaveAttribute("aria-valuenow", "1")
+  })
+
   test("a formula that couldn't be drawn is drawn once a later one can be", async ({ page, open }) => {
     let off = true
     await page.route(/assets\/katex-.*\.js/, (r) => (off ? r.abort() : r.continue()))
