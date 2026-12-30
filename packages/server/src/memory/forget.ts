@@ -117,6 +117,7 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)
   hide(db, id, hiding)
   drop(db, id, memories)
+  for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
   showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string)) // apps have the text of these
   return { id, facts, memories, suggestions, elsewhere }
@@ -167,6 +168,7 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
     db.prepare("DELETE FROM forgotten WHERE id = ?").run(m.id)
     add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined)
   }
+  for (const m of f.elsewhere) db.prepare("DELETE FROM forgotten WHERE id = ? AND forget = ?").run(m.id, f.id)
   for (const x of suggestions) if (there.get(x.chat)) db.prepare("INSERT INTO suggestions (id, bot, chat, field, line, replaces, answer) VALUES (?, ?, ?, ?, ?, ?, ?)").run(x.id, x.bot, x.chat, x.field, x.line, x.replaces, x.answer)
   db.prepare("UPDATE forgets SET undone = 1 WHERE id = ?").run(f.id)
   showAgain(db, f.id, ...f.memories.map((m) => m.id), ...f.suggestions.map((x) => x.id as string))

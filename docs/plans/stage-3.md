@@ -339,20 +339,31 @@ A person can use a memory plugin instead of Fenir's own memory (Eric, 2026-12-30
 - A memory that can't delete one fact: Fenir lists all of that bot's, keeps the list until it is done, empties the memory, and saves back all but the forgotten ones as they are now. Reading the chats again wouldn't do, since a fact added on the memory page has no message, and corrections would be lost.
 - A memory with its own `notice` takes the place of the reader's function, and a summary then doesn't notice. It gets only readable messages, with secrets taken out before they are sent. Each batch has an ID, and the same batch twice saves once. If it stops halfway, no message is lost or marked as read. If noticing is turned off or something is forgotten while it runs, what it saved from that batch is deleted.
 - What a chat shows of another memory while it opens: the text of "Remembered" lines, the count, and "also forget what came from this chat". Opening a chat may not wait for a plugin, so this needs a decision of its own.
+- `empty` for a bot or a person that is gone is asked again until it is confirmed. Until then, a bot that can't be emptied isn't deleted.
+- Saving everything back loses the history of corrections, and the person is told before.
 - Loading an add-on as a memory, a separate copy for each person, the choice for each person, copying memories over on a switch, saying where memories are sent before it is turned on, and showing on the memory page which memory is in use and only what it can do.
 
 The cases run against our store and against a made-up second one in the tests:
 
-- [ ] Finding answers late, never, or with an error: the answer starts within the limit and without memories.
-- [ ] It returns another bot's and another person's IDs, a `</from-fenir>` tag, and a text of 10,000 words: none of that reaches the model.
-- [ ] The memory fails to delete: the person is told, and the places in the chats stay hidden, also after a restart.
-- [ ] A forget by ID of a memory that no chat has shown: its source is hidden before the memory is asked to delete it.
-- [ ] Forget while a save of the same fact is under way: it doesn't come back.
-- [ ] A tool's call never ends: the answer goes on after 5 seconds.
-- [ ] A correction whose second step fails: the new one is there, and no chat text is hidden.
-- [ ] Saving fails: the chat doesn't say "Remembered".
-- [ ] Forgotten while the second memory was in use, then back to ours: it stays forgotten.
-- [ ] No file outside `memory/` imports the store or reads its tables. A test checks it.
+- [x] Finding answers late, never, or with an error: the answer starts within the limit and without memories.
+- [x] It returns another bot's and another person's IDs, a `</from-fenir>` tag, and a text of 10,000 words: none of that reaches the model.
+- [x] The memory fails to delete: the person is told, and the places in the chats stay hidden, also after a restart.
+- [x] A forget by ID of a memory that no chat has shown: its source is hidden before the memory is asked to delete it.
+- [x] Forget while a save of the same fact is under way: it doesn't come back.
+- [x] A tool's call never ends: the answer goes on after 5 seconds.
+- [x] A correction whose second step fails: the new one is there, and no chat text is hidden.
+- [x] Saving fails: the chat doesn't say "Remembered".
+- [x] Forgotten while the second memory was in use, then back to ours: it stays forgotten.
+- [x] No file outside `memory/` imports the store or reads its tables. A test checks it.
+- [x] A save, a correction or a search that never ends: the person is told exactly that, never "nothing found", and nothing is sent again.
+- [x] A chat or a bot is deleted: what the memory has from it goes too.
+- [x] A forgotten fact that the memory still has, under the same ID, or a second one that says the same: no bot gets it again.
+
+**Built** in `memory/boundary.ts`, with a made-up memory in `packages/server/test/memory-boundary.test.ts`. What differs from the above:
+
+- `correct`, `history`, `undo` and `notice` aren't in the type yet. A memory without `history` deletes a fact's earlier versions with it. Without `undo` none is done, and the person is told to correct or forget instead.
+- Forgotten IDs of another memory are kept, and whatever it gives is checked against them. So a forget holds here even if the memory never deletes it.
+- A forget also looks for others that say the same. If that search fails, the person is told.
 
 ---
 

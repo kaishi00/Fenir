@@ -33,9 +33,9 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   return { chat }
 })
 /** `forget`: with what its bot remembers from it. */
-route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
+route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
   const a = account(c), chat = c.params.chat!
-  if (c.query.get("forget") === "true") c.memory.removeWith(a, chat)
+  if (c.query.get("forget") === "true") await c.memory.removeWith(a, chat)
   else c.chats.remove(a, chat) // or it is refused, and what is being written goes on
   c.answers.drop(a, chat)
 })

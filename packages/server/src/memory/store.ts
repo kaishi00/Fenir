@@ -12,7 +12,7 @@ import { countOf, ended, forget, lookFor, takeBack, type Forgotten } from "./for
 import { changedSince, give, sentIn, shown } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
-import type { Place } from "./places.ts"
+import { about, factOf, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
@@ -159,6 +159,10 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     SELECT ${columns}, replaced, change FROM memories WHERE id IN old ORDER BY replaced DESC, nr DESC`).all({ 1: id }).map((r) => ({ ...r }) as Replaced)
 
   return {
+    /** Which of these IDs of another memory were forgotten. */
+    goneOf: (a: Access, ids: string[]): Set<string> => new Set(chats.open(a).prepare("SELECT id FROM forgotten WHERE undone = 0 AND id IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids)).map((r) => r.id as string)),
+    /** Those of another memory that say all of one of these texts. */
+    sayingSame(a: Access, texts: string[], rows: MemoryRow[]): MemoryRow[] { const is = about(chats.open(a), texts.map(factOf), rows.map((m) => `${m.text}\n${m.applies ?? ""}`), Infinity); return rows.filter((_, i) => is[i]) },
     /** The text of one that may be saved. Throws if it may not, whichever memory would keep it. */
     check: (a: Access, bot: string, m: NewMemory, change?: string): string => check(open(a, bot), bot, m, change),
     /** A page of what is in use, the newest first, or what has to do with some words. */
@@ -253,13 +257,13 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     },
     /** How many a chat's bot has from it. */
     from: (a: Access, chat: string): number => Number(chats.open(a).prepare("SELECT count(*) AS n FROM memories WHERE chat = ? AND replaced_by IS NULL").get(chat)!.n),
-    /** Deletes a chat with what is remembered from it. */
-    removeWith(a: Access, chat: string): void {
+    /** Deletes a chat with what is remembered from it. `elsewhere`: what another memory has from it. */
+    removeWith(a: Access, chat: string, elsewhere: MemoryRow[] = []): void {
       const { bot } = chats.get(a, chat), db = open(a, bot)
       let done: ReturnType<typeof forgetting>
       chats.remove(a, chat, () => {
         const ids = db.prepare("SELECT id FROM memories WHERE chat = ?").all(chat).map((r) => r.id as string)
-        if (ids.length) done = forgetting(a, db, bot, ids, {})
+        if (ids.length || elsewhere.length) done = forgetting(a, db, bot, ids, { elsewhere })
       })
       done?.()
     },

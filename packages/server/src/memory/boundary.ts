@@ -34,7 +34,7 @@ export type OtherMemory = {
   get(of: string, id: string, signal: AbortSignal): Promise<Theirs | undefined>
   /** A page of them, the newest first. */
   list(of: string, before: string | undefined, signal: AbortSignal): Promise<{ memories: Theirs[]; next: string | null }>
-  /** Resolves once they are gone. One that is gone already is no mistake. */
+  /** Resolves once they are gone, with their earlier versions. One that is gone already is no mistake. */
   delete(of: string, ids: string[], signal: AbortSignal): Promise<void>
   /** Deletes all that it has of this one. */
   empty(of: string, signal: AbortSignal): Promise<void>
@@ -53,12 +53,16 @@ function checked(of: string, m: Theirs | undefined): MemoryRow | undefined {
     created: time(m.created) ? m.created : 0, about: time(m.about) ? m.about : null, applies: orNull(m.applies, most.memory),
   }
 }
-const some = (of: string, all: Theirs[]) => all.flatMap((m) => checked(of, m) ?? [])
 
 /** `other`: what a person uses in place of Fenir's own memory. */
 export function openBoundary(own: Memory, chats: Chats, changed: (person: string) => void, now: () => number = Date.now, other: (a: Access) => OtherMemory | undefined = () => undefined) {
   const closing = new AbortController()
   const nameOf = ({ a, bot }: Of) => JSON.stringify([a.space, bot])
+  /** What may be used of what it gave. What was forgotten isn't, also if it still has that. */
+  const some = (of: Of, all: Theirs[]): MemoryRow[] => {
+    const name = nameOf(of), found = all.flatMap((m) => checked(name, m) ?? []), gone = own.goneOf(of.a, found.map((m) => m.id))
+    return found.filter((m) => !gone.has(m.id))
+  }
   /** By whose it is: the last thing that writes or deletes. They go one after another, so that what was asked for later also happens later. */
   const last = new Map<string, Promise<unknown>>()
   function inTurn<T>(name: string, run: () => Promise<T>): Promise<T> {
@@ -79,9 +83,13 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
   const shown = (m: MemoryRow): Remembered => { const { quote: _, ...rest } = m; return { ...rest, history: [] } }
   /** Those that it has, by their IDs. */
   async function named(o: OtherMemory, of: Of, ids: string[]): Promise<MemoryRow[]> {
-    const name = nameOf(of)
     chats.bot(of.a, of.bot)
-    return ask(answersMs, async (signal) => (await Promise.all([...new Set(ids)].map(async (id) => checked(name, await o.get(name, id, signal))))).filter((m) => m !== undefined))
+    return some(of, await ask(answersMs, async (signal) => (await Promise.all([...new Set(ids)].map((id) => o.get(nameOf(of), id, signal)))).filter((m) => m !== undefined)))
+  }
+  /** What was just hidden here. If the other memory can't delete it now, it still isn't used again. */
+  async function deleted(o: OtherMemory, of: Of, gone: MemoryRow[]): Promise<void> {
+    changed(of.a.person)
+    if (gone.length) await remove(o, of, gone.map((m) => m.id), "It is forgotten here and no bot gets it again, but the memory couldn't be reached and may still have it.")
   }
   const remove = (o: OtherMemory, of: Of, ids: string[], problem?: string) => ask(answersMs, (signal) => o.delete(nameOf(of), ids, signal), problem)
   /** `forgot`: what that was when this was asked for. In its turn. */
@@ -104,19 +112,19 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
      * Undefined if there is nothing to wait for, since `give` finds it by itself.
      */
     before(a: Access, chat: string, text: string): Promise<MemoryRow[]> | undefined {
-      const o = other(a), name = nameOf({ a, bot: chats.get(a, chat).bot })
-      return o && ask(patienceMs, async (signal) => some(name, await o.find(name, text, signal))).catch(() => [])
+      const o = other(a), of = { a, bot: chats.get(a, chat).bot }
+      return o && ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => some(of, all)).catch(() => [])
     },
     /** Saves with a message what is remembered about it. `found`: from `before`. In the caller's transaction. */
     give: (a: Access, chat: string, message: string, text: string, start: number, found?: MemoryRow[]): void => own.give(a, chat, message, text, start, { found, elsewhere: other(a) !== undefined }),
 
     async list(a: Access, bot: string, how: { words?: string | undefined; before?: string | undefined } = {}): Promise<{ memories: Remembered[]; next: string | null }> {
-      const o = other(a), name = nameOf({ a, bot })
+      const o = other(a), of = { a, bot }
       if (!o) return own.list(a, bot, how)
       chats.bot(a, bot)
-      if (how.words !== undefined) return { memories: (await ask(answersMs, async (signal) => some(name, await o.find(name, how.words!, signal)))).map(shown), next: null }
-      const { memories, next } = await ask(answersMs, (signal) => o.list(name, how.before, signal))
-      return { memories: some(name, memories).map(shown), next }
+      if (how.words !== undefined) return { memories: some(of, await ask(answersMs, (signal) => o.find(nameOf(of), how.words!, signal))).map(shown), next: null }
+      const { memories, next } = await ask(answersMs, (signal) => o.list(nameOf(of), how.before, signal))
+      return { memories: some(of, memories).map(shown), next }
     },
     async one(a: Access, bot: string, id: string): Promise<Remembered> {
       const o = other(a)
@@ -145,21 +153,22 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       })
     },
     async history(a: Access, bot: string, id: string): Promise<Replaced[]> { return other(a) ? [] : own.history(a, bot, id) },
-    /** Takes back that one was saved. Another memory doesn't know what it replaced. */
+    /** Another memory doesn't know what one replaced, so it can't take that back. */
     async undo(a: Access, bot: string, id: string): Promise<void> {
-      const o = other(a), of = { a, bot }
-      if (!o) return own.undo(a, bot, id)
-      await inTurn(nameOf(of), async () => { const [m] = await named(o, of, [id]); if (m) await remove(o, of, [m.id]) })
-      changed(a.person)
+      if (other(a)) throw new Refused("This memory can't take that back. Correct it or forget it instead.")
+      own.undo(a, bot, id)
     },
     /** What it says is hidden here before the other memory deletes it, so that this holds even if that fails. */
     async forget(a: Access, bot: string, ids: string[], how: Parameters<Memory["forget"]>[3] = {}): Promise<ReturnType<Memory["forget"]>> {
       const o = other(a), of = { a, bot }
       if (!o) return own.forget(a, bot, ids, how)
       return inTurn(nameOf(of), async () => {
-        const gone = await named(o, of, ids), done = own.forget(a, bot, gone.length ? [] : ids, { ...how, elsewhere: gone })
-        if (gone.length) await remove(o, of, gone.map((m) => m.id), "It is hidden in your chats, but the memory couldn't be reached and may still have it. Forget it there again later.")
-        changed(a.person)
+        const those = await named(o, of, ids), texts = [...those.map((m) => m.text), ...(how.text === undefined ? [] : [how.text])], has = new Set(those.map((m) => m.id))
+        // And whatever else says the same there.
+        const looked = await ask(answersMs, (signal) => Promise.all(texts.map((t) => o.find(nameOf(of), t, signal)))).catch(() => undefined), near = some(of, looked?.flat() ?? [])
+        const gone = [...those, ...own.sayingSame(a, texts, [...new Map(near.filter((m) => !has.has(m.id)).map((m) => [m.id, m])).values()])], done = own.forget(a, bot, gone.length ? [] : ids, { ...how, elsewhere: gone })
+        await deleted(o, of, gone)
+        if (!looked) throw new Refused("It is forgotten, but the memory couldn't be searched for others that say the same. Look for them on its page later.")
         return done
       })
     },
@@ -177,7 +186,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
     async search(a: Access, bot: string, text: string): Promise<Found> {
       const o = other(a), name = nameOf({ a, bot })
       if (!o) return own.search(a, bot, text)
-      const { passages } = await own.search(a, bot, text), forgot = own.forgot(a, bot), memories = await ask(answersMs, async (signal) => some(name, await o.find(name, text, signal)))
+      const { passages } = await own.search(a, bot, text), forgot = own.forgot(a, bot), memories = some({ a, bot }, await ask(answersMs, (signal) => o.find(name, text, signal)))
       return own.forgot(a, bot) === forgot ? { memories: memories.slice(0, 10), passages: passages.map(({ now: _, ...p }) => p) } : { memories: [], passages: [] }
     },
     /** Memories that a model was shown in the messages of a chat that are sent from `start` on, by their codes. */
@@ -189,8 +198,30 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       return ids
     },
 
+    /** Deletes a chat with what is remembered from it. */
+    async removeWith(a: Access, chat: string): Promise<void> {
+      const o = other(a), of = { a, bot: chats.get(a, chat).bot }
+      if (!o) return own.removeWith(a, chat)
+      await inTurn(nameOf(of), async () => {
+        const from: MemoryRow[] = []
+        for (let before: string | undefined; ;) {
+          const { memories, next } = await ask(answersMs, (signal) => o.list(nameOf(of), before, signal))
+          from.push(...some(of, memories).filter((m) => m.chat === chat))
+          if (next === null || next === before) break
+          before = next
+        }
+        own.removeWith(a, chat, from)
+        await deleted(o, of, from)
+      })
+    },
+    /** Before a bot is deleted. If the other memory can't delete what it has, the bot stays, so that this can be tried again. */
+    async empty(a: Access, bot: string): Promise<void> {
+      const o = other(a), of = { a, bot }
+      if (o) await inTurn(nameOf(of), () => ask(answersMs, (signal) => o.empty(nameOf(of), signal), "The bot is still here, because the memory couldn't be reached to delete what it remembers. Try again later."))
+    },
+
     // What Fenir does itself, or can only ask its own memory while a chat is shown or a reader saves.
-    ended: own.ended, forgot: own.forgot, lookForgot: own.lookForgot, look: own.look, from: own.from, removeWith: own.removeWith, notice: own.notice, find: own.find,
+    ended: own.ended, forgot: own.forgot, lookForgot: own.lookForgot, look: own.look, from: own.from, notice: own.notice, find: own.find,
     async close(): Promise<void> { closing.abort(); await own.close() },
   }
 }

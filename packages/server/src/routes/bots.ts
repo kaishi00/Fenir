@@ -37,9 +37,11 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   return { bot }
 })
 /** With all that is its own. `name`: what the person typed, which has to be the bot's. */
-route("bot-remove", "DELETE", "/v1/bots/:bot", (c) => {
-  const a = account(c)
-  for (const chat of c.chats.removeBot(a, c.params.bot!, text(object(c.body, "body").name, "name"))) c.answers.drop(a, chat)
+route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
+  const a = account(c), name = text(object(c.body, "body").name, "name")
+  c.chats.mayRemoveBot(a, c.params.bot!, name)
+  await c.memory.empty(a, c.params.bot!)
+  for (const chat of c.chats.removeBot(a, c.params.bot!, name)) c.answers.drop(a, chat)
 })
 route("bot-versions", "GET", "/v1/bots/:bot/versions", (c) => c.chats.versions(account(c), c.params.bot!))
 
