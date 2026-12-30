@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import type { Task } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
-import type { Chats } from "./chats.ts"
+import { titleFor, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
@@ -20,7 +20,7 @@ const writing = (db: Db, chat: string) => db.prepare("SELECT id, created FROM me
 /** Only a task has it. What it says is read from the call, see `saidIn` in tasks.ts. */
 export const endTask = (chats: Chats): Tool => ({
   name: endTool, work: "only",
-  description: "Ends the task. Call it alone, in the same message as your last words, once you have seen what everything else gave.",
+  description: "Ends the task. Call it alone, in the same message as your last words, once you have seen what everything else gave. If the task had ended before and the person only asks about it, answer without this.",
   input: { type: "object", properties: { how: { type: "string", enum: ["done", "partly", "person"], description: "done: all that was asked is done. partly: you can't do more, and something is missing. person: you can't go on without an answer from the person" }, left: words("With partly: what is missing, in one line") }, required: ["how"] },
   async run(a, chat, { how, left }) {
     const db = chats.open(a), { id } = writing(db, chat)
@@ -64,7 +64,7 @@ export function taskTools(chats: Chats, tasks: Tasks): Tool[] {
       input: { type: "object", properties: { code: words("Of one task, such as t-1a2b3c4d"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what the person wants. stop: only if they ask" }, text: words("With tell: what to pass on") } },
       async run(a, chat, input) {
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
-        const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : ""}: ${t.title}${t.task!.left ? ` (missing: ${t.task!.left})` : ""}`
+        const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : ""}: ${titleFor(db, t.id, t.title)}`
         if (!code) {
           const { tasks: all } = tasks.list(a, { bot: chats.get(a, chat).bot })
           return { text: all.length ? all.slice(0, listed).map(line).join("\n") : "There are no tasks." }

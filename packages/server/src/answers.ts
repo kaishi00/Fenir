@@ -197,8 +197,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const clean = forgotIn(db, chat) === b.began, said = tasks.saidIn(db, chat, b.message)
       if (!clean) db.prepare("DELETE FROM parts WHERE message = ?").run(b.message)
       close(db, b.message, clean ? end : { ...end, kept: undefined })
-      if (!tasks.ended(db, chat, b.message, { ...end, said, canSay: b.request.tools.length > 0 })) note(db, b.message, end.state, now())
-      memory?.ended(a, b.message)
+      memory?.ended(a, b.message) // first, since a task's report repeats what it says
+      if (!tasks.ended(db, chat, b.message, { ...end, said: clean || !said ? said : { ...said, left: null }, canSay: b.request.tools.length > 0 })) note(db, b.message, end.state, now())
       if (how.state === "stopped") readTo(db, chat)
     }) // the finished answer is the last an app hears
     chats.live.delete(b.message)

@@ -16,7 +16,7 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | 6. Mac and Windows as extra computers, optional | After 3 | |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
 
-**Not here:** tasks that wait for each other, tell each other what they found or start helpers, and work handed to another bot. They have a plan of their own. Reminders and schedules too. Leave no stubs.
+**Not here:** tasks that wait for each other, tell each other what they found or start helpers, and work handed to another bot. They have [a plan of their own](https://claude.ai/artifact/MN1MDmkF4YuaAv3L64WckH), which Eric approved the same day. Reminders and schedules too. Leave no stubs.
 
 ## 1. Tasks on the server
 
@@ -24,8 +24,8 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 
 ### What is saved
 
-- **`tasks`** has the state, why it waits, what is missing, its limit and its group. The state changes in the same transaction as what led to it. So a task that runs always has something to answer, and after a restart that is all it takes to go on.
-- **Fenir's own messages** have the sender `fenir`, a `card` that says what they are, and `wakes`: whether the bot is to answer. Nothing that Fenir or a bot says is ever saved, shown or sent to a model as the person's words. A person's words are never put in short.
+- **`tasks`** has the state, why it waits, its limit and its group. The state changes in the same transaction as what led to it. So a task that runs always has something to answer, and after a restart that is all it takes to go on.
+- **Fenir's own messages** have the sender `fenir`, a `card` that says what they are, and `wakes`: whether the bot is to answer. Nothing that Fenir or a bot says is ever saved, shown or sent to a model as the person's words. A person's words are never put in short, and what their bot passed on stands apart from them. Only if all of it takes more than a quarter of the model's room are the longest cut.
 
 | Card | In | Wakes | Means |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 
 ### Rules
 
-- **An answer that ended isn't work that is done.** A task says how it came out with `end_task`, beside its last words, so it takes no extra request: `done`, `partly` with what is missing, or `person`, which waits for an answer. One that doesn't say is asked once, and then counts as `partly` with the reason `unsaid`.
+- **An answer that ended isn't work that is done.** A task says how it came out with `end_task`, beside its last words, so it takes no extra request: `done`, `partly` with what is missing, which its report ends with, or `person`, which waits for an answer. One that doesn't say is asked once, and then counts as `partly` with the reason `unsaid`.
 - **What stopped stays stopped.** The person writes to it, or tells their bot to go on with it. A bot can't do that in an answer that Fenir began, and a restart and a group never do. It counts as ended for its group.
 - **Nothing runs twice.** After a restart, the request that was cut off is asked once more, and counted. A tool that was cut off isn't run again: the model hears that nobody knows how it ended. Twice in the same step, and the task waits for the person.
 - **Several for one thing wake the bot once.** `start_task` has `then`. Tasks of one answer with it share a row in `together`. When none is open, `allEnded` writes one `then` card. That is the only place that decides when a group is over. An answer that Fenir began can't start another group.
@@ -73,6 +73,8 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A tool that a task may use** has `work: true`. Bots are offered `start_task` and `tasks` only once there is such a tool, since a task without tools could do nothing that an answer can't. None had it when this was built. Web search, files, skills and commands set it. With `work: "only"`, ordinary chats don't get it.
 - **A new kind of card** needs its words in `fromCard` (`context.ts`) and its type in `packages/protocol/src/app.ts`. An app that doesn't know it shows nothing. `chats.showsCard` looks up what it shows at reading time.
 - **A command that still runs, and an approval that waits,** belong to the task's saved state. `end_task` with `done` has to be refused while there is one.
+- **What a chat may do is checked at each call of a tool,** in one place, and not only by which tools it is offered. Part 2 builds that. Two rules of Eric's come in there: a task that has ended answers a question without changing anything, and work handed to another bot may do only what both bots may do, unless Eric made an exception.
+- **What was forgotten:** a report repeats a task's words, and a title can say what the task is about. So a report is made from what models may still read, and a title that names it hides all of the goal. Something new that repeats a task's words has to go through `readable` or `titleFor` too.
 - **Skills:** the list of a bot's skills goes into `taskSystem` as it does into `systemOf`.
 
 ### Tests
@@ -82,5 +84,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] Done, partly done, needing the person, and not saying so. A question to an ended one changes nothing.
 - [x] A bot that Fenir woke can't have a stopped one go on. In an answer to the person it can.
 - [x] A group of three, one failed and one stopped: one answer, with all three named, also after a restart in between.
+- [x] What is forgotten while a task writes, or is in its title, reaches no model afterwards.
+- [x] One that can't begin leaves its place to the next, and a notification says what a task needs.
 - [x] Nobody in a household can see, start, change or stop another's, and four of one person's don't hold up another's. `gate/cases/tasks.ts`
 - [ ] With real models: whether they start tasks when it helps, and say honestly how one came out. That is part 7.

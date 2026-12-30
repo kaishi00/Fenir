@@ -33,6 +33,19 @@ export function showAgain(db: Db, ...dids: string[]): void {
     touch(db, m.chat as string)
   }
 }
+/** The same for a task that has another name now, or is gone: what its bot did, and what came of it. */
+function showTask(db: Db, task: string): void {
+  showAgain(db, task)
+  for (const m of db.prepare("SELECT id, chat FROM messages WHERE sender = 'fenir' AND card ->> 'task' = ?").all(task)) {
+    db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
+    touch(db, m.chat as string)
+  }
+}
+/** A task's title for a model. What the person had their bot forget can be in it too, and then all of what it was to do is hidden, see forget.ts. */
+export function titleFor(db: Db, task: string | null, title: string): string {
+  const goal = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'fenir' ORDER BY created LIMIT 1").get(task)
+  return goal ? (db.prepare("SELECT 1 FROM hidden WHERE message = ?").get(goal.id!) ? "[removed by the person]" : title) : "[deleted]"
+}
 /**
  * The person has read what was answered up to a message, or all of it. Whether that is news. Only answers that ended
  * count: nobody has read the end of one that is still being written, also when they wrote something after it.
@@ -112,7 +125,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   }
   /** Its goal is what models may read of it. */
   function taskOf(db: Db, chat: string, from: string): Task {
-    const t = db.prepare("SELECT state, why, until, most, ended, left FROM tasks WHERE chat = ?").get(chat) as Omit<Task, "from" | "goal" | "used">
+    const t = db.prepare("SELECT state, why, until, most, ended FROM tasks WHERE chat = ?").get(chat) as Omit<Task, "from" | "goal" | "used">
     return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat) }
   }
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {
@@ -234,6 +247,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
         if (!model && !choiceOf(findBot(db, row.bot)) && choiceOf(row)) throw new Refused("Its bot has no model yet. Choose one for the bot first.")
         const next = o.model === undefined ? row.next : o.later ? JSON.stringify({ model }) : null
         db.prepare(`UPDATE chats SET n = ?, title = ?, next = ?, ${chosen} WHERE id = ?`).run(nextN(db), o.title === undefined ? row.title : title(o.title), next, ...cells(o.later ? choiceOf(row) : model), chat)
+        if (o.title !== undefined && row.kind === "task") showTask(db, chat)
       })
       saved(a.space)
       return this.get(a, chat)
@@ -255,6 +269,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
         first?.()
         for (const task of this.tasksOf(a, chat)) db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(task, nextN(db))
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it
+        showTask(db, chat)
         db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(chat, nextN(db))
       })
       emptyLog(db)

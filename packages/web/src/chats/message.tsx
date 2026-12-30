@@ -95,9 +95,9 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   if (card?.kind !== "task") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
-    <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : `${became[card.state]}${card.left ? ` Still missing: ${card.left}` : ""}`}</p>
+    <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : became[card.state]}</p>
     {m.text && <Markdown text={m.text} live={false} />}
-    <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>
+    {card.task !== null && <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>}
   </article>
 }
 

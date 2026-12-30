@@ -77,6 +77,7 @@ export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose
 export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300, memory: 300 } as const
 /** A text that was there before, and until when. */
 export type Version = { text: string; until: number }
+const senders = ["person", "model", "fenir"] as const
 const kinds = ["bot-chat", "session", "task"] as const
 /** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
 const doings = ["nothing", "thinking", "writing"] as const
@@ -93,18 +94,18 @@ export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: n
 const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "stopped-twice", "unsaid"] as const
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
- * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": `left` says what is missing.
+ * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
  * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `ended`: null while it isn't.
  */
-export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null; left: string | null }
+export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null }
 /**
  * What Fenir itself says in a chat. "goal": a task began. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
  * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "told": its bot passed something on to it, `from` a chat. "then": all that a bot started together have ended, as `tasks` says, and it goes on. "task": what came of one, in the chat it belongs to.
  */
 export type Card = { kind: "goal" | "part" | "check" | "how" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[] } | ({ kind: "task" } & Came)
-/** How a task came out, or what it waits for, when that was said. */
-export type Came = { task: string; title: string; state: Task["state"]; why: Task["why"]; left: string | null }
+/** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. */
+export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"] }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   | { from: "person" }
@@ -237,7 +238,7 @@ function parseTask(x: unknown): Task {
   const t = object(x, "task"), or0 = (v: unknown, what: string) => (v === null ? null : integer(v, what))
   return {
     from: id(t.from, "from"), goal: text(t.goal, "goal"), state: oneOf(t.state, "state", taskStates), why: reasons.find((r) => r === t.why) ?? null,
-    until: or0(t.until, "until"), most: integer(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"), left: t.left === null ? null : text(t.left, "left"),
+    until: or0(t.until, "until"), most: integer(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"),
   }
 }
 
@@ -256,7 +257,7 @@ export function parseDid(x: unknown): Did | undefined {
 
 function parseCame(x: unknown): Came {
   const c = object(x, "task")
-  return { task: id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, left: c.left === null ? null : text(c.left, "left") }
+  return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null }
 }
 function parseCard(x: unknown): Card | null {
   if (x === null) return null
@@ -273,7 +274,7 @@ function parseCard(x: unknown): Card | null {
 export function parseMessage(x: unknown): Message {
   const m = object(x, "message")
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
-  const from = oneOf(m.from, "from", ["person", "model", "fenir"])
+  const from = oneOf(m.from, "from", senders)
   if (from === "person") return { ...all, from }
   if (from === "fenir") return { ...all, from, card: parseCard(m.card) }
   return {
@@ -290,7 +291,8 @@ const updates = ["start", "start-over", "far-behind", "bot", "bot-gone", "chat",
 /** One that only a newer server sends. */
 function unfamiliar(x: unknown): boolean {
   const { kind, what } = object(x, "update"), among = (all: readonly string[], v: unknown) => typeof v !== "string" || all.includes(v)
-  return !among(updates, kind) || kind === "changed" && !among(asked, what)
+  const holds = (name: "chat" | "message") => object(object(x, "update")[name], name)
+  return !among(updates, kind) || kind === "changed" && !among(asked, what) || kind === "chat" && !among(kinds, holds(kind).kind) || kind === "message" && !among(senders, holds(kind).from)
 }
 export function parseUpdate(x: unknown): Update {
   const u = object(x, "update"), kind = oneOf(u.kind, "kind", updates)

@@ -410,7 +410,7 @@ CREATE INDEX links_long ON links (long);
   // losing what points there, so the two columns whose values are fixed are.
   // `card`: what kind of thing Fenir itself says in a message, as JSON. `wakes`: it is there for the bot, which answers it as it does a person.
   // `tasks`: `asked`: the messages of the person that it came from, as JSON. `why` and `until`: what it waits for. `most`: tokens.
-  // `left`: what is missing, of one that is partly done. `was`: how it had come out before someone wrote to it again, as JSON.
+  // `was`: how it had come out before someone wrote to it again, as JSON.
   // `began`: the `created` of the message that it works on since it began, or was taken up again. The goal is the chat's first message.
   // `together`: tasks that a bot started for one thing. `id`: the answer that did. `next`: what the bot does once all of them have ended. `told`: when it was told.
   { name: "tasks", sql: `
@@ -435,7 +435,7 @@ CREATE TABLE together (id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats 
 CREATE TABLE tasks (
   nr INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE REFERENCES chats ON DELETE CASCADE, asked TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'waiting', 'done', 'partly', 'failed', 'stopped')),
-  why TEXT, left TEXT, was TEXT, until INTEGER, most INTEGER NOT NULL, began INTEGER NOT NULL, ended INTEGER, together TEXT REFERENCES together
+  why TEXT, was TEXT, until INTEGER, most INTEGER NOT NULL, began INTEGER NOT NULL, ended INTEGER, together TEXT REFERENCES together
 ) STRICT;
 CREATE INDEX messages_wakes ON messages (chat) WHERE wakes = 1;
 CREATE INDEX tasks_together ON tasks (together) WHERE together IS NOT NULL;
