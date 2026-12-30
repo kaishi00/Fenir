@@ -203,22 +203,22 @@ A page goes through `long/html.ts` in A5's separate process.
 | --- | --- | --- |
 | Where | `https://mcp.parallel.ai/mcp?tools=web_search`, tool `web_search`, [documentation](https://docs.parallel.ai/integrations/mcp/quickstart.md). Not `search.parallel.ai`, which is marked legacy | The owner's address, `/search?q=…&format=json` |
 | Needs | Nothing. With a key, `Authorization: Bearer` at the same address | `json` among its `search.formats`. If it isn't, it refuses, and the settings say what to change |
-| Sent | `objective`: the goal. `search_queries`: the words, as a list. Without a key, from a chat's second search on, `session_id` as Parallel's last good answer in that chat gave it. With a key never, since the tool doesn't have it then and refuses what it doesn't know. Not `client_model` | The first of the words |
+| Sent | `objective`: the goal. `search_queries`: the words, as a list. Without a key, from a chat's second search on, `session_id` as Parallel's last good answer without a key in that chat gave it. If a search with it is refused, the next one goes without. With a key never, since the tool doesn't have it then and refuses what it doesn't know. Not `client_model` | The first of the words |
 
 - **Tried on 2026-12-30** at that address without an account, two searches of 0.35 seconds each:
   - `initialize`, `notifications/initialized` and `tools/call`, with the `mcp-session-id` header that the first one gave. That is another ID than `session_id`. `notifications/initialized` got an empty 202. The search came as an event stream (`text/event-stream`). [MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) also allows plain JSON, other messages before the answer, and one event over several `data:` lines. So the answer is the message with the request's `id`, however it comes.
   - `{"objective": "Find how long to boil an egg", "search_queries": ["boil egg time minutes"]}` gave 10 results. Both arguments are required, and any that the tool doesn't know is refused.
-  - `structuredContent` is `{ search_id, results, warnings, metadata, session_id }`, and the same as JSON text is in `content`. A result is `{ url, title, publish_date, excerpts }`. `publish_date` was null once, and by their schema `title` can be too. Then the site's name takes its place. `excerpts` is a list of texts.
+  - `structuredContent` is `{ search_id, results, warnings, metadata, session_id }`, and the same as JSON text is in `content`. A result is `{ url, title, publish_date, excerpts }`. `publish_date` was null once, and by their schema `title` can be too. Then the host in its address takes its place. `excerpts` is a list of texts.
   - The first search leaves `session_id` out, since Parallel says not to make one up. Sent back with the second, it was accepted.
   - Wrong arguments come back with status 200, `isError: true` and the reason as text. So the status alone doesn't say that a search worked. What the free limit looks like wasn't seen.
 - Parallel takes a goal in a sentence and one to three searches of 3 to 6 words, without quotation marks. It calls sending the same question as both the most common mistake. So **`search_web({ goal, words })`** asks the model for the two apart. It gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
-- Its description tells the bot to leave out names and private details.
+- Its description tells the bot that shape: the goal in a sentence, one to three searches of 3 to 6 words without quotation marks, the best one first, since SearXNG gets only that. And to leave out names and private details.
 - A search ends after 10 seconds. The bot is told that no answer came and that it may have counted.
 - A search that failed isn't sent again by itself, and nothing goes to another service instead. Parallel doesn't publish its free limit or, as far as I found, how it says that it is reached. Any refusal is shown with its own words, and a 429 also with "add a key in the settings".
 - Results stay with the person who asked. **None are shared or reused between people**: [Parallel's terms](https://parallel.ai/customer-terms) forbid it. The same terms seem to allow keeping them for that person, but aren't clear. Eric asks Parallel before Fenir is released. If they say no, Tavily takes its place, whose terms allow it.
 - The address of SearXNG and of Firecrawl is the owner's setting and may be inside the home. No model can name or change it, and a redirect from it is refused.
 
-- [ ] Both against recorded answers: results, one without a title, none, a refusal, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
+- [ ] Both against recorded answers: results, one without a title, none, a refusal, one of the `session_id`, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
 - [ ] The owner adds a key in the middle of a chat, and takes it away again: the next search works each time.
 - [ ] Beside the bot's words, what is sent holds no name, address or ID of a person, a chat or the household. The test reads the whole request.
 
