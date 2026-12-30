@@ -57,7 +57,7 @@ type Chat = {
   notes: string[]
   /** Something was typed into the field that has the cursor. */
   touched: boolean
-  /** The person did something since they took over, so where they are counts as signed in. */
+  /** The person did something, so where that leads counts as signed in. It can still be on its way when they give the browser back, so this holds until the bot itself goes somewhere. */
   signs: boolean
   /** Its tabs are those of the browser that runs now. */
   open: Promise<void> | undefined; opening: boolean
@@ -373,6 +373,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const page = front(c)?.page
       if (!page) return no("No page is open.")
       if (signal.aborted) return no("This was stopped.")
+      c.signs = false
       try { await settle(page, () => page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }), signal) } catch (e) {
         // So that it doesn't come later, into whatever the person does then.
         if (signal.aborted) await front(c)?.cdp?.send("Page.stopLoading").catch(() => {})
@@ -399,6 +400,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         const field = "ref" in a ? await page.locator(`aria-ref=${a.ref}`).elementHandle(options) : undefined, frame = field ? await field.ownerFrame() : await focused(page)
         const site = b.sites.asks(page.url(), a.may) ?? (frame ? b.sites.asks(frame.url(), a.may) : undefined)
         if (site) return { ...no(`This was not done. The browser is signed in to ${site}, and acting there needs the person's yes.`), site }
+        c.signs = false
         if (a.do === "type" && field && await field.getAttribute("type") === "password") { b.sites.add(page.url()); if (frame) b.sites.add(frame.url()) }
       }
       if (signal.aborted) return no("This was stopped.")
@@ -540,7 +542,6 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       await quiet(b, c, Promise.all(c.under.keys()), () => c.under.values())
       await remember(b, c)
       if (c.signs && front(c)) b.sites.add(front(c)!.page.url())
-      c.signs = false
       c.turn = "bot"
       next(b, c)
       c.back.resolve()

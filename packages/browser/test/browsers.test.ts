@@ -370,6 +370,25 @@ describe("a site where the browser is signed in", { ...real, tags: ["browser.ask
     assert.equal((await c.act("vega", "c3", { do: "click", ref: ref(other.page!.text, /Pay/), page: other.page!.number })).done, "yes")
   })
 
+  test("a sign-in counts also when its next page comes only after the browser was given back", async (t) => {
+    let go = () => {}
+    const p = await person(t, (q, r) => {
+      if (q.headers.host === "other.test") return void r.end(`<button onclick="fetch('/paid')">Pay</button>`)
+      if (q.url !== "/go") return void r.end(`<a href="/go" style="position:fixed;inset:0">Sign in</a>`)
+      go = () => { r.writeHead(302, { location: "http://other.test/" }); r.end() }
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    for (const what of ["down", "up"] as const) await b.input("nova", "c1", { do: what, x: 200, y: 200 })
+    await until("the sign-in", () => p.web.seen.includes("/go"))
+    await b.handBack("nova", "c1")
+    go()
+    let d = await b.act("nova", "c1", { do: "read" })
+    for (const end = Date.now() + 5000; !/Pay/.test(d.page!.text) && Date.now() < end;) d = await b.act("nova", "c1", { do: "read" })
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Pay/), page: d.page!.number })).site, "other.test")
+    assert.ok(!p.web.seen.includes("/paid"))
+  })
+
   test("where a sign-in led to counts too, a password that the bot typed, and a frame in another page", async (t) => {
     const p = await person(t, (q, r) => {
       if (q.headers.host === "site.test") return void r.end(q.url === "/go" ? `<script>location="http://other.test/"</script>` : `<a href="/go" style="position:fixed;inset:0">Sign in</a>`)
