@@ -405,6 +405,11 @@ CREATE TABLE pieces (
   heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
 ) STRICT;
 ` },
+  // Where a page or a search leads, which a bot may open next in that chat. They go with it.
+  { name: "links", sql: `
+CREATE TABLE links (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
+CREATE INDEX links_long ON links (long);
+` },
   // A person's files. The bytes are in the folder `files` beside this database, under `disk`, a name that the server makes. What the person and
   // the app call one is only ever text. `type`: told by its bytes, so null until they are there. `has`: how many arrived, and `last`: when the last
   // did. `small_of`: the picture that this is the model's copy of. `sent`: it was in a message once. `file_bots`: who it was given to.
