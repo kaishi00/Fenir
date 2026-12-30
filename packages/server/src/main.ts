@@ -6,6 +6,7 @@ import path from "node:path"
 import os from "node:os"
 import type { AddressInfo } from "node:net"
 import { parseArgs } from "node:util"
+import { providerIds } from "@fenir/engine"
 import { openPeople, plain } from "./people.ts"
 import { serve } from "./routes.ts"
 import { openServer } from "./storage.ts"
@@ -21,6 +22,8 @@ const { values, positionals: [action, ...rest] } = parseArgs({
     web: { type: "string" },
     // Seconds without a word before a computer counts as out of reach.
     "gone-after": { type: "string", default: "60" },
+    // Another address for a provider, as in anthropic=http://127.0.0.1:9000. For trying Fenir without the real one.
+    "provider-at": { type: "string", multiple: true, default: [] },
   },
 })
 
@@ -39,8 +42,10 @@ if (action === "reset-password") {
   const goneAfterMs = Number(values["gone-after"]) * 1000
   if (!(goneAfterMs > 0 && goneAfterMs <= 86_400_000)) throw new Error("--gone-after takes a number of seconds, up to a day")
   if (values.web !== undefined && !fs.existsSync(path.join(values.web, "index.html"))) throw new Error(`There is no index.html in ${values.web}`)
+  const at = values["provider-at"].map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)] as const)
+  for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   const server = openServer(values.dir), people = openPeople(server)
-  const web = serve(server, { people, goneAfterMs, ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)

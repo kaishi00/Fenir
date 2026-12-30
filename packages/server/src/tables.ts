@@ -95,4 +95,13 @@ ALTER TABLE messages ADD COLUMN until INTEGER;  -- when a model that is at its l
   { name: "since", sql: `
 ALTER TABLE messages ADD COLUMN since TEXT;     -- the first message the model was given, if that wasn't the chat's first
 ` },
+  // A new key that couldn't be tried yet, sealed. `ending`: its last characters. `why`: what the last try ended with.
+  // `again`: when the next one is. Both `pending` and `again` are null once the provider has refused it.
+  { name: "pending-keys", sql: `
+ALTER TABLE accounts ADD COLUMN pending TEXT;
+ALTER TABLE accounts ADD COLUMN ending TEXT;
+ALTER TABLE accounts ADD COLUMN why TEXT;
+ALTER TABLE accounts ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN again INTEGER;
+` },
 ]
