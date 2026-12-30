@@ -74,7 +74,7 @@ export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[
 export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
 /** How many characters fit into each. All but the name are paid for in every request. */
-export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300 } as const
+export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300, memory: 300 } as const
 /** A text that was there before, and until when. */
 export type Version = { text: string; until: number }
 const kinds = ["bot-chat", "session"] as const

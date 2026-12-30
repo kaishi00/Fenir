@@ -3,8 +3,8 @@
 // has. A memory is never changed: a correction is a new one, and the old one
 // becomes its history.
 import { randomUUID } from "node:crypto"
-import { isId, type Memory as Remembered } from "@fenir/protocol"
-import type { Chats } from "../chats.ts"
+import { isId, most, type Memory as Remembered } from "@fenir/protocol"
+import { nextN, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate } from "../tokens.ts"
@@ -38,7 +38,7 @@ export type Added = { memory: MemoryRow; known: boolean; similar: MemoryRow[] }
 /** `now`: what replaced something that was said there. */
 export type Found = { memories: MemoryRow[]; passages: (Passage & { now?: MemoryRow })[] }
 
-const longest = 300, mostSimilar = 5, mostFound = 10, page = 50
+const longest = most.memory, mostSimilar = 5, mostFound = 10, page = 50
 /** Beside its text, each takes a date and a line of its own. */
 const around = 8
 /** How long everything else goes first between two stretches of indexing. */
@@ -164,8 +164,10 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         db.prepare("UPDATE memories SET replaced_by = NULL, replaced = NULL, change = NULL, change_chat = NULL WHERE replaced_by = ?").run(id)
         db.prepare("DELETE FROM memories WHERE id = ?").run(id)
         db.prepare("UPDATE forgotten SET undone = 1 WHERE id = ?").run(id)
+        db.prepare("UPDATE messages SET n = ? WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' = ?)").run(nextN(db), id) // so that every app shows it in the answer
       })
       emptyLog(db)
+      chats.saved(a.space)
       changed(a.person)
     },
     /** Keeps what is there. `similar`: what else is about this, for whoever has to tell a correction from something new. */

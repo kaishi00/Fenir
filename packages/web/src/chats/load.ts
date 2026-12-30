@@ -1,6 +1,7 @@
 // Loads what the updates don't bring: the lists, a chat's messages and the models. What is on the screen goes first.
 import { parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
 import { look } from "../me.ts"
+import { linkTo } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
@@ -55,6 +56,12 @@ export function details(chat: string): Promise<void> {
       missing.set([...missing.get(), chat])
     }
   })
+}
+/** A message to go to in its chat, once that is on the screen. */
+export const target = store<{ chat: string; message: string } | undefined>(undefined)
+export const linkToMessage = (chat: string, message: string | null) => {
+  const link = linkTo({ id: "chat", chat })
+  return { ...link, onClick: (e: Parameters<typeof link.onClick>[0]) => { if (message !== null && !(e.metaKey || e.ctrlKey || e.shiftKey)) target.set({ chat, message }); link.onClick(e) } }
 }
 export function older(chat: string): Promise<void> {
   const page = async (first: boolean): Promise<void> => {
@@ -121,4 +128,4 @@ onUpdate((u) => {
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); if (shown.chat !== undefined) void messages(shown.chat) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); loading.set([]); running.clear(); failed.clear() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); target.set(undefined); loading.set([]); running.clear(); failed.clear() }

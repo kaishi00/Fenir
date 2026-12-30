@@ -6,7 +6,7 @@ import { calm, move, rise } from "../motion.ts"
 import { go, pathOf } from "../places.ts"
 import { useStore } from "../store.ts"
 import { toNew } from "./back.ts"
-import { details, messages as load, missing, older } from "./load.ts"
+import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./markdown.tsx"
 import { Reply, Said, Unanswered, Way } from "./message.tsx"
 import { app, chatIn, messagesIn, shown } from "./state.ts"
@@ -48,7 +48,11 @@ export function Chat({ id }: { id: string }) {
   useLayoutEffect(() => {
     if (wants && from > 0) { setWants(false); show() } else if (at < 0 && all.length) setTop(all[from]!.id)
   })
-  const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more)
+  // The one that a link leads to can be further up than what is here.
+  const goal = useStore(target, (t) => (t?.chat === id ? t.message : undefined)), found = goal === undefined ? -1 : all.findIndex((m) => m.id === goal)
+  useLayoutEffect(() => { if (found >= 0 && found < from) setTop(all[Math.max(0, found - 5)]!.id) })
+  useEffect(() => { if (goal === undefined || found >= 0 || next === undefined) return; if (next) void older(id); else target.set(undefined) }, [goal, found, next, id])
+  const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more, found >= from && found >= 0 ? goal : undefined)
 
   if (gone) return <Gone id={id} unsent={mine.map((u) => u.text)} bot={chat?.bot} />
   const rows: Row[] = [], shownRows = all.slice(from)
@@ -69,7 +73,7 @@ export function Chat({ id }: { id: string }) {
       {day && <p className="day small muted">{day}</p>}
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}
@@ -102,7 +106,7 @@ function Finished({ of: m, name, here }: { of: Extract<Message, { from: "model" 
  * The only one that moves the page. At the end it stays at the end. Anywhere else, what is being read stays
  * where it is, whatever changes above it, and a button says that there is something new.
  */
-function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: string | undefined, sent: string | undefined, more: () => void) {
+function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: string | undefined, sent: string | undefined, more: () => void, goal: string | undefined) {
   const end = useRef(true), reading = useRef<{ row: Element; y: number }>(undefined), was = useRef<{ id: string; last: string | undefined; sent: string | undefined }>(undefined)
   const [fresh, setFresh] = useState(false), load = useRef(more), dock = useRef<HTMLButtonElement>(null)
   load.current = more
@@ -135,6 +139,18 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
     if (before && last !== before.last && !end.current && before.last !== undefined) setFresh(true)
     remember()
   })
+  // After that, so that it has the last word.
+  useLayoutEffect(() => {
+    const s = scroller(), row = goal === undefined ? null : s?.querySelector<HTMLElement>(`[data-row="${CSS.escape(goal)}"]`)
+    if (!s || !row) return
+    end.current = false
+    s.scrollTop += row.getBoundingClientRect().top - s.getBoundingClientRect().top - Math.min(120, s.clientHeight / 4)
+    reading.current = { row, y: row.getBoundingClientRect().top - s.getBoundingClientRect().top }
+    row.tabIndex = -1
+    row.focus({ preventScroll: true })
+    move(row, [{ background: "var(--raised-more)" }, { background: "transparent" }], 1600)
+    target.set(undefined)
+  }, [goal])
   useEffect(() => {
     const s = scroller()
     if (!s) return

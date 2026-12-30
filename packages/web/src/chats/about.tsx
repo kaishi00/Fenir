@@ -10,6 +10,7 @@ import { Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
 import { plain } from "./markdown.tsx"
+import { Download } from "./memory.tsx"
 import { ModelMenu } from "./model.tsx"
 import { Slide } from "./slide.tsx"
 import { app, askMine, Over, putChat, sessions, take } from "./state.ts"
@@ -49,6 +50,7 @@ function Texts({ bot }: { bot: Bot }) {
   return <section className="texts">
     {row("instructions", "What it’s for", what, hints.instructions)}
     {row("personality", "Personality", who, hints.personality)}
+    <div className="drop to"><a className="pick" {...linkTo({ id: "memory", bot: bot.id })}><Icon name="down" size={16} /><span className="words">What it remembers</span></a></div>
     <p className="small muted">{costs(tokensIn(what, who))} A change counts from your next message.</p>
   </section>
 }
@@ -78,6 +80,7 @@ function Remove({ bot }: { bot: Bot }) {
   return <section>
     {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => void remove(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); keep() } }}>
       <p><b>Delete {bot.name}?</b> <span className="muted">Its Bot Chat{!all ? ", all its sessions" : many ? `, its ${many === 1 ? "session" : `${many} sessions`}` : ""} and what it remembers go with it, on all your devices. Nothing of it can be brought back.</span></p>
+      <div className="field"><p className="small muted">You can keep what your bots remember first.</p><Download /></div>
       <div className="field"><label htmlFor={field}>Type {bot.name} to delete it</label><input id={field} className="input" value={name} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(e) => { setName(e.target.value); setProblem("") }} /></div>
       <div className="buttons"><button type="button" className="button" onClick={keep}>Keep it</button><button className="button first" aria-disabled={saying}>{saying ? "Deleting" : `Delete ${bot.name}`}</button></div>
     </form> : <div><button className="text-button" ref={opener} onClick={() => setSure(true)}>Delete {bot.name}</button></div>}

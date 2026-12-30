@@ -165,7 +165,6 @@ export const behaviors: Record<string, Behavior> = {
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
-    open: "The web app doesn't show what was saved yet, and a model without tools has no button for it.",
   },
   "memory.correct": {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",

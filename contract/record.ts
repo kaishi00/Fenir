@@ -31,14 +31,15 @@ const lookUp: Tool = {
   run: async (_, __, { text }) => ({ text: `The note says: ${text}.`, did: { kind: "searched" } }),
 }
 
-async function house(dir: string, suggests: boolean) {
+/** `can`: the tools of Fenir that the models get. */
+async function house(dir: string, can: string[]) {
   // The clock stands still, and moves on a minute with each thing the client does.
   const clock = { now: Date.UTC(2026, 0, 5, 9) }, now = () => clock.now
   /** Slow answers that wait for `more` before their next piece. */
   const pieces: (() => void)[] = []
   const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => suggests && t.name === "suggest_change")] })
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -79,7 +80,7 @@ async function house(dir: string, suggests: boolean) {
       const answer = await res.json() as any
       if (method === "DELETE" && at === "/v1/sign-in" && res.ok) place = undefined // it was of whoever left
       // What is made gets its name from where it is made.
-      const kind = single[at.split("/").at(-1)!.split("?")[0]!] ?? ""
+      const kind = at.includes("/memory") ? "memory" : single[at.split("/").at(-1)!.split("?")[0]!] ?? ""
       steps?.push({ ask: { method, path: tidyPath(at), ...(body === undefined ? {} : { body: tidy(body, kind) }) }, status: res.status, answer: tidy(answer, kind) })
       return answer
     }
@@ -419,6 +420,29 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", `${one}/requests`)
     await ana.ask("GET", `${one}/messages`)
   },
+  // One that the bot saves, one that is taken back, one from a message, and one that is typed in, corrected and put back.
+  "memory": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), at = `/v1/bots/${fenir.id}/memory`, id = randomUUID(), better = randomUUID(), told = async () => { await ana.updates(changed("memory")); await ana.ask("GET", at) }
+    const does = async (text: string) => { await say(ana, one, text); await ana.updates(done); return (await ana.ask("GET", `${one}/messages`)).messages }
+    await does(`use remember 1 ${JSON.stringify({ text: "Lives in Boston", quote: "I live in Boston" })} / I live in Boston. // say Noted.`)
+    const all = await does(`use remember 1 ${JSON.stringify({ text: "Teaches maths", quote: "I teach maths" })} / I teach maths. // say Good to know.`)
+    await ana.ask("GET", at)
+    await ana.ask("POST", `${at}/${all.at(-1).did[0].memory}/undo`)
+    await told()
+    const messages = await does("I’m allergic to walnuts")
+    await ana.ask("POST", at, { id: randomUUID(), text: "I’m allergic to walnuts", message: messages.at(-2).id })
+    await told()
+    await ana.ask("POST", at, { id, text: "The bins go out on Thursday" })
+    await told()
+    await ana.ask("PATCH", `${at}/${id}`, { id: better, text: "The bins go out on Friday" })
+    await told()
+    await ana.ask("GET", `${at}?words=bins`)
+    await ana.ask("POST", at, { id: randomUUID(), text: "My password is hunter2!" })
+    await ana.ask("GET", "/v1/memory/download?as=markdown")
+    await ana.ask("GET", "/v1/memory/download?as=json")
+    await ana.ask("POST", `${at}/${better}/undo`)
+    await told()
+  },
   // Stopped after a few pieces, with a question waiting behind it, and then asked again.
   "stop": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
@@ -636,11 +660,13 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/chats")
   },
 }
+/** The recordings that need them. The others stay without, since they would be in every request. */
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */
 export async function record(scenario: string, dir: string): Promise<{ recording: Recording; state: AppState }> {
-  const h = await house(dir, scenario === "profile"), steps: Step[] = [], ana = h.browser(steps)
+  const h = await house(dir, tools[scenario] ?? []), steps: Step[] = [], ana = h.browser(steps)
   try {
     await scenarios[scenario]!(h, ana)
     if (ana.left) throw new Error(`${scenario} left updates out`)
