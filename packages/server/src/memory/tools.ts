@@ -1,6 +1,7 @@
 // What a bot can do with its memory while it answers. The bot and the chat come
 // from the server. What a model says about its sources is checked against what
 // the person wrote.
+import { most as limits } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
@@ -159,6 +160,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
           signal.throwIfAborted()
           const text = db.prepare("SELECT text FROM messages WHERE id = ?"), card = asking([...about, ...messages.map((id) => text.get(id)!.text as string)], 0)
           if (card && fact !== undefined && looksSecret(fact)) throw new Refused("Not done: that holds a password, key or number that must stay secret. Say what it is about without it.")
+          if (card && fact !== undefined && fact.length > limits.memory) throw new Refused(`Not done: say what it is about in at most ${limits.memory} characters.`)
           if (card) return card({ what: "forget", ...(fact === undefined ? {} : { text: fact }), memories: [...new Set(ids)], messages: [...new Set(messages)] })
           const done = await memory.forget(a, bot, ids, { text: fact, messages, asked: chat })
           // One that says it in other words stays, and the person decides. It is forgotten already, so nothing here may fail.

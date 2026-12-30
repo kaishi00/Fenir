@@ -14,8 +14,9 @@ if (isMainThread) {
   setInterval(() => { if (process.memoryUsage.rss() > megabytes * 2 ** 20) process.exit(tooMuch) }, 20)
   const w = new Worker(new URL(import.meta.url), {
     workerData: { reader, about, bytes: new Uint8Array(input.subarray(end + 1)) } satisfies Work,
-    resourceLimits: { maxOldGenerationSizeMb: megabytes }, stdout: true, stderr: true, // what it prints goes nowhere
+    resourceLimits: { maxOldGenerationSizeMb: megabytes }, stdout: true, stderr: true,
   })
+  for (const s of [w.stdout, w.stderr]) s.resume() // what it prints goes nowhere, and nobody waits for it
   process.permission.drop("worker") // that was the only one
   let done = false
   w.on("message", (text: string) => { done = true; process.stdout.write(text, () => process.exit(0)) })
