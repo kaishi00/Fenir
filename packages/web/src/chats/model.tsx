@@ -27,7 +27,8 @@ export function ModelMenu(where: Where) {
 /** Nothing to choose from, and what to do about it. */
 const None = ({ loading, problems }: Models) => loading.length ? <p className="muted">The models are on their way</p> : <>
   <p className="muted">{problems.length ? "None of the models can be used right now." : "Fenir can’t answer before it has a model."}</p>
-  <p><a className="button first" {...linkTo({ id: "settings", tab: "models" })}>{problems.length ? "See why in Settings" : "Add a model"}</a></p>
+  {[...new Set(problems.map((p) => p.why))].map((why) => <p key={why} className="small muted">{why}</p>)}
+  <p><a className="button first" {...linkTo({ id: "settings", tab: "models" })}>{problems.length ? "Go to Settings" : "Add a model"}</a></p>
 </>
 
 /** From so many on, a provider's models are sorted by who made them, if they say. */
