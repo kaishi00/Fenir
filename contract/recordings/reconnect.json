@@ -394,6 +394,12 @@
      }
     },
     {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
+     }
+    },
+    {
      "place": "place-8",
      "update": {
       "kind": "chat",
@@ -608,6 +614,12 @@
      "update": {
       "kind": "changed",
       "what": "memory"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     },
     {
