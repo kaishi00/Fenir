@@ -469,4 +469,9 @@ CREATE INDEX web_long ON web (long);
 ` },
   // Whether a bot may search the web and open addresses.
   { name: "web-bots", sql: `ALTER TABLE bots ADD COLUMN web INTEGER NOT NULL DEFAULT 1` },
+  // Whether a bot may use a browser, null as long as nobody chose. `browsed`: it has, so it can have a profile with sign-ins.
+  { name: "browser-bots", sql: `
+ALTER TABLE bots ADD COLUMN browser INTEGER;
+ALTER TABLE bots ADD COLUMN browsed INTEGER NOT NULL DEFAULT 0;
+` },
 ]

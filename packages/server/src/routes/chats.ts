@@ -37,7 +37,7 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
 })
 /** `forget`: with what its bot remembers from it. `problem`: what the person should know, though the chat is gone. */
 route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
-  const a = account(c), chat = c.params.chat!, gone = () => c.answers.drop(a, chat)
+  const a = account(c), chat = c.params.chat!, gone = () => { c.answers.drop(a, chat); c.browser.gone(a) }
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone)
     return problem === undefined ? undefined : { problem }

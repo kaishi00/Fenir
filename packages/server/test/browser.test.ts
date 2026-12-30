@@ -10,6 +10,7 @@ import { ref, site } from "../../browser/test/rig.ts"
 import { openAsks } from "../../runner/src/asks.ts"
 import { openBrowsing } from "../../runner/src/browsers.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
+import { browserTool } from "../src/browser-tool.ts"
 import { openBrowser, type Picture } from "../src/browser.ts"
 import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
@@ -71,6 +72,21 @@ describe("a person's browser, asked for by the server", real, () => {
     assert.equal((await b.act(a, chat, { do: "click", ref: ref(after.page!.text, /Buy/), page: after.page!.number })).done, "yes")
     stop.abort()
     await watching
+  })
+
+  test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
+    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" })
+    const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal)
+    await assert.rejects(use({ do: "read" }), Refused)
+    chats.changeBot(a, bot, { browser: true })
+    const first = await use({ do: "open", address: "http://shop.test/" }), number = (text: string) => /page (\d+)/i.exec(text)![1]
+    const typed = await use({ do: "type", ref: ref(first.text, /Name/), text: "Ana", page: number(first.text) })
+    assert.match(typed.text, /Ana/)
+    const old = await use({ do: "click", ref: ref(first.text, /Buy/), page: 999 })
+    assert.deepEqual([old.failed, out.seen.includes("/bought")], [true, false])
+    const bought = await use({ do: "click", ref: ref(first.text, /Buy/), page: number(old.text) })
+    assert.match(bought.text, /Thanks/)
+    assert.equal(chats.browsed(a, bot), true)
   })
 
   test("nobody uses it in another's chat, or where they have none", { tags: ["browser.box"] }, async (t) => {

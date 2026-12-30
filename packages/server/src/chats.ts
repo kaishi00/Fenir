@@ -23,9 +23,9 @@ export type DidId = { kind: Did["kind"]; id?: string }
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
 export const touch = (db: Db, chat: string): void => { db.prepare("UPDATE chats SET n = ? WHERE id = ?").run(nextN(db), chat) }
-/** Puts what a tool did to its answer. All that one did on the web is one thing. */
+/** Puts what a tool did to its answer. All that one did on the web is one thing, and all in the browser. */
 export function addDid(db: Db, message: string, did: DidId): void {
-  db.prepare("UPDATE messages SET did = CASE WHEN ?1 = 'web' AND did LIKE '%\"web\"%' THEN did ELSE json_insert(coalesce(did, '[]'), '$[#]', json(?2)) END, n = ?3 WHERE id = ?4").run({ 1: did.kind, 2: JSON.stringify(did), 3: nextN(db), 4: message })
+  db.prepare("UPDATE messages SET did = CASE WHEN ?1 IN ('web', 'browsed') AND did LIKE '%\"' || ?1 || '\"%' THEN did ELSE json_insert(coalesce(did, '[]'), '$[#]', json(?2)) END, n = ?3 WHERE id = ?4").run({ 1: did.kind, 2: JSON.stringify(did), 3: nextN(db), 4: message })
 }
 /** What a tool did is shown in another way now, by the IDs. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
 export function showAgain(db: Db, ...dids: string[]): void {
@@ -50,7 +50,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   /** Answers being written now, whole. They are saved only every second, so this is ahead of the database. */
   const live = new Map<string, { space: string; chat: string; text: string }>()
   const opened = new Set<string>()
-  const shown = new Map<Did["kind"], (a: Access, id: string) => Did | undefined>([["searched", () => ({ kind: "searched" })]])
+  const shown = new Map<Did["kind"], (a: Access, id: string) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
   const openers: ((db: Db, space: string) => void)[] = [], listeners: ((space: string) => void)[] = []
 
   function open(a: Access): Db {
@@ -141,6 +141,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
       saved(a.space)
       return this.bot(a, bot)
     },
+    /** Whether it used a browser once. */
+    browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1,
     /** With all that is its own. Gives the chats there were, whose answers have to be ended. */
     mayRemoveBot(a: Access, bot: string, name: string): void { mayDelete(open(a), bot, name) },
     removeBot(a: Access, bot: string, name: string): string[] {

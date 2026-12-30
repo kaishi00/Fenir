@@ -15,6 +15,7 @@ function aboutIn(b: Fields): About {
     ...(face === undefined ? {} : { face: face && { shape: oneOf(face.shape, "shape", shapes), color: oneOf(face.color, "color", faceColors) } }),
     ...(b.notices === undefined ? {} : { notices: yes(b.notices, "notices") }),
     ...(b.web === undefined ? {} : { web: yes(b.web, "web") }),
+    ...(b.browser === undefined ? {} : { browser: yes(b.browser, "browser") }),
     ...(b.model === undefined ? {} : { model: parseChoice(b.model) }),
   }
 }
@@ -42,7 +43,9 @@ route("bot-remove", "DELETE", "/v1/bots/:bot", async (c) => {
   const a = account(c), name = text(object(c.body, "body").name, "name")
   c.chats.mayRemoveBot(a, c.params.bot!, name)
   await c.memory.empty(a, c.params.bot!)
+  const browsed = c.chats.browsed(a, c.params.bot!)
   for (const chat of c.chats.removeBot(a, c.params.bot!, name)) c.answers.drop(a, chat)
+  if (browsed) c.browser.gone(a, true) // its profile has sign-ins
 })
 route("bot-versions", "GET", "/v1/bots/:bot/versions", (c) => c.chats.versions(account(c), c.params.bot!))
 
