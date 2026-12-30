@@ -154,4 +154,17 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server", "Mac"],
     open: "Not tried with a real Claude plan yet. The real Claude Code was, against a stand-in for Anthropic. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
   },
+  "memory.remember": {
+    promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
+    joined: true,
+    open: "The web app doesn't show what was saved yet, and a model without tools has no button for it.",
+  },
+  "memory.correct": {
+    promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",
+    joined: true,
+  },
+  "memory.own-bot": {
+    promise: "What one bot remembers never reaches another.",
+    joined: true,
+  },
 }

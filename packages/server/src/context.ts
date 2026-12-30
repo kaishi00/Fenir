@@ -1,9 +1,11 @@
 // What a model is told: who it is, the chat it answers in, the older part of that in
-// short, and which day it is. Nothing else enters a request. The same chat always gives the same request, and the next
+// short, and which day it is. With each message goes what was found for it in the bot's
+// memory, which is saved with it. Nothing else enters a request. The same chat always gives the same request, and the next
 // one starts with all of it, so that a provider can reuse what it has read.
 import type { Message as Said, Request, Tool } from "@fenir/engine"
 import type { Choice, Message, ModelRef } from "@fenir/protocol"
 import { inWords } from "./days.ts"
+import { givenWith } from "./memory/lines.ts"
 import type { Summary } from "./reader/summaries.ts"
 import { forAnswer } from "./reader/when.ts"
 import { fingerprint, type Db } from "./storage.ts"
@@ -26,9 +28,9 @@ const beforeSummary = "This chat is longer than what follows. This is its older 
 const systemOf = (bot: string, summary: string | undefined) => `${core}\n\nYour name is ${bot}.${summary === undefined ? "" : `\n\n${beforeSummary}\n\n<summary>\n${summary}\n</summary>`}`
 /** What a model is told that the person didn't write. The core instructions say what the tags mean. */
 const fromFenir = (text: string) => `<from-fenir>\n${text}\n</from-fenir>`
-const dateNote = (day: string) => fromFenir(`Today is ${inWords(day)}.`)
+const notesOf = (day: string | undefined, given: string | undefined) => fromFenir([...(day ? [`Today is ${inWords(day)}.`] : []), ...(given ? [given] : [])].join("\n\n"))
 /** That of a long date, so that an estimate doesn't depend on the day. */
-const dateSize = estimate(dateNote("2026-09-30"))
+const dateSize = estimate(notesOf("2026-09-30", undefined))
 /** What a model hears of a call that was cut off. It is never run again by itself. */
 const unfinished = "This didn't finish. It isn't known whether it took effect."
 
@@ -41,8 +43,8 @@ export const turnsOf = (db: Db, message: string): string[] => db.prepare("SELECT
 
 type Row = { id: string; sender: Message["from"]; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
 type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
-/** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. */
-type Item = { id: string; said: Said; size: number; row?: Row; day?: string | null }
+/** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. */
+type Item = { id: string; said: Said; size: number; row?: Row; day?: string | null; given?: string }
 
 const roomIn = (context: number | null) => (context === null ? Infinity : context - forAnswer(context))
 /** How much of the room a chat's messages take after some were left out. The rest is for what comes, so that each request goes on from the one before for a while. */
@@ -78,7 +80,7 @@ type Read = { items: Item[]; whole: boolean; goesOn: boolean }
  * it is read. `all`: also what was said last, as for a next message.
  */
 function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { answering, all = false, summary }: With): Read {
-  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), groups: Item[][] = []
+  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), groups: Item[][] = []
   let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. */
@@ -116,7 +118,8 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
       answers.push(m)
       continue
     }
-    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text), day: m.day }, ...answered(!all && !groups.length)])
+    const given = givenTo(m.id)
+    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0), day: m.day, given }, ...answered(!all && !groups.length)])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
   }
@@ -172,7 +175,7 @@ export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
   const needs = whole ? size(0) : Infinity
   function given(i: number, full?: true): Fit {
     const from = items.slice(i), days = new Map(newDays(from))
-    const messages = from.map(({ said }, at): Said => (said.from === "person" && days.has(at) ? { ...said, notes: dateNote(days.get(at)!) } : said))
+    const messages = from.map(({ said }, at): Said => (said.from === "person" && (days.has(at) || from[at]!.given) ? { ...said, notes: notesOf(days.get(at), from[at]!.given) } : said))
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))
     return { system, messages, tools, estimate: size(i), needs, raw: raw(i), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
   }

@@ -50,7 +50,7 @@ test("Ana's chat goes on past what its model can read: she sees all of it, waits
   const sent = JSON.stringify(p.asked.at(-1)!.body)
   assert.match(sent, /green canoe/)
   assert.match(sent, /- \\+"Never tell me how it ends\./)
-  assert.doesNotMatch(sent, /Part 1:/)
+  assert.doesNotMatch(sent, /"no count Part 1:/) // it can be found again, as a passage beside a message
   await expect(page.getByText("Part 1:").first()).toBeAttached()
   await expect(page.locator(".note")).toHaveCount(0)
 

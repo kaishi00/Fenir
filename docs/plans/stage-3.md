@@ -148,7 +148,7 @@ export interface Memory {                                  // every function tak
 - `text` is one fact with its condition, at most 300 characters: "Prefers Muse for casual chat", never "Prefers Muse". A `noticed` one never replaces a `said` one.
 - **`replace` takes named memories, never a topic.** Being similar is no reason to replace anything. `add` always keeps what is there.
 - **Nothing that looks like a password, key, card number or recovery code is saved,** and the refusal says so. One function checks every text that goes into the table, whoever calls: `text`, `applies`, `quote` and `change`, from `add`, `replace`, the routes and the reader. It can't recognize all of them, and the memory page says that.
-- `search` runs in a worker thread with a read-only connection of its own, opened by `storage.ts` for an `Access`. Measured in a cloud container over 200,000 messages: 29 ms in the middle, 89 ms at the 95th of 100. `find` looks only through memories and stays on the main thread.
+- `search` runs in a worker thread with a read-only connection of its own, opened by `storage.ts` for an `Access`. Measured in a cloud container over 200,000 messages: 29 ms in the middle, 89 ms at the 95th of 100. Each person's database has one such thread, which opens the file for each search and closes it after, so nobody waits for another's search. `find` looks only through memories and stays on the main thread.
 - `scripts/stage3/words.ts` measures search against LongMemEval without a model, so a change to `words.ts` shows its effect. Baseline of 2026-12-30: 97.0% with a right chat in the first 5, 85.3% with all of them (470 questions).
 
 - [ ] Two bots of one person, and two people, each with a planted marker: no function finds another's.
@@ -178,11 +178,15 @@ export interface Memory {                                  // every function tak
   To replace, `replaces` names memories that were shown to the model in that request, and `change` quotes the person's words that say so, which have to be in one of their messages. Each old memory shows on screen as replaced, with undo.
 - **The source is checked:** `quote` has to be in a message of the person in this chat. If it isn't, the memory is `noticed`.
 - An answer that read something from outside Fenir can't save by itself. It becomes a card that asks. Nothing reads from outside yet, so this is one check in `remember` with a test.
-- **An answer never waits for the reader.** Sending a message waits for nothing but what is saved on this server. If the reader hasn't got to a chat yet, `find` also looks at that bot's unread messages from the person themselves, by the same word search, and gives the passage within the same 300 tokens. An unread message that still waits in `to_index` goes into the index first, before the older ones: the few of that bot are moved right there, and the rest of the queue holds nothing up. So the first answer in a new chat can use what was said a minute ago in another.
+- **An answer never waits for the reader.** Sending a message waits for nothing but what is saved on this server. If the reader hasn't got to a chat yet, `find` also looks at that bot's unread messages from the person themselves, by the same word search, and gives the passage within the same 300 tokens. It looks at the newest 200 of them, in the 30 chats used last, through a small index in memory that is made for that moment. So it doesn't matter whether they still wait in `to_index`, or how many old messages there are. `search` moves that bot's waiting messages into the index first, from the chats used last, and the rest of the queue holds nothing up. So the first answer in a new chat can use what was said a minute ago in another.
 - **What was asked to be remembered counts from the next request on,** in every chat of that bot. `remember` and the button return only after the memory is saved and can be found. The reader plays no part in it.
 - When a person's message is saved, `find` runs on it, and up to 300 tokens of memories are saved with it and sent after its text. One that is already in the messages being sent isn't added twice.
 - **A correction reaches chats that already have the old fact.** What went with earlier messages stays as it was sent. But if a memory in what is being sent, or the message it came from, has been corrected since, the next message brings the new fact, marked as replacing the old one. `find` and `search` give an old message whose fact was corrected only together with that correction.
 - Forgetting is a part of its own: B5.
+- **Built** in `memory/{tools,given,lines,quotes,queue,rank}.ts`. What went with a message is in the table `given`, line by line as it was sent. A line goes when its memory or the old message goes. A memory's code, such as m-1a2b3c4d, is the start of its ID. `forget` isn't in the tool until B5, because deleting the memory alone would let the fact come back.
+- Until C1 adds `chats.noticed`, every message counts as unread. C1 adds the column and the condition in `lately`, in `given.ts`.
+- The card that asks after an answer read something from outside comes with the first tool that does. Until then `remember` refuses, and tells the bot to ask the person.
+- Measured with 200,000 messages and 2,000 memories: finding takes 9 ms in the middle and 11 ms at the 95th of 100, before the message goes out.
 
 **Behaviors:** `memory.remember`: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats." `memory.correct`: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way." `memory.forget`: "What a person forgets doesn't come back: not from the old message, not from a summary and not after a restart. The person still sees the message in its chat." `memory.own-bot`: "What one bot remembers never reaches another." All joined.
 
@@ -208,6 +212,8 @@ export interface Memory {                                  // every function tak
 | `GET /v1/memory/download?as=json` or `markdown` | All bots' memories with their sources, and the profile |
 
 `DELETE /v1/chats/:chat` takes `forget=true`, which also forgets what came from that chat. `GET /v1/chats/:chat` says how many there are.
+
+- **Built** with B2: the list, saving, correcting, undo and the download. Those for forgetting come with B5. `PATCH` takes an `id` for the new one too, so that asking again changes nothing twice. A listed memory has its `history`. The download as `markdown` comes as `{ markdown }`.
 
 - [ ] A gate case for each, and the marker search covers the download.
 

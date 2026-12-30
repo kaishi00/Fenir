@@ -599,6 +599,12 @@
       "kind": "changed",
       "what": "models"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
     }
    ]
   },

@@ -20,13 +20,14 @@ import { standin } from "./standin.ts"
 export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
-export async function app(t: TestContext, o: { more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[] } = {}) {
+/** `memory`: its bots have the tools for that. Most tests are about something else, and count what a request holds. */
+export async function app(t: TestContext, o: { small?: number; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[]; memory?: boolean } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {
     server = openServer(dir)
     people = openPeople(server)
-    web = serve(server, { people, standin: ai, ...o })
+    web = serve(server, { people, standin: ai, ...o, tools: (own) => [...(o.memory ? own : []), ...(o.tools ?? [])] })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`

@@ -37,6 +37,17 @@ export const inUse = (db: Db, chat: string) => summaryOf(db, db.prepare("SELECT 
 export const waiting = (db: Db, chat: string) => summaryOf(db, db.prepare("SELECT * FROM summaries WHERE chat = ? AND used IS NULL").get(chat) as Row | undefined)
 export const use = (db: Db, s: Summary, now: number): void => { db.prepare("UPDATE summaries SET used = ? WHERE id = ?").run(now, s.id) }
 
+/** From when on the messages of a request are sent word for word. `since`: the first of them, if some were left out. */
+export function beginOf(db: Db, since: string | null | undefined, summary: string | null | undefined): number {
+  const { at } = db.prepare("SELECT max(coalesce((SELECT created FROM messages WHERE id = ?), 0), coalesce((SELECT upto + 1 FROM summaries WHERE id = ?), 0)) AS at").get(since ?? null, summary ?? null)!
+  return at as number
+}
+/** The same for the last request of an answer. */
+export function sentFrom(db: Db, answer: string): number {
+  const r = db.prepare("SELECT since, (SELECT summary FROM requests WHERE message = m.id ORDER BY started DESC, rowid DESC LIMIT 1) AS summary FROM messages m WHERE id = ?").get(answer) as { since: string | null; summary: string | null } | undefined
+  return beginOf(db, r?.since, r?.summary)
+}
+
 /** Saves one that waits, in place of any other that did. `id`: that of the request it came from. False if what it was made from is gone. */
 export function add(db: Db, chat: string, s: Omit<Summary, "text" | "used">, from: Summary | undefined, now: number): boolean {
   if (!db.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) || (from && !db.prepare("SELECT 1 FROM summaries WHERE id = ?").get(from.id))) return false
@@ -45,10 +56,11 @@ export function add(db: Db, chat: string, s: Omit<Summary, "text" | "used">, fro
   return true
 }
 
-/** The size of each exchange after `after`, the newest first: what the person said and all that came of it. */
+/** The size of each exchange after `after`, the newest first: what the person said, what was remembered about it, and all that came of it. */
 export type Exchange = { from: number; upto: number; size: number }
 export function exchanges(db: Db, chat: string, after: number): Exchange[] {
-  const rows = db.prepare(`SELECT created, sender, octet_length(text) + (SELECT total(octet_length(input) + coalesce(octet_length(result), 0)) FROM parts WHERE message = m.id) AS bytes
+  const rows = db.prepare(`SELECT created, sender, octet_length(text) + (SELECT total(octet_length(input) + coalesce(octet_length(result), 0)) FROM parts WHERE message = m.id)
+      + (SELECT total(octet_length(text)) FROM given WHERE message = m.id) AS bytes
     FROM messages m WHERE chat = ? AND created > ? ORDER BY created DESC`).all(chat, after) as { created: number; sender: string; bytes: number }[]
   const all: Exchange[] = []
   let open: Exchange | undefined

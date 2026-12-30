@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
 import { parseBots, parseModels } from "@fenir/protocol"
 import { answers, expect, house, write, type Page } from "./house.ts"
-import { provider } from "./provider.ts"
+import { conversation, provider } from "./provider.ts"
 
 /** Ana with two bots and a model, as a client without a browser. `enter`: a browser of hers. */
 async function ana(t: TestContext) {
@@ -51,7 +51,8 @@ test("from Home, Ana goes on with a bot's Bot Chat or starts a session, with two
   const all = Object.values(said).flat()
   p.asked.forEach((a, i) => {
     const whole = JSON.stringify(a.body.messages)
-    assert.deepEqual(all.filter((w) => whole.includes(w)), [all[i]])
+    assert.deepEqual(all.filter((w) => conversation(a.body.messages).includes(w)), [all[i]])
+    assert.ok(!whole.includes(i < 2 ? "Kiko" : "Fenir hears")) // nothing that the other bot was told
     assert.ok(whole.includes(i < 2 ? "Fenir" : "Kiko"))
   })
   // The phone goes on with each of the four, which it never had open, and all three have the same bot in it.
@@ -79,7 +80,7 @@ test("from Home, Ana goes on with a bot's Bot Chat or starts a session, with two
   assert.equal(p.asked.length, 8)
 })
 /** What a model was told about itself, and what was said. */
-const parts = (body: any) => ({ system: JSON.stringify(body.messages.filter((m: any) => m.role === "system" || m.role === "developer")), rest: JSON.stringify(body.messages.filter((m: any) => m.role === "user" || m.role === "assistant")) })
+const parts = (body: any) => ({ system: JSON.stringify(body.messages.filter((m: any) => m.role === "system" || m.role === "developer")), rest: conversation(body.messages.filter((m: any) => m.role === "user" || m.role === "assistant")) })
 
 test("on a slow connection Ana sees her saved chat at once, then what's new, and what she sends is there once", { tags: ["app.saved-copy", "app.slow-connection", "chat.reconnect"] }, async (t) => {
   const { p, h, client, fenir, enter } = await ana(t), phone = await enter("phone")

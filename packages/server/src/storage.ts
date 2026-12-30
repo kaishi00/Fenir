@@ -73,7 +73,7 @@ export const look = (file: string): Db => new DatabaseSync(file, { readOnly: tru
 export function open(file: string, steps: Step[]): Db {
   const db = new DatabaseSync(file)
   // FULL: what was saved before an answer is still there after a power cut.
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;")
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY;")
   db.exec("CREATE TABLE IF NOT EXISTS steps (name TEXT PRIMARY KEY) STRICT")
   for (const { name, sql } of steps) {
     try {

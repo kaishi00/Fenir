@@ -110,7 +110,7 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     await f.has("start")
     await a.send(ana, chat, "use note 2 the milk // hang")
     await until("both", () => (f.state.messages[chat]?.at(-1) as Answer | undefined)?.state === "writing" && a.db(ana).prepare("SELECT did FROM messages WHERE did IS NOT NULL").get()?.did === '[{"kind":"remembered","id":"m1"},{"kind":"remembered","id":"m1"}]')
-    assert.equal((await last(a, ana, chat)).did?.length, 0, "nobody here knows how to show it")
+    assert.deepEqual((await last(a, ana, chat)).did, Array(2).fill({ kind: "remembered", memory: "m1", text: null, undone: false }), "there is no such memory")
     let text: string | null = "Milk"
     const chats = openChats(a.server), at = a.server.access(ana.person, ana.space), dids = () => (chats.messages(at, chat).messages.at(-1) as Answer).did
     chats.showsDid("remembered", (_, id): Did => ({ kind: "remembered", memory: id, text, undone: false }))

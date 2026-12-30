@@ -156,7 +156,9 @@ describe("a chat that is too long", () => {
     await until("the request", () => sent(a).at(-1) === "hang")
     const stopped = (await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: (await a.messages(ana, chat)).at(-1)!.id })).message
     assert.equal((await talk(a, ana, chat, 90, 90, 1)).since, stopped.since)
-    last = await talk(a, ana, chat, 91, 120, 16)
+    // Until some were just left out, so that this one has read few of them.
+    const { since } = stopped
+    for (let n = 91; last.since === since || n < 110; n++) last = await talk(a, ana, chat, n, n, 16)
     // Another model has read nothing, so it gets as much as fits, and not the little that was left for this one.
     const of = (ref: ModelRef, context: number) => contextOf(db, chat, { bot: { name: bot!.name }, ref, context })
     await a.send(ana, chat, "hang")

@@ -148,13 +148,13 @@ describe("another model for a long chat", { tags: ["chat.long", "chat.switch-mod
   })
 
   test("a summary that waits while the chat grows is replaced by one that covers more, and the chat never gets stuck", async (t) => {
-    const { a, ana, chat, db, ready } = await setup(t)
+    const { a, ana, chat, db, ready } = await setup(t, { small: 1600 }) // room for what is remembered about the last message too
     await talk(a, ana, chat, 1, 5, 800)
     await ready()
     const first = waiting(db, chat)!
     // More comes in than a small model holds after it.
     await talk(a, ana, chat, 6, 6, 100)
-    await talk(a, ana, chat, 7, 12, 120)
+    await talk(a, ana, chat, 7, 12, 160)
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: small })
     await until("the switch", async () => !(await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.next)
     const m = await talk(a, ana, chat, 13, 13, 60)
@@ -163,7 +163,7 @@ describe("another model for a long chat", { tags: ["chat.long", "chat.switch-mod
   })
 
   test("a summary that was under way for another model decides nothing about the one chosen since", async (t) => {
-    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { reads: (_, n) => (n === 1 ? go.promise : summary()) })
+    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { small: 1600, reads: (_, n) => (n === 1 ? go.promise : summary()) })
     await talk(a, ana, chat, 1, 8, 1000)
     await until("the question", () => a.ai.read.length)
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } }).catch(() => {}) // too small for the last exchange

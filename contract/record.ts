@@ -38,9 +38,9 @@ async function house(dir: string) {
   const pieces: (() => void)[] = []
   /** Whoever asks for a summary, until `summarize`. */
   const summaries: ((text: string) => void)[] = []
-  const ai = standin({ between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
+  const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: [lookUp] })
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: () => [lookUp] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -409,14 +409,14 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates(kind("chat"))
     await h.more(Math.ceil([...long].length / 5) - 1)
     await ana.updates(done)
-    await say(ana, one, `no count ${"A long story. ".repeat(120).trim()}`)
+    await say(ana, one, `no count ${"A long story. ".repeat(600).trim()}`)
     await ana.updates(done)
     await use("stand-in-small")
     await use(null) // its bot has none
   },
   // A small model, and no summary yet. A session and a Bot Chat go on with their newest messages.
   "chat-full": async (h, ana) => {
-    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), small = { ...model, model: "stand-in-small" }, story = (n: number) => `no count ${`Part ${n} of the story. `.repeat(22).trim()}`
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), small = { ...model, model: "stand-in-small" }, story = (n: number) => `no count ${`Part ${n} of the story. `.repeat(118).trim()}`
     await ana.ask("PATCH", one, { model: small })
     await ana.updates(kind("chat"))
     for (const n of [1, 2]) { await say(ana, one, story(n)); await ana.updates(done) }
@@ -426,7 +426,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates(kind("bot"))
     for (const n of [1, 2, 3, 4]) { await say(ana, `/v1/chats/${fenir.chat}`, story(n)); await ana.updates(done) }
     await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
-    await say(ana, `/v1/chats/${fenir.chat}`, "word ".repeat(1000).trim())
+    await say(ana, `/v1/chats/${fenir.chat}`, "word ".repeat(3000).trim())
   },
   // A chat gets a model that is too small for it. It takes over once the older part is there in short.
   "chat-summary": async (h, ana) => {
@@ -434,7 +434,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model })
     await ana.updates(kind("bot"))
     const one = await chat(ana, fenir)
-    for (let n = 1; n <= 8; n++) { await say(ana, one, `no count ${`Part ${n} of the story. `.repeat(11).trim()}`); await ana.updates(done) }
+    for (let n = 1; n <= 8; n++) { await say(ana, one, `no count ${`Part ${n} of the story. `.repeat(59).trim()}`); await ana.updates(done) }
     await ana.ask("PATCH", one, { model: small })
     await ana.updates(kind("chat"))
     await say(ana, one, "say Not yet")

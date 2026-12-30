@@ -7,11 +7,12 @@ import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.t
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
+import type { Memory } from "./memory/store.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
 import { limitsOf, nextOf } from "./reader/next.ts"
 import type { Reader } from "./reader/run.ts"
-import { inUse, waiting as ready } from "./reader/summaries.ts"
+import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
@@ -20,8 +21,8 @@ const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. */
-export type Tool = Described & { run(a: Access, chat: string, input: Record<string, unknown>): Promise<ToolResult & { did?: DidId }> }
+/** Something that a model can do while it answers. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir. */
+export type Tool = Described & { outside?: true; run(a: Access, chat: string, input: Record<string, unknown>): Promise<ToolResult & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -44,7 +45,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   return { bot: { name: chats.bot(a, chats.get(a, chat).bot).name }, ref, context: models.known(a, ref).context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = []) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], give?: Memory["give"]) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -85,9 +86,33 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw)
     return id
   }
+  /**
+   * What the model gets for a new answer. The first time that a message is sent, what the bot remembers about it is saved
+   * with it. After that it goes out as it was. If the chat, or what came after its summary, only fits without that, it goes without.
+   */
+  function withMemory(db: Db, a: Access, chat: string, ref: Choice): ReturnType<typeof next> {
+    const last = db.prepare("SELECT id, created FROM messages m WHERE chat = ? AND sender = 'model' AND EXISTS (SELECT 1 FROM requests WHERE message = m.id) ORDER BY created DESC LIMIT 1").get(chat) as { id: string; created: number } | undefined
+    const asks = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'person' ORDER BY created").all(chat, last?.created ?? -1) as { id: string; text: string }[]
+    const message = asks.at(-1)?.id
+    if (!give || !message) return next(db, a, chat, ref)
+    const text = asks.map((m) => m.text).join("\n\n"), start = last ? sentFrom(db, last.id) : 0
+    const without = () => { db.prepare("DELETE FROM given WHERE message = ?").run(message); return next(db, a, chat, ref) }
+    try {
+      give(a, chat, message, text, start)
+      const first = next(db, a, chat, ref), begins = beginOf(db, first.fit.since, first.fit.summary)
+      if (begins === start) return first
+      give(a, chat, message, text, begins) // what was left out with the old messages, or is in the summary now, counts as not sent
+      const { fit, request } = next(db, a, chat, ref), short = inUse(db, chat)
+      // What neither the summary nor the messages have would be lost to the model.
+      return short && (fit.since !== undefined || fit.summary !== short.id) ? without() : { fit, request }
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e
+      return without()
+    }
+  }
   /** Saves an answer that is still empty and the request for it. */
   function begin(db: Db, a: Access, chat: string): Begun {
-    const ref = chats.modelOf(a, chat)!, { fit, request } = next(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat)
+    const ref = chats.modelOf(a, chat)!, { fit, request } = withMemory(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat)
     touch(db, chat)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, since) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?)").run(message, chat, nextN(db), created, ref.account, ref.model, fit.since ?? null)
     return { id: enter(db, chat, message, ref, fit), sent: true, message, ref, request, before: "", text: "", rounds: 0 }

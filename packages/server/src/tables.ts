@@ -262,4 +262,20 @@ ALTER TABLE requests ADD COLUMN raw INTEGER;
 CREATE INDEX requests_model ON requests (account, model, started);
 ALTER TABLE chats ADD COLUMN next TEXT;
 ` },
+  // What went to the model with a person's message, line by line as it was sent. It goes when the memory or the old message
+  // that it came from does. What was sent stays the same otherwise, so that a provider can reuse what it has read.
+  { name: "given", sql: `
+CREATE TABLE given (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  memory TEXT, passage TEXT,                  -- the memory, or the message, that the line is about
+  text TEXT NOT NULL,
+  PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX given_memory ON given (memory) WHERE memory IS NOT NULL;
+CREATE INDEX given_passage ON given (passage) WHERE passage IS NOT NULL;
+CREATE INDEX memories_message ON memories (message) WHERE message IS NOT NULL;
+CREATE TRIGGER memories_given AFTER DELETE ON memories BEGIN DELETE FROM given WHERE memory = OLD.id; END;
+ALTER TABLE forgotten ADD COLUMN undone INTEGER NOT NULL DEFAULT 0; -- the person took back that it was saved
+CREATE TRIGGER messages_given AFTER DELETE ON messages BEGIN DELETE FROM given WHERE passage = OLD.id; END;
+` },
 ]
