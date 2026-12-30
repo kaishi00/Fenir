@@ -51,6 +51,28 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     assert.equal(p.asked.length, 1)
   })
 
+  test("others can't ask for a model that isn't on the owner's list, and never see an address in place of a name", async (t) => {
+    const { p, a, ana, ben, at, chats, id } = await house(t)
+    await a.ok(ben, "PATCH", `/v1/chats/${chats.ben}`, { model: { account: id, model: "expensive" } })
+    assert.equal((await said(a, ben, chats.ben, "say Hi")).problem, gone)
+    assert.equal(p.asked.length, 0)
+    assert.deepEqual(parseUses(await a.ok(ana, "GET", `${at}/uses`)), [])
+    await a.ok(ana, "PUT", at, { name: "" })
+    const host = new URL(p.address).host
+    assert.equal((await shown(a, ana)).models[0]!.accountName, host)
+    const his = await a.ok(ben, "GET", "/v1/models")
+    assert.equal(parseModels(his).models.find((m) => m.from)!.accountName, "Ana's model")
+    assert.ok(!JSON.stringify(his).includes(host))
+  })
+
+  test("a changed limit leaves what is known to be wrong with the account", async (t) => {
+    const { p, a, ana, at } = await house(t)
+    await p.close()
+    await until("the problem", async () => (await shown(a, ana)).problems[0])
+    await a.ok(ana, "PUT", `${at}/share`, { on: true, limits: [] })
+    assert.match((await shown(a, ana)).problems[0]!.why, /can't be reached/)
+  })
+
   test("only the owner shares, and only what can be shared", async (t) => {
     const { a, ana, ben, at } = await house(t), p = await provider()
     t.after(() => p.close())

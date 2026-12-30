@@ -43,7 +43,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     return [
       ...plan, ...all.filter(usable).map((x) => source(a, null, x)),
       // Their own goes first, should two have the same ID.
-      ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, x))),
+      ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, { ...x, name: x.address && x.name === new URL(x.address).host ? `${s.from}'s model` : x.name }))), // without a name of its own it is called by its address, which is the owner's to know
     ]
   }
 
@@ -65,9 +65,20 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
 
   /** Someone else's account. What is wrong with it is said to nobody but its owner. */
   async function askShared(a: Access, s: Shared, id: string, r: AskRequest): Promise<Answer | Wait> {
+    // The owner shares what is on their list, though the address may have more.
+    if (!savedList(server.space(s.owner), s.account)?.some((m) => m.id === r.model)) throw new EngineError("unknown-model", "This model isn't there any more. Choose another one.")
     const estimate = server.space(a).prepare("SELECT estimate FROM requests WHERE id = ?").get(id)!.estimate as number
     const { signal, done } = shares.begin(s, a.person, id, estimate)
-    try { return await accounts.ask(s.owner, s.account, { ...r, signal: AbortSignal.any([r.signal, signal]) }) } catch (e) {
+    const off = Promise.withResolvers<never>()
+    signal.addEventListener("abort", () => off.reject(signal.reason), { once: true })
+    try {
+      // It ends here at once, however long the provider takes to let go, and what still comes is dropped.
+      return await Promise.race([off.promise, accounts.ask(s.owner, s.account, {
+        ...r, signal: AbortSignal.any([r.signal, signal]),
+        write(text) { if (!signal.aborted) r.write(text) },
+        heard(h) { if (!signal.aborted) r.heard(h) },
+      })])
+    } catch (e) {
       r.signal.throwIfAborted()
       if (signal.aborted) throw new EngineError("failed", "This model stopped being shared while this was being written.")
       throw e instanceof EngineError ? new EngineError(e.reason, unusable, e.status) : e

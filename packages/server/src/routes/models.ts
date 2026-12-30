@@ -40,7 +40,7 @@ route("account-share", "PUT", "/v1/accounts/:account/share", (c) => {
   const a = own(c), account = c.accounts.get(a, c.params.account!).id, { on, limits } = object(c.body, "body")
   if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
   c.shares.set(a, account, on, limits === undefined ? undefined : parseLimits(limits))
-  c.models.changed(a, account, true)
+  c.updates.tell("models")
   return { account: c.accounts.get(a, account) }
 })
 // Days are those of `zone`, such as Europe/Berlin, or else of the server.
