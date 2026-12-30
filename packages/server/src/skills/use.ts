@@ -22,7 +22,7 @@ const listed = 5
 const mostOpened = 3, mostPicked = 3, mostFound = 5, meaningMs = 150, stuckMs = 60_000
 const main = "SKILL.md"
 /** `more`: whether there are others than those that the list names. Tried with scripts/stage3/skills-list.ts: told only that it has some, a model does the work without looking. */
-const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain work done. Before you do, write, plan, check or explain something for them, open the skill for it with the tool skill, even if you could do it without.${more ? " There are more than these: if none here is for it, look with find first." : ""} For talk or a quick question you need none.`
+const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain things done. When they want help with something, be it a text, a plan, advice, a check or an explanation, also if they only hint at it, see first if there is a skill for it, even if you could do it without, and open that with the tool skill.${more ? " The names that you see aren't all: if none is for it, use find before you answer." : ""} Only small talk and plain facts need none.`
 
 const described = {
   name: "skill", description: "Your skills: saved instructions for certain work. If one fits the task, open it first and follow it. If the person asks, save how something is done: give only a name first, to get the rules.",

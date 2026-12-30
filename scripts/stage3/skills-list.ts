@@ -103,7 +103,7 @@ export async function measure(o: Options): Promise<Measured> {
       return s.ready && Number(db(me).prepare("SELECT count(*) AS n FROM skill_meanings").get()!.n) >= ids.length
     })
     trial.begin()
-    await trial.each(pairs.slice(0, 15), (p) => p[0]!, (p) => talk(plain, p, without))
+    await trial.each(pairs.slice(0, 8), (p) => p[0]!, (p) => talk(plain, p, without))
 
     let best: Setting | null = null
     for (const s of o.settings ?? settings) {
