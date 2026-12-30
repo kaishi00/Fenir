@@ -6,7 +6,7 @@ import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (h: Household): string[] => ["/v1/bots", "/v1/chats", ...own(h).flatMap((p) => [p.botChat, p.chat]).flatMap((c) => [`/v1/chats/${c}`, `/v1/chats/${c}/messages`])]
+export const reads = (h: Household): string[] => ["/v1/bots", "/v1/chats", ...own(h).flatMap((p) => [p.botChat, p.chat]).flatMap((c) => [`/v1/chats/${c}`, `/v1/chats/${c}/messages`, `/v1/chats/${c}/summary`])]
 
 /** Another person's Bot Chat and session. */
 async function closed(h: Household, method: string, rest = "", body?: unknown): Promise<void> {
@@ -89,6 +89,10 @@ export const cases: Cases = {
     await h.ok(ana.key, "DELETE", `/v1/chats/${id}`)
   },
   "chat": (h) => closed(h, "GET"),
+  "chat-summary": async (h) => {
+    await closed(h, "GET", "/summary")
+    for (const p of own(h)) assert.deepEqual(await h.ok(p.key, "GET", `/v1/chats/${p.chat}/summary`), { summary: { upto: 0, text: `## Facts needed to go on\n\n${h.markers.find((m) => m.owner === p.name && m.where === "summary")!.text}` } })
+  },
   "chat-change": async (h) => {
     const before = await all(h)
     await closed(h, "PATCH", "", { title: "Mine now" })

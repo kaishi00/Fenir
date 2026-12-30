@@ -57,7 +57,7 @@ test("an answer with nothing to read doesn't take the place of one that has", as
   const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), db = a.server.space(a.server.access(ana.person, ana.space))
   const put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, kept) VALUES (?, ?, 0, ?, ?, ?, 'stand-in', 'stand-in', 'done', ?)")
   for (const [i, [sender, text, kept]] of ([["person", "Hi", null], ["model", "Half an", null], ["model", "", "only thoughts"], ["person", "And?", null], ["model", "", "more thoughts"], ["person", "Well?", null]] as const).entries()) put.run(`m${i}`, chat, i, text, sender, kept)
-  assert.deepEqual(contextOf(db, chat, { bot: { name: "Fenir", kind: "session" }, ref: model }).messages, [{ from: "person", text: "Hi" }, { from: "model", text: "Half an" }, { from: "person", text: "And?" }, { from: "model", kept: "more thoughts" }, { from: "person", text: "Well?" }])
+  assert.deepEqual(contextOf(db, chat, { bot: { name: "Fenir" }, ref: model }).messages, [{ from: "person", text: "Hi" }, { from: "model", text: "Half an" }, { from: "person", text: "And?" }, { from: "model", kept: "more thoughts" }, { from: "person", text: "Well?" }])
 })
 
 test("messages sent while an answer is written are answered in order, after it", async (t) => {
@@ -95,7 +95,7 @@ test("each request says which day it is where the person is, once for each day",
 
 test("a Bot Chat that left out older messages says the day with the first one that it still sends, and goes on byte for byte", async (t) => {
   let clock = Date.parse("2026-12-30T08:00:00Z")
-  const a = await app(t, { now: () => clock }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana) as [Bot]
+  const a = await app(t, { now: () => clock, reads: () => "Not now." }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana) as [Bot]
   await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { model: { account: "stand-in", model: "stand-in-small" } })
   const firsts = new Set<string>()
   for (let n = 1; n <= 12; n++) {
@@ -139,7 +139,7 @@ test("a request takes as long to build in a chat of 20,000 messages as in one of
   db.exec("COMMIT")
   const took = chats.map(() => [] as number[])
   for (let i = 0; i < 30; i++) for (const [c, chat] of chats.entries()) {
-    const from = performance.now(), { messages } = contextOf(db, chat, { bot: { name: "Fenir", kind: "bot-chat" }, ref, context: 100_000 })
+    const from = performance.now(), { messages } = contextOf(db, chat, { bot: { name: "Fenir" }, ref, context: 100_000 })
     took[c]!.push(performance.now() - from)
     assert.equal(messages.length, 101)
   }

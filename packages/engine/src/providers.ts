@@ -76,8 +76,24 @@ export function said(to: Endpoint, status: number | undefined, body: string): st
 const length = (ms: number) => (ms < 120_000 ? `${Math.max(1, Math.round(ms / 1000))} seconds` : `${Math.round(ms / 60_000)} minutes`)
 const mostBytes = 64 << 20
 
+/** Google leaves the count out when it is none, so nothing is looked for there. Whether what is read says how much of the input was cached, also when that is none. The library makes no difference between none and not a word. */
+export function cacheWord(): { read(part: Uint8Array): void; said(): boolean } {
+  const decoder = new TextDecoder()
+  let last = "", said = false
+  return {
+    read(part) {
+      if (said) return
+      const text = last + decoder.decode(part, { stream: true })
+      said = /"(?:cached_tokens|cache_read_input_tokens|prompt_cache_hit_tokens)"\s*:\s*\d/.test(text)
+      last = text.slice(-60)
+    },
+    said: () => said,
+  }
+}
+
 /** A `fetch` for one request. `found`: what was wrong with it, which the library's own errors don't say. */
-export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): { fetch: typeof fetch; found(): EngineError | undefined } {
+export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): { fetch: typeof fetch; found(): EngineError | undefined; saidCached(): boolean } {
+  const cached = cacheWord()
   let found: EngineError | undefined
   const wrong = (e: EngineError) => (found ??= e)
   async function guardedFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
@@ -111,6 +127,7 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
           if (done) { over(); return c.close() }
           heard()
           if ((size += value.length) > most) throw wrong(new EngineError("failed", `${to.name} sent more than an answer can hold.`))
+          cached.read(value)
           c.enqueue(value)
         } catch (e) {
           over()
@@ -125,7 +142,7 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
     // A clear no, also when its reason breaks off. After an error of its own, nobody knows how far it got.
     throw (found = new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status))
   }
-  return { fetch: guardedFetch as typeof fetch, found: () => found }
+  return { fetch: guardedFetch as typeof fetch, found: () => found, saidCached: cached.said }
 }
 
 /** Whether a provider can say later what a request took. OpenAI only does for answers it stores, and Fenir has it store none. */

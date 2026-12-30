@@ -7,6 +7,7 @@ import { Refused } from "../commands.ts"
 import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
+import { sentFrom } from "../reader/summaries.ts"
 import { changedSince } from "./given.ts"
 import { quoted } from "./quotes.ts"
 import { withoutSecrets } from "./secrets.ts"
@@ -42,8 +43,10 @@ function given(input: Record<string, unknown>, name: string): string | undefined
 }
 
 /** The answer that is being written in a chat, and from when on its messages are sent. */
-const writing = (db: Db, chat: string) => db.prepare(`
-  SELECT m.id, coalesce((SELECT created FROM messages WHERE id = m.since), 0) AS start FROM messages m WHERE m.chat = ? AND m.state = 'writing'`).get(chat) as { id: string; start: number } | undefined
+function writing(db: Db, chat: string): { id: string; start: number } | undefined {
+  const id = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined
+  return id === undefined ? undefined : { id, start: sentFrom(db, id) }
+}
 
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
 function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {

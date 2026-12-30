@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test } from "node:test"
+import { EngineError } from "@fenir/engine"
 import type { Message, ModelRef } from "@fenir/protocol"
 import { provider, written } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
@@ -20,6 +21,9 @@ async function talk(a: App, d: Device, chat: string, from: number, to: number, t
   for (let n = from; n <= to; n++) { await a.send(d, chat, words(n, times)); last = await a.answered(d, chat) }
   return last
 }
+
+/** The reader is told no, so that a chat has to go on without a summary. */
+const noSummary = () => { throw new EngineError("refused", "Not now.") }
 
 describe("switching models", { tags: ["chat.switch-model"] }, () => {
   test("a chat goes from a model in OpenAI's format to one in Anthropic's and back, with all that was said", async (t) => {
@@ -79,63 +83,42 @@ describe("switching models", { tags: ["chat.switch-model"] }, () => {
 })
 
 describe("a chat that is too long", () => {
-  test("a session refuses a model it doesn't fit, and says why", { tags: ["chat.switch-model"] }, async (t) => {
-    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  test("a chat waits for a summary before it gets a model it doesn't fit, and when none can be made it goes on with its newest messages", { tags: ["chat.switch-model"] }, async (t) => {
+    const go = Promise.withResolvers<string>(), a = await app(t, { reads: () => go.promise }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), now = async () => (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat
     await talk(a, ana, chat, 1, 4)
+    const { status, body } = await change(a, ana, chat, small)
+    assert.deepEqual([status, body.chat.model, body.chat.next], [200, model, { model: small }])
+    await until("the summary to be asked for", () => a.ai.read.length)
+    // Until then the one it has goes on, with all of it.
+    assert.deepEqual([(await talk(a, ana, chat, 5, 5)).model, sent(a).length], [model, 9])
+    go.resolve("I can't do that.")
+    await until("the switch", async () => !(await now()).next)
+    assert.deepEqual((await now()).model, small)
+    const m = await talk(a, ana, chat, 6, 6)
+    assert.ok(m.state === "done" && m.since && m.model.model === "stand-in-small")
+  })
+
+  test("any other choice takes back a switch that waits", { tags: ["chat.switch-model"] }, async (t) => {
+    const a = await app(t, { reads: () => new Promise(() => {}) }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), [bot] = await a.bots(ana), to = async (choice: ModelRef | null) => { const { chat: c } = (await change(a, ana, chat, choice)).body; return [c.model, c.next] }
+    await talk(a, ana, chat, 1, 4)
+    assert.deepEqual(await to(small), [model, { model: small }])
+    assert.deepEqual(await to(model), [model, undefined])
+    // Also when it would be its bot's model. The bot itself can have it at once.
+    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small })
+    assert.deepEqual(await to(null), [model, { model: null }])
+    assert.deepEqual(await to({ ...model, model: "stand-in-2" }), [{ ...model, model: "stand-in-2" }, undefined])
+  })
+
+  test("a model that can't take the last exchange is refused at once", { tags: ["chat.switch-model"] }, async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    await talk(a, ana, chat, 1, 1, 200)
     const refused = await change(a, ana, chat, small)
     assert.deepEqual([refused.status, refused.body.error], [409, "This session is too long for Small stand-in. Choose a model with more room, or start a new session with it."])
     assert.deepEqual((await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.model, model)
-    // Also when that is its bot's model. The bot itself can have it, and the session says so when it comes to it.
-    const [bot] = await a.bots(ana)
-    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small })
-    assert.equal((await change(a, ana, chat, null)).status, 409)
-    assert.equal((await change(a, ana, chat, { ...model, model: "stand-in-2" })).status, 200)
-  })
-
-  test("a session that got too long for the model it has can still say how that one answers", { tags: ["chat.switch-model"] }, async (t) => {
-    const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), [bot] = await a.bots(ana), to = async (choice: ModelRef | null) => (await change(a, ana, chat, choice)).status
-    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model })
-    assert.equal(await to(null), 200)
-    await talk(a, ana, chat, 1, 4)
-    await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small }) // so it has that one now, though it doesn't fit
-    assert.deepEqual([await to(small), await to(model), await to(small)], [200, 200, 409])
-  })
-
-  test("a session's next message is refused and not saved, and a new session works", async (t) => {
-    const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = await a.chat(ana)
-    await change(a, ana, chat, small)
-    await talk(a, ana, chat, 1, 2)
-    const before = await a.messages(ana, chat), asked = a.ai.asked.length, body = { id: randomUUID(), text: words(3) }
-    const refused = await a.call(ana, "POST", `/v1/chats/${chat}/messages`, body)
-    assert.deepEqual([refused.status, refused.body.error], [409, "This session is too long for Small stand-in. Start a new session, or choose a model with more room."])
-    assert.deepEqual([await a.messages(ana, chat), a.ai.asked.length], [before, asked])
-    // The same message can go to a model with more room, or to a new session.
-    await change(a, ana, chat, model)
-    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, body)
-    assert.equal(sent(a).length, 5)
-    await a.answered(ana, chat)
-    const next = await a.chat(ana, bot!.id)
-    await change(a, ana, next, small)
-    assert.equal((await talk(a, ana, next, 3, 3)).state, "done")
-  })
-
-  test("a message that waited behind a long answer isn't sent when there is no room any more", async (t) => {
-    const a = await app(t, { slowMs: 5 }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
-    await change(a, ana, chat, small)
-    await a.send(ana, chat, `slow no count ${"word ".repeat(240)}`)
-    await a.send(ana, chat, words(1))
-    await until("the refusal", async () => { const m = (await a.messages(ana, chat)).at(-1)!; return m.from === "model" && m.state === "failed" })
-    const last = (await a.messages(ana, chat)).at(-1) as Answer
-    assert.match(last.problem!, /too long for Small stand-in/)
-    assert.deepEqual([last.count, a.ai.asked.length], [undefined, 1])
-    assert.equal((await a.call(ana, "POST", `/v1/chats/${chat}/again`, { message: last.id })).status, 409)
-    await change(a, ana, chat, model)
-    await a.ok(ana, "POST", `/v1/chats/${chat}/again`, { message: last.id })
-    assert.equal((await a.answered(ana, chat)).state, "done")
   })
 
   test("a Bot Chat goes on with its newest messages, says from which one, and shows them all", { tags: ["bot.conversations"] }, async (t) => {
-    const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, other = await a.chat(ana)
+    const a = await app(t, { reads: noSummary }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, other = await a.chat(ana)
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small })
     await a.send(ana, other, "say Only in the session")
     await a.answered(ana, other)
@@ -156,6 +139,7 @@ describe("a chat that is too long", () => {
     assert.equal(sent(a).length, 29)
     // Any model can take over. Only a message that is too long by itself is refused.
     assert.equal((await change(a, ana, chat, small)).status, 200)
+    await until("the switch", async () => !(await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.next)
     const refused = await a.call(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "word ".repeat(1000) })
     assert.deepEqual([refused.status, refused.body.error], [409, "This message is too long for Small stand-in. Make it shorter, or choose a model with more room."])
     assert.ok((await talk(a, ana, chat, 16, 16)).since)
@@ -163,7 +147,7 @@ describe("a chat that is too long", () => {
   })
 
   test("where a Bot Chat's requests begin stays with the model that read them", async (t) => {
-    const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, db = a.server.space(a.server.access(ana.person, ana.space))
+    const a = await app(t, { reads: noSummary }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, db = a.server.space(a.server.access(ana.person, ana.space))
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small })
     let last = await talk(a, ana, chat, 1, 1, 16)
     for (let n = 2; !last.since; n++) last = await talk(a, ana, chat, n, n, 16)
@@ -176,7 +160,7 @@ describe("a chat that is too long", () => {
     const { since } = stopped
     for (let n = 91; last.since === since || n < 110; n++) last = await talk(a, ana, chat, n, n, 16)
     // Another model has read nothing, so it gets as much as fits, and not the little that was left for this one.
-    const of = (ref: ModelRef, context: number) => contextOf(db, chat, { bot: { name: bot!.name, kind: "bot-chat" }, ref, context })
+    const of = (ref: ModelRef, context: number) => contextOf(db, chat, { bot: { name: bot!.name }, ref, context })
     await a.send(ana, chat, "hang")
     const [other, same] = [of(model, 2400), of(small, 2400)]
     assert.ok(same.since === last.since && other.messages.length > 1.5 * same.messages.length, `${other.messages.length} and ${same.messages.length} messages`)
@@ -186,11 +170,12 @@ describe("a chat that is too long", () => {
     const p = await provider()
     t.after(() => p.close())
     p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1200 }]
-    const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, id = randomUUID()
+    const a = await app(t, { reads: noSummary }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, id = randomUUID()
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model })
     await talk(a, ana, chat, 1, 6)
     await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", provider: "openai", name: "Home server", address: p.address })
     await change(a, ana, chat, { account: id, model: "small" })
+    await until("the switch", async () => !(await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.next)
     await a.send(ana, chat, "say Hello")
     assert.ok((await a.answered(ana, chat)).since)
     await a.send(ana, chat, "refuse")
@@ -200,28 +185,28 @@ describe("a chat that is too long", () => {
 
   test("a model without room for even the bot's own instructions is refused, also in an empty chat", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), db = a.server.space(a.server.access(ana.person, ana.space))
-    for (const [kind, chat] of [["bot-chat", bot!.chat], ["session", await a.chat(ana)]] as const) assert.equal(contextOf(db, chat, { bot: { name: bot!.name, kind }, ref: model, context: 10 }).full, "message")
+    for (const chat of [bot!.chat, await a.chat(ana)]) assert.equal(contextOf(db, chat, { bot: { name: bot!.name }, ref: model, context: 10 }).full, true)
   })
 
   test("the provider's own count goes before our estimate", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = await a.chat(ana), db = a.server.space(a.server.access(ana.person, ana.space))
     await talk(a, ana, chat, 1, 1)
     const count = (input: number, output = 100) => db.prepare("UPDATE requests SET counted = 'final', input = ?, output = ? WHERE chat = ? AND ended IS NOT NULL").run(input, output, chat)
-    const full = (context: number, kind: "session" | "bot-chat" = "session", ref = model) => contextOf(db, chat, { bot: { name: bot!.name, kind }, ref, context }).full
+    const all = (context: number, ref = model) => contextOf(db, chat, { bot: { name: bot!.name }, ref, context }).since === undefined, other = { ...model, model: "stand-in-2" }
     await a.send(ana, chat, "hang")
-    const estimate = contextOf(db, chat, { bot: { name: bot!.name, kind: "session" }, ref: model }).estimate
+    const estimate = contextOf(db, chat, { bot: { name: bot!.name }, ref: model }).estimate
     assert.ok(estimate > 300 && estimate < 600)
-    assert.equal(full(1000), undefined)
+    assert.equal(all(1000), true)
     count(700) // and so 800 with the answer, where 750 fit
-    assert.equal(full(1000), "chat")
-    assert.equal(full(1200), undefined)
+    assert.equal(all(1000), false)
+    assert.equal(all(1200), true)
     count(100) // our estimate would be more
-    assert.equal(full(600), undefined)
+    assert.equal(all(600), true)
     // Another model's own count says nothing exact about this one, and neither do the thoughts in it.
     count(estimate, 5000)
-    assert.deepEqual([full(4000), full(4000, "session", { ...model, model: "stand-in-2" })], ["chat", undefined])
+    assert.deepEqual([all(4000), all(4000, other)], [false, true])
     // It still says how much more than we think this language takes.
     count(estimate * 3)
-    assert.deepEqual([full(2000, "session", { ...model, model: "stand-in-2" }), full(4000, "session", { ...model, model: "stand-in-2" })], ["chat", undefined])
+    assert.deepEqual([all(2000, other), all(4000, other)], [false, true])
   })
 })

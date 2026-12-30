@@ -6,8 +6,10 @@ import type { Message } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
+import { waiting } from "../src/reader/summaries.ts"
 import { estimate } from "../src/tokens.ts"
 import { app, type Device } from "./app.ts"
+import { summary } from "./standin.ts"
 
 type Answer = Extract<Message, { from: "model" }>
 type Input = { text?: string; applies?: string; quote?: string; replaces?: string[]; change?: string }
@@ -193,6 +195,24 @@ describe("finding", { tags: ["memory.remember"] }, () => {
     const { system, tools } = h.a.ai.asked.at(-3)!, counted = h.a.db(h.ana).prepare("SELECT estimate FROM requests ORDER BY rowid DESC LIMIT 1 OFFSET 2").get()!.estimate as number
     const size = estimate(system, JSON.stringify(tools), first![0]!)
     assert.ok(counted >= size && counted < size + 40, `${counted} for ${size}`)
+  })
+
+  test("what went along with a message that a summary covers now is found again", async (t) => {
+    const mid = { account: "stand-in", model: "mid" }
+    const h = await home(t, { more: [{ id: "mid", name: "Mid", context: 16_000 }], readEveryMs: 20, reads: () => summary() }), chat = await h.open(), db = h.a.db(h.ana)
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: mid })
+    await h.remember(await h.open(), { text: "Sister Petra lives in Lisbon" })
+    await h.say(chat, "Where does Petra live?")
+    assert.match(h.note(), /Petra lives in Lisbon/)
+    await h.say(chat, "Where does Petra live, again?")
+    assert.doesNotMatch(h.note(), /Petra lives in Lisbon/, "it is still there from before")
+    for (let n = 0; n < 5; n++) await h.say(chat, `no count ${"more words ".repeat(300)}`)
+    await until("a summary", () => waiting(db, chat))
+    await h.say(chat, "say Where does Petra live, once more?")
+    assert.match(h.a.ai.asked.at(-1)!.system, /<summary>/)
+    assert.match(h.note(), /Petra lives in Lisbon/)
+    const code = h.code(h.note())
+    assert.match((await h.remember(chat, { text: "Sister Petra lives in Porto", quote: "Where does Petra live", change: "Where does Petra live", replaces: [code] })).text, /^Saved/)
   })
 
   test("nothing in a found text can end what Fenir adds, or look like it", async (t) => {

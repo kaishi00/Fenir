@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto"
 import type { Bot, Chat, Choice, Did, Message, Update } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
+import { inUse } from "./reader/summaries.ts"
 import { requestsOf } from "./tokens.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
@@ -12,7 +13,7 @@ const page = 50, sessionsPage = 100, longestTitle = 200
 
 type Chosen = { account: string | null; model: string | null; effort: string | null; fast: number }
 type BotRow = Chosen & { id: string; n: number; name: string; chat: string }
-type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number }
+type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number; next: string | null }
 type MessageRow = {
   id: string; chat: string; n: number; created: number; text: string; sender: Message["from"]
   account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null
@@ -82,8 +83,14 @@ export function openChats(server: Server, now: () => number = Date.now) {
     const last = db.prepare("SELECT state, created FROM messages WHERE chat = ? AND sender = 'model' AND state <> 'writing' ORDER BY created DESC LIMIT 1")
     return (chat: string) => last.get(chat) as { state: NonNullable<Chat["ended"]>; created: number } | undefined
   }
-  const chatOf = (a: Access, r: ChatRow, answered = answers(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {
+  /** Up to where the summary goes that the model gets now. */
+  const summaries = (db: Db) => {
+    const last = db.prepare("SELECT upto FROM summaries WHERE chat = ? AND used IS NOT NULL ORDER BY upto DESC LIMIT 1")
+    return (chat: string) => { const r = last.get(chat); return r ? { summary: { upto: r.upto as number } } : {} }
+  }
+  const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {
     id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? last?.state ?? null : null, read: r.read, answered: last?.created ?? null,
+    ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }),
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
@@ -140,8 +147,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const rows = db.prepare("SELECT rowid AS row, * FROM chats WHERE kind = 'session' AND (active, rowid) < (?1, ?2) ORDER BY active DESC, rowid DESC LIMIT ?3")
         .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: sessionsPage + 1 }) as (ChatRow & { row: number })[]
       const some = rows.slice(0, sessionsPage), last = some.at(-1)
-      const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : [], answered = answers(db)
-      return { chats: [...first, ...some].map((r) => chatOf(a, r, answered)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
+      const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : [], answered = answers(db), summary = summaries(db)
+      return { chats: [...first, ...some].map((r) => chatOf(a, r, answered, summary)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** What answers in this chat now. */
@@ -169,13 +176,15 @@ export function openChats(server: Server, now: () => number = Date.now) {
       if (chat.bot !== bot || chat.kind !== "session") throw new Refused("Another chat already has this ID.")
       return chat
     },
-    change(a: Access, chat: string, o: { title?: string; model?: Choice | null }): Chat {
+    /** `later`: the model only comes once a summary makes the chat fit, and the one it has stays until then. Any other choice ends that. */
+    change(a: Access, chat: string, o: { title?: string; model?: Choice | null; later?: boolean }): Chat {
       const db = open(a)
       transaction(db, () => {
         const row = find(db, chat), model = o.model === undefined ? choiceOf(row) : o.model
         if (o.title !== undefined && row.kind === "bot-chat") throw new Refused("A Bot Chat goes by its bot's name.")
         if (!model && !choiceOf(findBot(db, row.bot)) && choiceOf(row)) throw new Refused("Its bot has no model yet. Choose one for the bot first.")
-        db.prepare(`UPDATE chats SET n = ?, title = ?, ${chosen} WHERE id = ?`).run(nextN(db), o.title === undefined ? row.title : title(o.title), ...cells(model), chat)
+        const next = o.model === undefined ? row.next : o.later ? JSON.stringify({ model }) : null
+        db.prepare(`UPDATE chats SET n = ?, title = ?, next = ?, ${chosen} WHERE id = ?`).run(nextN(db), o.title === undefined ? row.title : title(o.title), next, ...cells(o.later ? choiceOf(row) : model), chat)
       })
       saved(a.space)
       return this.get(a, chat)
@@ -207,6 +216,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return { messages: some.reverse().map((r) => messageOf(a, r)), next: rows.length > page ? some[0]!.id : null }
     },
 
+    summary(a: Access, chat: string): { upto: number; text: string } | null {
+      const db = open(a)
+      find(db, chat)
+      const s = inUse(db, chat)
+      return s ? { upto: s.upto, text: s.text } : null
+    },
     /** What was asked in a chat, by the answers in it. */
     requests(a: Access, chat: string, before?: string): ReturnType<typeof requestsOf> {
       const db = open(a)

@@ -244,6 +244,24 @@ CREATE INDEX requests_chat ON requests (chat, started);
 ` },
   // The person's own day when they sent a message, such as 2026-12-30. Null for a model's, and for those from before this.
   { name: "days", sql: "ALTER TABLE messages ADD COLUMN day TEXT;" },
+  // A chat's older part in short. `id`: that of the request it came from. `upto`: the `created` of the last message it
+  // covers. `text`: the model's own words by heading, and `places`: where the person said what is quoted, both as JSON.
+  // `used`: when it took over. One without waits, and there is at most one of those.
+  // On a request, `summary` is the one it began with, `began` a fingerprint of all that stood in front, and `raw` our
+  // estimate before what the provider counted corrected it. `next`: the model that a chat gets once a summary makes it fit, as JSON.
+  { name: "summaries", sql: `
+CREATE TABLE summaries (
+  id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, upto INTEGER NOT NULL,
+  text TEXT NOT NULL, places TEXT NOT NULL, created INTEGER NOT NULL, used INTEGER
+) STRICT;
+CREATE INDEX summaries_chat ON summaries (chat, upto);
+CREATE UNIQUE INDEX summaries_waiting ON summaries (chat) WHERE used IS NULL;
+ALTER TABLE requests ADD COLUMN summary TEXT;
+ALTER TABLE requests ADD COLUMN began TEXT;
+ALTER TABLE requests ADD COLUMN raw INTEGER;
+CREATE INDEX requests_model ON requests (account, model, started);
+ALTER TABLE chats ADD COLUMN next TEXT;
+` },
   // What went to the model with a person's message, line by line as it was sent. It goes when the memory or the old message
   // that it came from does. What was sent stays the same otherwise, so that a provider can reuse what it has read.
   { name: "given", sql: `

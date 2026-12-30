@@ -6,7 +6,8 @@ import { saveList, savedList, type Accounts } from "./accounts.ts"
 import type { ChatGPT } from "./chatgpt.ts"
 import type { Claude } from "./claude.ts"
 import { Refused } from "./commands.ts"
-import type { Shared, Shares } from "./shares.ts"
+import type { Known } from "./reader/when.ts"
+import { forBackground, type Shared, type Shares } from "./shares.ts"
 import type { Access, Server } from "./storage.ts"
 
 export interface Models {
@@ -14,12 +15,14 @@ export interface Models {
   list(a: Access): Promise<Omit<Listed, "pins">>
   /** One of them, from the same lists. Undefined if it isn't there, or no list has come yet. */
   find(a: Access, ref: ModelRef): Offered | undefined
+  /** What is known of how much it takes and how long its provider keeps what it read. */
+  known(a: Access, ref: ModelRef): Known
   /** Whether it can use Fenir's tools, as far as anybody knows. */
   takesTools(a: Access, ref: ModelRef): boolean
   /** Throws if the model can't answer the way that was chosen. */
   check(a: Access, choice: Choice): void
-  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. */
-  ask(a: Access, choice: Choice, r: Omit<AskRequest, "model" | "effort" | "fast"> & { id: string }): Promise<Answer | Wait>
+  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. `beside`: nobody asked for it, so it leaves the last fifth of a limit alone. */
+  ask(a: Access, choice: Choice, r: Omit<AskRequest, "model" | "effort" | "fast"> & { id: string; beside?: boolean }): Promise<Answer | Wait>
   /** Asks an account what one of the person's requests took. Undefined if it has no way to say. */
   looksUp(a: Access, account: string): Asker["lookUp"]
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
@@ -82,11 +85,13 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   const sharedWith = (a: Access, account: string): Shared | undefined => (accounts.has(a, account) ? undefined : shares.others(a).find((x) => x.account === account))
 
   /** Someone else's account. What is wrong with it is said to nobody but its owner. */
-  async function askShared(a: Access, s: Shared, id: string, r: AskRequest): Promise<Answer | Wait> {
+  /** A summary has at most 2,000 tokens, and a model may write some more. */
+  const mostWritten = 3000
+  async function askShared(a: Access, s: Shared, id: string, r: AskRequest, beside: boolean): Promise<Answer | Wait> {
     // The owner shares what is on their list, though the address may have more.
     if (!savedList(server.space(s.owner), s.account)?.some((m) => m.id === r.model)) throw new EngineError("unknown-model", "This model isn't there any more. Choose another one.")
     const estimate = server.space(a).prepare("SELECT estimate FROM requests WHERE id = ?").get(id)!.estimate as number
-    const { signal, done } = shares.begin(s, a.person, id, estimate)
+    const { signal, done } = shares.begin(s, a.person, id, beside ? estimate + mostWritten : estimate, beside ? forBackground : undefined)
     const off = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => off.reject(signal.reason), { once: true })
     try {
@@ -132,11 +137,20 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   })
   const standing = { account: "stand-in", name: "Stand-in", from: null }
 
+  function find(a: Access, ref: ModelRef): { s: Source | undefined; m: Model } | undefined {
+    const s = ref.account === "stand-in" ? undefined : sources(a).find((s) => s.account === ref.account)
+    const m = (ref.account === "stand-in" ? canned : s && savedList(server.space(s.at), s.account))?.find((m) => m.id === ref.model)
+    return m && { s, m }
+  }
+
   return {
     find(a, ref) {
-      const s = ref.account === "stand-in" ? undefined : sources(a).find((s) => s.account === ref.account)
-      const m = (ref.account === "stand-in" ? canned : s && savedList(server.space(s.at), s.account))?.find((m) => m.id === ref.model)
-      return m && offered(s ?? standing, m)
+      const found = find(a, ref)
+      return found && offered(found.s ?? standing, found.m)
+    },
+    known(a, ref) {
+      const m = find(a, ref)?.m
+      return { context: m?.context, cache: m?.cache }
     },
     takesTools: (a, ref) => takesTools(sharedWith(a, ref.account)?.owner ?? a, ref.account, ref.model),
     check(a, choice) {
@@ -157,7 +171,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       }
       return all
     },
-    async ask(a, ref, { id, ...r }) {
+    async ask(a, ref, { id, beside = false, ...r }) {
       const m = this.find(a, ref), effort = ref.effort && m?.efforts.includes(ref.effort) ? ref.effort : undefined, fast = ref.fast && m?.fast ? true : undefined
       const request: AskRequest = { ...r, model: ref.model, ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
       try {
@@ -165,7 +179,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
         if (ref.account === "claude") return await claude.ask(a, request)
         if (ref.account === "stand-in" && o.standin) return await o.standin.ask(request)
         const s = sharedWith(a, ref.account)
-        return await (s ? askShared(a, s, id, request) : askAccount(a, ref.account, request))
+        return await (s ? askShared(a, s, id, request, beside) : askAccount(a, ref.account, request))
       } catch (e) {
         // Perhaps the model lost what was chosen, or what it did by itself. Then the next message goes without it.
         const s = (effort || fast || m?.effort) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined

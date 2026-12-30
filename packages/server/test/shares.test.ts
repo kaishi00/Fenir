@@ -42,12 +42,11 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [], fast: false })
   })
 
-  test("a session that is too long for it says so, as with a model of their own", async (t) => {
+  test("a message that is too long for it says so, as with a model of their own", async (t) => {
     const { p, a, ben, chats } = await house(t) // it takes 32,000 tokens
-    const long = "on and on ".repeat(8000)
-    await said(a, ben, chats.ben, `say Hello ${long}`)
-    const no = await a.call(ben, "POST", `/v1/chats/${chats.ben}/messages`, { id: randomUUID(), text: long })
-    assert.deepEqual([no.status, no.body.error], [409, "This session is too long for Small. Start a new session, or choose a model with more room."])
+    await said(a, ben, chats.ben, "say Hello")
+    const no = await a.call(ben, "POST", `/v1/chats/${chats.ben}/messages`, { id: randomUUID(), text: "on and on ".repeat(12_000) })
+    assert.deepEqual([no.status, no.body.error], [409, "This message is too long for Small. Make it shorter, or choose a model with more room."])
     assert.equal(p.asked.length, 1)
   })
 
