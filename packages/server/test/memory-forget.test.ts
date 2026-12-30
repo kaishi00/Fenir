@@ -410,6 +410,36 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.doesNotMatch(h.a.ai.notes.at(-1)!.join("\n"), /Tuesdays/)
   })
 
+  test("a bot hears which old messages still name it in other words, and can forget those next", async (t) => {
+    const h = await home(t), [one, two] = [await h.open(), await h.open()], code = (id: string) => `p-${id.slice(0, 8)}`
+    await h.say(one, "say Remember, no walnuts for me. The sea was cold.")
+    await h.say(one, "say My bike has a flat tyre")
+    const [old, , bike] = await h.messages(one), secret = await h.add("Allergic to walnuts")
+    await h.uses(two, "remember", { forget: [h.code(secret.id)], text: "Allergic to walnuts" }, "Forget that I'm allergic to walnuts")
+    const last = h.a.ai.notes.at(-1)!.join("\n")
+    assert.match(last, new RegExp(`${code(old!.id)}\\][^\\n]*no walnuts for me\\., like what you just forgot`))
+    assert.doesNotMatch(last, /bike|sea was/)
+    const from = h.a.ai.asked.length, done = await h.uses(two, "remember", { forget: [code(old!.id)] }, "Yes")
+    h.clean(from + 1)
+    h.clean(await h.everything([one, two]))
+    assert.match(h.sent(0), /flat tyre/)
+    assert.match((await h.messages(one))[0]!.text, /no walnuts/) // the person still sees it
+    const [did] = done.did!
+    assert.ok(did!.kind === "forgot")
+    assert.equal((await h.undo(did!.forget)).status, 200)
+    const other = h.a.bot(h.ana, "Second"), theirs = await h.a.chat(h.ana, other.id), hidden = () => h.a.db(h.ana).prepare("SELECT count(*) AS n FROM hidden WHERE message = ?").get(bike!.id)!.n
+    h.a.ai.next.push({ name: "remember", input: { forget: [code(bike!.id)] } }) // another bot can't
+    await h.say(theirs, "Forget the bike")
+    assert.equal(hidden(), 0)
+  })
+
+  test("a word that many old messages have doesn't make each of them like what was forgotten", async (t) => {
+    const h = await home(t), chat = await h.open(), secret = await h.add("Petra lives in Lisbon")
+    for (let i = 0; i < 6; i++) await h.say(chat, `say Petra called ${i}`)
+    await h.uses(await h.open(), "remember", { forget: [h.code(secret.id)], text: "Petra lives in Lisbon" }, "Forget where Petra lives")
+    assert.doesNotMatch(h.a.ai.notes.at(-1)!.join(), /like what you/)
+  })
+
   test("a memory is like a forgotten one only if it names the same thing", async (t) => {
     const h = await home(t), { naming, factOf } = await import("../src/memory/places.ts"), db = h.a.db(h.ana)
     const like = (fact: string, ...texts: string[]) => naming(db, [factOf(fact)], texts)

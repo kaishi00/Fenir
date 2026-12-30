@@ -44,7 +44,7 @@ const dateSize = estimate(notesOf("2026-09-30", undefined))
 const unfinished = "This didn't finish. It isn't known whether it took effect."
 
 /** For the answer that did it, since the call and what was asked for are gone with what they named. */
-const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was. If a memory here is marked as like it, say which one stays and ask whether to forget that too."
+const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was. If a memory or an old message here is marked as like it, say which one stays and ask whether to forget that too."
 const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM messages, json_each(did) d WHERE messages.id = ? AND did IS NOT NULL AND d.value ->> 'kind' = 'forgot'").get(message) !== undefined
 
 /** What the person sees of an answer: what the model said in each of its turns. */

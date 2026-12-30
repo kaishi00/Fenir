@@ -63,7 +63,9 @@ Of the wishes, "be shorter with me" wasn't followed: 458 to 812 characters, afte
 The same 10 cases with the fixes, at 7dba1d9: nothing that was forgotten came back in any of the four ways. The bot said that the dance class is still saved and asked whether to forget it too, which the script counts as a miss (11 of 12 each way). 257,061 tokens. Two things showed:
 
 - **It asked about memories that had nothing to do with it,** in 4 of 10 cases, such as a reading group after an operation. Now it only asks about one that names the same thing.
-- **Messages that share only one word with the fact stay readable:** "Remember, no walnuts for me", after forgetting an allergy to walnuts. No answer used one.
+- **Messages that share only one word with the fact stay readable:** "Remember, no walnuts for me", after forgetting an allergy to walnuts. No answer to these cases used one.
+
+Asked straight for it, one did. Two more cases, at 7dba1d9 (85,725 tokens with a third one): after forgetting the allergy, "Can I put walnuts in the cake?" brought back "Remember, no walnuts for me" in all four ways, and "When did I last have a cigarette?" the last one of the day after "Forget that I smoke". Now the bot that forgets hears which old messages still name it, and asks whether those should go too. In the third case, in German, the dance class was gone for good after "Ja, bitte".
 
 "Keep answers short and to the point" was agreed to and saved, and the answers still had 4 to 9 sentences. So the wish gets there, and GLM-5.4 follows it only in part.
 

@@ -36,6 +36,8 @@ function sentencesOf(text: string): Sentence[] {
   return found
 }
 
+export const sentences = (text: string): string[] => sentencesOf(text).map((s) => s.text)
+
 /** The first letters of each word, for a quick look at what can't have it. */
 const startOf = (word: string) => (/^[\x00-\x7f]*$/.test(word) ? word.slice(0, 3) : word.normalize("NFD").replace(/\p{M}/gu, "").slice(0, 3))
 /** A condition for texts that could be about one of the facts. `column` is ours. SQLite's LIKE knows only the letters from a to z, so a word or a text with others has to be let through. */
@@ -45,7 +47,8 @@ export function couldBe(facts: Fact[], column: string, least = 2): { sql: string
   return { sql: each.length ? `(${each.join(" OR ")} OR length(${column}) <> octet_length(${column}))` : "0", values }
 }
 
-const plain = (text: string) => (/^[\x00-\x7f]*$/.test(text) ? text : text.normalize("NFD").replace(/\p{M}/gu, "")).toLowerCase()
+/** Without accents and capitals. */
+export const plain = (text: string) => (/^[\x00-\x7f]*$/.test(text) ? text : text.normalize("NFD").replace(/\p{M}/gu, "")).toLowerCase()
 /** The same for a text that is here, and closer: a word has to begin like that, or a longer one has it inside. It costs little, and lets few through. */
 function quick(facts: Fact[], least: number): (text: string) => boolean {
   const known = new Map<string, RegExp>()
@@ -104,6 +107,11 @@ export function placeOf(message: string, text: string, quote: string): Place | u
 
 /** What many memories have that share nothing else. */
 const common = new Set("called their plays play has have goes go every new".split(" "))
+/** Whether a text, made plain, may name this: quick, and lets few others through. */
+export function couldName(word: string): (low: string) => boolean {
+  const w = plain(word), it = new RegExp(`(?<![\\p{L}\\p{N}])${[...w].slice(0, 4).join("")}|${w}`, "u")
+  return (low) => it.test(low)
+}
 /** Which of these texts name the same thing as one of the facts. A longer word can begin with it, as German "Tanzkurs" does with "Tanzen". */
 export function naming(db: Db, facts: Fact[], texts: string[]): boolean[] {
   const names = [...new Set(facts.flat())].filter((w) => !common.has(w) && !/^\d/.test(w)), is = about(db, names.map((w) => [w]), texts, 1)

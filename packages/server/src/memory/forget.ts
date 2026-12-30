@@ -6,10 +6,13 @@
 import { randomUUID } from "node:crypto"
 import { showAgain, touch } from "../chats.ts"
 import type { Db } from "../storage.ts"
-import { about, couldBe, factOf, placeOf, placesIn, type Fact, type Place } from "./places.ts"
+import { about, couldBe, couldName, factOf, naming, placeOf, placesIn, plain, sentences, type Fact, type Place } from "./places.ts"
 import { notAlike } from "./given.ts"
+import type { OldMessage } from "./lines.ts"
 import { quoted } from "./quotes.ts"
 import type { MemoryRow } from "./rank.ts"
+import { readable } from "./readable.ts"
+import { withoutSecrets } from "./secrets.ts"
 
 /** The length of all of a message, however long it gets. */
 const whole = 2 ** 40
@@ -20,8 +23,8 @@ type Full = MemoryRow & { nr: number; replaced_by: string | null; replaced: numb
 /** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. `elsewhere`: what another memory than Fenir's own had. `asked`: the chat it was asked for in. */
 export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[]; elsewhere: MemoryRow[]; asked?: string | undefined }
 type Suggestion = Record<"id" | "bot" | "chat" | "field" | "line" | "answer", string> & { replaces: string | null }
-/** `memories`: with their history. `text`: a fact that no memory has. `elsewhere`: what another memory has, which deletes that itself. */
-export type Named = { bot: string; memories: string[]; text?: string | undefined; elsewhere?: MemoryRow[] | undefined }
+/** `memories`: with their history. `messages`: old ones, all of each. `text`: a fact that no memory has. `elsewhere`: what another memory has, which deletes that itself. */
+export type Named = { bot: string; memories: string[]; messages?: string[] | undefined; text?: string | undefined; elsewhere?: MemoryRow[] | undefined }
 
 const inBot = "FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?"
 const key = (p: Place) => `${p.message} ${p.start} ${p.length}`
@@ -57,11 +60,12 @@ function could<T>(db: Db, select: string, column: string, facts: Fact[], bot: st
 }
 
 /** What forgetting takes: the memories, the words they are from, and the other places that say the same. */
-export function lookFor(db: Db, { bot, memories: ids, text, elsewhere: rows = [] }: Named): { memories: Full[]; facts: Fact[]; sources: Place[]; others: Place[] } {
+export function lookFor(db: Db, { bot, memories: ids, messages: old = [], text, elsewhere: rows = [] }: Named): { memories: Full[]; facts: Fact[]; sources: Place[]; others: Place[] } {
   // Another memory can name any message, also one of another bot.
   const inside = db.prepare(`SELECT 1 ${inBot} AND m.id = ?`), elsewhere = rows.map((m) => (m.message === null || inside.get(bot, m.message) ? m : { ...m, message: null, quote: null }))
   let memories = withHistory(db, bot, ids)
-  const sources = [...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)), own = [...[...memories, ...elsewhere].map((m) => factOf(m.text)), ...(text === undefined ? [] : [factOf(text)])]
+  const named = old.filter((id) => inside.get(bot, id)).map((message) => ({ message, start: 0, length: String(db.prepare("SELECT text FROM messages WHERE id = ?").get(message)!.text).length }))
+  const sources = [...[...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)), ...named], own = [...[...memories, ...elsewhere].map((m) => factOf(m.text)), ...(text === undefined ? [] : [factOf(text)])]
   // Another memory goes too if it is from the same words, or says all of it again, also in when it applies. One that is only similar stays.
   const has = new Set(memories.map((m) => m.id)), rest = (db.prepare("SELECT * FROM memories WHERE bot = ?").all(bot) as Full[]).filter((m) => !has.has(m.id))
   const again = about(db, own, rest.map((m) => m.text), Infinity), when = about(db, own, rest.map((m) => (m.applies === null ? "" : `${m.text}\n${m.applies}`)), Infinity), from = new Set(sources.map((s) => s.message))
@@ -69,13 +73,33 @@ export function lookFor(db: Db, { bot, memories: ids, text, elsewhere: rows = []
   // What only applies because of it is about something else, so that isn't looked for.
   const facts = [...(same.length ? withHistory(db, bot, [...ids, ...same.map((m) => m.id)]).map((m) => factOf(m.text)) : own), ...(same.length ? [...elsewhere.map((m) => m.text), ...(text === undefined ? [] : [text])].map(factOf) : [])]
   if (more.length) memories = withHistory(db, bot, [...ids, ...more.map((m) => m.id)])
-  const all = once([...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)))
+  const all = once([...[...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)), ...named])
   const messages = new Map(could<{ id: string; text: string }>(db, `SELECT m.id, m.text ${inBot} AND m.state IS NOT 'writing'`, "m.text", facts, bot).map((m) => [m.id, m]))
-  const origins = [...withHistory(db, bot, [...ids, ...same.map((m) => m.id)]), ...elsewhere].flatMap((m) => sourcesOf(db, m))
+  const origins = [...withHistory(db, bot, [...ids, ...same.map((m) => m.id)]), ...elsewhere].flatMap((m) => sourcesOf(db, m)).concat(named)
   const said = placesIn(db, facts, [...messages.values()]), replies = answersTo(db, [...origins, ...said])
   const others = once([...said.filter((p) => !replies.some((r) => within(p, r))), ...replies]).filter((p) => !all.some((s) => within(p, s))) // what is in those words goes with them
   const order = new Map(db.prepare("SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY chat, created").all(JSON.stringify(others.map((p) => p.message))).map((r, i) => [r.id as string, i]))
   return { memories, facts, sources: all, others: others.sort((a, b) => order.get(a.message)! - order.get(b.message)! || a.start - b.start) }
+}
+
+/** A word that more sentences have says too little about what they are about. Of more messages than that, not even the sentences are looked at. */
+const few = 5, fewMessages = 40
+/** What the person said that names the same thing as something forgotten, in other words, and that models can still read. */
+export function stillNamed(db: Db, bot: string, texts: string[]): OldMessage[] {
+  const words = [...new Set(texts.flatMap(factOf))].map((word) => ({ word, could: couldName(word), some: [] as { message: string; created: number; day: string | null; text: string }[] }))
+  for (const m of db.prepare(`SELECT m.id AS message, m.created, m.day, m.text ${inBot} AND m.sender = 'person'`).iterate(bot) as Iterable<{ message: string; created: number; day: string | null; text: string }>) {
+    const left = words.filter((w) => w.some.length <= fewMessages)
+    if (!left.length) break
+    const low = plain(m.text)
+    for (const w of left) if (w.could(low)) w.some.push(m)
+  }
+  const read = readable(db, "\n"), found = new Map<string, OldMessage>()
+  for (const { word, some } of words) {
+    if (!some.length || some.length > fewMessages) continue
+    const all = some.flatMap((m) => sentences(withoutSecrets(read(m.message, m.text))).map((text) => ({ ...m, from: "person" as const, text }))), is = naming(db, [[word]], all.map((x) => x.text)), names = all.filter((_, i) => is[i])
+    if (names.length <= few) for (const n of names) found.set(`${n.message} ${n.text}`, n)
+  }
+  return [...found.values()].sort((a, b) => b.created - a.created)
 }
 
 type Said = { id: string; text: string }
@@ -106,7 +130,7 @@ function drop(db: Db, forget: string, memories: Full[]): void {
  */
 export function forget(db: Db, named: Named, o: { at: number; asked?: string | undefined; keep?: Place[] | undefined }): Forgotten | undefined {
   const { bot, elsewhere = [] } = named, { memories, facts, sources, others } = lookFor(db, named), kept = new Set(o.keep?.map(key))
-  if (!memories.length && !elsewhere.length && !facts.some((f) => f.length)) return undefined // nobody said what
+  if (!memories.length && !elsewhere.length && !sources.length && !facts.some((f) => f.length)) return undefined // nobody said what
   const lines = could<{ message: string; nr: number; text: string }>(db, "SELECT g.message, g.nr, g.text FROM given g JOIN messages m ON m.id = g.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "g.text", facts, bot), says = about(db, facts, lines.map((l) => l.text), Infinity)
   // Whatever a tool was given or gave goes as a whole, so its lines don't have to say it one by one.
   const used = could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, '') AS text FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND NOT (m.state = 'writing' AND p.result IS NULL)", "(p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, ''))", facts, bot), holds = about(db, facts, used.map((u) => u.text))
@@ -114,7 +138,7 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const last = o.asked === undefined ? [] : placesIn(db, facts, db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[], 1)
   // Nobody knows yet what these will say.
   const writing = db.prepare(`SELECT m.id, m.chat ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string }[]
-  if (![memories, elsewhere, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true)) return undefined
+  if (![memories, elsewhere, sources, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true)) return undefined
   const id = randomUUID(), gone = JSON.stringify([...memories, ...elsewhere].map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
 
   // From the first message on that has it or was given it, an answer can have it in thoughts that nobody sees, and in what its tools were given.

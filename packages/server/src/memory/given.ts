@@ -102,12 +102,14 @@ export function give(db: Db, asked: Asked): void {
 }
 
 const likeIt = ", like what you just forgot"
-/** Memories that are like one the bot forgot while it writes this answer. They go along with what it answers, so that it can ask about them. */
-export function alike(db: Db, answer: string, memories: MemoryRow[]): void {
+/** Memories and old messages that are like what the bot forgot while it writes this answer. They go along with what it answers, so that it can ask about them. */
+export function alike(db: Db, answer: string, memories: MemoryRow[], passages: OldMessage[]): void {
   const asked = db.prepare("SELECT m.id FROM messages m JOIN messages a ON a.chat = m.chat WHERE a.id = ? AND m.sender = 'person' AND m.created < a.created ORDER BY m.created DESC LIMIT 1").get(answer)?.id as string | undefined
   if (asked === undefined) return
-  const gone = db.prepare("DELETE FROM given WHERE message = ? AND memory = ?"), save = db.prepare("INSERT INTO given (message, nr, memory, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3)")
-  for (const m of memories) { gone.run(asked, m.id); save.run(asked, m.id, `${memoryLine(m)}${likeIt}`) }
+  const gone = db.prepare("DELETE FROM given WHERE message = ? AND (memory = ? OR passage = ?)"), save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3, ?4)")
+  for (const m of memories) { gone.run(asked, m.id, null); save.run(asked, m.id, null, `${memoryLine(m)}${likeIt}`) }
+  for (const m of new Set(passages.map((p) => p.message))) gone.run(asked, null, m)
+  for (const p of passages) save.run(asked, null, p.message, `${passageLine(p)}${likeIt}`)
 }
 /** Once that forget is taken back, they are like any other. */
 export const notAlike = (db: Db, bot: string): void => { db.prepare("UPDATE given SET text = substr(text, 1, length(text) - length(?1)) WHERE substr(text, -length(?1)) = ?1 AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?2)").run({ 1: likeIt, 2: bot }) }
