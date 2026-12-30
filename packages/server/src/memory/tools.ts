@@ -137,8 +137,8 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
           if (now && memory.forgot(a, bot) === forgot) {
             const said = stillNamed(db, bot, about).filter((p) => !near.some((m) => m.message === p.message))
             // A smoke alarm shares a word with smoking and is about something else. How the bot puts it ("asked to forget
-            // that they smoke") says less about that than the memory does.
-            const same = await memory.sameThing(known.length ? known : about, [...near, ...said].map((x) => x.text))
+            // that they smoke") says less about that than the memory does. It counts for an old message that goes.
+            const same = await memory.sameThing(known.length && !old.length ? known : about, [...near, ...said].map((x) => x.text))
             if (memory.forgot(a, bot) === forgot) alike(db, now.id, near.filter((_, i) => same[i]).slice(0, mostAlike), said.filter((_, i) => same[near.length + i]).slice(0, mostAlike))
           }
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
