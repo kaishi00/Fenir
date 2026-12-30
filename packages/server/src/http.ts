@@ -33,7 +33,7 @@ class OtherSite extends Error {}
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
   chats: Chats; accounts: Accounts; shares: Shares; models: Models; updates: Updates; answers: Answers
-  params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal
+  params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
   /** The signed-in person. Throws if there is none. */
@@ -126,7 +126,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, updates, answers, params, query, gone, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, updates, answers, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

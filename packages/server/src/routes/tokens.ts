@@ -10,5 +10,5 @@ route("chat-requests", "GET", "/v1/chats/:chat/requests", (c) => c.chats.request
 route("tokens", "GET", "/v1/tokens", (c) => {
   const a = own(c), since = c.query.get("since"), zone = c.query.get("zone") ?? "UTC"
   try { new Intl.DateTimeFormat("en", { timeZone: zone }) } catch { bad("zone") }
-  return { days: spent(c.server.space(a), since === null ? Date.now() - 30 * 24 * 3600_000 : integer(since === "" ? NaN : Number(since), "since"), zone) }
+  return { days: spent(c.server.space(a), since === null ? c.now() - 30 * 24 * 3600_000 : integer(since === "" ? NaN : Number(since), "since"), zone) }
 })
