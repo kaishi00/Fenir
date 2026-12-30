@@ -21,7 +21,7 @@ export interface Claude {
   allow(a: Access, on: boolean): void
   /** Whether they ever signed in here. Only Claude Code knows whether that still counts. */
   hasFolder(a: Access): boolean
-  /** Asks Claude Code. */
+  /** Asks Claude Code. Fails if it doesn't say. */
   signedIn(a: Access, signal: AbortSignal): Promise<boolean>
   /** Claude Code's own sign-in, in the terminal this was started from. Fenir sees nothing of it. */
   signIn(a: Access): Promise<boolean>
@@ -45,6 +45,9 @@ const plain = ["-p", "--input-format", "stream-json", "--output-format", "stream
 /** Claude Code doesn't say how much each model takes. None takes less than this. */
 const smallest = 200_000
 const intro = "This is a conversation between a person and you. What each of you said stands between tags. Answer the person's last message, without tags."
+
+/** Windows can hold a file for a moment after the program that wrote it ended. */
+const gone = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }
 
 /** One line of what Claude Code prints. */
 type Line = {
@@ -81,6 +84,8 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     const folder = own(a), [home, config, work, tmp] = ["home", "claude", "work", "tmp"].map((x) => path.join(folder, x)) as [string, string, string, string]
     for (const f of [home, config, work, tmp]) fs.mkdirSync(f, { recursive: true, mode: 0o700 })
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => passed.includes(name.toUpperCase())))
+    // The config folder also names the entry in a Mac's Keychain, where Claude Code keeps sign-ins there. So those are
+    // apart too: https://code.claude.com/docs/en/authentication#credential-management
     return spawn(command, [...program.slice(1), ...args], {
       cwd: work, stdio: stdio === "inherit" ? "inherit" : ["pipe", "pipe", "ignore"], windowsHide: true,
       env: { ...env, ...settings, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, CLAUDE_CONFIG_DIR: config, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
@@ -95,7 +100,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     const { promise: over, resolve, reject } = Promise.withResolvers<number | null>()
     running.add(mine)
     signal.addEventListener("abort", end, { once: true })
-    child.on("error", () => reject(new EngineError("refused", "Claude Code couldn't be started. It has to be installed on Fenir's computer. If it is, start Fenir with --claude and the program's full path.")))
+    child.on("error", () => reject(new EngineError("refused", "Claude Code couldn't be started. It has to be installed on Fenir's computer. If it is, start Fenir with --claude and the program's full path. On Windows that is claude.exe, not claude.cmd.")))
     child.on("close", resolve)
     if (child.stdout) createInterface({ input: child.stdout }).on("line", (line) => { if (!signal.aborted) hear(line, end) })
     child.stdin?.on("error", () => {}) // it can end before it has read everything
@@ -117,7 +122,15 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
   const checks = new Map<string, Promise<boolean>>()
   async function signedIn(a: Access, signal?: AbortSignal): Promise<boolean> {
     if (!hasFolder(a)) return false
-    const check = checks.get(a.space) ?? run(a, ["auth", "status", "--json"], AbortSignal.timeout(30_000), "pipe").then((code) => code === 0).finally(() => checks.delete(a.space))
+    const check = checks.get(a.space) ?? ask().finally(() => checks.delete(a.space))
+    async function ask(): Promise<boolean> {
+      let said = ""
+      const late = AbortSignal.timeout(30_000)
+      try { await run(a, ["auth", "status", "--json"], late, "pipe", "", (line) => { said += line }) } catch (e) { if (!late.aborted) throw e }
+      const is = (parse(said) as { loggedIn?: unknown } | undefined)?.loggedIn
+      if (typeof is !== "boolean") throw failed("Claude Code couldn't say whether you are signed in.")
+      return is
+    }
     checks.set(a.space, check)
     const is = await check
     signal?.throwIfAborted()
@@ -135,11 +148,12 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     async signIn(a) {
       if (!on()) throw new Refused(off)
       const before = hasFolder(a)
-      let done = false
+      let worked = false
       try {
         // With an earlier sign-in still there, being signed in doesn't say that this one worked.
-        return done = (await run(a, ["auth", "login"], undefined, "inherit")) === 0 && await signedIn(a)
-      } finally { if (!done && !before) fs.rmSync(own(a), { recursive: true, force: true }) }
+        worked = (await run(a, ["auth", "login"], undefined, "inherit")) === 0
+      } finally { if (!worked && !before) await fs.promises.rm(own(a), gone) }
+      return worked && await signedIn(a)
     },
     async signOut(a) {
       const folder = own(a)
@@ -147,7 +161,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       for (const r of running) if (r.person === a.person) r.stop.abort(failed("You signed out of Claude while this was being written."))
       let done = false
       try { done = (await run(a, ["auth", "logout"], AbortSignal.timeout(20_000), "pipe")) === 0 } catch {} // the folder goes all the same
-      await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+      await fs.promises.rm(folder, gone)
       return done
     },
     async models(a, given) {

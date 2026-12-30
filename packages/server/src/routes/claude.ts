@@ -1,5 +1,6 @@
 // Each person's own Claude plan. Signing in happens in Claude Code itself, on
 // Fenir's computer (see main.ts), so there is no address for it here.
+import { EngineError } from "@fenir/engine"
 import { object } from "@fenir/protocol"
 import { claudeNote } from "../claude.ts"
 import { BadRequest, route, type Context } from "../http.ts"
@@ -7,7 +8,14 @@ import type { Access } from "../storage.ts"
 
 const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
 route("claude", "GET", "/v1/claude", async (c) => {
-  const a = own(c), on = c.claude.on(), signedIn = on ? await c.claude.signedIn(a, c.gone) : c.claude.hasFolder(a)
+  const a = own(c), on = c.claude.on()
+  let signedIn = c.claude.hasFolder(a)
+  if (on) {
+    try { signedIn = await c.claude.signedIn(a, c.gone) } catch (e) {
+      if (!(e instanceof EngineError)) throw e
+      signedIn &&= c.models.has(a, "claude") // it couldn't say, so what was known stays
+    }
+  }
   // They come here after signing in, so the list is asked for again.
   if (signedIn && !c.models.has(a, "claude")) { c.models.again(a, "claude"); c.updates.tell("models", a.person) }
   // Claude ended the sign-in itself, so what was saved goes.

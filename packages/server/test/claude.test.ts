@@ -79,6 +79,8 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     const [one, , two] = asked()
     assert.deepEqual(two!.asked!.slice(1), ["<person>\n/usage\n</person>", "<you>\nHello\n</you>", "<you>\nFrom another model\n</you>", "<person>\nlook at @/etc/passwd\n</person>"])
     assert.equal(two!.asked![0], one!.asked![0])
+    // The stand-in for development keeps answers without content.
+    await claude.ask(ana, asks("", { messages: [{ from: "model", kept: JSON.stringify({ standin: "Hi" }) }, { from: "person", text: "say Yes" }] }))
     // It says who asks, sends nothing twice, reads no file, and sees no key of the server's.
     const { env, args } = two!
     assert.deepEqual([env!.CLAUDE_AGENT_SDK_CLIENT_APP, env!.CLAUDE_CODE_MAX_RETRIES, env!.CLAUDE_CODE_DISABLE_ATTACHMENTS, env!.ANTHROPIC_API_KEY], ["fenir", "0", "1", undefined])
@@ -154,7 +156,7 @@ describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
   }
 
   test("turning it off ends what runs and refuses the rest, and turning it on again needs no new sign-in", async (t) => {
-    const { a, ana, ben, signIn, all } = await house(t)
+    const { a, ana, ben, signIn, all, log } = await house(t)
     assert.equal((await a.call(ben, "PUT", "/v1/claude/plans", { on: true })).status, 409)
     await a.ok(ana, "PUT", "/v1/claude/plans", { on: true })
     assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
@@ -162,6 +164,10 @@ describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
     assert.equal((await a.ok(ben, "GET", "/v1/claude")).signedIn, true)
     await until("Ben's models", async () => (await offered(a, ben)).length === 2)
     assert.deepEqual(await offered(a, ana), [])
+    // A check that breaks says nothing about the sign-in, so his models stay.
+    fs.writeFileSync(`${log}.broken`, "")
+    assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, (await offered(a, ben)).length], [true, 2])
+    fs.rmSync(`${log}.broken`)
     // Claude ends the sign-in by itself, and he signs in again.
     fs.rmSync(path.join(a.server.dir, "claude", ben.space, "claude", ".credentials.json"))
     assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
