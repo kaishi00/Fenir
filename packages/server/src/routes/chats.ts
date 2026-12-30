@@ -40,6 +40,7 @@ route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
   const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", all = [chat, ...c.chats.tasksOf(a, chat)], gone = () => { for (const x of all) c.answers.drop(a, x) }
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone, keep)
+    c.tasks.next(a)
     return problem === undefined ? undefined : { problem }
   }
   c.chats.remove(a, chat, { keep }) // or it is refused, and what is being written goes on

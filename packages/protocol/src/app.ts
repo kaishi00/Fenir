@@ -93,19 +93,24 @@ const doings = ["nothing", "thinking", "writing"] as const
  * `task`: only for a task, which isn't in the list of sessions.
  */
 export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; task?: Task }
-const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "stopped-twice", "unsaid"] as const
+const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "stopped-twice", "others", "unsaid", "before"] as const
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
  * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
- * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out.
+ * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their word after the server stopped twice in the same step, or other tasks that it begins after. "unsaid", with "partly": it ended without saying how it came out. "before", with "failed": it never began, since one of those isn't done.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `ended`: null while it isn't.
+ * `group`: what its bot started for one thing, if it is one of several. `waits`: the tasks that it waits for now.
  */
-export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null }
+export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null; group: string | null; waits: string[] }
+/** Tasks that a bot started for one thing. Together they may use `most` tokens. `from`: the chat they belong to. */
+export type Group = { id: string; from: string; tasks: string[]; most: number; used: number }
+/** What a task was from `at` on, and whose doing that was. */
+export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "person" | "bot" | "fenir" }
 /**
  * What Fenir itself says in a chat. "goal": a task began. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
- * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "told": its bot passed something on to it, `from` a chat. "then": all that a bot started together have ended, as `tasks` says, and it goes on. "task": what came of one, in the chat it belongs to.
+ * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "told": its bot passed something on to it, `from` a chat. "then": all that a bot started together have ended, as `tasks` says, and it goes on. `early`: not all of them, but something failed that it wanted to know at once. "limit": a group has used all that it may use together. "task": what came of one, in the chat it belongs to, and in a task that began after it.
  */
-export type Card = { kind: "goal" | "part" | "check" | "how" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[] } | ({ kind: "task" } & Came)
+export type Card = { kind: "goal" | "part" | "check" | "how" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[]; group?: string; early?: true } | { kind: "limit"; group: string } | ({ kind: "task" } & Came)
 /** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. */
 export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"] }
 /** No two in a chat have the same `created`, so it orders them. */
@@ -257,6 +262,7 @@ function parseTask(x: unknown): Task {
   return {
     from: id(t.from, "from"), goal: text(t.goal, "goal"), state: oneOf(t.state, "state", taskStates), why: reasons.find((r) => r === t.why) ?? null,
     until: or0(t.until, "until"), most: integer(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"),
+    group: t.group === undefined || t.group === null ? null : id(t.group, "group"), waits: t.waits === undefined ? [] : list(t.waits, "waits", (x) => id(x, "waits")), // an older server has neither
   }
 }
 
@@ -287,7 +293,8 @@ function parseCard(x: unknown): Card | null {
   switch (c.kind) {
     case "goal": case "part": case "check": case "how": return { kind: c.kind }
     case "told": return { kind: c.kind, from: id(c.from, "from") }
-    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame) }
+    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}) }
+    case "limit": return { kind: c.kind, group: id(c.group, "group") }
     case "task": return { kind: c.kind, ...parseCame(c) }
   }
   return null

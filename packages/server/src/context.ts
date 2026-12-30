@@ -194,26 +194,34 @@ function read(db: Db, chat: string, { ref, task, tools = [] }: For, room: number
   return { items, whole, goesOn }
 }
 
-const cameTo = ({ state, why }: Came): string => (why === "person" ? "needs an answer from the person" : why === "unsaid" ? "ended without saying whether all of it is done"
+export const cameTo = ({ state, why }: Pick<Came, "state" | "why">): string => (why === "before" ? "never began, since another task that it needed isn't done" : why === "others" ? "waits for other tasks" : why === "person" ? "needs an answer from the person" : why === "unsaid" ? "ended without saying whether all of it is done"
   : { done: "is done", partly: "is partly done", failed: "failed", waiting: "waits", stopped: "was stopped", queued: "waits for its turn", running: "goes on" }[state])
 /** What a model gets of something that Fenir said. `asks`: whether it is to be answered. */
 function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; asks: boolean } {
-  const card = JSON.parse(m.card!) as Card
+  const card = JSON.parse(m.card!) as Card, inTask = card.kind === "task" && db.prepare("SELECT 1 FROM tasks WHERE chat = ?").get(chat) !== undefined
   switch (card.kind) {
     case "goal": return { asks: true, text: "The task begins now." }
     case "part": return { asks: true, text: "Go on with the task from where you are." }
     case "how": return { asks: true, text: "You stopped without saying how the task came out. If something is still to do, do it now. Otherwise call end_task." }
-    case "then": return { asks: true, text: `All the tasks that you started for this have ended:\n${card.tasks.map((t) => `- "${titleFor(db, t.task, t.title)}" (${codeOf(t.task!)}) ${cameTo(t)}`).join("\n")}\n\nWhat they said is above. What you wanted to do then: ${m.text}\n\nDo that now, once for all of them. If one isn't done, say what is missing because of that.` }
+    case "then": {
+      const all = card.tasks.map((t) => `- "${titleFor(db, t.task, t.title)}" (${codeOf(t.task!)}) ${cameTo(t)}`).join("\n")
+      return { asks: true, text: card.early ? `Something isn't done that you wanted to know at once. The others go on, and you are asked again when all have ended:\n${all}\n\nWhat they said is above. If something has to change now because of it, do that: start another task for the same thing, or pass something on. Otherwise say in one line what you wait for.`
+        : `All the tasks that you started for this have ended:\n${all}\n\nWhat they said is above. What you wanted to do then: ${m.text}\n\nDo that now, once for all of them. If one isn't done and that can be put right without the person, you can start another task for the same thing. Otherwise say what is missing because of that.` }
+    }
+    case "limit": return { asks: false, text: m.text }
     case "told": return { asks: true, text: `The person's bot in the chat that this came from passes this on:\n\n${m.text}` }
     case "check": {
       const before = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ? AND sender = 'fenir' AND card ->> 'kind' IN ('goal', 'check')").get(chat, m.created)!.at ?? 0)
       return { asks: true, text: `Before the task ends: go through what the person wrote to you while you worked, or their bot passed on, and through the task itself.\n\n${saidIn(db, chat, before, m.created, room).map(inTags).join("\n")}\n\nIf anything of it isn't done, do it now. Then write your last message again, all of it, because only the last one goes to the chat that the task came from.` }
     }
-    case "task": return { asks: false, text: `Your task "${titleFor(db, card.task, card.title)}" (${codeOf(card.task!)}) ${cameTo(card)}. It said:\n\n${cutTo(m.text, longestReport)}` }
+    case "task": if (inTask) return { asks: false, text: card.task === null ? "A task that came before yours was deleted." : `The task "${titleFor(db, card.task, card.title)}" came before yours. It ${cameTo(card)}.${m.text ? ` It said:\n\n${cutTo(m.text, longestBefore)}` : ""}` }
+      return { asks: false, text: `Your task "${titleFor(db, card.task, card.title)}" (${codeOf(card.task!)}) ${cameTo(card)}. It said:\n\n${cutTo(m.text, longestReport)}` }
   }
 }
 /** Letters of what came of a task that go to the model in the chat it belongs to. The rest it can look up. */
 const longestReport = 4000
+/** The same in a task that began after it, which can't look up the rest. */
+const longestBefore = 12_000
 export const codeOf = (task: string): string => `t-${task.slice(0, 8)}`
 
 /** Where a request has to say which day it is: at its first message, and wherever that changed. */

@@ -383,7 +383,9 @@
       "until": null,
       "most": 2000000,
       "ended": null,
-      "used": 501
+      "group": null,
+      "used": 501,
+      "waits": []
      }
     }
    }
@@ -418,7 +420,9 @@
         "until": null,
         "most": 2000000,
         "used": 0,
-        "ended": null
+        "ended": null,
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -468,7 +472,9 @@
         "until": null,
         "most": 2000000,
         "used": 0,
-        "ended": null
+        "ended": null,
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -501,7 +507,9 @@
         "until": null,
         "most": 2000000,
         "used": 501,
-        "ended": null
+        "ended": null,
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -553,7 +561,9 @@
         "until": null,
         "most": 2000000,
         "used": 501,
-        "ended": null
+        "ended": null,
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -680,7 +690,9 @@
         "until": null,
         "most": 2000000,
         "used": 28,
-        "ended": 1767604020000
+        "ended": 1767604020000,
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -763,7 +775,9 @@
        "until": null,
        "most": 2000000,
        "ended": 1767604020000,
-       "used": 28
+       "group": null,
+       "used": 28,
+       "waits": []
       }
      }
     ],
