@@ -36,14 +36,25 @@ export function passagesOf(db: Db, bot: string, words: string[]): Passage[] {
   return best.flatMap(({ all }) => all.slice(0, eachChat)).map(([nr]) => { const p = get.get(nr) as Passage; return { ...p, text: around(p.text, words) } })
 }
 
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+
 /** The part of a long message that has the most of the words. */
 function around(text: string, words: string[]): string {
   if (text.length <= longest) return text
-  const low = text.toLowerCase(), at = low.length === text.length ? words.flatMap((w) => {
-    const found: { at: number; w: string }[] = [], part = w.length > 5 ? w.slice(0, -1) : w
-    for (let i = low.indexOf(part); i >= 0 && found.length < 50; i = low.indexOf(part, i + 1)) found.push({ at: i, w })
+  // Without accents and capitals, as the index compares. `places`: where each of these letters is in the text.
+  let low = "", from = 0
+  const places: number[] = []
+  for (const letter of text) {
+    const as = plain(letter)
+    low += as
+    for (let i = 0; i < as.length; i++) places.push(from)
+    from += letter.length
+  }
+  const at = words.flatMap((w) => {
+    const found: { at: number; w: string }[] = [], part = plain(w.length > 5 ? w.slice(0, -1) : w)
+    for (let i = low.indexOf(part); i >= 0 && found.length < 50; i = low.indexOf(part, i + 1)) found.push({ at: places[i]!, w })
     return found
-  }) : []
+  })
   let start = 0, most = 0
   for (const { at: from } of at) {
     const n = new Set(at.filter((x) => x.at >= from && x.at < from + longest - 100).map((x) => x.w)).size

@@ -8,7 +8,10 @@ parentPort!.on("message", ({ nr, file, bot, words }: Asked) => {
   let answer: Answered
   try {
     const db = openToRead(file)
-    try { answer = { nr, passages: passagesOf(db, bot, words) } } finally { db.close() }
+    try {
+      db.exec("BEGIN") // so that all of it sees the same, whatever is deleted meanwhile
+      answer = { nr, passages: passagesOf(db, bot, words) }
+    } finally { db.close() }
   } catch (e) { answer = { nr, failed: (e as Error).name } } // its message could hold what was looked for
   parentPort!.postMessage(answer)
 })

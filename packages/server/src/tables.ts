@@ -160,17 +160,18 @@ CREATE TABLE memories (
   chat TEXT, message TEXT, quote TEXT,        -- where it comes from. Null once that chat is gone, or if typed in by hand
   created INTEGER NOT NULL, about INTEGER,    -- when it was true, if that is another time
   applies TEXT,                               -- the situation it holds for. Null: always
-  replaced_by TEXT, replaced INTEGER, change TEXT -- the person's words that replaced it
+  replaced_by TEXT, replaced INTEGER, change TEXT, change_chat TEXT -- the person's words that replaced it, and where they said them
 ) STRICT;
 CREATE INDEX memories_bot ON memories (bot);
 CREATE INDEX memories_chat ON memories (chat);
+CREATE INDEX memories_change_chat ON memories (change_chat);
 CREATE INDEX memories_replaced_by ON memories (replaced_by);
 CREATE VIRTUAL TABLE memory_words USING fts5(text, content='memories', content_rowid='nr', tokenize='porter unicode61 remove_diacritics 2');
 INSERT INTO memory_words (memory_words, rank) VALUES ('secure-delete', 1);
 CREATE TRIGGER memories_in AFTER INSERT ON memories BEGIN INSERT INTO memory_words (rowid, text) VALUES (NEW.nr, NEW.text); END;
 CREATE TRIGGER memories_out AFTER DELETE ON memories BEGIN INSERT INTO memory_words (memory_words, rowid, text) VALUES ('delete', OLD.nr, OLD.text); END;
 CREATE TRIGGER chats_out BEFORE DELETE ON chats BEGIN -- a memory stays, without the words of the chat
-  UPDATE memories SET change = NULL WHERE replaced_by IN (SELECT id FROM memories WHERE chat = OLD.id);
+  UPDATE memories SET change = NULL, change_chat = NULL WHERE change_chat = OLD.id;
   UPDATE memories SET chat = NULL, message = NULL, quote = NULL WHERE chat = OLD.id;
 END;
 CREATE TABLE indexed (nr INTEGER PRIMARY KEY, message TEXT NOT NULL UNIQUE REFERENCES messages ON DELETE CASCADE) STRICT;

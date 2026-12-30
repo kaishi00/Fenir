@@ -3,9 +3,10 @@
 // has. A memory is never changed: a correction is a new one, and the old one
 // becomes its history.
 import { randomUUID } from "node:crypto"
+import { isId } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
-import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
+import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { openSearch, type Passage } from "./search.ts"
 import { looksSecret } from "./secrets.ts"
@@ -46,12 +47,17 @@ function ranked(db: Db, bot: string, text: string): MemoryRow[] {
   if (!all) return []
   const matching = db.prepare("SELECT m.nr FROM memory_words w JOIN memories m ON m.nr = w.rowid WHERE memory_words MATCH ? AND m.bot = ? AND m.replaced_by IS NULL")
   const holding = db.prepare("SELECT nr FROM memories WHERE text LIKE ? AND bot = ? AND replaced_by IS NULL")
+  const counted = new Set<string>()
   const seen = new Map<number, { score: number; words: number; rare: boolean }>()
   for (const word of wordsOf(text)) {
     let rows: { nr: number }[] = []
     for (const look of looksFor(word)) if ((rows = ("match" in look ? matching.all(look.match, bot) : holding.all(look.inside, bot)) as { nr: number }[]).length) break
     // The fewer have it, the more it says. Counted in this bot's memory alone.
     const says = Math.log(1 + (all - rows.length + 0.5) / (rows.length + 0.5)), rare = rows.length <= Math.max(5, all / 10)
+    // "like" and "likes" are one word to the index, so they don't count as two.
+    const same = rows.map((r) => r.nr).join()
+    if (!rare && counted.has(same)) continue
+    counted.add(same)
     for (const { nr } of rows) {
       const s = seen.get(nr) ?? { score: 0, words: 0, rare: false }
       seen.set(nr, { score: s.score + says, words: s.words + 1, rare: s.rare || rare })
@@ -74,10 +80,11 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   const get = (db: Db, bot: string, id: string) => db.prepare(`SELECT nr, ${columns}, replaced_by FROM memories WHERE id = ? AND bot = ?`).get(id, bot) as Kept & { replaced_by: string | null } | undefined
 
   function check(db: Db, bot: string, m: NewMemory, change?: string): string {
-    const text = m.text.replace(/\s+/g, " ").trim()
+    const line = (t: string) => t.normalize("NFC").replace(/\s+/g, " ").trim(), text = line(m.text)
+    if (m.id !== undefined && !isId(m.id)) throw new Refused("This isn't an ID.")
     if (!text) throw new Refused("There is nothing to remember.")
     if (text.length > longest) throw new Refused(`A memory is one fact of at most ${longest} characters.`)
-    if ([m.text, m.quote, m.applies, change].some((t) => t && looksSecret(t))) throw new Refused("This looks like a password, a key, a card number or a recovery code. Fenir doesn't remember those. A password manager keeps them safe.")
+    if ([m.text, m.quote, m.applies, change].some((t) => t && (looksSecret(t) || looksSecret(line(t))))) throw new Refused("This looks like a password, a key, a card number or a recovery code. Fenir doesn't remember those. A password manager keeps them safe.")
     if (m.message !== undefined && m.chat === undefined) throw new Error("A message without its chat")
     if (m.chat !== undefined && !db.prepare("SELECT 1 FROM chats WHERE id = ? AND bot = ?").get(m.chat, bot)) throw new NotFound()
     if (m.message !== undefined && !db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ?").get(m.message, m.chat!)) throw new NotFound()
@@ -92,7 +99,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       return rowOf(row)
     }
     const from = [m.basis, m.chat ?? null, m.message ?? null, m.quote ?? null] as const
-    const same = db.prepare(`SELECT nr, ${columns} FROM memories WHERE bot = ? AND text = ? AND replaced_by IS NULL`).get(bot, text) as Kept | undefined
+    const same = db.prepare(`SELECT nr, ${columns} FROM memories WHERE bot = ? AND text = ? AND about IS ? AND applies IS ? AND replaced_by IS NULL`).get(bot, text, m.about ?? null, m.applies ?? null) as Kept | undefined
     if (same) {
       if (same.basis === "said" || m.basis === "noticed") return rowOf(same)
       return rowOf(db.prepare(`UPDATE memories SET basis = ?, chat = ?, message = ?, quote = ? WHERE nr = ? RETURNING nr, ${columns}`).get(...from, same.nr) as Kept)
@@ -101,14 +108,15 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       .get(m.id ?? randomUUID(), bot, text, ...from, now(), m.about ?? null, m.applies ?? null) as Kept)
   }
 
-  /** By space, what is to be done beside everything else. */
+  /** By space. */
   const dbs = new Map<string, Db>(), timers = new Map<string, NodeJS.Timeout>()
-  function later(what: "index" | "clean", space: string): void {
-    const key = `${what} ${space}`, db = dbs.get(space)
-    if (!db || timers.has(key)) return
-    timers.set(key, setTimeout(() => {
-      timers.delete(key)
-      if (db.isOpen && !(what === "index" ? indexed(db) : cleaned(db))) later(what, space)
+  /** Indexes what waits, beside everything else. */
+  function later(space: string): void {
+    const db = dbs.get(space)
+    if (!db || timers.has(space)) return
+    timers.set(space, setTimeout(() => {
+      timers.delete(space)
+      if (db.isOpen && !indexed(db)) later(space)
     }, restMs).unref())
   }
   /** Puts messages that wait into the index, the newest first, for a moment. Whether that was all. */
@@ -119,20 +127,15 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const add = db.prepare("INSERT INTO indexed (message) VALUES (?) RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE nr = ?")
       const some = db.prepare("SELECT t.nr, t.message, m.text FROM to_index t JOIN messages m ON m.id = t.message ORDER BY t.nr DESC LIMIT 500").all() as { nr: number; message: string; text: string }[]
       for (const [i, m] of some.entries()) {
-        words.run(add.get(m.message)!.nr!, m.text)
+        words.run(add.get(m.message)!.nr!, m.text.normalize("NFC"))
         done.run(m.nr)
         if (performance.now() > end) return i + 1 === some.length && some.length < 500
       }
       return some.length < 500
     })
   }
-  /** Empties the log, which holds what was deleted too. Not while a search is reading, and nobody waits for that here. */
-  function cleaned(db: Db): boolean {
-    db.exec("PRAGMA busy_timeout = 0")
-    try { return db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()!.busy === 0 } finally { db.exec("PRAGMA busy_timeout = 5000") }
-  }
-  chats.onOpen((db, space) => { dbs.set(space, db); later("index", space); later("clean", space) }) // it may have stopped before either was done
-  chats.onChange((space) => later("index", space))
+  chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db) }) // it may have stopped before either was done
+  chats.onChange(later)
 
   return {
     /** Keeps what is there. `similar`: what else is about this, for whoever has to tell a correction from something new. */
@@ -145,15 +148,19 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const db = open(a, bot), text = check(db, bot, m, change)
       if (!old.length || !change.trim()) throw new Refused("A correction names what it replaces, and the words that say so.")
       return transaction(db, () => {
+        const there = m.id === undefined ? undefined : get(db, bot, m.id)
+        // Asked again because no answer came. Any other use of an ID that is taken would tie two histories together.
+        if (there && there.text === text && old.every((id) => get(db, bot, id)?.replaced_by === there.id)) return insert(db, bot, text, m)
+        if (there) throw new Refused("Another memory already has this ID.")
         for (const id of old) {
           const o = get(db, bot, id)
           if (!o) throw new NotFound()
           if (o.replaced_by !== null) throw new Refused("This was already corrected.")
           if (o.basis === "said" && m.basis === "noticed") throw new Refused("What a person said isn't replaced by something that was only noticed.")
-          if (o.text === text) throw new Refused("This is what is remembered already.")
+          if (o.text === text && o.applies === (m.applies ?? null) && o.about === (m.about ?? null)) throw new Refused("This is what is remembered already.")
         }
         const memory = insert(db, bot, text, m)
-        for (const id of old) db.prepare("UPDATE memories SET replaced_by = ?, replaced = ?, change = ? WHERE id = ?").run(memory.id, now(), change, id)
+        for (const id of old) db.prepare("UPDATE memories SET replaced_by = ?, replaced = ?, change = ?, change_chat = ? WHERE id = ?").run(memory.id, now(), change, m.chat ?? null, id)
         return memory
       })
     },
@@ -172,7 +179,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         for (const id of there) db.prepare("WITH RECURSIVE old (id) AS (VALUES (?1) UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id) DELETE FROM memories WHERE id IN old AND bot = ?2").run({ 1: id, 2: bot })
         return there.length
       })
-      if (count && !cleaned(db)) later("clean", a.space)
+      if (count) emptyLog(db)
       return count
     },
     /** What is remembered about a text, as much as `tokens` hold. */
@@ -187,11 +194,12 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     },
     /** That, and passages of this bot's old messages, which another thread looks for. */
     async search(a: Access, bot: string, text: string): Promise<Found> {
-      const db = open(a, bot), memories = ranked(db, bot, text).slice(0, mostFound), words = wordsOf(text)
-      if (!indexed(db)) later("index", a.space) // what was said just now
+      const words = wordsOf(text)
+      if (!indexed(open(a, bot))) later(a.space) // what was said just now
       const passages = words.length ? await search.passages(server.fileOf(a), bot, words) : []
-      open(a, bot) // the person may have lost access meanwhile, or deleted the bot
-      return { memories, passages }
+      // As it is now: meanwhile the person may have lost access, or deleted or forgotten something.
+      const db = open(a, bot), there = db.prepare("SELECT 1 FROM indexed i JOIN messages m ON m.id = i.message WHERE i.message = ? AND m.chat = ?")
+      return { memories: ranked(db, bot, text).slice(0, mostFound), passages: passages.filter((p) => there.get(p.message, p.chat)) }
     },
     async close(): Promise<void> {
       for (const t of timers.values()) clearTimeout(t)

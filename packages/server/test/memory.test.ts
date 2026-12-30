@@ -57,6 +57,13 @@ test("no function reaches what another bot or another person has", async (t) => 
   for (const [i, { a, bot }] of all.entries()) assert.equal(h.memory.history(a, bot.id, saved[i]!.id).length, 0) // nothing was changed by any of it
 })
 
+test("a memory that is forgotten while a search is on its way isn't in what it gives", async (t) => {
+  const h = home(t), { a, first } = h.person("Ana"), m = h.memory.add(a, first.id, said("Allergic to walnuts")).memory
+  const search = h.memory.search(a, first.id, "walnuts")
+  h.memory.forget(a, first.id, [m.id])
+  assert.deepEqual((await search).memories, [])
+})
+
 test("access that ends while a search is on its way gives nothing", async (t) => {
   const h = home(t), { a, first } = h.person("Ana")
   h.memory.add(a, first.id, said("Allergic to walnuts"))
@@ -87,6 +94,26 @@ test("a correction takes the place of what it names, and of nothing else", (t) =
   assert.throws(() => h.memory.replace(a, bot, [all.id], { text: "Uses nothing", basis: "noticed" }, "never mind"), Refused)
   assert.deepEqual(texts(h.memory.find(a, bot, "Astra", 300)), ["Uses Astra for everything"])
   assert.equal(h.memory.history(a, bot, all.id).length, 3)
+})
+
+test("the same words about another time or situation are a memory of their own", (t) => {
+  const h = home(t), { a, first: { id: bot } } = h.person("Ana")
+  const ids = [{}, { applies: "at work" }, { applies: "at home" }, { about: 5 }, { applies: "at work" }].map((o) => h.memory.add(a, bot, said("Drinks tea", o)).memory.id)
+  assert.equal(new Set(ids).size, 4)
+  assert.equal(ids[4], ids[1])
+})
+
+test("a correction that is asked for again is done once, and takes no ID that is in use", (t) => {
+  const h = home(t), { a, first: { id: bot } } = h.person("Ana"), id = randomUUID()
+  const boston = h.memory.add(a, bot, said("Lives in Boston")).memory
+  for (let i = 0; i < 2; i++) assert.equal(h.memory.replace(a, bot, [boston.id], said("Lives in Lyon", { id }), "We moved to Lyon").id, id)
+  assert.throws(() => h.memory.replace(a, bot, [id], said("Lives in Boston", { id: boston.id }), "We moved back"), Refused)
+  const noticed = h.memory.add(a, bot, { text: "Lives in Nice", basis: "noticed" }).memory
+  assert.throws(() => h.memory.replace(a, bot, [id], said("Lives in Nice", { id: noticed.id }), "Nice now"), Refused)
+  assert.throws(() => h.memory.add(a, bot, said("Has a cat", { id: "my password: letmein" })), Refused)
+  const back = h.memory.replace(a, bot, [id], said("Lives in Boston"), "We moved back")
+  assert.deepEqual(h.memory.history(a, bot, back.id).map((m) => m.text), ["Lives in Lyon", "Lives in Boston"])
+  assert.deepEqual(texts(h.memory.find(a, bot, "Boston or Lyon?", 300)), ["Lives in Boston"])
 })
 
 test("the same thing twice is one memory, and what was said counts for more than what was noticed", (t) => {
@@ -128,6 +155,16 @@ test("a deleted chat leaves the memory and none of its own words", async (t) => 
   assert.deepEqual([found!.id, found!.chat, found!.message, found!.quote], [m.id, null, null, null])
   assert.equal(h.memory.history(a, bot, m.id)[0]!.change, null)
   assert.equal((await h.memory.search(a, bot, "brocanteurs")).passages.length, 0)
+  // The words of a correction go with the chat they were said in, wherever else the new fact came from.
+  const [here, there] = [randomUUID(), randomUUID()]
+  for (const c of [here, there]) h.chats.make(a, c, bot)
+  const tea = h.memory.add(a, bot, said("Drinks tea")).memory
+  h.memory.add(a, bot, said("Drinks coffee", { chat: here }))
+  const coffee = h.memory.replace(a, bot, [tea.id], said("Drinks coffee", { chat: there }), "coffee it is")
+  h.chats.remove(a, here)
+  assert.equal(h.memory.history(a, bot, coffee.id)[0]!.change, "coffee it is")
+  h.chats.remove(a, there)
+  assert.equal(h.memory.history(a, bot, coffee.id)[0]!.change, null)
   for (const end of ["", "-wal"]) assert.ok(!fs.readFileSync(h.file(a) + end, "latin1").includes("brocanteurs"))
 })
 
@@ -151,13 +188,13 @@ test("other languages and forms of a word", async (t) => {
   const finds: [string, string][] = [
     ["Verträgt keine Walnüsse", "walnusse"], ["Leo geht in die école Prévert", "ecole"], ["Cevize alerjisi var", "ceviz"],
     ["Allergic to penicillin", "Do I have an allergy?"],
-    ["Backt zum Geburtstag Schokoladenkuchen", "Welchen Kuchen gab es?"], ["生魚が食べられない", "魚は食べられる？"], ["妹の名前は美奈", "私の妹は誰？"],
+    ["Backt zum Geburtstag Schokoladenkuchen", "Welchen Kuchen gab es?"], ["生魚が食べられない", "魚は食べられる？"], ["うちのねこは黒い", "ねこ"], ["ガラスが苦手".normalize("NFD"), "ガラス"], ["妹の名前は美奈", "私の妹は誰？"],
     ["对核桃过敏", "我能吃核桃吗？"], ["แพ้ถั่วลิสง", "ถั่ว"], ["여동생 이름은 미나", "여동생"], ["Живёт в Казани", "Казань"], ["Любит гречку", "ГРЕЧКУ"],
   ]
   for (const [text] of finds) { h.memory.add(a, bot, said(text)); h.say(a, chat, text) }
   for (const [text, asked] of finds) {
-    assert.ok(texts(h.memory.find(a, bot, asked, 300)).includes(text), `${asked} finds ${text}`)
-    assert.ok(texts((await h.memory.search(a, bot, asked)).passages).includes(text), `${asked} finds the message ${text}`)
+    assert.ok(texts(h.memory.find(a, bot, asked, 300)).includes(text.normalize("NFC")), `${asked} finds ${text}`)
+    assert.ok(texts((await h.memory.search(a, bot, asked)).passages).includes(text.normalize("NFC")), `${asked} finds the message ${text}`)
   }
 })
 
@@ -167,6 +204,8 @@ test("of a long message comes the part that was looked for", async (t) => {
   const [found] = (await h.memory.search(a, bot, "What was the name of the plumber?")).passages
   assert.match(found!.text, /^….*plumber's name is Vukovic and he comes on Friday.*…$/)
   assert.ok(found!.text.length <= 602 && found!.text.isWellFormed())
+  h.say(a, chat, `${"İstanbul is far. ".repeat(100)}Leo goes to the École Prévert. ${"İstanbul is far. ".repeat(100)}`)
+  assert.match((await h.memory.search(a, bot, "ecole prevert")).passages[0]!.text, /École Prévert/)
 })
 
 test("small talk finds nothing", (t) => {
@@ -181,6 +220,8 @@ test("a word that much of the memory has isn't enough by itself, and two words a
   h.memory.add(a, bot, said("Leo plays chess"))
   assert.deepEqual(h.memory.find(a, bot, "Where is Leo?", 300), [])
   assert.equal(h.memory.find(a, bot, "Does Leo play chess?", 300)[0]!.text, "Leo plays chess")
+  h.memory.forget(a, bot, h.memory.find(a, bot, "chess", 300).map((m) => m.id))
+  assert.deepEqual(h.memory.find(a, bot, "Leo, Leos", 300), []) // two forms of one word are one
 })
 
 test("no more is found than there is room for, the best first", (t) => {
@@ -197,7 +238,7 @@ test("no more is found than there is room for, the best first", (t) => {
 test("secrets, long texts and empty ones are refused, wherever they are", (t) => {
   const h = home(t), { a, first: { id: bot } } = h.person("Ana")
   const old = h.memory.add(a, bot, said("Uses the guest network")).memory
-  const secrets = ["The Wi-Fi password is hunter2!", "password: letmein", "Mein Passwort ist Sommer2024", "PIN: 4821", "The card is 4111 1111 1111 1111", `Uses sk-ant-${"made-up-".repeat(5)}`, `ghp_${"madeUp1".repeat(5)}`, `AKIA${"MADEUP22".repeat(2)}`, "-----BEGIN OPENSSH PRIVATE KEY-----", "Recovery codes: 8f3k-29dk 1kd9-dk3s", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk"]
+  const secrets = ["The Wi-Fi password is hunter2!", "password: letmein", "Mein Passwort ist Sommer2024", "PIN: 4821", "The card is 4111\u00a01111\n1111\t1111", "The card is 4111 1111 1111 1111", `Uses sk-ant-${"made-up-".repeat(5)}`, `ghp_${"madeUp1".repeat(5)}`, `AKIA${"MADEUP22".repeat(2)}`, "-----BEGIN OPENSSH PRIVATE KEY-----", "Recovery codes: 8f3k-29dk 1kd9-dk3s", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk"]
   for (const text of secrets) {
     assert.throws(() => h.memory.add(a, bot, said(text)), (e: Error) => e instanceof Refused && /password|key/.test(e.message) && !e.message.includes(text), text)
     for (const field of ["quote", "applies"]) assert.throws(() => h.memory.add(a, bot, said("Harmless", { [field]: text })), Refused, text)
@@ -227,8 +268,9 @@ test("messages are found once they have ended, and what was there before is inde
   t.after(() => memory.close())
   chats.open(a)
   h.say(a, chat, "Something new meanwhile")
-  assert.equal((await memory.search(a, bot, "meanwhile")).passages.length, 1) // what is new doesn't wait for what is old
+  const search = memory.search(a, bot, "meanwhile") // what is new doesn't wait for what is old
   assert.ok(Number(db.prepare("SELECT count(*) AS n FROM to_index").get()!.n) > 0)
+  assert.equal((await search).passages.length, 1)
   await until("the old messages", () => !db.prepare("SELECT 1 FROM to_index").get())
   assert.equal((await memory.search(a, bot, "number0")).passages.length, 1)
   assert.equal((await memory.search(a, bot, "medlars")).passages.length, 1)
@@ -241,10 +283,11 @@ test("a chat and a bot are deleted while their messages are being indexed", asyn
   h.chats.make(a, chat, second.id)
   h.memory.add(a, second.id, said("Likes persimmons"))
   for (let i = 0; i < 1500; i++) h.say(a, i % 2 ? chat : second.chat, `Persimmons number${i}`)
-  await h.memory.search(a, second.id, "persimmons") // the first of them get into the index
+  const search = h.memory.search(a, second.id, "persimmons") // the first of them get into the index
   const waiting = () => Number(db.prepare("SELECT count(*) AS n FROM to_index").get()!.n)
   assert.ok(waiting() > 0 && waiting() < 1500)
   h.chats.remove(a, chat)
+  assert.ok((await search).passages.every((p) => p.chat === second.chat)) // it was looking when they went
   assert.ok((await h.memory.search(a, second.id, "persimmons")).passages.every((p) => p.chat === second.chat))
   // As deleting a bot will do it.
   db.exec("BEGIN")
@@ -268,6 +311,10 @@ test("what is forgotten while someone is reading leaves the disk once they are d
   assert.ok(performance.now() - before < 1000, "it waited for the reader")
   assert.deepEqual(h.memory.find(a, bot, "xylophones", 300), [])
   assert.ok(onDisk())
+  const chat = randomUUID()
+  h.chats.make(a, chat, bot)
+  h.chats.remove(a, chat)
+  assert.ok(performance.now() - before < 1000, "deleting a chat waited for the reader")
   reader.exec("COMMIT")
   reader.close()
   await until("it to be gone", () => !onDisk())

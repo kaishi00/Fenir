@@ -91,6 +91,19 @@ export function open(file: string, steps: Step[]): Db {
   return db
 }
 
+const emptying = new WeakSet<Db>()
+/**
+ * Empties a database's log, which still holds the text of what was deleted. It can't while a search is reading.
+ * Nobody waits for that: it is tried again until it works, and at the next start.
+ */
+export function emptyLog(db: Db): void {
+  if (!db.isOpen || emptying.has(db)) return
+  db.exec("PRAGMA busy_timeout = 0")
+  try { if (!db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()!.busy) return } finally { db.exec("PRAGMA busy_timeout = 5000") }
+  emptying.add(db)
+  setTimeout(() => { emptying.delete(db); emptyLog(db) }, 50).unref()
+}
+
 /** One that can't be changed, for long searches beside everything else. */
 export function openToRead(file: string): Db {
   const db = new DatabaseSync(file, { readOnly: true })

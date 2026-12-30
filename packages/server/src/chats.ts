@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto"
 import type { Bot, Chat, Message, ModelRef, Update } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
 import { requestsOf } from "./tokens.ts"
-import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
+import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
 const page = 50, sessionsPage = 100, longestTitle = 200
 
@@ -185,7 +185,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it
         db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(chat, nextN(db))
       })
-      db.exec("PRAGMA wal_checkpoint(TRUNCATE)") // its text is in the log too
+      emptyLog(db)
       saved(a.space)
     },
     /** The last 50, or the 50 before a message, oldest first. */

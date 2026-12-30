@@ -11,7 +11,7 @@ const common = Object.values({
   it: "a ai al alla alle anche ancora bene c che chi ci ciao come con cosa così cui da dal dalla dei del della delle di do dove due e è ed era fa fare gli grazie ha hai hanno ho i il in io la le lei li lo loro lui ma me mi mia mie miei mio molto ne nel nella no noi non nostra nostro o ora per perché più poi posso prego può puoi qual quale quando quello questa questo qui sa se sei senza si sì solo sono sta su sua suo sul te ti tu tua tuo tutti tutto un una uno va voglio",
   pt: "a ao aos aqui as até bem boa bom com como da das de dela dele do dos e é ela ele eles em entre era essa esse esta está este eu faz fazer foi há isso isto já lhe mais mas me meu meus minha minhas muito na não nas nem no nos nós nossa nosso o obrigada obrigado olá onde os ou para pela pelo pode posso por porque porquê qual quando que quem quero se sem ser seu seus só sou sua também te tem tenho ter teu toda todo tu tua tudo um uma você",
   nl: "aan al alles als ben bij dag dan dank dat de deze die dit doe doen door dus een en er ga gaat geen goed had haar heb hebben heeft hem het hier hij hoe hoi ik in is ja jaar je jij jou jouw kan kun kunnen maar me meer met mij mijn moet na naar niet niets nog nu of om omdat ons ook op over te toch tot u uit uw van veel voor waar waarom wanneer want waren was wat we wel welke werd wie wij wil worden wordt ze zelf zich zijn zo zonder zou",
-  ja: "ある いる する なる れる られる ない です ます でし まし どう 私 僕 俺 何 誰 今日 今 これ それ あれ どこ いつ",
+  ja: "から まで より など って とか だけ この その あの どの です だっ たい ので のに けど でも なら たち さん ちゃん くん ある いる する なる れる られる ない です ます でし まし どう 私 僕 俺 何 誰 今日 今 これ それ あれ どこ いつ",
   zh: "的 了 是 我 你 他 她 它 们 我们 你们 他们 在 有 和 就 不 也 都 说 要 去 会 能 吗 呢 吧 很 好 这 那 什么 谁 哪 哪里 怎么 可以 对 把 被 给 谢谢 今天",
 }).map((words) => new Set(words.split(" ")))
 
@@ -26,7 +26,7 @@ export function wordsOf(text: string): string[] {
   const all = new Set((some.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).flatMap((run) => (joined.test(run) ? Array.from(between.segment(run), (s) => s.segment) : [run])))
   const hits = common.map((words) => all.values().filter((w) => words.has(w)).toArray().length), most = Math.max(...hits)
   const drop = common.filter((_, i) => most && hits[i] === most)
-  const left = [...all].filter((w) => !drop.some((words) => words.has(w)) && !/^\p{Script=Hiragana}{1,2}$|^\p{M}+$/u.test(w))
+  const left = [...all].filter((w) => !drop.some((words) => words.has(w)) && !/^\p{Script=Hiragana}$|^\p{M}+$/u.test(w))
   return left.length <= mostWords ? left : [...left.slice(0, mostWords / 2), ...left.slice(-mostWords / 2)]
 }
 
