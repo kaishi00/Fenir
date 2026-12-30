@@ -197,16 +197,21 @@ A page goes through `long/html.ts` in A5's separate process.
 
 ## B3: Searching
 
-`web/search.ts` with one shape, `search(words, signal): Promise<{ title, address, text }[]>`, and two behind it.
+`web/search.ts` with one shape, `search({ goal, words }, signal): Promise<{ title, address, text }[]>`, and two behind it.
 
 | | Parallel (default) | SearXNG |
 | --- | --- | --- |
-| Where | `https://search.parallel.ai/mcp`, tool `web_search`, [documentation](https://docs.parallel.ai/integrations/mcp/search-mcp.md) | The owner's address, `/search?q=…&format=json` |
+| Where | `https://mcp.parallel.ai/mcp?tools=web_search`, tool `web_search`, [documentation](https://docs.parallel.ai/integrations/mcp/quickstart.md). Not `search.parallel.ai`, which is marked legacy | The owner's address, `/search?q=…&format=json` |
 | Needs | Nothing. With a key, `Authorization: Bearer` at the same address | `json` among its `search.formats`. If it isn't, it refuses, and the settings say what to change |
-| Sent | The words, and a random `session_id` for each chat that has nothing to do with Fenir's own IDs. Not `model_name` | The words |
+| Sent | `objective`: the goal. `search_queries`: the words, as a list. From a chat's second search on, `session_id` as Parallel's last answer gave it. Not `client_model` | The first of the words |
 
-- Tried on 2026-12-30: three searches without an account came back in 0.4 to 0.5 seconds, with up to 25,000 characters each.
-- **`search_web({ words })`** gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
+- **Tried on 2026-12-30** at that address without an account, two searches of 0.35 seconds each:
+  - `initialize`, `notifications/initialized` and `tools/call`, with the `mcp-session-id` header that the first one gave. That is another ID than `session_id`. The answers are event streams (`text/event-stream`), so each is read from its `data:` line.
+  - `{"objective": "Find how long to boil an egg", "search_queries": ["boil egg time minutes"]}` gave 10 results. Both arguments are required, and any that the tool doesn't know is refused.
+  - `structuredContent` is `{ search_id, results, warnings, metadata, session_id }`, and the same as JSON text is in `content`. A result is `{ url, title, publish_date, excerpts }`. `publish_date` was null once, and by their schema `title` can be too. `excerpts` is a list of texts.
+  - The first search leaves `session_id` out, since Parallel says not to make one up. Sent back with the second, it was accepted.
+  - Wrong arguments come back with status 200, `isError: true` and the reason as text. So the status alone doesn't say that a search worked. What the free limit looks like wasn't seen.
+- Parallel takes a goal in a sentence and one to three searches of 3 to 6 words, without quotation marks. It calls sending the same question as both the most common mistake. So **`search_web({ goal, words })`** asks the model for the two apart. It gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
 - Its description tells the bot to leave out names and private details.
 - A search ends after 10 seconds. The bot is told that no answer came and that it may have counted.
 - A search that failed isn't sent again by itself, and nothing goes to another service instead. Parallel doesn't publish its free limit or, as far as I found, how it says that it is reached. Any refusal is shown with its own words, and a 429 also with "add a key in the settings".
@@ -227,7 +232,7 @@ A page goes through `long/html.ts` in A5's separate process.
 - **Search is off until the owner turns it on**, with one tap, in the set-up or later. Before that they read that Parallel gets the search words and may train its models on them.
 - Every change counts from the next request on. Turning it off ends the searches that are running.
 - Counts for each person and day are on the server without words. There is no limit unless the owner sets one.
-- `Did` gets `{ kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[] }`. The server makes it from what was really done. A forget takes out the words of searches, and the titles and addresses, that are about what was forgotten.
+- `Did` gets `{ kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[] }`. The server makes it from what was really done, and `words` has all that was sent of a search, the goal too. A forget takes out the words of searches, and the titles and addresses, that are about what was forgotten.
 
 **Behaviors:** `web.search`: "A bot can search the web, and the person sees what it searched for and which pages it read." `web.read`: "A bot reads a page that the person links to or a search found, and never opens an address inside the home." `web.outside`: "What a bot read on the web or in a file can't make it save or forget anything without the person." All joined.
 
