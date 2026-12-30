@@ -1,6 +1,6 @@
 // A model that does what the last message says, so that a test decides what an
 // answer looks like and how it fails. Any other text comes back as it is.
-//   say <text>      in pieces of 5 characters
+//   say <text>      in pieces of 5 characters, or in 100 if it is long
 //   slow <text>     the same, with 50 ms between them, or whatever `between` waits for
 //   hang            nothing, until it is given up
 //   fail            an error before anything came
@@ -16,7 +16,8 @@
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Wait } from "@fenir/engine"
 
-export function standin(o: { slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][]; next: { name: string; input: object }[] } {
+/** `small`: how much the small one reads. */
+export function standin(o: { small?: number; slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][]; next: { name: string; input: object }[] } {
   const asked: AskRequest[] = [], notes: string[][] = [], next: { name: string; input: object }[] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
@@ -24,7 +25,7 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void>; loo
     asked, notes, next,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
-      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1200 },
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: o.small ?? 1200 },
     ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
@@ -59,10 +60,11 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void>; loo
     const counts = !how.endsWith("no count")
     if (counts) r.heard({ id: `standin-${asked.length}` })
     if (how === "input early") r.heard({ tokens: { input: 5, cached: 0 } })
-    for (let i = 0; i < letters.length; i += 5) {
+    const piece = Math.max(5, Math.ceil(letters.length / 100))
+    for (let i = 0; i < letters.length; i += piece) {
       if (how.startsWith("slow") && i) await (o.between?.() ?? pause(o.slowMs ?? 50))
       signal.throwIfAborted()
-      r.write(letters.slice(i, i + 5).join(""))
+      r.write(letters.slice(i, i + piece).join(""))
     }
     if (early) throw new EngineError("failed", "The connection to the stand-in broke.")
     const tokens = !counts ? null : { input: 20, output: Math.ceil(letters.length / 4) || 1, cached: 0 }
