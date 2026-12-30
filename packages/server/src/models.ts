@@ -10,6 +10,8 @@ import type { Access, Server } from "./storage.ts"
 export interface Models {
   /** What the person of `a` can use, from the lists saved last. */
   list(a: Access): Promise<Listed>
+  /** One of them, from the same lists. Undefined if it isn't there, or no list has come yet. */
+  find(a: Access, ref: ModelRef): Offered | undefined
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. */
   ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
@@ -48,7 +50,15 @@ export function openModels(server: Server, accounts: Accounts, chatgpt: ChatGPT,
     if (differs || problem !== before?.problem) tell(a.person)
   }
 
+  let canned: Model[] | undefined
+  void o.standin?.models(closing.signal).then((all) => { canned = all })
+
   return {
+    find(a, ref) {
+      const s = ref.account === "stand-in" ? undefined : sources(a).find((s) => s.account === ref.account)
+      const m = (ref.account === "stand-in" ? canned : s && savedList(server.space(a), s.account))?.find((m) => m.id === ref.model)
+      return m && { ref, name: m.name, accountName: s?.name ?? "Stand-in", context: m.context ?? null }
+    },
     async list(a) {
       const all: Listed = { models: [], problems: [], loading: [] }
       const add = (account: string, accountName: string, models: Model[]) => all.models.push(...models.map((m): Offered => ({ ref: { account, model: m.id }, name: m.name, accountName, context: m.context ?? null })))

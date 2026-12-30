@@ -56,7 +56,7 @@ test("an answer with nothing to read doesn't take the place of one that has", as
   const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), db = a.server.space(a.server.access(ana.person, ana.space))
   const put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, kept) VALUES (?, ?, 0, ?, ?, ?, 'stand-in', 'stand-in', 'done', ?)")
   for (const [i, [sender, text, kept]] of ([["person", "Hi", null], ["model", "Half an", null], ["model", "", "only thoughts"], ["person", "And?", null], ["model", "", "more thoughts"], ["person", "Well?", null]] as const).entries()) put.run(`m${i}`, chat, i, text, sender, kept)
-  assert.deepEqual(contextOf(db, chat, "Fenir").messages, [{ from: "person", text: "Hi" }, { from: "model", text: "Half an" }, { from: "person", text: "And?" }, { from: "model", kept: "more thoughts" }, { from: "person", text: "Well?" }])
+  assert.deepEqual(contextOf(db, chat, { name: "Fenir", kind: "session" }).messages, [{ from: "person", text: "Hi" }, { from: "model", text: "Half an" }, { from: "person", text: "And?" }, { from: "model", kept: "more thoughts" }, { from: "person", text: "Well?" }])
 })
 
 test("messages sent while an answer is written are answered in order, after it", async (t) => {
