@@ -64,6 +64,7 @@ test("only what was changed of an address is sent, and removing it asks first", 
   server.skipTo("POST /v1/chats/chat-1/messages")
   await button(page, "Try and save").click()
   await expect(page.getByText("Cellar works, and is saved.")).toBeVisible()
+  await expect(button(page, "Change Cellar")).toBeFocused()
   await expect(page.getByRole("listitem").filter({ hasText: "Cellar" })).toContainText("large at http://homeserver:11434/v1")
   await button(page, "Change Cellar").click()
   await button(page, "Remove Cellar").click()
@@ -131,6 +132,18 @@ test("finishing a sign-in again after a lost answer says that it worked", async 
   await expect(problem(page).first()).toContainText("isn’t known yet")
   await button(page, "Finish").click()
   await expect(page.getByText("Your ChatGPT plan works.")).toBeVisible()
+})
+
+test("when the owner turns plans off, an open sign-in closes and claims nothing", async ({ page, open }) => {
+  let allowed = true
+  await page.route("**/v1/chatgpt", (r) => r.fulfill({ json: { allowed, signedIn: false, others: false, note: "Each person signs in to their own." } }))
+  const server = await open("invite-and-join", { signedIn: true, after: "POST /v1/join #2", path: "/settings/models" })
+  await page.getByRole("button", { name: /^ChatGPT plan/ }).click()
+  allowed = false
+  server.tell({ kind: "changed", what: "models" })
+  await expect(page.getByRole("button", { name: /^OpenRouter/ })).toBeVisible()
+  await expect(page.getByRole("button", { name: /^ChatGPT plan/ })).toHaveCount(0)
+  await expect(page.getByText("Your ChatGPT plan works.")).toHaveCount(0)
 })
 
 test("the owner decides whether others may use plans of their own", async ({ page, open }) => {

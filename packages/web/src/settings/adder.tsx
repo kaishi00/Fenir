@@ -26,10 +26,10 @@ export const unfolds = (e: HTMLElement | null): void => {
 }
 
 /** `plan`: whether a ChatGPT plan can still be added. `onAdded` gets nothing for a plan, which isn't an account. */
-export function Adder({ owner, plan, onAdded }: { owner: boolean; plan: boolean; onAdded: (account: Account | undefined) => void }) {
+export function Adder({ owner, plan, signedIn = false, onAdded }: { owner: boolean; plan: boolean; signedIn?: boolean; onAdded: (account: Account | undefined) => void }) {
   const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
   // A sign-in at OpenAI can also end without this page, when Fenir runs on this computer.
-  useEffect(() => { if (from === "chatgpt" && !plan) onAdded(undefined) }, [plan])
+  useEffect(() => { if (from === "chatgpt" && signedIn) onAdded(undefined); else if (from === "chatgpt" && !plan) setFrom(undefined) }, [plan, signedIn])
   useEffect(() => { if (!from && was.current) list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`)?.focus(); was.current = from }, [from])
   if (!from) return <ul className="offers" ref={list}>{(Object.keys(all) as From[]).filter((f) => (f === "chatgpt" ? plan : f !== "address" || owner)).map((f) =>
     <li key={f}><button type="button" className="pick" data-from={f} onClick={() => setFrom(f)}><b>{all[f].name}</b><span className="small muted">{all[f].what}</span></button></li>)}</ul>
@@ -104,13 +104,13 @@ export function AddressForm({ now: latest, back, onDone }: Form<Account> & { now
 /** "homeserver" for http://homeserver:11434. */
 function nameFor(address: string): string { try { return new URL(address.trim()).hostname || "Home server" } catch { return "Home server" } }
 
-const signedIn = () => ask("GET", "/v1/chatgpt").then((x) => object(x, "plan").signedIn === true, () => false)
+const works = () => ask("GET", "/v1/chatgpt").then((x) => object(x, "plan").signedIn === true, () => false)
 /** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */
 function PlanForm({ back, onDone }: Form<undefined>) {
   const [url, setUrl] = useState(""), [address, setAddress] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)
   const start = useSend(async () => { const to = new URL(text(object(await ask("POST", "/v1/chatgpt/sign-in"), "answer").url, "url")); if (to.protocol !== "https:") throw new Error("That isn’t OpenAI’s page."); return to.href }, setUrl)
   const finish = useSend(async () => {
-    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(e instanceof Refused && await signedIn())) throw e } // the first try may have worked, with its answer lost
+    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(e instanceof Refused && await works())) throw e } // the first try may have worked, with its answer lost
     return undefined
   }, onDone)
   useEffect(() => { if (url) link.current?.focus() }, [url])
@@ -118,7 +118,7 @@ function PlanForm({ back, onDone }: Form<undefined>) {
   useEffect(() => {
     if (!url) return
     let over = false
-    const back = () => { if (document.visibilityState === "visible") void signedIn().then((yes) => { if (yes && !over) { over = true; onDone(undefined) } }) }
+    const back = () => { if (document.visibilityState === "visible") void works().then((yes) => { if (yes && !over) { over = true; onDone(undefined) } }) }
     document.addEventListener("visibilitychange", back)
     addEventListener("focus", back)
     return () => { over = true; document.removeEventListener("visibilitychange", back); removeEventListener("focus", back) }

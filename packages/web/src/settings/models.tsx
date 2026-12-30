@@ -32,6 +32,7 @@ export function ModelsPage({ me }: { me: Me }) {
   const shared = [...new Set(models?.models.filter((m) => m.from !== null).map((m) => m.ref.account))].map((id) => { const of = models!.models.filter((m) => m.ref.account === id); return { id, name: of[0]!.accountName, from: of[0]!.from, models: of.map((m) => m.name) } })
   const why = (id: string) => models?.problems.find((p) => p.account === id)?.why
   const change = (id: string) => (open === id ? setOpen(undefined) : (setOpen(id), setSaid("")))
+  const saved = (id: string, words: string) => { setOpen(undefined); setSaid(words); requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-glide="${id}"] > button`)?.focus()) }
   const gone = (words: string) => { setOpen(undefined); setSaid(words); back() }
 
   return <>
@@ -42,8 +43,8 @@ export function ModelsPage({ me }: { me: Me }) {
           <Remove name="your ChatGPT plan" verb="Sign out" path="/v1/chatgpt" onGone={(x) => { put("chatgpt", (p) => ({ ...p, signedIn: false })); const { note } = object(x, "answer"); gone(typeof note === "string" ? note : "You’re signed out of ChatGPT.") }} />
         </Line>}
         {accounts.map((a) => <Line key={a.id} id={a.id} name={a.name} what={`${about(a)}${a.share ? `${about(a).endsWith(".") ? "" : "."} Everyone here can use it.` : ""}`} state={a.pending ? (a.pending.again === null ? "Refused" : "Waits") : ""} why={a.pending?.why ?? why(a.id)} open={open === a.id} onOpen={change}>
-          {a.kind === "address" ? <AddressForm now={a} back={null} onDone={(x) => { replaced(x); setOpen(undefined); setSaid(`${x.name} works, and is saved.`) }} />
-            : <ReplaceKey of={a} onDone={(x, tried) => { replaced(x); if (!x.pending) { setOpen(undefined); setSaid(tried ? "The new key works." : `Your key, ${ending(x.key ?? "")}, stays in use.`) } }} />}
+          {a.kind === "address" ? <AddressForm now={a} back={null} onDone={(x) => { replaced(x); saved(x.id, `${x.name} works, and is saved.`) }} />
+            : <ReplaceKey of={a} onDone={(x, tried) => { replaced(x); if (!x.pending) saved(x.id, tried ? "The new key works." : `Your key, ${ending(x.key ?? "")}, stays in use.`) }} />}
           {owner && <Share of={a} onDone={replaced} />}
           <Remove name={a.name} shared={!!a.share} verb="Remove" path={`/v1/accounts/${a.id}`} onGone={() => { put("accounts", (all) => all.filter((x) => x.id !== a.id)); gone(`${a.name} is removed.`) }} />
         </Line>)}
@@ -51,7 +52,7 @@ export function ModelsPage({ me }: { me: Me }) {
       {shared.length > 0 && <ul className="lines">{shared.map((s) => <li key={s.id}><div><b>{s.name}</b><p className="small muted">From {s.from}, for {s.models.length > 3 ? `${s.models.length} models` : s.models.join(", ")}</p></div></li>)}</ul>}
       {known && (adding || none ? <div className="adds">
         {!none && <div className="heading"><h2>Add a model account</h2><button className="text-button" onClick={() => { setAdding(false); back() }}>Close</button></div>}
-        <Adder owner={owner} plan={plan.allowed && !plan.signedIn} onAdded={(a) => {
+        <Adder owner={owner} plan={plan.allowed && !plan.signedIn} signedIn={plan.signedIn} onAdded={(a) => {
           if (a) replaced(a); else put("chatgpt", (p) => ({ ...p, signedIn: true }))
           setAdding(false)
           setSaid(!a ? "Your ChatGPT plan works." : a.pending ? `${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it.` : `${a.name} works.`)
