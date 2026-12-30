@@ -53,6 +53,8 @@ export interface People {
   join(code: string, password: string, device: string): Promise<SignedIn>
   /** Called with each session that ends, however it ended. */
   onEnd(f: (s: Session) => void): void
+  /** Called once the owner is there. */
+  onSetUp(f: (owner: string) => void): void
 }
 
 /** Two names that a person would call the same. */
@@ -108,7 +110,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
   const { db } = server
   const passwords = openPasswords()
   const code = typedCode(12) // for as long as this server runs
-  const listeners: ((s: Session) => void)[] = []
+  const listeners: ((s: Session) => void)[] = [], whenSetUp: ((owner: string) => void)[] = []
   /** Wrong tries by a name's fingerprint, also of people who don't exist. A name can be as long as a request. */
   const wrong = new Map<string, { tries: number; until: number }>()
 
@@ -201,6 +203,7 @@ export function openPeople(server: Server, now: () => number = Date.now): People
         db.prepare("UPDATE spaces SET name = ? WHERE id = ?").run(name, server.personalSpace(old.id))
         finish(old.id)
       })
+      for (const f of whenSetUp) f(made!.session.person)
       return made!
     },
 
@@ -309,5 +312,6 @@ export function openPeople(server: Server, now: () => number = Date.now): People
       return made!
     },
     onEnd: (f) => { listeners.push(f) },
+    onSetUp: (f) => { whenSetUp.push(f) },
   }
 }

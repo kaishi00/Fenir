@@ -39,6 +39,17 @@ export function openPairing(server: Server, now: () => number = Date.now) {
       if (!paired) throw new WrongCode()
       return paired
     },
+    /** The server's own computer, which is never paired. It keeps its place, and its secret is new each time. */
+    local(owner: string, name: string, platform: string): { runner: string; secret: string } {
+      const secret = newSecret()
+      return transaction(db, () => {
+        const there = db.prepare("UPDATE runners SET person = ?, name = ?, platform = ?, fingerprint = ? WHERE kind = 'local' RETURNING id").get(owner, name, platform, fingerprint(secret))
+        if (there) return { runner: there.id as string, secret }
+        const runner = randomUUID()
+        db.prepare("INSERT INTO runners (id, person, name, platform, fingerprint, kind) VALUES (?, ?, ?, ?, ?, 'local')").run(runner, owner, name, platform, fingerprint(secret))
+        return { runner, secret }
+      })
+    },
     checkSecret(secret: string): string | undefined {
       return db.prepare("SELECT id FROM runners WHERE fingerprint = ?").get(fingerprint(secret))?.id as string | undefined
     },
