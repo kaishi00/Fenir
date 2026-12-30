@@ -7,8 +7,8 @@ import { transaction, type Access, type Server } from "./storage.ts"
 export interface Shares {
   /** What the owner set for an account of theirs. Null: it isn't shared. */
   of(a: Access, account: string): Share | null
-  /** `limits`: all there are from now on. Left out, they stay, and so does `fast`. Off works at once, and ends what others are writing with it. */
-  set(a: Access, account: string, on: boolean, o?: { limits?: Limit[]; fast?: boolean }): void
+  /** `limits`: all there are from now on. Left out, they stay, and so does `fast`. Off works at once, and ends what others are writing with it. Without `on`, it has to be shared already, so that a limit never shares it again. */
+  set(a: Access, account: string, on: boolean | undefined, o?: { limits?: Limit[]; fast?: boolean }): void
   /** The account is gone. */
   forget(a: Access, account: string): void
   /** What someone else shares with the person of `a`, with the access it is used by. */
@@ -48,21 +48,22 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
       return { fast: !!row.fast, limits: db.prepare("SELECT person, tokens, days FROM limits WHERE space = ? AND account = ? ORDER BY rowid").all(a.space, account) as Limit[] }
     },
     set(a, account, on, { limits, fast } = {}) {
-      if (!on && (limits || fast !== undefined)) throw new Refused("How others use it can only be set while it is shared.")
+      if (on === false && (limits || fast !== undefined)) throw new Refused("How others use it can only be set while it is shared.")
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role !== "owner") throw new Refused("Only the owner can share a model.")
+      if (on === undefined && !this.of(a, account)) throw new Refused("It isn't shared any more.")
       if (limits) {
         const known = db.prepare("SELECT 1 FROM people WHERE id = ? AND id <> ?")
         if (new Set(limits.map((l) => l.person)).size !== limits.length || limits.some((l) => !known.get(l.person, a.person))) throw new Refused("A limit is for one other person in the house.")
         if (limits.some((l) => l.tokens < 1 || l.days < 1 || l.days > 366)) throw new Refused("A limit is a number of tokens in 1 to 366 days.")
       }
       transaction(db, () => {
-        db.prepare("INSERT INTO shares (space, account, person, shared) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET shared = excluded.shared").run(a.space, account, a.person, Number(on))
+        if (on !== undefined) db.prepare("INSERT INTO shares (space, account, person, shared) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET shared = excluded.shared").run(a.space, account, a.person, Number(on))
         if (fast !== undefined) db.prepare("UPDATE shares SET fast = ? WHERE space = ? AND account = ?").run(Number(fast), a.space, account)
         if (!limits) return
         db.prepare("DELETE FROM limits WHERE space = ? AND account = ?").run(a.space, account)
         for (const l of limits) db.prepare("INSERT INTO limits (space, account, person, tokens, days) VALUES (?, ?, ?, ?, ?)").run(a.space, account, l.person, l.tokens, l.days)
       })
-      if (!on) end(a, account)
+      if (on === false) end(a, account)
     },
     forget(a, account) {
       transaction(db, () => { for (const table of ["shares", "limits", "uses"]) db.prepare(`DELETE FROM ${table} WHERE space = ? AND account = ?`).run(a.space, account) })

@@ -5,7 +5,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
-import { app, askMine, change, Over, pressed, putBots, putChat, putChats, putMessages, putPins, shown } from "./state.ts"
+import { app, askMine, change, heard, Over, putBots, putChat, putChats, putMessages, putPins, shown } from "./state.ts"
 
 /** Chats that aren't there, or are someone else's. Nobody says which. */
 export const missing = store<readonly string[]>([])
@@ -96,8 +96,8 @@ async function bringModels(): Promise<void> {
   while (modelsOld) {
     modelsOld = false
     try {
-      const models = parseModels(await askMine("GET", "/v1/models"))
-      change((a) => ({ ...a, models: pressed.pins && a.models ? { ...models, pins: a.models.pins } : models }))
+      const { pins } = heard, models = parseModels(await askMine("GET", "/v1/models"))
+      change((a) => ({ ...a, models: a.models && heard.pins !== pins ? { ...models, pins: a.models.pins } : models }))
     } catch (e) { modelsOld = true; throw e }
   }
 }
@@ -115,7 +115,7 @@ export async function bring(): Promise<void> {
 onUpdate((u) => {
   if (u.kind === "changed" && u.what === "models") modelsOld = true
   if (u.kind === "changed" && u.what === "me") void look()
-  if (u.kind === "pins" && !pressed.pins) putPins(u.pins)
+  if (u.kind === "pins") putPins(u.pins)
   if (u.kind !== "message" && u.kind !== "bot" && u.kind !== "chat" && u.kind !== "pins") void bring()
 })
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })

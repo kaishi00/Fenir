@@ -23,14 +23,14 @@ export function Level({ of: m, effort }: { of: Offered; effort: Effort | undefin
 export function Tune({ of: m, choice, onChange }: { of: Offered; choice: Choice; onChange: (c: Choice) => void }) {
   const group = useRef<HTMLDivElement>(null), { effort: picked } = able(m, choice), now = effortOf(m, choice), fast = fastOf(m, choice), own = picked !== undefined && picked !== m.effort
   const steps = m.efforts.filter((e) => e !== "off"), part = (e: Effort) => steps.findIndex((x) => x === e), to = now ? part(now) : -1
-  // What it does by itself isn't a choice: if its provider changes that one day, this chat goes along.
-  const set = (effort: Effort | undefined, fast: boolean) => onChange({ ...m.ref, ...(effort && effort !== m.effort ? { effort } : {}), ...(fast ? { fast: true } : {}) })
+  const set = (effort: Effort | undefined, fast: boolean) => onChange({ ...m.ref, ...(effort ? { effort } : {}), ...(fast ? { fast: true } : {}) })
+  // Pressing what it does by itself isn't a choice: if its provider changes that one day, this chat goes along.
   return <div className="tune">
     {m.efforts.length > 0 ? <div>
       <div className="tune-top"><b>Effort</b><span className="muted small">{own ? m.effort ? `Default is ${names[m.effort].toLowerCase()}` : "" : m.effort ? "Its default" : "Left to the model"}</span>
         {own && <button type="button" className="text-button" onClick={() => { set(undefined, fast); group.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus() }}>Use its default</button>}</div>
       <div className="efforts" role="radiogroup" aria-label="Effort" ref={group} onKeyDown={arrows}>
-        {m.efforts.map((e, i) => <button key={e} type="button" className="step" role="radio" aria-checked={e === now} tabIndex={e === now || (!now && !i) ? 0 : -1} data-off={e === "off" || undefined} onClick={() => set(e, fast)}>
+        {m.efforts.map((e, i) => <button key={e} type="button" className="step" role="radio" aria-checked={e === now} tabIndex={e === now || (!i && !m.efforts.some((x) => x === now)) ? 0 : -1} data-off={e === "off" || undefined} onClick={() => set(e === m.effort ? undefined : e, fast)}>
           <i><u data-on={(e !== "off" && part(e) <= to) || undefined} style={{ "--part": `${Math.round((100 * part(e)) / Math.max(1, steps.length - 1))}%` } as CSSProperties} /></i><span>{e === "xhigh" ? <>Extra<span className="unseen"> high</span></> : names[e]}</span></button>)}
       </div>
     </div> : <p className="muted small">{m.name} has no effort setting.</p>}

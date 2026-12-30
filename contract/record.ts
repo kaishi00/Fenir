@@ -513,7 +513,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ben.updates(done)
     await ana.ask("GET", "/v1/people")
     await ana.ask("GET", `${at}/uses?zone=UTC`)
-    await ana.ask("PUT", `${at}/share`, { on: true, limits: [{ person: his, tokens: 20, days: 7 }] })
+    await ana.ask("PUT", `${at}/share`, { limits: [{ person: his, tokens: 20, days: 7 }] })
     await ana.updates(changed("models"))
     await ana.ask("GET", "/v1/accounts")
     await ana.ask("PUT", `${at}/share`, { on: false })

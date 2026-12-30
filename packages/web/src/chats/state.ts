@@ -20,21 +20,28 @@ export type App = {
   unsent: Unsent[]
   /** For each chat, the last answer that was read here and that the server doesn't know of yet. */
   reads: Record<string, Read>
+  /** Pins that were pressed and that the server hasn't answered yet, on top of what it said last. So one that it refuses leaves that as it is. */
+  presses: Press[]
 }
-const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], reads: {} }
+export type Press = { model: Choice; on: boolean }
+const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], reads: {}, presses: [] }
 export const app = store<App>(nothing)
 /** The chat on the screen. */
 export const shown = { chat: undefined as string | undefined }
 
 /** Someone else is here by now, and the answer isn't theirs. */
 export class Over extends Error {}
-/** Asks for whoever is here, and gives nothing to anyone who comes after. */
-export async function askMine(...what: Parameters<typeof ask>): Promise<unknown> {
+/** Asks for whoever is here now, also when that is only sent later, and gives nothing to anyone who comes after. */
+export function asMe(): (...what: Parameters<typeof ask>) => Promise<unknown> {
   const { person } = app.get(), here = () => { if (app.get().person !== person) throw new Over() }
-  const answer = await ask(...what).catch((e) => { here(); throw e })
-  here()
-  return answer
+  return async (...what) => {
+    here()
+    const answer = await ask(...what).catch((e) => { here(); throw e })
+    here()
+    return answer
+  }
 }
+export const askMine = (...what: Parameters<typeof ask>): Promise<unknown> => asMe()(...what)
 
 const onTheirWay = (all: Unsent[]): Unsent[] => all.map((u) => (u.how === "sending" ? { ...u, how: "unsure" } : u))
 /** Puts the saved copy on the screen, `still` saying whose turn it is. An app without one starts empty, and says so by `listed`. `late`: what wasn't sent came after all. */
@@ -80,7 +87,7 @@ function saveNow(): void {
   if (!mine || (saving === undefined && !dirty.size)) return // what couldn't be saved before is tried once more when the page goes
   clearTimeout(saving)
   saving = undefined
-  const { person, data: { messages, ...data }, unsent: _, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
+  const { person, data: { messages, ...data }, unsent: _, presses: _p, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
   if (!person) return
   const changed = [...dirty].map((c) => [c, messages[c]] as [string, Message[] | undefined])
   dirty.clear()
@@ -171,9 +178,11 @@ export const told = (chat: string, read: Read, known: boolean): void => change((
   return { ...a, reads, data: known && c && (c.read ?? 0) < read.created ? { ...a.data, chats: { ...a.data.chats, [chat]: { ...c, read: read.created } } } : a.data }
 })
 
-/** Presses that the server hasn't answered. Until it has, what it says of before them would take them back. */
-export const pressed = { pins: 0 }
-export const putPins = (pins: Choice[]): void => change((a) => (a.models ? { ...a, models: { ...a.models, pins } } : a))
+/** How often the server has said what is pinned. What was asked for before the last time is older than that. */
+export const heard = { pins: 0 }
+export const putPins = (pins: Choice[]): void => { heard.pins++; change((a) => (a.models ? { ...a, models: { ...a.models, pins } } : a)) }
+/** With what was pressed since. */
+export const pinned = (pins: Choice[], presses: Press[]): Choice[] => presses.reduce((all, { model, on }) => (!on ? all.filter((p) => !same(p, model)) : all.some((p) => same(p, model)) ? all : [...all, model]), pins)
 
 /** A chat, also one that is only here so far. */
 export function chatIn(a: App, id: string): Chat | undefined {

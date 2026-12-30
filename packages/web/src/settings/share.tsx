@@ -47,7 +47,7 @@ const unsure = new Set<string>()
 export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => void }) {
   const [on, setOn] = useState(a.share !== null), models = useStore(app, (x) => x.models?.models)
   const faster = models?.flatMap((m) => m.ref.account === a.id && m.from === null && m.fast ? [m.fast.costs === "price" ? m.fast.times : 0] : []).sort((x, y) => x - y) ?? [], least = faster[0], most = faster.at(-1)
-  // One change after another, each made from what the one before left. A limit never turns sharing on again.
+  // One change after another, each made from what the one before left. Only the switch says `on`, so nothing else turns sharing on again.
   const latest = useRef(a), before = useRef<Promise<unknown>>(Promise.resolve())
   latest.current = a
   function change(f: (now: Account) => Shared): Promise<void> {
@@ -66,7 +66,7 @@ export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => 
   }
   return <div className="share">
     <Turn name="Let everyone here use it" on={a.share !== null} onAsk={setOn} onTurn={(on) => change(() => ({ on }))}>You see how much each person uses. Fenir doesn’t show you what they write{a.kind === "address" ? ", but whoever runs the address gets it" : ""}. Turning this off ends answers that others are getting from it.</Turn>
-    {a.share && <div className="share" hidden={!on}>{(most !== undefined || a.share.fast) && <Turn name="Let others use fast mode" on={a.share.fast} onTurn={(fast) => change((now) => { if (!now.share) throw new Error("It isn’t shared any more."); return { on: true, fast } })}>
+    {a.share && <div className="share" hidden={!on}>{(most !== undefined || a.share.fast) && <Turn name="Let others use fast mode" on={a.share.fast} onTurn={(fast) => change(() => ({ fast }))}>
       Their answers come quicker, and {least && most ? `cost you about ${least === most ? most : `${least} to ${most}`} times as much` : "cost you more"}. Turning this off sets their chats back to the normal speed.</Turn>}<Others of={a} limits={a.share.limits} onChange={change} /></div>}
   </div>
 }
@@ -84,10 +84,10 @@ function Turn({ name, on: is, onAsk, onTurn, children }: { name: string; on: boo
     <button type="button" className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={id} onClick={() => void turn()} /></div>
     <p className="problem" role="alert">{problem}</p></>
 }
-type Shared = { on: boolean; limits?: Limit[]; fast?: boolean }
+type Shared = { on?: boolean; limits?: Limit[]; fast?: boolean }
 const share = async (a: Account, body: Shared) => parseAccount(object(await ask("PUT", `/v1/accounts/${a.id}/share`, body), "answer").account)
 
-function Others({ of: a, limits, onChange }: { of: Account; limits: Limit[]; onChange: (f: (now: Account) => { on: boolean; limits: Limit[] }) => Promise<void> }) {
+function Others({ of: a, limits, onChange }: { of: Account; limits: Limit[]; onChange: (f: (now: Account) => { limits: Limit[] }) => Promise<void> }) {
   const people = useList("people"), others = people?.filter((p) => p.id !== me()?.person), { all, lost } = useUses(a.id), [said, setSaid] = useState("")
   if (!others) return <p className="small muted" role="status">Loading who is here</p>
   if (!others.length) return <p className="small muted">Nobody else is here yet. Whoever joins can use it at once.</p>
@@ -95,7 +95,7 @@ function Others({ of: a, limits, onChange }: { of: Account; limits: Limit[]; onC
   async function set(p: Person, limit: Omit<Limit, "person"> | undefined) {
     await onChange((now) => {
       if (!now.share) throw new Error("It isn’t shared any more.")
-      return { on: true, limits: [...now.share.limits.filter((l) => l.person !== p.id && others!.some((o) => o.id === l.person)), ...(limit ? [{ person: p.id, ...limit }] : [])] }
+      return { limits: [...now.share.limits.filter((l) => l.person !== p.id && others!.some((o) => o.id === l.person)), ...(limit ? [{ person: p.id, ...limit }] : [])] }
     })
     setSaid(limit ? `The limit for ${p.name} is saved.` : `${p.name} has no limit now.`)
   }

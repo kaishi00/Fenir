@@ -8,33 +8,39 @@ import { useStore } from "../store.ts"
 import { useChoice, type Where } from "./choice.ts"
 import { fits, Pop, through, typesHere } from "./menu.tsx"
 import { pin } from "./pins.ts"
-import { accountOf, app, madeBy, nameOf, same } from "./state.ts"
+import { accountOf, app, madeBy, nameOf, pinned, same } from "./state.ts"
 import { able, effortName, effortOf, fastOf, Level, Tune } from "./tune.tsx"
 
 export function ModelMenu(where: Where) {
-  const { bot, chat, everywhere, onProblem } = where, models = useStore(app, (a) => a.models), { now, choose, saving, forBot, done, unknown } = useChoice(where)
+  const { bot, chat, everywhere, onProblem } = where, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, saving, forBot, done, unknown } = useChoice(where)
   const m = now ? models?.models.find((m) => same(m.ref, now)) : undefined, effort = effortOf(m, now), fast = fastOf(m, now)
   const name = unknown ? "Model" : now ? nameOf(models, now) : models && !models.models.length && !models.loading.length ? "No model yet" : "Choose a model"
   return <Pop side={everywhere ? "left" : "right"} kind="dialog" look="picker" most={680} title="Model" onClose={done}
     label={unknown ? name : `${name}${effort ? `, ${effortName(effort).toLowerCase()} effort` : ""}${fast ? ", fast mode" : ""}, ${saving ? "saving" : "model"}`}
     button={<><span className={saving ? "words saving" : "words"}>{name}</span>{m && effort && <>{" "}<Level of={m} effort={effort} /><span className="how">{effortName(effort)}</span></>}{fast && <span className="faster"><Icon name="bolt" size={14} /></span>}<Icon name="down" size={15} /></>}
     inside={() => unknown ? <p className="muted">This chat is still loading</p> : !models ? <p className="muted">Loading the models</p> : <Picker
-      all={models.models} pins={models.pins} more={models.loading.length > 0} now={now} chosen={m} bot={bot && { name: bot.name, model: bot.model }}
+      all={models.models} pins={pinned(models.pins, presses)} more={models.loading.length > 0} now={now} chosen={m} bot={bot && { name: bot.name, model: bot.model }}
       goes={forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
 }
 
 /** From so many on, a provider's models are sorted by who made them, if they say. */
 const many = 40, most = 50
+/** `Map.groupBy`, which a Safari from before 2024 doesn't have. */
+function by<T>(all: T[], what: (x: T) => string): Map<string, T[]> {
+  const sorted = new Map<string, T[]>()
+  for (const x of all) { const of = sorted.get(what(x)); if (of) of.push(x); else sorted.set(what(x), [x]) }
+  return sorted
+}
 type Open = { account?: string | undefined; maker?: string | undefined }
 function Picker({ all, pins, more, now, chosen, bot, goes, onChoose, onProblem }: { all: Offered[]; pins: Choice[]; more: boolean; now: Choice | null; chosen: Offered | undefined; bot: { name: string; model: Choice | null } | undefined; goes: string; onChoose: (c: Choice) => void; onProblem: (why: string) => void }) {
-  const [find, setFind] = useState(""), pinned = useRef<HTMLDivElement>(null)
-  const accounts = useMemo(() => Map.groupBy(all, (m) => m.ref.account), [all])
+  const [find, setFind] = useState(""), top = useRef<HTMLDivElement>(null)
+  const accounts = useMemo(() => by(all, (m) => m.ref.account), [all])
   const mine = pins.flatMap((p) => { const m = all.find((m) => same(m.ref, p)); return m ? [{ m, p }] : [] })
   // With nothing at hand yet, the drop down of the one in use is open, or one would have to look for what to press. It waits for the first models.
   const start = (): Open => { const a = accounts.size === 1 || !mine.length ? chosen?.ref.account ?? all[0]!.ref.account : undefined; return { account: a, maker: chosen && a === chosen.ref.account ? madeBy(chosen).maker : undefined } }
   const [opened, setOpen] = useState<Open>(), open = opened ?? (all.length ? start() : {})
   if (!opened && all.length) setOpen(open)
-  useGlide(pinned)
+  useGlide(top)
   const found = useMemo(() => {
     const words = find.trim().toLowerCase(), starts = (m: Offered) => Number(madeBy(m).name.toLowerCase().startsWith(words))
     return words ? all.filter((m) => fits(words, m.name, accountOf(m))).sort((x, y) => starts(y) - starts(x)) : []
@@ -69,11 +75,11 @@ function Picker({ all, pins, more, now, chosen, bot, goes, onChoose, onProblem }
         <ul>{found.slice(0, most).map((m, i) => row(m, { tab: !i }))}</ul>
         {found.length > most && <p className="small muted">And {(found.length - most).toLocaleString("en-US")} more. Type more to find them.</p>}
       </> : <>
-        <div ref={pinned} className="pinned" role="group" aria-label="Pinned">{mine.length > 0 && <p className="label">Pinned</p>}
+        <div ref={top} className="pinned" role="group" aria-label="Pinned">{mine.length > 0 && <p className="label">Pinned</p>}
           <ul>{mine.map(({ m, p }) => { const c = same(p, now) ? now : p, effort = effortOf(m, c); return row(m, { glide: true, tab: true, of: <>{effort && effort !== m.effort && <><span className="how">{effortName(effort)}</span><Level of={m} effort={effort} /></>}{fastOf(m, c) && <span className="faster"><Icon name="bolt" size={13} /></span>}</> }) })}</ul></div>
         <p className="label">Providers</p>
         {[...accounts].map(([id, of]) => {
-          const flip = () => setOpen(open.account === id ? {} : { account: id }), makers = of.length > many && of.filter((m) => madeBy(m).maker).length > of.length / 2 ? Map.groupBy(of, (m) => madeBy(m).maker || "Others") : undefined
+          const flip = () => setOpen(open.account === id ? {} : { account: id }), makers = of.length > many && of.filter((m) => madeBy(m).maker).length > of.length / 2 ? by(of, (m) => madeBy(m).maker || "Others") : undefined
           return <Drop key={id} name={accountOf(of[0]!)} count={of.length} open={open.account === id} onFlip={flip}>{() => makers
             ? [...makers].sort(([x], [y]) => Number(x === "Others") - Number(y === "Others") || x.localeCompare(y)).map(([maker, some]) => <Drop key={maker} name={maker} count={some.length} open={open.maker === maker} onFlip={() => setOpen({ account: id, maker: open.maker === maker ? undefined : maker })}>{() => <ul>{some.map((m) => row(m, { short: true }))}</ul>}</Drop>)
             : <ul>{of.map((m) => row(m, { short: true }))}</ul>}</Drop>

@@ -20,21 +20,28 @@ type Inside = {
 export const typesHere = () => !matchMedia("(pointer: coarse)").matches // a phone's keyboard would cover what just opened
 /** The keyboard starts at what has `data-first`, or else at a menu's first button and at a dialog itself. */
 export function Pop({ button, label, side, kind, title, look, most = 520, onClose, inside }: Opener & Inside) {
-  const [open, setOpen] = useState(false), id = useId(), pop = useRef<HTMLDivElement>(null), from = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false), id = useId(), pop = useRef<HTMLDivElement>(null), from = useRef<HTMLButtonElement>(null), held = useRef<Element>(null)
   useLayoutEffect(() => {
     const p = pop.current
     if (!open || !p) return
-    const b = from.current!.getBoundingClientRect(), r = p.getBoundingClientRect()
-    if (side === "left" && r.right > innerWidth - 8) p.style.left = `${innerWidth - 8 - r.right}px`
-    if (side === "right" && r.left < 8) p.style.right = `${r.left - 8}px`
+    const b = from.current!.getBoundingClientRect(), r = p.getBoundingClientRect(), room = { left: 0, right: innerWidth, top: 0, bottom: innerHeight }
+    // Whatever holds it and scrolls or hides would cut it off.
+    for (let e = p.offsetParent; e; e = e.parentElement) if (getComputedStyle(e).overflow !== "visible") {
+      const { left, right, top, bottom } = e.getBoundingClientRect()
+      Object.assign(room, { left: Math.max(room.left, left), right: Math.min(room.right, right), top: Math.max(room.top, top), bottom: Math.min(room.bottom, bottom) })
+    }
+    if (side === "left" && r.right > room.right - 8) p.style.left = `${room.right - 8 - r.right}px`
+    if (side === "right" && r.left < room.left + 8) p.style.right = `${r.left - room.left - 8}px`
     // Upwards, unless there is much more room below. It opens beside what holds it, which can be taller than the button.
-    const { top, bottom } = (p.offsetParent ?? from.current!).getBoundingClientRect(), down = top < 300 && innerHeight - bottom > top
+    const { top, bottom } = (p.offsetParent ?? from.current!).getBoundingClientRect(), above = top - room.top, below = room.bottom - bottom, down = above < 300 && below > above
     p.toggleAttribute("data-down", down)
-    p.style.maxHeight = `${Math.min(most, down ? innerHeight - bottom - 24 : top - 24)}px`
+    p.style.maxHeight = `${Math.min(most, (down ? below : above) - 24)}px`
     p.style.transformOrigin = `${b.x + b.width / 2 - p.getBoundingClientRect().x}px ${down ? "-30px" : "calc(100% + 30px)"}`
     move(p, [{ transform: "scale(.84)" }, { transform: "none" }], 200)
     ;(p.querySelector<HTMLElement>("[data-first]") ?? (kind === "menu" ? p.querySelector<HTMLElement>("button") : null) ?? p).focus() // so that the keyboard also closes one with nothing to choose
   }, [open, side, kind, most])
+  // What had the keyboard can go by itself, such as a pin that was taken away on another device.
+  useLayoutEffect(() => { if (open && held.current?.isConnected === false && document.activeElement === document.body) pop.current?.focus() })
   useEffect(() => {
     if (!open) return
     const outside = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node) && !from.current?.contains(e.target as Node)) close(false) }
@@ -55,14 +62,14 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     onClose?.()
     if (back) from.current?.focus()
   }
-  return <span className="menu-from">
+  return <span className="menu-from" onBlur={(e) => { if (open && kind === "dialog" && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close(false) }}>
     <button type="button" className="quiet" ref={from} aria-label={label} aria-haspopup={kind} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))}>{button}</button>
     {open && <div className={look ? `menu ${look}` : "menu"} id={id} tabIndex={-1} ref={pop} style={{ [side]: 0 }} {...(kind === "dialog" ? { role: kind, "aria-label": title } : {})}
+      onFocus={(e) => { held.current = e.target }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.defaultPrevented) return // the keys belong to what helps with typing, as for Japanese, or to what is inside
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close() } else if (e.key === "Tab" && kind === "menu") close(false)
-      }}
-      onBlur={(e) => { if (kind === "dialog" && e.relatedTarget && e.relatedTarget !== from.current && !e.currentTarget.contains(e.relatedTarget)) close(false) }}>
+      }}>
       {inside(close)}
     </div>}
   </span>
@@ -70,7 +77,7 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
 /** The arrows go through `rows`, also from where one types. Enter there takes the first. Escape empties that before it closes anything. */
 export function through(e: React.KeyboardEvent<HTMLElement>, rows: string, find: string, empty: () => void): void {
   if (e.nativeEvent.isComposing || e.defaultPrevented) return
-  const typing = document.activeElement instanceof HTMLInputElement, all = [...e.currentTarget.querySelectorAll<HTMLElement>(rows)], at = all.findIndex((x) => x === document.activeElement || x.nextElementSibling === document.activeElement)
+  const typing = document.activeElement instanceof HTMLInputElement, all = [...e.currentTarget.querySelectorAll<HTMLElement>(rows)].filter((x) => !x.closest("[inert]")), at = all.findIndex((x) => x === document.activeElement || x.nextElementSibling === document.activeElement)
   if (typing && ["Home", "End"].includes(e.key)) return
   if (find && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); empty(); e.currentTarget.querySelector("input")?.focus(); return }
   if (typing && e.key === "Enter") { e.preventDefault(); all[0]?.click(); return }

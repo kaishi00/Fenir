@@ -248,7 +248,6 @@
     "method": "PUT",
     "path": "/v1/accounts/account-1/share",
     "body": {
-     "on": true,
      "limits": [
       {
        "person": "person-2",

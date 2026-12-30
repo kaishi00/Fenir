@@ -49,10 +49,10 @@ test("a limit that couldn't be saved stays in its form", async ({ page, open }) 
 
 test("changes go one after another, and a limit never turns sharing on again", async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
-  const asked: { on: boolean; limits?: unknown[] }[] = [], waiting: (() => void)[] = []
+  const asked: { on?: boolean; limits?: unknown[] }[] = [], waiting: (() => void)[] = []
   const account = (limits: unknown[] | null) => ({ json: { account: { id: "account-1", kind: "address", provider: "openai", name: "Home server", address: "http://homeserver:11434/v1", key: "rver", models: ["small"], pending: null, share: limits && { limits } } } })
   let limits: unknown[] = [{ person: "person-2", tokens: 20, days: 7 }]
-  await page.route("**/share", async (r) => { const b = r.request().postDataJSON(); asked.push(b); await new Promise<void>((go) => waiting.push(go)); limits = b.limits ?? limits; await r.fulfill(account(b.on ? limits : null)) })
+  await page.route("**/share", async (r) => { const b = r.request().postDataJSON(); asked.push(b); await new Promise<void>((go) => waiting.push(go)); limits = b.limits ?? limits; await r.fulfill(account(b.on === false ? null : limits)) })
   await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [{ id: "person-1", name: "Ana", role: "owner" }, { id: "person-2", name: "Ben", role: "member" }, { id: "person-3", name: "Gia", role: "guest" }] } }))
   await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
   await button(page, "Change Home server").click()
@@ -66,7 +66,7 @@ test("changes go one after another, and a limit never turns sharing on again", a
   await expect.poll(() => waiting.length).toBe(1)
   waiting[0]!()
   await expect.poll(() => waiting.length).toBe(2)
-  expect(asked[1]).toEqual({ on: true, limits: [{ person: "person-2", tokens: 500, days: 7 }, { person: "person-3", tokens: 900, days: 30 }] })
+  expect(asked[1]).toEqual({ limits: [{ person: "person-2", tokens: 500, days: 7 }, { person: "person-3", tokens: 900, days: 30 }] })
   waiting[1]!()
   await expect(button(page, "Change the limit for Gia")).toBeVisible()
 
@@ -75,7 +75,7 @@ test("changes go one after another, and a limit never turns sharing on again", a
   await expect.poll(() => waiting.length).toBe(3)
   waiting[2]!()
   await expect(page.getByText("At most 500 tokens")).toHaveCount(0)
-  expect(asked.map((a) => a.on)).toEqual([true, true, false])
+  expect(asked.map((a) => a.on)).toEqual([undefined, undefined, false])
 })
 
 test("a limit after a lost answer looks first whether it is still shared", async ({ page, open }) => {
@@ -139,7 +139,7 @@ test("the owner lets others use fast mode, if the shared account has it", { tag:
   await expect(fast).toBeChecked()
   await fast.click()
   await expect(fast).not.toBeChecked()
-  expect(asked).toEqual([{ on: true, fast: true }, { on: true, fast: false }])
+  expect(asked).toEqual([{ fast: true }, { fast: false }])
 })
 
 test("someone else sees whose model it is, and when their limit opens again", { tag: "@models.shared" }, async ({ page, open }) => {

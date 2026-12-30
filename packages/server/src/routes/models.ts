@@ -49,7 +49,7 @@ route("account-remove", "DELETE", "/v1/accounts/:account", (c) => {
 })
 route("account-share", "PUT", "/v1/accounts/:account/share", (c) => {
   const a = own(c), account = c.accounts.get(a, c.params.account!).id, { on, limits, fast } = object(c.body, "body")
-  if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
+  if (typeof on !== "boolean" && (on !== undefined || (limits === undefined && fast === undefined))) throw new BadRequest("on has to be true or false")
   if (fast !== undefined && typeof fast !== "boolean") throw new BadRequest("fast has to be true or false")
   c.shares.set(a, account, on, { ...(limits === undefined ? {} : { limits: parseLimits(limits) }), ...(fast === undefined ? {} : { fast }) })
   c.updates.tell("models")

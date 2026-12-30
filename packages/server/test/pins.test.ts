@@ -41,6 +41,10 @@ describe("pinned models", { tags: ["models.pins"] }, () => {
     const made = { id: randomUUID(), bot: bot!.id, model: { ...model, effort: "off" } }
     await a.ok(ana, "POST", "/v1/chats", made)
     assert.deepEqual(await pins(a, ana), [{ ...model, effort: "off" }])
+    // A session that starts without one of its own uses its bot's.
+    await a.ok(ana, "POST", "/v1/chats", { id: randomUUID(), bot: bot!.id })
+    assert.deepEqual(await pins(a, ana), [{ ...model, fast: true }])
+    await a.ok(ana, "PATCH", at.chat, { model: { ...model, effort: "low" } })
     // The chat goes back to its bot's.
     await a.ok(ana, "PATCH", at.chat, { model: null })
     assert.deepEqual(await pins(a, ana), [{ ...model, fast: true }])
@@ -52,7 +56,7 @@ describe("pinned models", { tags: ["models.pins"] }, () => {
     assert.deepEqual(await pins(a, ana), [{ ...model, fast: true }])
     await a.ok(ana, "PATCH", at.chat, { title: "Dinner" })
     await until("the last change", () => apps.got.some((u) => u.kind === "chat" && u.chat.title === "Dinner"))
-    assert.equal(apps.got.filter((u) => u.kind === "pins").length, 4)
+    assert.equal(apps.got.filter((u) => u.kind === "pins").length, 6)
   })
 
   test("have to be there, and go with their account", async (t) => {

@@ -1,7 +1,7 @@
 // Where a choice of model goes: to one chat, to a session that is about to start, or to all that a bot does.
 import { parseBot, parseChat, type Bot, type Chat, type Choice } from "@fenir/protocol"
 import { useRef, useState } from "react"
-import { askMine, putBots, putChat, sameChoice } from "./state.ts"
+import { app, asMe, Over, putBots, putChat, sameChoice } from "./state.ts"
 
 export type Where = {
   bot: Bot | undefined; chat: Chat | undefined
@@ -12,33 +12,38 @@ export type Where = {
   onProblem: (why: string) => void
 }
 export function useChoice({ bot, chat, picked, onPick, everywhere = false, onProblem }: Where) {
-  const [asked, setAsked] = useState<Choice>(), next = useRef<Choice>(undefined), saving = useRef(false), first = useRef(false)
+  // `queue`: what waits for the one before it, with the chat it is for, or none if it is for the bot.
+  const [asked, setAsked] = useState<Choice>(), [first, setFirst] = useState(false), queue = useRef<{ want: Choice; to: string | undefined }[]>([]), saving = useRef(false)
   const now = asked ?? (chat ? chat.model : picked) ?? bot?.model ?? null
   // The first model a bot gets is for all it does, and so is what is set for it before one looks away. After that, a choice is for this chat only.
-  const forBot = !!bot && (everywhere || !bot.model || first.current)
+  const forBot = !!bot && (everywhere || first || (!bot.model && !asked))
   async function choose(c: Choice): Promise<void> {
     onProblem("")
+    if (forBot || chat || asked) setAsked(c)
     if (!forBot && !chat) { onPick?.(sameChoice(c, bot?.model) ? null : c); return }
-    setAsked(c)
-    next.current = c
-    if (saving.current) return // it goes when the one before is there, and one that came in between never does
+    if (forBot) setFirst(true)
+    const to = forBot ? undefined : chat!.id
+    queue.current = [...queue.current.filter((q) => q.to !== to), { want: c, to }] // one that came in between never goes
+    if (saving.current) return
     saving.current = true
-    if (forBot) first.current = true
-    let problem = ""
-    for (let want; (want = next.current);) {
-      next.current = undefined
+    const problems = new Map<string | undefined, string>(), ask = asMe()
+    for (let q; (q = queue.current.shift());) {
+      const { want, to } = q
       try {
-        if (forBot) putBots([parseBot((await askMine("PATCH", `/v1/bots/${bot.id}`, { model: want }) as { bot: unknown }).bot)])
-        else putChat(parseChat((await askMine("PATCH", `/v1/chats/${chat!.id}`, { model: sameChoice(want, bot?.model) ? null : want }) as { chat: unknown }).chat))
-        problem = ""
-      } catch (e) { problem = `${(e as Error).message} The model stays as it was.` }
+        if (to === undefined) putBots([parseBot((await ask("PATCH", `/v1/bots/${bot!.id}`, { model: want }) as { bot: unknown }).bot)])
+        else putChat(parseChat((await ask("PATCH", `/v1/chats/${to}`, { model: sameChoice(want, bot && app.get().data.bots[bot.id]?.model) ? null : want }) as { chat: unknown }).chat))
+        problems.delete(to)
+      } catch (e) {
+        if (e instanceof Over) return
+        problems.set(to, `${(e as Error).message} The model stays as it was.`)
+      }
     }
     saving.current = false
     setAsked(undefined)
-    if (problem) onProblem(problem)
+    for (const why of problems.values()) onProblem(why)
   }
   return {
-    now, choose, saving: asked !== undefined, forBot, done: () => { first.current = false },
+    now, choose, saving: asked !== undefined, forBot, done: () => setFirst(false),
     /** A choice would go nowhere. */
     unknown: !chat && !onPick && !forBot,
   }
