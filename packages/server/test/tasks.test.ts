@@ -385,6 +385,25 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     await until("it to ask again", () => a.ai.asked.length === asked + 1)
   })
 
+  test("for one that doesn't say when that is over, it asks again each hour and says so once", async (t) => {
+    let now = Date.now()
+    const { a, start, is, reports } = await setup(t, { now: () => now }), task = await start("limit"), c = await is(task, "waiting")
+    assert.deepEqual([c.task.why, c.task.until], ["model", now + 3600_000])
+    now += 3600_000 + 1000
+    await a.stop(); await a.start()
+    await until("it to ask again", () => a.ai.asked.length === 2)
+    assert.equal((await is(task, "waiting")).task.until, now + 3600_000)
+    assert.equal((await reports()).length, 1)
+  })
+
+  test("one that asked the person something and has used up its tokens says so when they answer", async (t) => {
+    const { a, ana, start, is, reports } = await setup(t), task = await start("ask Which one?"), used = (await is(task, "waiting")).task.used
+    a.db(ana).prepare("UPDATE tasks SET most = ? WHERE chat = ?").run(used, task)
+    await a.send(ana, task, "say The blue one")
+    assert.equal((await get(a, ana, task)).task.why, "limit")
+    assert.match((await reports()).at(-1)![2] as string, /used all the tokens/)
+  })
+
   test("a failure ends it, with what it had", async (t) => {
     const { a, ana, start, is, reports } = await setup(t), task = await start("use note 1 x // fail")
     await is(task, "failed")
