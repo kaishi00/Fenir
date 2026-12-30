@@ -3,8 +3,8 @@
 //
 // It takes its orders from its input and ends when that ends. Whoever starts it
 // uses joinBrowsers in join.ts.
-import { NoBrowser } from "./box.ts"
 import { openBrowsers } from "./browsers.ts"
+import { NoBrowser } from "./place.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 const [folder, wayOut] = process.argv.slice(2)
@@ -33,6 +33,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" }>, signal
       if (!signal.aborted) await new Promise((r) => signal.addEventListener("abort", r, { once: true }))
     })()
     case "running": return browsers.running()
+    case "kept": return browsers.kept()
     case "dropBot": return browsers.dropBot(m.bot)
     default: return browsers[m.do](m.bot, m.chat)
   }

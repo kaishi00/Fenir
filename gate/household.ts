@@ -16,6 +16,7 @@ import { openBoundary } from "../packages/server/src/memory/boundary.ts"
 import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
+import { openRunnerAsks } from "../packages/server/src/runner-asks.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { add } from "../packages/server/src/reader/summaries.ts"
@@ -28,6 +29,7 @@ import { standin } from "../packages/server/test/standin.ts"
 import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import { services } from "../packages/server/test/search-services.ts"
 import * as bots from "./cases/bots.ts"
+import * as browser from "./cases/browser.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
@@ -57,6 +59,8 @@ export type Person = {
   suggestion: string
   /** A card about something to remember, which they haven't answered either. */
   ask: string
+  /** What it asked before it did it, which they haven't answered. It may always act on shop.test. */
+  approval: string
   /** Something that bot remembers. */
   memory: string
   /** Something that bot knows how to do, in two versions. */
@@ -68,7 +72,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, bots, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -84,7 +88,7 @@ export async function household(t: TestContext) {
   const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
   /** What each person's devices were told, by the name in their address. */
   const told: Captured[] = [], post = carrier((s) => { told.push({ person: s.to.slice(3), from: "a notification", text: JSON.stringify(s.told) }); return "handed-over" })
-  const searching = await services(t), house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt })
+  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -224,7 +228,9 @@ export async function household(t: TestContext) {
     const answer = randomUUID(), card = openAsks(openBoundary(openMemory(server, mine), mine, () => {}), mine)
     mine.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, 0, 1, '', 'model', 'stand-in', 'stand-in', 'done')").run(answer, bot.chat)
     p.ask = (await card.ask(a, answer, { what: "remember", text: mark(p.name, "card") }, new AbortController().signal)).id!
-    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "web", id: answer }]), answer)
+    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "approval", id: p.approval = randomUUID() }, { kind: "web", id: answer }]), answer)
+    mine.open(a).prepare("INSERT INTO approvals (id, message, of, value, title, may) VALUES (?, ?, 'site', ?, ?, '[\"chat\",\"always\"]')").run(p.approval, answer, `${p.name}.test`, mark(p.name, "question"))
+    mine.open(a).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'site', 'shop.test', ?, 1)").run(p.bot, mark(p.name, "permission"))
     // It also searched and read a page.
     for (const kind of ["search", "page"]) mine.open(a).prepare("INSERT INTO web (message, kind, text, address, done, at) VALUES (?, ?, ?, ?, 1, 1)").run(answer, kind, mark(p.name, `words of a ${kind}`), kind === "page" ? `https://example.org/${mark(p.name, "address of a page")}` : null)
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
@@ -261,8 +267,19 @@ export async function household(t: TestContext) {
     assert.deepEqual(none, real)
   }
 
+  /** What a person's computer hears, on the connection that it is asked over. */
+  async function listen(p: Person) {
+    const stop = new AbortController(), lines: any[] = []
+    const res = await fetch(`${base}/v1/runner/asks`, { signal: stop.signal, headers: { authorization: `Bearer ${p.secret}` } })
+    let rest = ""
+    void (async () => { for await (const text of res.body!.pipeThrough(new TextDecoderStream())) { const all = (rest + text).split("\n"); rest = all.pop()!; lines.push(...all.filter(Boolean).map((l) => JSON.parse(l))) } })().catch(() => {})
+    await until("the connection", () => lines.length > 0)
+    const heard = () => lines.slice(1)
+    return { id: (): string => lines[0].asks, heard, asked: async () => { await until("a question", () => heard().length > 0); return heard() }, cut: () => stop.abort() }
+  }
+
   const h = {
-    web: searching, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, shared, sharedSecret, project, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    web: searching, runnerAsks, listen, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, shared, sharedSecret, project, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */

@@ -1,0 +1,81 @@
+// Watching a bot's browser, having it for a while, and what the bot asks before it does something there.
+import { answers, button, expect, test } from "./app.ts"
+import { question, switched, watched } from "./browsing.ts"
+
+test("one takes the browser over, does something on the page in order, and gives it back", { tag: "@browser.takeover" }, async ({ page, open }, { project }) => {
+  const s = await watched(page, open), its = s.panel, phone = project.name === "phone"
+  await expect(its.getByText("Kiki has the browser.")).toBeVisible()
+  // Until then the page is only to look at.
+  await its.getByRole("img").click()
+  expect(s.acts).toEqual([])
+  await button(page, "Take over").click()
+  await expect(its.getByText("You have the browser.")).toBeVisible()
+
+  const box = (await its.getByRole("img").boundingBox())!, x = box.x + box.width / 4, y = box.y + box.height / 4
+  if (phone) await page.touchscreen.tap(x, y)
+  else await page.mouse.click(x, y)
+  await expect(page.getByLabel("Type into Kiki’s page")).toBeFocused()
+  await page.keyboard.type("two words")
+  await page.keyboard.press("Backspace")
+  await page.keyboard.press("Shift+Tab")
+  await page.keyboard.press("Enter")
+  await expect.poll(() => s.acts.at(-1)).toEqual({ do: "key", key: "Enter" })
+  const done = s.acts as { do?: string; text?: string; x?: number; y?: number; key?: string }[], at = done.find((a) => a.do === "down")!
+  expect([Math.abs(at.x! - 320) <= 2, Math.abs(at.y! - 200) <= 2]).toEqual([true, true])
+  expect(done.filter((a) => a.do === "text").map((a) => a.text).join("")).toBe("two words")
+  expect(done.filter((a) => a.do !== "text" && a.do !== "move").map((a) => a.key ?? a.do ?? a)).toEqual(["person", "down", "up", "Backspace", "Shift+Tab", "Enter"])
+
+  await its.getByLabel("Address").fill("other.test")
+  await page.keyboard.press("Enter")
+  await expect.poll(() => s.acts.at(-1)).toEqual({ do: "go", address: "other.test" })
+
+  // Whoever closes it still has it, and hears so where they write.
+  await button(page, "Close Kiki’s browser").click()
+  await expect(page.getByText("You still have Kiki’s browser.")).toBeVisible()
+  await page.getByRole("main").getByRole("button", { name: "Give it back" }).click()
+  await expect(page.getByText("You still have Kiki’s browser.")).toHaveCount(0)
+  expect(s.acts.at(-1)).toBe("bot")
+})
+
+test("a page's own question is answered, and a connection that breaks comes back by itself", { tag: "@browser.takeover" }, async ({ page, open }) => {
+  const s = await watched(page, open)
+  s.show({ picture: { ...s.picture, n: 2, turn: "person", asks: "Really pay?" } })
+  const asks = page.getByRole("group", { name: "The page asks" })
+  await expect(asks).toContainText("Really pay?")
+  await asks.getByRole("button", { name: "Cancel" }).click()
+  await expect.poll(() => s.acts).toEqual([{ do: "answer", yes: false }])
+  s.down = true
+  await expect(s.panel.getByText("Connecting again")).toBeVisible()
+  s.down = false
+  await expect(s.panel.getByText("You have the browser.")).toBeVisible()
+  s.show({ problem: "The browser on this computer ended." })
+  await expect(s.panel.getByRole("alert").first()).toContainText("The browser on this computer ended.")
+})
+
+test("what a bot asks first waits for a press, and says afterwards what was answered", { tag: "@browser.ask" }, async ({ page, open }) => {
+  const s = await switched(page, open), sent: unknown[] = []
+  let lost = true
+  await page.route("**/v1/approvals/approval-1", (r) => { sent.push(r.request().postDataJSON()); return lost ? r.abort() : r.fulfill({ json: { approval: { ...question, answer: "chat" } } }) })
+  s.asks()
+  const card = page.getByRole("group", { name: "Kiki asks first" })
+  await expect(card.getByRole("button")).toHaveText(["Allow in this chat", "Always allow", "No", "See the page"])
+  await expect(answers(page).last()).toContainText("is waiting for your answer")
+  // Without an answer from Fenir, nothing is said to be allowed.
+  await button(page, "Allow in this chat").click()
+  await expect(card.getByRole("alert").filter({ hasText: "Try again" })).toBeVisible()
+  lost = false
+  await button(page, "Allow in this chat").click()
+  await expect(page.getByText("You allowed it in this chat.")).toBeVisible()
+  await expect(card).toHaveCount(0)
+  expect(sent).toEqual([{ answer: "chat" }, { answer: "chat" }])
+})
+
+test("a site where a bot may always act is asked about again once that is taken back", { tag: "@browser.ask" }, async ({ page, open }) => {
+  await switched(page, open, ["shop.test", "mail.test"])
+  await button(page, "Profile").click()
+  const taken = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/allowed"))
+  await button(page, "Ask again on shop.test").click()
+  expect((await taken).postDataJSON()).toEqual({ of: "site", value: "shop.test" })
+  await expect(button(page, "Ask again on shop.test")).toHaveCount(0)
+  await expect(button(page, "Ask again on mail.test")).toBeVisible()
+})

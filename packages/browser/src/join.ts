@@ -1,8 +1,8 @@
 // The other end of main.ts: a person's browsers in another process, used as if
 // they were here.
 import type { Readable, Writable } from "node:stream"
-import { NoBrowser } from "./box.ts"
-import type { Act, Done, Input, Picture } from "./browsers.ts"
+import { NoBrowser } from "./place.ts"
+import type { Act, Done, Input, Kept, Picture } from "./browsers.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 /** Without its number, which `ask` gives it. */
@@ -67,6 +67,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),
     turn: (bot: string, chat: string) => ask<"bot" | "person">({ do: "turn", bot, chat }),
+    kept: () => ask<Kept[]>({ do: "kept" }),
     running: () => ask<string[]>({ do: "running" }),
     dropChat: (bot: string, chat: string) => ask<null>({ do: "dropChat", bot, chat }).then(() => {}),
     dropBot: (bot: string) => ask<null>({ do: "dropBot", bot }).then(() => {}),
