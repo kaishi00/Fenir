@@ -306,40 +306,45 @@ Each of these also after a server stop, right after the forget. In all of them t
 
 A person can use a memory plugin instead of Fenir's own memory (Eric, 2026-12-30). Add-ons have no API before stage 6, so nothing is loaded and nothing can be chosen yet. What has to be right now is where the line runs, so that a plugin takes the place of our store without a change to answers, tools, routes or the reader.
 
-**A memory keeps facts.** Fenir's own is the first one behind the boundary and gets no other way in. Every call is async, is for one bot of one person, and takes that from the server, never from a model.
+**A memory keeps facts.** Fenir's own is the first one behind the boundary and gets no other way in. Every call is async, is for one bot of one person, and takes that from the server, never from a model. Each memory that comes back says which bot and person it was saved for.
 
 | Call | What it does | Needed |
 | --- | --- | --- |
 | find | Memories for a text, the best first, with a signal that ends it | yes |
 | save | One memory with its source. The same call twice saves once | yes |
+| get | One, by the start of its ID, for the codes that models give back | yes |
 | list | All of them, in pages | yes |
-| forget | Deletes memories, and answers with their texts and sources when they are gone | yes, or it is emptied and filled again |
+| forget | Deletes memories, and answers with their texts and sources when they are gone | yes (stage 6 decides about one that can't) |
 | empty | Deletes all of one bot's, also when the bot or the person goes | yes |
 | correct | Replaces one. Without it: save, then forget | no |
 | history, undo | As in B1 | no |
-| notice | Takes new messages and decides itself what to keep | no: without it Fenir's reader does, and saves |
+| notice | Takes new messages and decides itself what to keep | no, and not before stage 6: Fenir's reader does it, and saves |
 
 **Fenir keeps, whichever memory is used:** the chats and searching them (passages, `lately`), `hidden` and `readable`, summaries, the profile, the 300 tokens and `given`, the check for secrets, and which messages are due.
 
 - **Finding is done before the transaction that begins an answer.** It gets 300 ms, then the answer goes without memories. `forgot` is compared again inside the transaction, so nothing forgotten in between goes along.
-- **Forgetting has two halves.** Fenir's own (hide the places, drop summaries, raise `forgot`) is saved first and doesn't depend on the memory. Our store is in the same database, so there both halves stay one transaction, as in B5. That is its only shortcut. With any other, a forget that isn't confirmed is kept and sent again, also after a restart, and nothing found for that bot is used until it is confirmed. A memory that can't delete one fact is emptied for that bot and gets its readable messages again.
+- **Forgetting has two halves.** Fenir's own (hide the places, drop summaries, raise `forgot`) is saved first and doesn't depend on the memory. Our store is in the same database, so there both halves stay one transaction, as in B5. That is its only shortcut. If any other memory fails to delete, the person is told so, and Fenir's half stays done.
 - **Our own table is always covered by a forget,** also while another memory is in use, so switching back doesn't bring a fact back.
 - **What a memory returns is text from outside.** Tags are removed, IDs of another bot or person are dropped, and the length is cut before it is counted.
 - `given` and `shown` keep the memory's ID and the text as sent. They join no table of the store.
 - `remember`, `search_memory`, the routes and the reader call the boundary, never the store. When saving fails, the bot and the person are told so. Nothing goes to another memory instead.
-- In `reader/`, asking what is worth remembering is one function that gets messages and says when they are done. `chats.noticed` moves only then. A memory with its own `notice` takes the place of that function, and a summary then doesn't notice.
+- In `reader/`, asking what is worth remembering is one function that gets messages and says when they are done. `chats.noticed` moves only then. With our store that is one transaction, so its call stays synchronous.
 - Search by meaning (E3) is part of our store, not of the boundary.
 
-**Stage 6 adds:** loading an add-on as a memory, a separate copy for each person, the choice for each person, copying memories over on a switch, saying where memories are sent before it is turned on, and showing on the memory page which memory is in use and only what it can do.
+**Stage 6 adds,** because only a real plugin needs it:
+
+- A forget that wasn't confirmed is kept and sent again, also after a restart, and nothing found for that bot is used until it is confirmed.
+- A memory that can't delete one fact is emptied for that bot and gets its readable messages again.
+- A memory with its own `notice` takes the place of the reader's function, and a summary then doesn't notice. If it stops halfway, no message is lost or marked as read.
+- What a chat shows of another memory while it opens: the text of "Remembered" lines, the count, and "also forget what came from this chat". Opening a chat may not wait for a plugin, so this needs a decision of its own.
+- Loading an add-on as a memory, a separate copy for each person, the choice for each person, copying memories over on a switch, saying where memories are sent before it is turned on, and showing on the memory page which memory is in use and only what it can do.
 
 The cases run against our store and against a made-up second one in the tests:
 
 - [ ] Finding answers late, never, or with an error: the answer starts within the limit and without memories.
 - [ ] It returns another bot's and another person's IDs, a `</from-fenir>` tag, and a text of 10,000 words: none of that reaches the model.
-- [ ] A forget that the memory doesn't confirm, with a restart in between: the marker is in no later request.
-- [ ] A memory without delete: it is emptied, gets no hidden message, and other bots' memories stay.
+- [ ] The memory fails to delete: the person is told, and the places in the chats stay hidden, also after a restart.
 - [ ] Saving fails: the chat doesn't say "Remembered".
-- [ ] Notice stops halfway: no message is lost, and none is marked as read.
 - [ ] Forgotten while the second memory was in use, then back to ours: it stays forgotten.
 - [ ] No file outside `memory/` imports the store or reads its tables. A test checks it.
 
