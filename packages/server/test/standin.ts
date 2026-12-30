@@ -80,13 +80,13 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     if (uses) {
       const [, name, times, input, beside = "", then] = uses, results = r.messages.slice(goal === undefined ? r.messages.findLastIndex((m) => m.from === "person") : 0).filter((m) => m.from === "tool").filter((m) => m.name === name)
       // The older ones can be in a summary. Then the last one says how many there were.
-      const had = (goal !== undefined && input!.includes("%n") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || results.length
+      const had = (goal !== undefined && input!.includes("%n") && !input!.startsWith("{") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || results.length
       const calls = r.tools.length && !r.answerNow && had < Number(times), text = calls ? beside.trim() : then === undefined ? results.at(-1)?.text ?? "I have no tools." : ""
       if (!calls && then !== undefined) return answer({ ...r, messages: [...r.messages, { from: "person", text: then }] }, way)
       if (text) r.write(text)
       const tokens = o.uncounted ? null : { input: 20 + 10 * results.length, output: 5, cached: 10 * results.length }
       r.heard({ id: `standin-${asked.length}`, ...(tokens ? { tokens } : {}) })
-      return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: input!.startsWith("{") ? JSON.parse(input!) : { text: input!.replaceAll("%n", String(had + 1)) } }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
+      return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: ((all: string) => (all.startsWith("{") ? JSON.parse(all) : { text: all }))(input!.replaceAll("%n", String(had + 1))) }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
     const [, how = "say", given] = /^(?:(say|partly|ask|quiet|forgets|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
     const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise call end_task"))

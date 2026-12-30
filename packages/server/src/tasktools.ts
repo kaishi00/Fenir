@@ -8,7 +8,7 @@ import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { askedBefore, markOf, readOutside } from "./outside.ts"
-import type { Db } from "./storage.ts"
+import type { Access, Db } from "./storage.ts"
 import { endTool, type Tasks } from "./tasks.ts"
 
 const listed = 10, longest = 6000
@@ -31,7 +31,8 @@ export const endTask = (chats: Chats): Tool => ({
   },
 })
 
-export function taskTools(chats: Chats, tasks: Tasks): Tool[] {
+/** `there`: whether a task of this chat would have something to work with. */
+export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: string) => boolean): Tool[] {
   /** Whether the person's own message led to this answer, and not one of Fenir's. */
   const asked = (db: Db, chat: string, before: number) => db.prepare("SELECT sender FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)?.sender !== "fenir"
   function text(input: Record<string, unknown>, name: string): string {
@@ -46,7 +47,7 @@ export function taskTools(chats: Chats, tasks: Tasks): Tool[] {
   }
   return [
     {
-      name: "start_task",
+      name: "start_task", there,
       description: "Starts work that takes many steps, beside this chat. It runs by itself, sees nothing of this chat but the goal and the person's last words, and what comes of it arrives here. Use it when they ask for something that takes long. Answer short questions yourself.",
       input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all that it needs to know, and how to tell that it is done"), then: words("If you need what comes of it, or of several that you start now: what you do here once all of them have ended") }, required: ["title", "goal"] },
       async run(a, chat, input) {
@@ -59,7 +60,7 @@ export function taskTools(chats: Chats, tasks: Tasks): Tool[] {
       },
     },
     {
-      name: "tasks",
+      name: "tasks", there,
       description: "Your tasks with this person. Without a code: the newest ones and how they are.",
       input: { type: "object", properties: { code: words("Of one task, such as t-1a2b3c4d"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what the person wants. stop: only if they ask" }, text: words("With tell: what to pass on") } },
       async run(a, chat, input) {

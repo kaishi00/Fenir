@@ -26,7 +26,7 @@ B and C meet in one place: C reads old messages and hands what it noticed to B's
 
 | Part | At most | Changes |
 | --- | --- | --- |
-| Tools | 500 tokens | Never in a chat. A model without tools gets none |
+| Tools | 850 tokens | Never in a chat. A model without tools gets none |
 | Core instructions | 400, without style, which is in the personality | Never |
 | The bot's name and personality | 300 is the target, 2,500 characters the limit | When edited |
 | Its instructions, what it is for | 500 is the target, 8,000 characters the limit | When edited |

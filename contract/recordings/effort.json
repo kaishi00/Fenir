@@ -63,7 +63,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }
@@ -298,7 +299,8 @@
       "shape": "wolf",
       "color": "blue"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -324,7 +326,8 @@
         "shape": "wolf",
         "color": "blue"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     }
@@ -443,7 +446,8 @@
       "shape": "wolf",
       "color": "blue"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -470,7 +474,8 @@
         "shape": "wolf",
         "color": "blue"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     },
@@ -525,7 +530,8 @@
       "shape": "wolf",
       "color": "blue"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -553,7 +559,8 @@
         "shape": "wolf",
         "color": "blue"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     },
