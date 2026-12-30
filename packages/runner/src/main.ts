@@ -53,16 +53,16 @@ if (action === "pair") {
   console.log("Paired")
 } else if (action === "run") {
   if (!fs.existsSync(identityFile)) throw new Error("Pair this computer first")
-  const { address, secret, server } = JSON.parse(fs.readFileSync(identityFile, "utf8"))
+  const { address, secret, server, idleMs } = JSON.parse(fs.readFileSync(identityFile, "utf8"))
   await onlyOne()
   const closing = new AbortController()
-  // Killing the runner instead leaves its commands running, for a restart or an update.
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => closing.abort())
+  // Killing the runner instead leaves its commands running, for a restart or an update. The one on the server's own computer always leaves them.
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { if (server) process.exit(0); closing.abort() })
   process.on("message", (m) => { if (m === "shutdown") closing.abort() }) // Windows has no signal for it
   // Started by the server of this computer, which starts another when it is back.
   if (server) process.on("disconnect", () => process.exit(0))
   console.log("Running")
-  await runLoop({ address, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, local: server !== undefined, log: (line) => console.log(line) })
+  await runLoop({ address, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, local: server !== undefined, idleMs, log: (line) => console.log(line) })
   process.exit(0)
 } else if (action === "check") {
   const { ok, missing } = await checkContainment()
