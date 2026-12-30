@@ -42,7 +42,7 @@ export function beginMemories(): void {
   memories.set({ ...all, changes: all.changes.map((c) => (c.how === "saving" ? { ...c, how: "waits" } : c)) }) // whether it arrived isn't known
   for (const b of Object.keys(all.pages)) old.add(b)
 }
-export function endMemories(): void { memories.set(none); forgotten.set([]); delete left.at; old.clear(); running.clear(); sending.clear(); clearTimeout(later); clearTimeout(retry) }
+export function endMemories(): void { memories.set(none); forgotten.set([]); unsure.set([]); for (const t of ends) clearTimeout(t); ends.clear(); delete left.at; old.clear(); running.clear(); sending.clear(); clearTimeout(later); clearTimeout(retry) }
 
 const shown = new Map<string, number>(), old = new Set<string>(), running = new Map<string, Promise<void>>()
 let retry: ReturnType<typeof setTimeout> | undefined
@@ -133,6 +133,8 @@ export async function undo(bot: string, memory: string): Promise<void> {
 /** Forgotten here a moment ago. Its words stay only in this tab, and only as long as it can be taken back. */
 export type Forgotten = { memory: Memory; bot: string; forget: string; until: number }
 const forgotten = store<readonly Forgotten[]>([])
+/** When each can’t be taken back any more. */
+const ends = new Set<ReturnType<typeof setTimeout>>()
 const drop = (forget: string) => forgotten.set(forgotten.get().filter((f) => f.forget !== forget))
 export const useForgotten = (bot: string): Forgotten[] => useStore(forgotten, (all) => all).filter((f) => f.bot === bot)
 type Places = ForgetPlaces["places"]
@@ -151,7 +153,8 @@ export async function forget(bot: string, m: Memory, keep: Places): Promise<void
   if (x.until !== null) {
     const f = { memory: m, bot, forget: text(x.forget, "forget"), until: integer(x.until, "until") }
     forgotten.set([...forgotten.get().filter((o) => o.memory.id !== m.id), f])
-    setTimeout(() => drop(f.forget), Math.max(0, f.until - Date.now()))
+    const t = setTimeout(() => { ends.delete(t); drop(f.forget) }, Math.max(0, f.until - Date.now()))
+    ends.add(t)
   }
   sure(m.id)
   putPage(bot, (p) => ({ ...p, all: p.all.filter((o) => o.id !== m.id) }))

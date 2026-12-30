@@ -610,6 +610,24 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates(changed("models"))
   },
   // A bot's first model, and how it answers. Two models are pinned, one of them only for a while.
+  // Which model does the work beside the chats: one is picked, then each chat's own again, and one whose account goes.
+  "reader": async (h, ana) => {
+    await home(h, ana)
+    const account = randomUUID(), gpt = { account, model: "gpt-5.5" }, told = async () => { await ana.updates(changed("models")); await ana.ask("GET", "/v1/reader") }
+    h.home.models = ["gpt-5.5", "gpt-4.1"].map((id) => ({ id }))
+    await ana.ask("POST", "/v1/accounts", { id: account, kind: "key", provider: "openai", key: h.home.key })
+    await told()
+    await ana.ask("GET", "/v1/accounts")
+    await ana.ask("GET", "/v1/models")
+    for (const model of [gpt, null, { account, model: "gpt-4.1" }]) {
+      await ana.ask("PUT", "/v1/reader", { model })
+      await told()
+    }
+    await ana.ask("DELETE", `/v1/accounts/${account}`)
+    await told()
+    await ana.ask("GET", "/v1/accounts")
+    await ana.ask("GET", "/v1/models")
+  },
   "effort": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], account = randomUUID(), gpt = { account, model: "gpt-5.5" }, astra = { account, model: "gpt-6.3-astra" }, bot = `/v1/bots/${fenir.id}`
     h.home.models = ["gpt-5.5", "gpt-6.3-astra", "gpt-4.1"].map((id) => ({ id }))

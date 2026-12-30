@@ -14,15 +14,15 @@ import { accountOf, app, madeBy, nameOf, pinned, same } from "./state.ts"
 import { able, effortName, effortOf, fastOf, Level, Tune } from "./tune.tsx"
 
 export function ModelMenu(where: Where) {
-  const { bot, chat, everywhere, onProblem } = where, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, until, saving, forBot, done, unknown } = useChoice(where)
-  const m = now ? models?.models.find((m) => same(m.ref, now)) : undefined, effort = effortOf(m, now), fast = fastOf(m, now)
-  const name = unknown ? "Model" : now ? nameOf(models, now) : models && !models.models.length && !models.loading.length ? "No model yet" : "Choose a model"
+  const { bot, chat, everywhere, otherwise, onProblem } = where, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, until, saving, forBot, done, unknown } = useChoice(where)
+  const m = now ? models?.models.find((m) => same(m.ref, now)) : undefined, effort = otherwise ? undefined : effortOf(m, now), fast = !otherwise && fastOf(m, now)
+  const name = unknown ? "Model" : now ? nameOf(models, now) : models && !models.models.length && !models.loading.length ? "No model yet" : otherwise ?? "Choose a model"
   return <Pop side={where.side ?? (everywhere ? "left" : "right")} kind="dialog" look="picker" most={680} title="Model" onClose={done}
     label={unknown ? name : `${name}${effort ? `, ${effortName(effort).toLowerCase()} effort` : ""}${fast ? ", fast mode" : ""}, ${saving ? "saving" : until ? "waiting to take over, model" : "model"}`}
     button={<><span className={saving ? "words saving" : "words"}>{name}</span>{m && effort && <>{" "}<Level of={m} effort={effort} /><span className="how">{effortName(effort)}</span></>}{fast && <span className="faster"><Icon name="bolt" size={14} /></span>}<Icon name="down" size={15} /></>}
     inside={() => unknown ? <p className="muted">This chat is still loading</p> : !models ? <p className="muted">Loading the models</p> : !models.models.length ? <None {...models} /> : <Picker
       all={models.models} pins={pinned(models.pins, presses)} more={models.loading.length > 0} now={now} chosen={m} bot={bot && { name: bot.name, model: bot.model }}
-      until={until && nameOf(models, until)} goes={where.goes ? where.goes : forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
+      until={until && nameOf(models, until)} goes={where.goes ? where.goes : forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} tunes={!otherwise} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
 }
 
 /** Nothing to choose from, and what to do about it. */
@@ -41,7 +41,7 @@ function by<T>(all: T[], what: (x: T) => string): Map<string, T[]> {
   return sorted
 }
 type Open = { account?: string | undefined; maker?: string | undefined }
-function Picker({ all, pins, more, now, chosen, until, bot, goes, onChoose, onProblem }: { all: Offered[]; pins: Choice[]; more: boolean; now: Choice | null; chosen: Offered | undefined; until: string | null; bot: { name: string; model: Choice | null } | undefined; goes: string; onChoose: (c: Choice) => void; onProblem: (why: string) => void }) {
+function Picker({ all, pins, more, now, chosen, until, bot, goes, tunes, onChoose, onProblem }: { all: Offered[]; pins: Choice[]; more: boolean; now: Choice | null; chosen: Offered | undefined; until: string | null; bot: { name: string; model: Choice | null } | undefined; goes: string; tunes: boolean; onChoose: (c: Choice) => void; onProblem: (why: string) => void }) {
   const [find, setFind] = useState(""), top = useRef<HTMLDivElement>(null)
   const accounts = useMemo(() => by(all, (m) => m.ref.account), [all])
   const mine = pins.flatMap((p) => { const m = all.find((m) => same(m.ref, p)); return m ? [{ m, p }] : [] })
@@ -74,7 +74,7 @@ function Picker({ all, pins, more, now, chosen, until, bot, goes, onChoose, onPr
   }
   return <div onKeyDown={key}>
     <div className="find"><Icon name="look" size={18} /><input className="input" type="text" value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Find any of ${all.length.toLocaleString("en-US")} models`} aria-label="Find a model" autoComplete="off" spellCheck={false} {...(typesHere() ? { "data-first": "" } : {})} /></div>
-    <div className="chosen">{chosen && now ? <><div className="who-answers"><span><b>{madeBy(chosen).name}</b><small>{accountOf(chosen)}, {goes}</small></span>{pinner(chosen)}</div>{until && <p className="small muted">This chat is longer than it can read. {until} answers until the older part is summarized.</p>}<Tune of={chosen} choice={now} onChange={onChoose} /></>
+    <div className="chosen">{chosen && now ? <><div className="who-answers"><span><b>{madeBy(chosen).name}</b><small>{accountOf(chosen)}, {goes}</small></span>{pinner(chosen)}</div>{until && <p className="small muted">This chat is longer than it can read. {until} answers until the older part is summarized.</p>}{tunes && <Tune of={chosen} choice={now} onChange={onChoose} />}</>
       : <p className="small muted">{now ? `${now.model} isn’t there any more. Choose another one, ${goes}.` : `Choose a model, ${goes}.`}</p>}</div>
     <div className="models-in">
       {find.trim() ? <>

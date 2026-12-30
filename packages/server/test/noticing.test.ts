@@ -346,6 +346,22 @@ test("another model for it has nothing to wait for when the first one failed", {
   assert.equal(a.ai.noticed.length, 2)
 })
 
+test("a chat has nothing to wait for either when the account of the model that failed is gone", { tags: ["memory.notice", "settings.live"] }, async (t) => {
+  const { a, ana, chat, clock } = await setup(t), p = await provider(), id = randomUUID()
+  p.models = [{ id: "tiny", max_input_tokens: 60_000 }]
+  await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", name: "Home", address: p.address })
+  await a.ok(ana, "PUT", "/v1/reader", { model: { account: id, model: "tiny" } })
+  await p.close() // so it fails
+  await say(a, ana, chat, "say One")
+  clock.ahead = 11 * minute
+  await until("the first", () => asked(a, ana)[0]?.state === "failed")
+  await rest()
+  assert.equal(unread(a, ana).length, 1)
+  await a.ok(ana, "DELETE", `/v1/accounts/${id}`)
+  await until("the second", () => !unread(a, ana).length)
+  assert.deepEqual(a.ai.noticed.map((r) => r.model), ["mid"])
+})
+
 test("a small model gets no more of how the bot talks than it has room for", { tags: ["memory.notice"] }, async (t) => {
   const { a, ana, bot, chat, clock } = await setup(t, { small: 3000 })
   await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { model: { account: "stand-in", model: "stand-in-small" }, personality: "Be kind. ".repeat(270).trim() })

@@ -10,6 +10,8 @@ export type Where = {
   /** Said beside the chosen one, where it isn't for a chat. */
   goes?: string
   side?: "left" | "right"
+  /** What holds as long as none is chosen. Then it is only about which model, not about how it thinks. */
+  otherwise?: string
   /** For all that the bot does. */
   everywhere?: boolean
   onProblem: (why: string) => void
