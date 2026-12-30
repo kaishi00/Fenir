@@ -45,7 +45,8 @@ export function readApart(reader: URL, bytes: Uint8Array, about: About, signal: 
     if (why) return reject(why)
     if (status === tooMuch) return reject(new Refused("It couldn't be read: it takes too much memory."))
     if (status !== 0) return reject(new Refused("It couldn't be read. It may be damaged."))
-    resolve(JSON.parse(Buffer.concat(all).toString()) as Read)
+    try { resolve(JSON.parse(Buffer.concat(all).toString()) as Read) }
+    catch { reject(new Refused("It couldn't be read. It may be damaged.")) }
   })
   child.stdin.on("error", () => {}) // it ended before it had everything, and `close` says why
   child.stdin.write(`${JSON.stringify({ reader: reader.href, about, megabytes })}\n`)
