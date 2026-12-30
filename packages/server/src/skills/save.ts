@@ -89,8 +89,11 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
     const add = (version: number | null, wanted: Wanted | null) => db.prepare("INSERT INTO skill_saves (id, message, skill, made, version, wanted) VALUES (?, ?, ?, ?, ?, ?)").run(id, now.id, skill, Number(!there), version, wanted && JSON.stringify(wanted))
     // Whoever wrote something from outside may want this. And what the person wrote or brought is theirs to change.
     if (markOf(db, now.id) > 0 || use.hasImported(db, chat, now.start) || (there && !(there.origin === "bot" && there.bot === bot))) {
-      skills.look(a, filesFor(db, w, there)) // so that a card can be done
-      if (savesOf(db, bot).some((s) => s.answer === null && s.wanted !== null && isWanted(JSON.parse(s.wanted) as Wanted, w))) throw new Refused("The person has a card for this already and hasn't answered it yet.")
+      const files = filesFor(db, w, there)
+      skills.look(a, files) // so that a card can be done
+      if (there && files[0]!.data.equals(filesIn(db, there.id, there.version)[0]!.data)) return { text: "It says that already." }
+      // One that nobody sees, since the answer was stopped before it showed it, doesn't count.
+      if (savesOf(db, bot).some((s) => s.answer === null && s.wanted !== null && db.prepare("SELECT 1 FROM messages, json_each(did) WHERE messages.id = ? AND value ->> 'id' = ?").get(s.message, s.id) && isWanted(JSON.parse(s.wanted) as Wanted, w))) throw new Refused("The person has a card for this already and hasn't answered it yet.")
       add(null, w)
       return { text: "Not saved yet: the person sees a card with it now, and it counts once they agree.", did: { kind: "skill-card", id }, skill: ref }
     }
@@ -115,6 +118,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
           const { bot } = db.prepare("SELECT c.bot FROM messages m JOIN chats c ON c.id = m.chat WHERE m.id = ?").get(s.message) as { bot: string }
           if (w.was !== undefined && nameOf(db, s.skill) === null) throw new Refused("This skill was deleted.")
           put(a, db, bot, s.skill, w, (saved) => end(saved.version, null))
+          if (get(db, id)!.answer === null) transaction(db, () => end(null, null)) // the person has made it say that meanwhile, so there is nothing to take back
         }
         chats.saved(a.space)
       }

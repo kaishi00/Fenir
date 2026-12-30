@@ -152,6 +152,20 @@ describe("a bot saves a skill", { tags: ["skill.save"] }, () => {
     assert.equal((await h.list()).find((s) => s.name === "weekly-report")!.id, yes.skill)
   })
 
+  test("a card always comes to an end, and one that nobody could see is in nobody's way", async (t) => {
+    const h = await home(t), s = await h.add("letters"), save = { ...good, name: "letters", description: undefined, text: "Sign with initials." }, answer = async (d: Did) => (await h.a.ok(h.ana, "POST", `/v1/skill-cards/${(d as { id: string }).id}`, { answer: "done" })).card
+    await h.uses({ do: "open", name: "letters" })
+    assert.deepEqual(await h.uses({ ...save, text: "Do letters." }).then(({ heard, did }) => [heard, did]), ["It says that already.", []])
+    await h.uses(save)
+    h.a.db(h.ana).exec("UPDATE messages SET did = NULL") // as when the server stopped right after it was saved
+    const [card] = (await h.uses(save)).did
+    assert.equal(card?.kind, "skill-card")
+    assert.match((await h.uses(save)).heard, /hasn't answered it yet/)
+    await h.a.ok(h.ana, "PUT", `/v1/skills/${s.id}`, { was: 1, name: "letters", description: s.description, instructions: "Sign with initials." })
+    assert.deepEqual(await answer(card!).then((c) => [c.answer, c.version]), ["done", null])
+    assert.equal((await h.list())[0]!.version, 2)
+  })
+
   test("a card about a skill that has changed since, or is gone, does nothing", async (t) => {
     const h = await home(t), s = await h.add("weekly-report")
     await h.uses({ do: "open", name: "weekly-report" }, "Look")
