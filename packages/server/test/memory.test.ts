@@ -9,7 +9,7 @@ import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
 import { openSearch } from "../src/memory/search.ts"
 import { openMemory, type NewMemory } from "../src/memory/store.ts"
-import { openServer, openToRead, NotFound, type Access } from "../src/storage.ts"
+import { openServer, openToRead, NotFound, transaction, type Access } from "../src/storage.ts"
 import { spaceSteps } from "../src/tables.ts"
 
 function home(t: TestContext) {
@@ -442,4 +442,29 @@ test("the cases for real answers: what the search finds of them without a model"
   }
   t.diagnostic(Object.entries(asked).map(([k, n]) => `${k}: ${n - (lost[k]?.length ?? 0)} of ${n}${lost[k] ? `, not ${lost[k].join(", ")}` : ""}`).join("; "))
   assert.deepEqual(lost.same ?? [], [])
+})
+
+test("what was noticed is saved only with the person's own words, and each by itself", { tags: ["memory.correct"] }, (t) => {
+  const h = home(t), { a, first, second } = h.person("Ana"), db = h.chats.open(a)
+  const boston = h.memory.add(a, first.id, said("Lives in Boston")).memory, astra = h.memory.add(a, first.id, said("Prefers Astra for coding")).memory, theirs = h.memory.add(a, second.id, said("Lives in Rome")).memory
+  const message = h.say(a, first.chat, "We moved to Lyon last week. I like Muse for casual chat"), answer = h.say(a, first.chat, "You like jazz", "model"), other = h.say(a, second.chat, "I like jazz")
+  const code = (m: { id: string }) => `m-${m.id.slice(0, 8)}`
+  const notice = (found: Parameters<typeof h.memory.notice>[2]["found"]) => transaction(db, () => h.memory.notice(a, first.id, { shown: [boston.id, theirs.id], found }))
+  const saved = notice([
+    { text: "Likes jazz", quote: "I like jazz", message },
+    { text: "Likes jazz", quote: "You like jazz", message: answer },
+    { text: "Likes jazz", quote: "I like jazz", message: other },
+    { text: "x".repeat(400), quote: "I like Muse", message },
+    { text: "Prefers Muse for coding", quote: "I like Muse", message, replaces: [code(astra)], change: "I like Muse" }, // it was never shown
+    { text: "Lives in Lyon", quote: "We moved to Lyon", message, replaces: [code(theirs)], change: "We moved to Lyon" },
+    { text: "Lives in Lyon", quote: "We moved to Lyon", message, replaces: [code(boston)], change: "We live in Lyon" },
+    { text: "Lives in Lyon", quote: "we moved  to Lyon", message, replaces: [code(boston)], change: "We moved to Lyon" },
+    { text: "Prefers Muse for casual chat", quote: "I like Muse for casual chat", message, applies: "casual chat" },
+  ])
+  assert.deepEqual(saved.map((m) => [m.text, m.basis, m.chat, m.message, m.applies]), [["Lives in Lyon", "said", first.chat, message, null], ["Prefers Muse for casual chat", "noticed", first.chat, message, "casual chat"]])
+  assert.deepEqual(h.memory.history(a, first.id, saved[0]!.id).map((m) => m.text), ["Lives in Boston"])
+  assert.deepEqual(db.prepare("SELECT text FROM memories WHERE replaced_by IS NULL ORDER BY nr").all().map((r) => r.text), ["Prefers Astra for coding", "Lives in Rome", "Lives in Lyon", "Prefers Muse for casual chat"])
+  // What the caller does with it holds or falls together.
+  assert.throws(() => transaction(db, () => { h.memory.notice(a, first.id, { shown: [], found: [{ text: "Moved last week", quote: "last week", message }, { text: "Moved to Lyon", quote: "moved to Lyon", message }] }); throw new Error("stop") }), /stop/)
+  assert.equal(db.prepare("SELECT count(*) AS n FROM memories").get()!.n, 5)
 })

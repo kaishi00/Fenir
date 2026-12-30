@@ -8,9 +8,9 @@ import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
 import { changedSince } from "./given.ts"
+import { quoted } from "./quotes.ts"
 import { withoutSecrets } from "./secrets.ts"
 import type { Memory } from "./store.ts"
-import { wordsOf } from "./words.ts"
 
 /** Tokens that one search gives at most, and how many of them its memories take if there are messages too. */
 const most = 800, mostMemories = 400
@@ -45,13 +45,10 @@ function given(input: Record<string, unknown>, name: string): string | undefined
 const writing = (db: Db, chat: string) => db.prepare(`
   SELECT m.id, coalesce((SELECT created FROM messages WHERE id = m.since), 0) AS start FROM messages m WHERE m.chat = ? AND m.state = 'writing'`).get(chat) as { id: string; start: number } | undefined
 
-/** For comparing words that a model copied, which it does with other quotes and spaces. */
-const loose = (t: string) => t.normalize("NFKC").toLowerCase().replace(/[‘’‚′]/g, "'").replace(/[“”„«»″]/g, '"').replace(/\s+/g, " ").trim()
 /** The last message of the person in this chat that has these words. */
 function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {
-  if (words === undefined || !wordsOf(words).length) return undefined
-  const look = loose(words)
-  for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (loose(m.text as string).includes(look)) return m.id as string
+  if (words === undefined) return undefined
+  for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (quoted(m.text as string, words)) return m.id as string
   return undefined
 }
 

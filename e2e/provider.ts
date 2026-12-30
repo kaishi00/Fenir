@@ -10,7 +10,7 @@
 //   no count <text>  an answer without token counts
 //   fail, busy, refuse   answers 500, 429 or 401, and says the key back
 //   go away          closes the socket before it answers
-//   use <tool> <text>  calls the tool with the text, and answers with what it gave
+//   use <tool> <text>  calls the tool with the text, and answers with what it gave. A text in {} is all of its input
 //   odd tools, many tools  refuses it for another reason, though it can use tools
 //   no tools <text>  refuses a request that offers tools, as models without them do
 import { once } from "node:events"
@@ -89,7 +89,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     function tool(name: string, input: string, turns: any[]): void {
       const results = turns.flatMap((m: any): string[] => (m.role === "tool" ? [said(m)] : m.type === "function_call_output" ? [m.output]
         : (Array.isArray(m.content) ? m.content : m.parts ?? []).flatMap((c: any) => (c.type === "tool_result" ? [typeof c.content === "string" ? c.content : said(c)] : c.functionResponse ? [c.functionResponse.response.output ?? c.functionResponse.response.error] : []))))
-      const id = `answer-${p.asked.length}`, args = JSON.stringify({ text: input }), found = results.length ? `It gave: ${results.join(", ")}` : undefined
+      const id = `answer-${p.asked.length}`, given = input.startsWith("{") ? JSON.parse(input) : { text: input }, args = JSON.stringify(given), found = results.length ? `It gave: ${results.join(", ")}` : undefined
       const lines = (...events: any[]) => { res.writeHead(200, { "content-type": "text/event-stream" }); for (const e of events) res.write(`${style === "anthropic" ? `event: ${e.type}\n` : ""}data: ${JSON.stringify(e)}\n\n`) }
       if (style === "openai") {
         const chunk = (delta: object, finish_reason: string | null = null) => ({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason }] })
@@ -99,7 +99,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
       if (style === "responses") {
         const item = found ? { type: "message", id: "said", role: "assistant", status: "completed", content: [{ type: "output_text", text: found, annotations: [] }] } : { type: "function_call", id: "fc_1", call_id: "call_1", name, arguments: args, status: "completed" }
         lines({ type: "response.created", response: { id, status: "in_progress" } }, { type: "response.output_item.added", output_index: 0, item }, { type: "response.output_item.done", output_index: 0, item }, { type: "response.completed", response: { id, status: "completed", output: [item], usage: { input_tokens: 20, output_tokens: 5, total_tokens: 25 } } })
-      } else if (style === "google") lines({ responseId: id, candidates: [{ index: 0, content: { role: "model", parts: [found ? { text: found } : { functionCall: { name, args: { text: input } } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5, totalTokenCount: 25 } })
+      } else if (style === "google") lines({ responseId: id, candidates: [{ index: 0, content: { role: "model", parts: [found ? { text: found } : { functionCall: { name, args: given } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5, totalTokenCount: 25 } })
       else lines(
         { type: "message_start", message: { id, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 1 } } },
         { type: "content_block_start", index: 0, content_block: found ? { type: "text", text: "" } : { type: "tool_use", id: "toolu_1", name, input: {} } },

@@ -56,8 +56,8 @@ function lately(db: Db, { bot, chat, text, start }: Asked): OldMessage[] {
   if (!all.length) return []
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.lately USING fts5(text, content='', detail=none, tokenize='porter unicode61 remove_diacritics 2')")
   const put = db.prepare("INSERT INTO temp.lately (rowid, text) VALUES (?, ?)"), matching = db.prepare("SELECT rowid AS nr FROM temp.lately WHERE lately MATCH ?")
-  for (const [i, m] of all.entries()) put.run(i, m.text)
   try {
+    for (const [i, m] of all.entries()) put.run(i, m.text)
     const low = all.map((m) => m.text.toLowerCase())
     return best(text, all.length, (look) => ("match" in look ? matching.all(look.match).map((r) => r.nr as number) : low.flatMap((t, i) => (look.inside.some((x) => t.includes(x.slice(1, -1).toLowerCase())) ? [i] : []))))
       .slice(0, mostPassages).map((i) => ({ ...all[i]!, from: "person", text: excerpt(all[i]!.text, text, passageLetters) }))
