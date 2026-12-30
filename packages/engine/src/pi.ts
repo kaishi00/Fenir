@@ -10,7 +10,7 @@ import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 import { effortOf, effortsOf, guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
-import { EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type SignIns, type Tokens, type Wait } from "./types.ts"
+import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type SignIns, type Tokens, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
 export { providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
@@ -54,9 +54,11 @@ function choices(model: PiModel<Api>, listed: Pick<Model, "efforts" | "effort" |
   const said = claude && !(model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking ? undefined : listed.efforts
   // Where the library has no word of its own for "minimal", it would do the same as "low".
   const all = getSupportedThinkingLevels(model).filter((e) => (e !== "minimal" || typeof model.thinkingLevelMap?.minimal === "string") && (said?.includes(e) ?? true))
-  const effort = listed.effort ?? (claude ? claudeEffort(model.id) : undefined), times = fastPrices[model.provider]?.find(([ids]) => ids.test(model.id))?.[1]
+  const own = listed.effort ?? (claude ? claudeEffort(model.id) : undefined), order = (e: Effort) => efforts.indexOf(e), times = fastPrices[model.provider]?.find(([ids]) => ids.test(model.id))?.[1]
   const fast = listed.fast ?? (times && { costs: "price" as const, times })
-  return { ...(all.length > 1 ? { efforts: all, ...(effort && all.includes(effort) ? { effort } : {}) } : {}), ...(fast ? { fast } : {}) }
+  // Fenir tells a Claude model what it does by itself, so one that lost that gets the next it has.
+  const effort = !own || all.includes(own) ? own : claude ? all.find((e) => order(e) > order(own)) ?? all.at(-1) : undefined
+  return { ...(all.length > 1 ? { efforts: all } : {}), ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) }
 }
 
 /** One person's ChatGPT plan. */

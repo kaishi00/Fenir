@@ -45,10 +45,11 @@ describe("effort and fast mode", { tags: ["models.effort"] }, () => {
       effort: Object.fromEntries(["low", "medium", "high", "xhigh", "max"].map((w) => [w, { supported: words.includes(w) }])), thinking: { types: { disabled: { supported: words.includes("off") }, enabled: { supported: true } } },
     })
     const { models, sent } = await at(t, "anthropic", [
-      { id: "claude-opus-5-5", capabilities: can("low", "medium", "high") }, { id: "claude-fable-5-2" }, { id: "claude-sonnet-5", capabilities: can("off", "low", "high") }, { id: "claude-opus-4-8" }, { id: "claude-haiku-4-5", capabilities: can("off") },
+      { id: "claude-opus-5-5", capabilities: can("low", "medium", "high") }, { id: "claude-opus-5-6", capabilities: can("low", "high") }, { id: "claude-sonnet-5-6", capabilities: can("low") }, { id: "claude-fable-5-2" }, { id: "claude-sonnet-5", capabilities: can("off", "low", "high") }, { id: "claude-opus-4-8" }, { id: "claude-haiku-4-5", capabilities: can("off") },
     ])
     assert.deepEqual(await models(), {
-      "claude-opus-5-5": ["low medium high", "medium", twice], "claude-fable-5-2": ["low medium high xhigh max", "high", twice], "claude-sonnet-5": ["off low high", "high", undefined],
+      "claude-opus-5-5": ["low medium high", "medium", twice], "claude-opus-5-6": ["low high", "high", undefined], "claude-sonnet-5-6": [undefined, "low", undefined], // medium by themselves, if they had it
+      "claude-fable-5-2": ["low medium high xhigh max", "high", twice], "claude-sonnet-5": ["off low high", "high", undefined],
       "claude-opus-4-8": ["off low medium high xhigh max", "off", undefined], "claude-haiku-4-5": ["off low medium high", "off", undefined], // an older one thinks by a budget, which the list doesn't call an effort
     })
     for (const [model, effort, thinking, sentEffort] of [
