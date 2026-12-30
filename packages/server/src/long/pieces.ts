@@ -21,8 +21,8 @@ const after = (pattern: RegExp) => (text: string): number => { let last = 0; for
 /** Where a piece can end, the best kind first. */
 const ends: ((text: string) => number)[] = [after(/\n(?=#{1,6} +\S)/g), after(/\n[ \t]*\n+/g), after(/\n/g), after(/[.!?…]["'”’)\]]*\s+|[。！？]/g), after(/\s+/g)]
 
-export function* cut(text: string): Generator<Piece> {
-  let under: string | null = null
+/** `under`: the last heading before this text. It gives back the last one in it. */
+export function* cut(text: string, under: string | null = null): Generator<Piece, string | null> {
   for (let at = 0; at < text.length;) {
     let piece = text.slice(at, at + most)
     const room = fits(piece, most)
@@ -37,4 +37,5 @@ export function* cut(text: string): Generator<Piece> {
     under = all.at(-1)?.text ?? under
     at += piece.length
   }
+  return under
 }

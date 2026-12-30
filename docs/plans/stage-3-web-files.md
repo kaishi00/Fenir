@@ -292,25 +292,27 @@ C adds `file` to `long`, which goes with its file. `long.bot` holds one bot. A f
 | `GET /v1/files?words=&before=` | A page of the person's files, the newest first, or what matches |
 | `GET /v1/files/:file/content` | The file. Always as a download, with `nosniff` and a policy that lets it run nothing |
 | `DELETE /v1/files/:file` | Deletes it with its text. Chats show that it is gone |
+| `GET /v1/space` | How much a person's files take, and their limit. The owner gets everyone's, and nothing else of them |
+| `PUT /v1/space` `{ person, limit }` | Only for the owner. `limit` in bytes, or null for none |
 
 - `POST /v1/chats/:chat/messages` takes `files`, at most 10. With one, the text may be empty. The same message ID with other files is refused, as one with another text is. `routes.ts` reads only JSON today, so a route can say that it takes bytes.
 - On disk a file has a random name from the server, in the person's own folder. The app's ID and the person's name for it are only in the database. The kind is told by its bytes, not its name.
-- 25 MB each. A limit on space for each person can be set, and there is none at first.
+- 25 MB each. The rows, the reading and every way of deleting are in `packages/server/src/kept/`. A limit on space for each person can be set, and there is none at first.
 - A message can be sent while its files still arrive. It shows at once and waits for them, and the chat says so.
-- **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it.
+- **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it, with `POST /v1/chats/:chat/again`. What they say after such a message waits with it while a file is on its way, and goes on without one that failed.
 - After 10 minutes without a byte the chat says that the file is still on the device it comes from. After a day it has failed.
 - Files that were never sent (`sent`) are deleted after a day. One that was kept when its chat was deleted stays. Bytes without a row are deleted at a start.
 - `DELETE /v1/chats/:chat` deletes its files too, but not one that another chat has, and none with `files=keep`. `GET /v1/chats/:chat` says which there are.
 - **Every way of deleting goes through one function** that finds the files before the messages go: the route, with and without `forget=true`, a bot, and a person. A deleted bot takes the files that no other bot has.
 - Forgetting changes no file. `places` (B3 in stage-3.md) lists the files that say the same, and the dialog links to them.
 
-- [ ] The connection breaks at every piece, the server stops at every piece, and two devices send the same one: the file is whole, and there once.
-- [ ] Names and IDs such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
-- [ ] A message that waits for a file, with the server stopped before, during and after the last byte: answered once. The same with a file that fails, is deleted, or never goes on.
-- [ ] A chat is deleted with `files=keep`, and a day passes: the files are there.
-- [ ] An HTML and an SVG file with a script: opening the download runs nothing in Fenir.
-- [ ] Another person's file by its ID, in every route and in a message: not found. A gate case for each.
-- [ ] A bot, a chat and a person are deleted: no bytes of their files are left on disk.
+- [x] The connection breaks at every piece, the server stops at every piece, and two devices send the same one: the file is whole, and there once.
+- [x] Names and IDs such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
+- [x] A message that waits for a file, with the server stopped before, during and after the last byte: answered once. The same with a file that fails, is deleted, or never goes on.
+- [x] A chat is deleted with `files=keep`, and a day passes: the files are there.
+- [x] An HTML and an SVG file with a script: opening the download runs nothing in Fenir.
+- [x] Another person's file by its ID, in every route and in a message: not found. A gate case for each.
+- [x] A bot and a chat are deleted: no bytes of their files are left on disk. (No route deletes a person yet. Their files are in the folder of their space, so they go with that.)
 
 ## C2: From a file to text
 
@@ -326,6 +328,7 @@ Each is read in A5's separate process.
 
 - One file is read at a time for each person, and two in the whole household. Another person's chat doesn't notice.
 - With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
+- A bot finds a file in another of its chats by its code or by its name: `read` takes both, and names the newest files when there is none like it.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
 - The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.
 

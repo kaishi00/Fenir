@@ -179,6 +179,16 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server", "Mac"],
     open: "One person signed in to their real plan on a Linux server, from their own browser, and it answered (2026-12-30). A second person signed in to the same plan: both answered at once, and signing one out left the other signed in. Two different plans at once weren't tried, nor any on a Mac. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
   },
+  "file.add": {
+    promise: "A person can add a file to a message, and it arrives whole after a lost connection.",
+    joined: true,
+    open: "The server keeps it whole and answers once it is there. No screen adds one yet, so no test joins the two.",
+  },
+  "file.read": {
+    promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
+    joined: true,
+    open: "Text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
+  },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
