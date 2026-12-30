@@ -139,7 +139,7 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   // A task has a title beside what it is to do, which goes with it.
   const titled = could<{ message: string; title: string; length: number }>(db, "SELECT m.id AS message, c.title, length(m.text) AS length FROM chats c JOIN messages m ON m.chat = c.id AND m.sender = 'fenir' AND m.card ->> 'kind' = 'goal' WHERE c.bot = ? AND c.kind = 'task'", "c.title", facts, bot), inTitle = about(db, facts, titled.map((x) => x.title)), titles = titled.filter((_, i) => inTitle[i]).map(({ message, length }) => ({ message, start: 0, length }))
   // A reminder still comes, since the person asked for that. No model gets what it says.
-  const reminders = could<{ id: string; words: string }>(db, "SELECT id, words FROM schedules s WHERE s.bot = ?", "s.words", facts, bot), named_ = about(db, facts, reminders.map((r) => r.words)), reminded = reminders.filter((_, i) => named_[i]).map((r) => r.id)
+  const reminders = could<{ id: string; words: string }>(db, "SELECT id, words FROM schedules s WHERE s.bot = ?", "s.words", facts, bot), aboutIt = about(db, facts, reminders.map((r) => r.words)), reminded = reminders.filter((_, i) => aboutIt[i]).map((r) => r.id)
   const came = db.prepare("SELECT m.id AS message, length(m.text) AS length FROM comings c JOIN messages m ON m.id = c.message WHERE c.schedule IN (SELECT value FROM json_each(?))").all(JSON.stringify(reminded)).map((m) => ({ message: m.message as string, start: 0, length: m.length as number }))
   // Nobody knows yet what these will say.
   const writing = db.prepare(`SELECT m.id, m.chat ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string }[]
