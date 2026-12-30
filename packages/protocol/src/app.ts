@@ -10,13 +10,18 @@ export type Offered = { ref: ModelRef; name: string; accountName: string; contex
  * be brought up to date, and why. `loading`: those that have none yet. An update says when there is something new.
  */
 export type Models = { models: Offered[]; problems: { account: string; why: string }[]; loading: string[] }
-const providers = ["openai", "anthropic"] as const
+const providers = ["openai", "anthropic", "google", "openrouter"] as const
 /**
- * Where models come from. An address of one's own speaks the format of `provider`. `key`: the last characters of
- * the saved one, "" if it is too short to show any, null if there is none. `models`: the names that were typed in,
- * null if the address says itself which it has.
+ * Where models come from: a key at a provider, or an address of one's own, which speaks the format of `provider`.
+ * `key`: the last characters of the one in use, "" if it is too short to show any, null if there is none.
+ * `models`: the names that were typed in, null if it says itself which it has. `address` is null for a key.
  */
-export type Account = { id: string; kind: "address"; provider: (typeof providers)[number]; name: string; address: string; key: string | null; models: string[] | null }
+export type Account = { id: string; kind: "key" | "address"; provider: (typeof providers)[number]; name: string; address: string | null; key: string | null; models: string[] | null; pending: PendingKey | null }
+/**
+ * A new key that couldn't be tried, because the provider didn't answer. `key` in the account stays in use meanwhile.
+ * `again`: when Fenir tries it next. Null: the provider answered and refused it, so it is forgotten, and this only says so.
+ */
+export type PendingKey = { key: string; why: string; again: number | null }
 
 /** `cached`: how much of the input the provider had seen before. Null if nobody said. */
 export type Tokens = { input: number; output: number; cached: number | null }
@@ -165,10 +170,12 @@ export function parseModels(x: unknown): Models {
 export function parseAccount(x: unknown): Account {
   const a = object(x, "account")
   return {
-    id: id(a.id), kind: oneOf(a.kind, "kind", ["address"]), provider: oneOf(a.provider, "provider", providers), name: text(a.name, "name"), address: text(a.address, "address"),
+    id: id(a.id), kind: oneOf(a.kind, "kind", ["key", "address"]), provider: oneOf(a.provider, "provider", providers), name: text(a.name, "name"), address: a.address === null ? null : text(a.address, "address"),
     key: a.key === null ? null : text(a.key, "key"), models: a.models === null ? null : list(a.models, "models", (m) => text(m, "model")),
+    pending: a.pending === null ? null : parsePending(object(a.pending, "pending")),
   }
 }
+const parsePending = (p: Record<string, unknown>): PendingKey => ({ key: text(p.key, "key"), why: text(p.why, "why"), again: p.again === null ? null : integer(p.again, "again") })
 export const parseAccounts = (x: unknown): Account[] => list(object(x, "answer").accounts, "accounts", parseAccount)
 export const parseBots = (x: unknown): Bot[] => list(object(x, "answer").bots, "bots", parseBot)
 export const parseChats = (x: unknown): Chat[] => list(object(x, "answer").chats, "chats", parseChat)

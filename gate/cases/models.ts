@@ -6,11 +6,13 @@ import type { Cases, Household } from "../household.ts"
 /** The addresses that everyone asks for in the marker search. */
 export const reads = (_: Household): string[] => ["/v1/models", "/v1/accounts"]
 
-/** Whatever was tried, Ana's address is as it was, and nobody else has one. */
+/** Whatever was tried, Ana's address and Ben's key are as they were, and nobody has another. */
 async function untouched(h: Household): Promise<void> {
   const { ana, ben, gia } = h.people, { accounts } = await h.ok(ana.key, "GET", "/v1/accounts")
   assert.deepEqual(accounts.map((a: any) => [a.id, a.name, a.address]), [[h.address, h.markers.find((m) => m.where === "address's name")!.text, h.home.address]])
-  for (const p of [ben, gia]) assert.deepEqual((await h.ok(p.key, "GET", "/v1/accounts")).accounts, [])
+  const [his, ...more] = (await h.ok(ben.key, "GET", "/v1/accounts")).accounts, marker = (where: string) => h.markers.find((m) => m.where === where)!.text
+  assert.deepEqual([his.id, his.name, his.key, his.pending, more], [h.key, marker("key's name"), marker("key").slice(-4), null, []])
+  assert.deepEqual((await h.ok(gia.key, "GET", "/v1/accounts")).accounts, [])
 }
 
 export const cases: Cases = {
@@ -30,14 +32,16 @@ export const cases: Cases = {
       for (const s of h.ai.sent.slice(before)) assert.equal(h.markers.find((m) => m.text === s.token)?.owner, p.name)
     }
     // Knowing its ID doesn't help either.
-    const asked = h.home.asked.length, chat = randomUUID()
-    await h.ok(ben.key, "POST", "/v1/chats", { id: chat, bot: ben.bot, model: { account: h.address, model: "x" } })
-    await h.ok(ben.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Hi" })
-    let last: any
-    await until("the answer", async () => { last = (await h.ok(ben.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1); return last.from === "model" && last.state !== "writing" })
-    assert.deepEqual([last.state, last.problem], ["failed", "This model isn't there any more. Choose another one."])
-    assert.equal(h.home.asked.length, asked)
-    await h.ok(ben.key, "DELETE", `/v1/chats/${chat}`)
+    for (const [p, account] of [[ben, h.address], [ana, h.key], [gia, h.key]] as const) {
+      const asked = h.home.asked.length, chat = randomUUID()
+      await h.ok(p.key, "POST", "/v1/chats", { id: chat, bot: p.bot, model: { account, model: "gpt-5.4" } })
+      await h.ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Hi" })
+      let last: any
+      await until("the answer", async () => { last = (await h.ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1); return last.from === "model" && last.state !== "writing" })
+      assert.deepEqual([last.state, last.problem], ["failed", "This model isn't there any more. Choose another one."])
+      assert.equal(h.home.asked.length, asked)
+      await h.ok(p.key, "DELETE", `/v1/chats/${chat}`)
+    }
   },
   "accounts": async (h) => {
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/accounts")).status, 401)
@@ -55,12 +59,15 @@ export const cases: Cases = {
     const { ana, ben, gia } = h.people, at = (id: string) => `/v1/accounts/${id}`
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at(h.address), { name: "Mine" })).status, 401)
     for (const p of [ben, gia]) await h.same(p.key, "PUT", at(h.address), at(h.madeUp), { name: "Mine" })
+    // Not the owner either.
+    for (const p of [ana, gia]) for (const change of [{ name: "Mine" }, { key: "a-key-of-someone-else" }, { pending: null }]) await h.same(p.key, "PUT", at(h.key), at(h.madeUp), change)
     await untouched(h)
   },
   "account-remove": async (h) => {
     const { ana, ben, gia } = h.people, at = (id: string) => `/v1/accounts/${id}`
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "DELETE", at(h.address))).status, 401)
     for (const p of [ben, gia]) await h.same(p.key, "DELETE", at(h.address), at(h.madeUp))
+    for (const p of [ana, gia]) await h.same(p.key, "DELETE", at(h.key), at(h.madeUp))
     await untouched(h)
   },
 }

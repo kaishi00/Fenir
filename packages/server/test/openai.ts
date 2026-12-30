@@ -44,6 +44,8 @@ export const offered = [["gpt-6.3-astra", "list"], ["gpt-5.5", "hide"], ["gpt-99
 export function openai(t: TestContext, change: { token?: (body: URLSearchParams, n: number) => Reply; model?: (body: any, n: number) => Reply; models?: () => Reply; revoke?: () => Reply; endpoint?: string } = {}) {
   const sent: Sent[] = []
   const renewals: string[] = []
+  /** Held as the real fetch does. Nothing else keeps a request, and once it is cleaned up, its signal never says that it was given up on. */
+  const waiting = new Set<Request>()
   let made = 0, asked = 0
   const real = globalThis.fetch
   t.mock.method(globalThis, "fetch", async (input: any, init: any) => {
@@ -65,8 +67,9 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
     }
     const { signal } = request, given = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => given.reject(signal.reason), { once: true })
-    if (url === "https://api.openai.com/v1/responses") return Promise.race([change.model?.(body, ++asked) ?? says([words("Hello")]), given.promise])
-    if (url === "https://api.openai.com/v1/models") return Promise.race([change.models?.() ?? json({ models: offered }), given.promise])
+    const answered = (r: Reply) => { waiting.add(request); return Promise.race([r, given.promise]).finally(() => waiting.delete(request)) }
+    if (url === "https://api.openai.com/v1/responses") return answered(change.model?.(body, ++asked) ?? says([words("Hello")]))
+    if (url === "https://api.openai.com/v1/models") return answered(change.models?.() ?? json({ models: offered }))
     assert.fail(`The test has no answer for ${url}`)
   })
   return { sent, renewals, asks: () => sent.filter((s) => s.url.endsWith("/responses")) }

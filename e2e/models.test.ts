@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { parseAccount, parseBots, parseModels } from "@fenir/protocol"
+import { until } from "../packages/runner/test/helpers.ts"
 import { house } from "./house.ts"
 import { provider } from "./provider.ts"
 
@@ -36,3 +37,36 @@ for (const style of ["openai", "anthropic"] as const)
     assert.deepEqual(p.asked.map((a) => [a.style, a.key, a.body.model]), Array(3).fill([style, p.key, "small"]))
     assert.ok(!h.log().includes(p.key!))
   })
+
+test("a person replaces their key while someone else's answer is written, and nobody is interrupted", { tags: ["models.keys", "settings.live"] }, async (t) => {
+  const p = await provider({ slowMs: 40 })
+  t.after(() => p.close())
+  const h = await house(t, "--provider-at", `openai=${p.providers.openai}`)
+  p.models = [{ id: "gpt-5.4" }]
+  const ana = await h.owner("Ana"), ben = await h.join(ana, "Ben"), keys = { ana: "sk-secret-of-ana-0001", ben: "sk-secret-of-ben-0002", next: "sk-secret-of-ana-0003" }
+  await ana.listen(t)
+  await ben.listen(t)
+  const chat = {} as Record<"ana" | "ben", string>, account = { ana: randomUUID(), ben: randomUUID() }
+  for (const [name, c] of [["ana", ana], ["ben", ben]] as const) {
+    assert.equal(parseAccount((await c.ok("POST", "/v1/accounts", { id: account[name], kind: "key", provider: "openai", key: keys[name] })).account).key, keys[name].slice(-4))
+    const [bot] = parseBots(await c.ok("GET", "/v1/bots"))
+    await c.ok("PATCH", `/v1/bots/${bot!.id}`, { model: { account: account[name], model: "gpt-5.4" } })
+    chat[name] = bot!.chat
+  }
+  const text = "The tomatoes need water. ".repeat(20).trim()
+  await ben.say(chat.ben, `slow ${text}`)
+  await ana.say(chat.ana, `slow ${text}`)
+  await until("both answers", () => p.writing === 2)
+
+  assert.equal((await ana.ok("PUT", `/v1/accounts/${account.ana}`, { key: keys.next })).account.key, "0003")
+  assert.equal(p.writing, 2)
+  // The next request has the new key, with the same server still running.
+  assert.deepEqual([(await ana.answered(chat.ana)).text, (await ben.answered(chat.ben)).text], [text, text])
+  await ana.say(chat.ana, "say Hello again")
+  assert.equal((await ana.answered(chat.ana)).text, "Hello again")
+  assert.deepEqual(p.asked.map((a) => a.key).sort(), [keys.ana, keys.ben, keys.next].sort())
+  assert.equal(p.asked.at(-1)!.key, keys.next)
+  // He heard nothing of it.
+  assert.ok(!JSON.stringify(ben.got).includes(account.ana))
+  for (const key of Object.values(keys)) assert.ok(!h.log().includes(key))
+})

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import { openEndpoint, type Asker, type Endpoint } from "@fenir/engine"
+import { openEndpoint, providers, type Asker, type Endpoint } from "@fenir/engine"
 import { parseAsked, parseSpent, type Asked, type Tokens } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
@@ -187,9 +187,13 @@ describe("looking a count up later", { tags: ["tokens.every-request"] }, () => {
   test("OpenRouter is asked with the person's own key, and only it is", async (t) => {
     const to = (address: string, style: Endpoint["style"] = "openai"): Endpoint => ({ id: "one", style, name: "OpenRouter", address, key: "sk-or-secret" })
     for (const other of [to("https://api.openai.com/v1"), to("http://homeserver:11434/v1"), to("https://openrouter.ai.example.com/api/v1"), to("https://api.anthropic.com", "anthropic")]) assert.equal(openEndpoint(other).lookUp, undefined, other.address)
+    for (const provider of ["openai", "anthropic", "google"] as const) assert.equal(openEndpoint({ id: "one", provider, name: provider, address: providers[provider].address, key: "sk-secret" }).lookUp, undefined, provider)
     const got: string[][] = [], answers = [json({ error: { message: "not found" } }, 404), json({ data: { native_tokens_prompt: null, native_tokens_completion: null } }), json({ data: { tokens_prompt: 1, tokens_completion: 1, native_tokens_prompt: 194, native_tokens_completion: 25, native_tokens_cached: 3 } }), json({ error: { message: "no" } }, 500)]
     t.mock.method(globalThis, "fetch", async (r: Request) => { got.push([r.method, r.url, r.headers.get("authorization")!]); return answers.shift()! })
-    const { lookUp } = openEndpoint(to("https://openrouter.ai/api/v1")), look = () => lookUp!("gen-1/2", AbortSignal.timeout(5000))
+    // Added with a key, or as an address of someone's own.
+    const { style: _, ...sold } = to(providers.openrouter.address), one = openEndpoint({ ...sold, provider: "openrouter" }), typed = openEndpoint(to("https://openrouter.ai/api/v1"))
+    let times = 0
+    const look = () => (times++ % 2 ? typed : one).lookUp!("gen-1/2", AbortSignal.timeout(5000))
     assert.deepEqual([await look(), await look(), await look()], [undefined, undefined, { input: 194, output: 25, cached: 3 }])
     await assert.rejects(look())
     assert.deepEqual(got, Array(4).fill(["GET", "https://openrouter.ai/api/v1/generation?id=gen-1%2F2", "Bearer sk-or-secret"]))

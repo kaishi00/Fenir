@@ -77,7 +77,6 @@ export const behaviors: Record<string, Behavior> = {
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",
     joined: true,
-    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
@@ -120,6 +119,12 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server"],
     joined: true,
     open: "Not tried with a real model on a real server yet. Comes with the end of stage 2.",
+  },
+  "models.keys": {
+    promise: "A person's own key at a provider is used only once it has worked, and the one before stays in use until then.",
+    real: ["Server"],
+    joined: true,
+    open: "Not tried with a real key on a real server yet. Comes with the end of stage 2.",
   },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",

@@ -51,9 +51,10 @@ export async function household(t: TestContext) {
 
   // ChatGPT says back what it was asked, so that an answer holds a marker as well.
   const ai = openai(t, { model: (body) => streams([`You said: ${body.input.findLast((i: any) => i.role === "user").content.map((c: any) => c.text).join("")}`]) })
-  const canned = standin()
+  const canned = standin(), home = await provider()
+  t.after(() => home.close())
   const server = openServer(path.join(folder(t), "server"))
-  const house = openPeople(server), web = serve(server, { people: house, standin: canned })
+  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -139,10 +140,10 @@ export async function household(t: TestContext) {
     server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/openai`))
   }
   // Ana has a model service at home, with a name, a key and a model of her own.
-  const home = await provider()
-  t.after(() => home.close())
+  // Ben has a key of his own at a provider.
   home.models = [{ id: mark("ana", "address's model") }]
   const address = (await ok(people.ana.key, "POST", "/v1/accounts", { id: randomUUID(), kind: "address", address: home.address, name: mark("ana", "address's name"), key: mark("ana", "address's key") })).account.id as string
+  const key = (await ok(people.ben.key, "POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider: "openai", name: mark("ben", "key's name"), key: mark("ben", "key") })).account.id as string
   // Ana shares one computer with the project she and Ben are in.
   const project = server.addProject("Garden", [people.ana.id, people.ben.id])
   await ok(people.ana.key, "PUT", `/v1/runners/${people.ana.runner}/spaces/${project}`)
@@ -176,7 +177,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, house, again, ai, home, address, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, again, ai, home, address, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...canned.asked.map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */

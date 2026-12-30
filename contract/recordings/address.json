@@ -151,7 +151,8 @@
      "name": "Home server",
      "address": "http://homeserver:11434/v1",
      "key": "rver",
-     "models": null
+     "models": null,
+     "pending": null
     }
    }
   },
@@ -180,7 +181,8 @@
       "name": "Home server",
       "address": "http://homeserver:11434/v1",
       "key": "rver",
-      "models": null
+      "models": null,
+      "pending": null
      }
     ]
    }
@@ -476,7 +478,8 @@
      "key": "rver",
      "models": [
       "large"
-     ]
+     ],
+     "pending": null
     }
    }
   },

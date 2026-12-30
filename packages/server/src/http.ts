@@ -2,7 +2,7 @@
 // The addresses are in routes/, one file per area.
 import http from "node:http"
 import type { AddressInfo } from "node:net"
-import { EngineError, type Asker } from "@fenir/engine"
+import { EngineError, type Asker, type Provider } from "@fenir/engine"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { openAnswers, type Answers } from "./answers.ts"
 import { openChats, type Chats } from "./chats.ts"
@@ -85,13 +85,16 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; now?: () => number } = {}): http.Server {
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. */
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; now?: () => number } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
-  const accounts = openAccounts(server, { ...(o.now ? { now: o.now } : {}), port: () => (web.address() as AddressInfo | null)?.port })
-  const models = openModels(server, accounts, chatgpt, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now)
+  const accounts = openAccounts(server, {
+    ...o, port: () => (web.address() as AddressInfo | null)?.port,
+    changed(a, id) { models.again(a, id); updates.tell("models", a.person) },
+  })
+  const models: Models = openModels(server, accounts, chatgpt, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now)
   const app = o.web === undefined ? undefined : files(o.web)
 
   /** By what a request gives up on: the session it came from. */
@@ -153,6 +156,6 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     res.end(JSON.stringify(body))
   })
   const lookUps = openLookUps(server, chats, models, o)
-  web.on("close", () => { lookUps.close(); answers.close(); updates.close(); models.close(); chatgpt.close() })
+  web.on("close", () => { lookUps.close(); answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close() })
   return web
 }
