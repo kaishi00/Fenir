@@ -1,6 +1,6 @@
 // The models each person can use. Which there are is saved, so nobody waits for
 // a provider to see them. Each look at the list brings it up to date beside it.
-import { EngineError, type Answer, type Asker, type AskRequest, type Model, type Wait } from "@fenir/engine"
+import { EngineError, efforts, type Answer, type Asker, type AskRequest, type Model, type Wait } from "@fenir/engine"
 import type { Account, Choice, Count, ModelRef, Models as Listed, Offered } from "@fenir/protocol"
 import { saveList, savedList, type Accounts } from "./accounts.ts"
 import type { ChatGPT } from "./chatgpt.ts"
@@ -133,7 +133,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   void o.standin?.models(closing.signal).then((all) => { canned = all })
 
   const offered = (s: Pick<Source, "account" | "name" | "from" | "slow"> & { at?: Access }, m: Model): Offered => ({
-    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: m.efforts ?? [], effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id),
+    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: m.efforts ?? [...efforts], guessed: !m.efforts, effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id),
   })
   const standing = { account: "stand-in", name: "Stand-in", from: null }
 
@@ -184,7 +184,9 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
         // Perhaps the model lost what was chosen, or what it did by itself. Then the next message goes without it.
         const s = (effort || fast || m?.effort) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined
         if (s) void renew(s, true).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
-        throw e
+        // Nobody says which efforts it has, so that may be all that was wrong.
+        if (!effort || !m?.guessed || !(e instanceof EngineError) || e instanceof NoTools || ![400, 422].includes(e.status ?? 0)) throw e
+        throw new EngineError(e.reason, `${m.from === null ? e.message.replace(/(?<![.!?…])$/, ".") : "This shared model didn't answer."} Perhaps ${m.name} doesn't have the effort that was chosen. Choose another one, or use its default.`, e.status)
       }
     },
     has: (a, account) => savedList(server.space(a), account) !== undefined,

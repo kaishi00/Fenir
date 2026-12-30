@@ -30,6 +30,11 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what was remembered in a chat": async (page, open) => { await open("memory", { signedIn: true, after: "POST /v1/bots/bot-1/memory", path: "/chat/chat-2" }); await page.getByRole("button", { name: "More for this answer" }).last().click(); await page.getByRole("menuitem", { name: "Remember this" }).click(); },
   "what a bot remembers": async (page, open) => { await open("memory", { signedIn: true, after: "PATCH /v1/bots/bot-1/memory/memory-4", path: "/bot/bot-1/memory" }); await page.getByRole("button", { name: /^More for “The bins/ }).click(); await page.getByRole("menuitem", { name: "See what it was before" }).click(); await button(page, "Add").click(); await page.getByRole("button", { name: /^More for “Lives/ }).click() },
   "a new session": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/new" }); await page.getByRole("button", { name: /model$/ }).click() },
+  "a model whose efforts nobody knows": async (page, open) => {
+    await page.route("**/v1/models", async (r) => { const answer = await r.fetch(), all = await answer.json(); await r.fulfill({ response: answer, json: { ...all, models: all.models.map((m: object) => ({ ...m, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true })) } }) })
+    await open("effort", { signedIn: true, after: "PATCH /v1/bots/bot-1 #3", path: "/chat/chat-1" }); await page.getByRole("button", { name: /model$/ }).click()
+    await expect(page.getByText("Fenir can’t tell which of these it has.")).toBeVisible()
+  },
   "pinned models, and one with an effort": async (page, open) => { await open("effort", { signedIn: true, after: "PATCH /v1/bots/bot-1 #3", path: "/chat/chat-1" }); await page.getByRole("button", { name: /model$/ }).click(); await page.getByRole("button", { name: /^OpenAI/ }).click() },
   "a chat that isn't there": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/nobody" }),
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),

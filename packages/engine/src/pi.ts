@@ -47,18 +47,22 @@ const fastPrices: Partial<Record<string, [RegExp, number][]>> = {
   ],
 }
 
+/** What the library can ask of a model. Where it has no word of its own for "minimal", that would do the same as "low". */
+const levels = (model: PiModel<Api>): Effort[] => getSupportedThinkingLevels(model).filter((e) => e !== "minimal" || typeof model.thinkingLevelMap?.minimal === "string")
+/** One alone is no choice. */
+const several = (all: Effort[]) => (all.length > 1 ? all : [])
+
 /** What can be chosen for a model: what the library can ask for, less what the provider's list leaves out. */
 function choices(model: PiModel<Api>, listed: Pick<Model, "efforts" | "effort" | "fast">): Pick<Model, "efforts" | "effort" | "fast"> {
   const claude = model.api === "anthropic-messages"
   // The first Claudes think by a budget instead, which Anthropic's list doesn't count as an effort.
   const said = claude && !(model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking ? undefined : listed.efforts
-  // Where the library has no word of its own for "minimal", it would do the same as "low".
-  const all = getSupportedThinkingLevels(model).filter((e) => (e !== "minimal" || typeof model.thinkingLevelMap?.minimal === "string") && (said?.includes(e) ?? true))
+  const all = levels(model).filter((e) => said?.includes(e) ?? true)
   const own = listed.effort ?? (claude ? claudeEffort(model.id) : undefined), order = (e: Effort) => efforts.indexOf(e), times = fastPrices[model.provider]?.find(([ids]) => ids.test(model.id))?.[1]
   const fast = listed.fast ?? (times && { costs: "price" as const, times })
   // Fenir tells a Claude model what it does by itself, so one that lost that gets the next it has.
   const effort = !own || all.includes(own) ? own : claude ? all.find((e) => order(e) > order(own)) ?? all.at(-1) : undefined
-  return { ...(all.length > 1 ? { efforts: all } : {}), ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) }
+  return { efforts: several(all), ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) }
 }
 
 /** What the library knows of how long the provider keeps what it read, for the retention that a request asks for when it names none. */
@@ -174,14 +178,34 @@ const sellers: Record<Provider, () => PiProvider> = { openai: openaiProvider, an
 const none = { env: async () => undefined, fileExists: async () => false }
 const identity = { userAgent: { custom: "fenir" } }
 
-/** An address of someone's own. The library knows nothing about its models. */
-function atAddress(to: Endpoint, id: string): { models: Models; model: PiModel<Api> } {
-  const models = createModels({ authContext: none, identity }), openai = to.style === "openai"
+/** Every model of the library, by where it is sold. It is read once, when the first address of someone's own is used. */
+let sold: Promise<Map<string | undefined, PiModel<Api>[]>> | undefined
+/** What the library knows of a model at an address of someone's own, which can be one that it knows, such as Z.ai's. */
+async function knownAt(to: Endpoint, id: string): Promise<PiModel<Api> | undefined> {
+  sold ??= import("@earendil-works/pi-ai/providers/all").then(({ builtinProviders }) => Map.groupBy(builtinProviders().flatMap((p) => p.getModels()), (m) => URL.parse(m.baseUrl)?.host))
+  const all = (await sold).get(new URL(to.address).host)?.filter((m) => m.id === id), api = apiOf(to)
+  return all?.find((m) => m.api === api) ?? all?.[0]
+}
+const apiOf = (to: Endpoint) => (to.style === "openai" ? "openai-completions" : "anthropic-messages")
+/** What can be chosen for one of those. Some can only be told to think or not, and some not even that. */
+function choicesAt(to: Endpoint, m: PiModel<Api>): Effort[] {
+  const { supportsReasoningEffort: steps, thinkingFormat: way } = (m.api === "openai-completions" && m.api === apiOf(to) ? m.compat ?? {} : {}) as { supportsReasoningEffort?: boolean; thinkingFormat?: string }
+  return several(levels(m).filter((e) => steps !== false || way !== undefined && (e === "off" || e === "high")))
+}
+/** Every effort, in the words that most have for it. */
+const words = { off: "none", ...Object.fromEntries(efforts.slice(1).map((e) => [e, e])) }
+
+/** An address of someone's own. Most often the library knows nothing about its models. */
+async function atAddress(to: Endpoint, { model: id, effort }: AskRequest): Promise<{ models: Models; model: PiModel<Api> }> {
+  const models = createModels({ authContext: none, identity }), openai = to.style === "openai", api = apiOf(to), known = effort && await knownAt(to, id), way = known?.api === api ? known.compat : undefined
   const model: PiModel<Api> = {
-    id, name: id, api: openai ? "openai-completions" : "anthropic-messages", provider: to.id, baseUrl: to.address, reasoning: false, input: ["text"],
-    // Anthropic's format has to say how long an answer may get, and older models take no more than this.
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: 8192,
-    ...(openai ? { compat: { supportsStore: new URL(to.address).host === "api.openai.com" } } : {}), // a small server may refuse what it doesn't know
+    id, name: id, api, provider: to.id, baseUrl: to.address, input: ["text"],
+    // Nothing is said of thinking until someone chooses, so it does what it does by itself.
+    reasoning: !!effort && (known?.reasoning ?? true), ...(known ? known.thinkingLevelMap && { thinkingLevelMap: known.thinkingLevelMap } : { thinkingLevelMap: words }),
+    // Anthropic's format has to say how long an answer may get, and older models take no more than this. Thinking counts too, and those that do it take more.
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: effort && effort !== "off" ? known?.maxTokens ?? 32_000 : 8192,
+    compat: openai ? { supportsReasoningEffort: true, ...way, supportsStore: new URL(to.address).host === "api.openai.com", supportsDeveloperRole: false } // a small server may refuse what it doesn't know
+      : known?.api === api ? { ...way } : { forceAdaptiveThinking: true },
   }
   models.setProvider(createProvider<Api>({
     id: to.id, baseUrl: to.address, models: [model], api: openai ? openAICompletionsApi() : anthropicMessagesApi(),
@@ -213,14 +237,14 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
   return {
     async models(signal) {
       const all = await listed(to, signal, o.listMs)
-      if (!to.provider) return all
+      if (!to.provider) return Promise.all(all.map(async (m) => { const known = await knownAt(to, m.id); return known ? { ...m, efforts: choicesAt(to, known) } : m }))
       const { find } = withKey(to, to.provider)
       return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...cacheOf(known), ...choices(known, m) }] : [] })
     },
     ...(looksUp(to) ? { lookUp: (id: string, signal: AbortSignal) => lookedUp(to, id, signal) } : {}),
     async ask(r) {
       const { fetch, found, saidCached } = guarded(to, o.quietMs ?? (["xhigh", "max"].includes(r.effort ?? r.usual ?? "") ? 15 * 60_000 : undefined)) // it can think for long before its first word
-      const seller = to.provider && withKey(to, to.provider), { models, model } = seller ? { models: seller.models, model: seller.find(r.model) } : atAddress(to, r.model)
+      const seller = to.provider && withKey(to, to.provider), { models, model } = seller ? { models: seller.models, model: seller.find(r.model) } : await atAddress(to, r)
       if (!model) throw new EngineError("unknown-model", `${to.name} has no model called ${r.model}. Choose another one.`)
       const m = await run(models, model, r, saidCached, {
         fetch, disableContinuation: true, // nothing of a chat stays with the provider
@@ -249,7 +273,7 @@ function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>)
   }
   const { reasoning, ...rest } = given
   return {
-    ...rest, ...(now ? { tool_choice: "none" } : {}), ...(r.effort && reasoning ? { reasoning: { effort: reasoning.effort } } : {}), ...(r.fast ? { service_tier: faster } : {}),
+    ...rest, ...(now ? { tool_choice: "none" } : {}), ...(r.effort && reasoning ? { reasoning: model.api === "openai-responses" ? { effort: reasoning.effort } : reasoning } : {}), ...(r.fast ? { service_tier: faster } : {}),
     // Some models of OpenAI's always reason, and OpenAI keeps nothing for us. Without this, the next request would name reasoning that nobody has any more.
     ...(model.api === "openai-responses" && model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
   }

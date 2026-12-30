@@ -273,7 +273,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       await run(a, plain, signal, "pipe", `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, (line) => {
         found = parse(line)?.response?.response?.models?.map((m) => ({
           id: m.value, name: m.displayName ?? m.value, context: smallest,
-          ...(m.supportedEffortLevels?.length ? { efforts: efforts.filter((e) => m.supportedEffortLevels!.includes(e)) } : {}), ...(m.supportsFastMode ? { fast: { costs: "credits" as const } } : {}),
+          efforts: efforts.filter((e) => m.supportedEffortLevels?.includes(e)), ...(m.supportsFastMode ? { fast: { costs: "credits" as const } } : {}),
         })) ?? found
       })
       if (!found?.length) throw failed("Claude Code didn't say which models the plan offers. It may need an update.")

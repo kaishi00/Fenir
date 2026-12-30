@@ -12,9 +12,9 @@ export type Choice = ModelRef & { effort?: Effort; fast?: true }
 export type Fast = { costs: "plan" | "credits" } | { costs: "price"; times: number }
 /**
  * A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. `from`: who shares it with them. Null if it is their own.
- * `efforts`: what can be chosen for it, the least first. None if there is nothing to choose. `effort`: what it does by itself. Null if nobody said. `fast`: null if it can't, or its owner doesn't let them. `tools`: whether it can use Fenir's tools.
+ * `efforts`: what can be chosen for it, the least first. None if there is nothing to choose. `guessed`: nobody says which it has, so these are all there are. `effort`: what it does by itself. Null if nobody said. `fast`: null if it can't, or its owner doesn't let them. `tools`: whether it can use Fenir's tools.
  */
-export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null; efforts: Effort[]; effort: Effort | null; fast: Fast | null; tools: boolean }
+export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null; efforts: Effort[]; guessed: boolean; effort: Effort | null; fast: Fast | null; tools: boolean }
 /**
  * What `GET /v1/models` answers with, at once, from the lists saved last. `problems`: accounts whose list couldn't
  * be brought up to date, and why. Of a shared one it never says why. `loading`: those that have none yet. An update says when there is something new.
@@ -261,7 +261,7 @@ export function parseModels(x: unknown): Models {
       const m = object(y, "model")
       return {
         ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), from: m.from === null ? null : text(m.from, "from"), context: m.context === null ? null : integer(m.context, "context"),
-        efforts: list(m.efforts ?? [], "efforts", known).filter((e) => e !== undefined), effort: known(m.effort) ?? null, fast: parseFast(m.fast ?? {}), tools: m.tools !== false, // an older server has none of them
+        efforts: list(m.efforts ?? [], "efforts", known).filter((e) => e !== undefined), guessed: m.guessed === true, effort: known(m.effort) ?? null, fast: parseFast(m.fast ?? {}), tools: m.tools !== false, // an older server has none of them
       }
     }),
     problems: list(a.problems, "problems", (y) => { const p = object(y, "problem"); return { account: id(p.account, "account"), why: text(p.why, "why") } }),
