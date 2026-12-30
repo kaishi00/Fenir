@@ -21,10 +21,11 @@ function nowOf(db: Db, bot: string, id: string): MemoryRow | undefined {
     SELECT nr, ${columns} FROM memories WHERE id IN next AND bot = ?2 AND replaced_by IS NULL`).get({ 1: id, 2: bot }) as Kept | undefined
   return row && rowOf(row)
 }
-/** What replaced something that a message said, if that happened. A bot's answer to it often says the same again. */
+/** What replaced something that a message said, if that happened. A bot's answer to it often says the same again, but not one that it gave after the change. */
 export function changedSince(db: Db, bot: string, message: string): MemoryRow | undefined {
-  const said = db.prepare("SELECT p.id FROM messages m JOIN messages p ON p.chat = m.chat AND p.sender = 'person' AND p.created <= m.created WHERE m.id = ? ORDER BY p.created DESC LIMIT 1").get(message)?.id ?? message
-  const old = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ? AND replaced_by IS NOT NULL ORDER BY replaced DESC LIMIT 1").get(said, bot)
+  const from = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ? AND replaced_by IS NOT NULL AND replaced > ? ORDER BY replaced DESC LIMIT 1")
+  const before = db.prepare("SELECT p.id, m.created FROM messages m JOIN messages p ON p.chat = m.chat AND p.sender = 'person' AND p.created < m.created WHERE m.id = ? AND m.sender = 'model' ORDER BY p.created DESC LIMIT 1").get(message)
+  const old = from.get(message, bot, -1) ?? (before && from.get(before.id!, bot, before.created!))
   return old && nowOf(db, bot, old.id as string)
 }
 

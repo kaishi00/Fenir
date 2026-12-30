@@ -447,6 +447,7 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.deepEqual(like("Has a knee operation on the 9th", "Meets the reading group on the first Sunday of the month", "Orders contact lenses every three months", "Volunteers at the food bank once a month", "Watches a film on the 9th"), [false, false, false, false])
     assert.deepEqual(like("Their girlfriend is called Alina", "Their brother is called Paul", "Has a cactus called Stan", "Goes to the sea with Alina"), [false, false, true])
     assert.deepEqual(like("Plays tennis", "Plays the drums", "Plays the lottery with colleagues"), [false, false])
+    assert.deepEqual(like("Uses 1Password for family logins", "The 1Password subscription renews in April"), [true])
     assert.deepEqual(like("Lives at 12 Fenwick Lane", "Has parcels sent to 12 Fenwick Lane"), [true])
   })
 

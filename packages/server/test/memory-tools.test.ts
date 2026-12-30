@@ -175,6 +175,21 @@ describe("corrections", { tags: ["memory.correct"] }, () => {
     assert.deepEqual(lines.map((l) => l.slice(l.indexOf(", ") + 2)).sort(), [`the person, ${changed}say I take 20 mg of my blood pressure pill`, `you, ${changed}I take 20 mg of my blood pressure pill`])
   })
 
+  test("a bot's answer is marked by what was saved from itself, and only if it is older than the change", async (t) => {
+    const h = await home(t), chat = await h.open(), db = h.a.db(h.ana), { changedSince } = await import("../src/memory/given.ts")
+    const answer = await h.say(chat, "say The ferry leaves at nine")
+    const old = await h.remember(chat, { text: "The ferry leaves at nine", quote: "The ferry leaves at nine" })
+    await h.say(chat, "say It leaves at ten now")
+    await h.remember(chat, { text: "The ferry leaves at ten", replaces: [h.code(old.text)], change: "It leaves at ten now" })
+    const now = () => changedSince(db, h.bot.id, answer.id)?.text
+    assert.equal(now(), "The ferry leaves at ten")
+    const [said] = await h.a.messages(h.ana, chat), { created } = db.prepare("SELECT created FROM messages WHERE id = ?").get(answer.id)!, at = (x: number) => db.prepare("UPDATE memories SET replaced = ? WHERE replaced IS NOT NULL").run(x)
+    at((created as number) - 1) // it was written after the change, so it can say what holds now
+    assert.equal(now(), undefined)
+    db.prepare("UPDATE memories SET message = ? WHERE message = ?").run(answer.id, said!.id) // saved with the button on the answer
+    assert.equal(now(), "The ferry leaves at ten")
+  })
+
   test("a search says what changed, and gives an old message only with its correction", async (t) => {
     const h = await home(t), one = await h.open(), two = await h.open()
     await h.say(one, "say The dentist appointment is on Monday at nine")

@@ -31,7 +31,7 @@ await meaning.allow(person, true)
 await ready.promise
 clearInterval(look)
 const [now] = fs.readdirSync(path.join(dir, "meaning")), same = had && fs.existsSync(path.join(kept, now!)) // another model's download makes place for this one's
-if (!same) { fs.rmSync(kept, { recursive: true, force: true }); fs.cpSync(path.join(dir, "meaning"), kept, { recursive: true }) }
+if (!same) { fs.rmSync(kept, { recursive: true, force: true }); fs.cpSync(path.join(dir, "meaning"), `${kept}.part`, { recursive: true, force: true }); fs.renameSync(`${kept}.part`, kept) }
 console.log(`${same ? "Started" : "Downloaded and started"} in ${Math.round(performance.now() - began)} ms. ${mb(meaning.state().size)} MB on disk, ${mb(process.memoryUsage().rss - without)} MB of memory once started.`)
 
 /** What of these goes along with a message. */
