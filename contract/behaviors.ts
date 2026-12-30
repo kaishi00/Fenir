@@ -78,7 +78,7 @@ export const behaviors: Record<string, Behavior> = {
   "web.read": {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
     joined: true,
-    open: "Bots can't open addresses yet. What they will do it with is there and tested by itself.",
+    open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
   },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",

@@ -9,8 +9,8 @@ import { tidy } from "./open.ts"
 const behind = /[)\]}>.,;:!?'"*_~…’”»]$/, mostBehind = 10, longest = 4000
 /** Every address in a text, also one written without `https://`. An end that may not belong to it is tried both ways. */
 export function* addressesIn(text: string): Generator<string> {
-  for (const [word] of text.matchAll(/https?:\/\/[^\s<>"`]+|(?<![\p{L}\p{N}@/:.-])[\p{L}\p{N}](?:[\p{L}\p{N}-]*\.)+\p{L}{2,}(?![\p{L}\p{N}@])(?:[/?][^\s<>"`]*)?/giu)) {
-    if (word.length > longest) continue
+  for (const [word] of text.matchAll(/https?:\/\/[^\s<>"`]+|(?<![\p{L}\p{N}@/:.\0-])[\p{L}\p{N}](?:[\p{L}\p{N}-]*\.)+\p{L}{2,}(?![\p{L}\p{N}@\0])(?::\d{1,5})?(?:[/?][^\s<>"`]*)?/giu)) {
+    if (word.length > longest || word.includes("\0")) continue // a part of it was forgotten
     for (let some = word, n = 0; some && n <= mostBehind; some = some.slice(0, -1), n++) {
       for (const whole of /^https?:/i.test(some) ? [some] : [`https://${some}`, `http://${some}`]) { const it = tidy(whole); if (it) yield it }
       if (!behind.test(some)) break
@@ -23,7 +23,7 @@ export function known(db: Db, chat: string, address: string): string | undefined
   const it = tidy(address)
   if (it === undefined) return undefined
   if (db.prepare("SELECT 1 FROM links k JOIN long l ON l.id = k.long WHERE k.address = ? AND l.chat = ? AND l.whole = 1").get(it, chat)) return it
-  const read = readable(db, "\n") // the parts around what was forgotten don't become one word
+  const read = readable(db, "\0") // what is left of an address isn't another one
   for (const { id, text } of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' AND (instr(text, '.') OR instr(text, '://')) ORDER BY created DESC").iterate(chat) as Iterable<{ id: string; text: string }>) {
     for (const said of addressesIn(read(id, text))) if (said === it) return it
   }

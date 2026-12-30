@@ -9,9 +9,11 @@ test("the addresses in a text are found as people write them", () => {
   for (const [text, address] of [
     ["Look at https://example.org/a?b=1&c=2#part.", "https://example.org/a?b=1&c=2"], ["(see https://example.org/a)", "https://example.org/a"], ["https://en.wikipedia.org/wiki/Bean_(plant)", "https://en.wikipedia.org/wiki/Bean_(plant)"],
     ["[beans](https://example.org/b)", "https://example.org/b"], ["<https://example.org/c>", "https://example.org/c"], ["**https://example.org/d**", "https://example.org/d"], ["What does example.org say?", "https://example.org/"], ["What does example.org say?", "http://example.org/"],
-    ["www.example.org/garden, please", "https://www.example.org/garden"], ["HTTPS://Example.ORG/A", "https://example.org/A"], ["münchen.de/x", "https://xn--mnchen-3ya.de/x"],
+    ["www.example.org/garden, please", "https://www.example.org/garden"], ["HTTPS://Example.ORG/A", "https://example.org/A"], ["münchen.de/x", "https://xn--mnchen-3ya.de/x"], ["example.org:443/a", "https://example.org/a"],
   ] as const) assert.ok(has(text, address), text)
   for (const text of ["ana@example.org", "first.last@example.org", "ftp://example.org/x", "3.5 percent", "e.g. this", "javascript:alert(1)"]) assert.deepEqual([...addressesIn(text)].filter((a) => a.includes("example") || a.includes("alert") || a.includes("3.5")), [], text)
+  assert.ok(!has("example.org:8080/a", "https://example.org/a"))
+  for (const text of ["https://example.org/\0", "https://example.org/\0/b", "example.org/\0", "example.org\0", "a\0example.org"]) assert.deepEqual([...addressesIn(text)], []) // what is left once a part was forgotten
   const began = performance.now()
   for (const text of [`https://a.b/${")".repeat(1e5)}`, "a.".repeat(1e5), "a".repeat(1e6), `${"a-".repeat(1e5)}.`, "https://".repeat(1e5)]) [...addressesIn(text)]
   assert.ok(performance.now() - began < 3000)

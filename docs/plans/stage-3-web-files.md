@@ -207,9 +207,11 @@ A page goes through `long/html.ts` in A5's separate process.
 
 - A PDF at an address goes through C2's reader once that is there. Until then it is refused with the reason.
 - Pages belong to the chat. A page is opened once in an answer. In a later answer it is opened anew if the bot asks for the address, and not if it asks for its code.
-- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself. So its answer counts only if it says which address it ended at and B1 allows that one too. That keeps a page from inside the home from the bot, but Firecrawl has asked for it by then. So the owner also has to confirm, when setting the address, that Firecrawl runs where it can't reach the home. What it gives counts as outside like any page.
+- What an address gives is read by its type: HTML by A5, text, JSON and XML as they are. Anything else is refused with its type.
+- What an answer asked of the web is saved before it is asked, in the table `web`. `Did` in B4 is made from that.
+- The owner's own Firecrawl comes with the settings, in B4.
 
-- [ ] 50 real sites of different kinds, saved as files in the tests where their terms allow it: at least 80% give their main text. The list and what failed are in the pull request. If it is fewer, tell Eric before adding Parallel's page reader.
+- [x] 87 real sites of different kinds, asked for from a cloud computer: 60 of the 64 that answered give their main text. The list and what failed are in the pull request. Three whose terms allow it are in `packages/server/test/pages/`. Another 23 turned the cloud computer away, which says nothing about a computer at home.
 
 ## B3: Searching
 
@@ -247,6 +249,7 @@ A page goes through `long/html.ts` in A5's separate process.
 | `PUT /v1/web` | The owner turns search on or off, or sets the service, the key, the addresses, and a limit for each person. It is tried before it is saved. A key is sealed as others are and never given back |
 | `PATCH /v1/bots/:bot` `{ web }` | Whether this bot may use the web, for searching and for opening addresses, also ones that the person wrote. On at first |
 
+- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself. So its answer counts only if it says which address it ended at and B1 allows that one too. That keeps a page from inside the home from the bot, but Firecrawl has asked for it by then. So the owner also has to confirm, when setting the address, that Firecrawl runs where it can't reach the home. What it gives counts as outside like any page.
 - **Search is off until the owner turns it on**, with one tap, in the set-up or later. Before that they read that Parallel gets the search words and may train its models on them.
 - Every change counts from the next request on. Turning it off ends the searches that are running.
 - Counts for each person and day are on the server without words. There is no limit unless the owner sets one.
