@@ -119,6 +119,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     }
     if (where === "/v1/chatgpt") return { allowed: true, signedIn: false, others: false, note: "Each person signs in to their own ChatGPT plan. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/" }
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
+    if (where === "/v1/profile") return { text: (steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && !(s.answer as { missing?: true }).missing && (s.ask.path === where || (s.answer as { suggestion?: { to: string } }).suggestion?.to === "profile"))?.answer as { text: string } | undefined)?.text ?? "" }
     if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
     if (where === "/v1/models") return (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/models") ?? all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
     return undefined

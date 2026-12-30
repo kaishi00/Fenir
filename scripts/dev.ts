@@ -26,7 +26,7 @@ people.end(ben.session.person, ben.session.id)
 const chats = openChats(server)
 for (const { person } of [session, ben.session]) {
   const a = server.access(person, server.personalSpace(person))
-  chats.makeBot(a, randomUUID(), { name: "Kiko", model: { account: "stand-in", model: "stand-in" } })
+  chats.makeBot(a, randomUUID(), { name: "Kiko", face: { shape: "fox", color: "amber" }, instructions: "Help with the garden.", model: { account: "stand-in", model: "stand-in" } })
 }
 
 const web = serve(server, { people, standin: standin(), ...(values.web === undefined ? {} : { web: values.web }) })

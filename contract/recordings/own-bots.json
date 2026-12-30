@@ -181,6 +181,10 @@
      "face": {
       "shape": "fox",
       "color": "amber"
+     },
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
      }
     }
    },
@@ -431,7 +435,6 @@
     "method": "PATCH",
     "path": "/v1/bots/bot-2",
     "body": {
-     "name": "Kiki",
      "instructions": "Help with the garden and the bees.",
      "was": {
       "instructions": "Help with the garden."
@@ -443,7 +446,7 @@
     "bot": {
      "id": "bot-2",
      "n": 13,
-     "name": "Kiki",
+     "name": "Kiko",
      "model": {
       "account": "stand-in",
       "model": "stand-in"
@@ -469,6 +472,64 @@
       "bot": {
        "id": "bot-2",
        "n": 13,
+       "name": "Kiko",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-2",
+       "created": 1767604020000,
+       "personality": "You are a fox.",
+       "instructions": "Help with the garden and the bees.",
+       "face": {
+        "shape": "fox",
+        "color": "amber"
+       },
+       "notices": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "name": "Kiki"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-2",
+     "n": 14,
+     "name": "Kiki",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-2",
+     "created": 1767604020000,
+     "personality": "You are a fox.",
+     "instructions": "Help with the garden and the bees.",
+     "face": {
+      "shape": "fox",
+      "color": "amber"
+     },
+     "notices": true
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-2",
+       "n": 14,
        "name": "Kiki",
        "model": {
         "account": "stand-in",
@@ -525,15 +586,17 @@
     "method": "PATCH",
     "path": "/v1/bots/bot-2",
     "body": {
-     "face": null,
-     "notices": false
+     "face": {
+      "shape": "owl",
+      "color": "amber"
+     }
     }
    },
    "status": 200,
    "answer": {
     "bot": {
      "id": "bot-2",
-     "n": 14,
+     "n": 15,
      "name": "Kiki",
      "model": {
       "account": "stand-in",
@@ -543,20 +606,23 @@
      "created": 1767604020000,
      "personality": "You are a fox.",
      "instructions": "Help with the garden and the bees.",
-     "face": null,
-     "notices": false
+     "face": {
+      "shape": "owl",
+      "color": "amber"
+     },
+     "notices": true
     }
    }
   },
   {
    "updates": [
     {
-     "place": "place-12",
+     "place": "place-13",
      "update": {
       "kind": "bot",
       "bot": {
        "id": "bot-2",
-       "n": 14,
+       "n": 15,
        "name": "Kiki",
        "model": {
         "account": "stand-in",
@@ -566,7 +632,68 @@
        "created": 1767604020000,
        "personality": "You are a fox.",
        "instructions": "Help with the garden and the bees.",
-       "face": null,
+       "face": {
+        "shape": "owl",
+        "color": "amber"
+       },
+       "notices": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-2",
+    "body": {
+     "notices": false
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-2",
+     "n": 16,
+     "name": "Kiki",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "chat": "chat-2",
+     "created": 1767604020000,
+     "personality": "You are a fox.",
+     "instructions": "Help with the garden and the bees.",
+     "face": {
+      "shape": "owl",
+      "color": "amber"
+     },
+     "notices": false
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-2",
+       "n": 16,
+       "name": "Kiki",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "chat": "chat-2",
+       "created": 1767604020000,
+       "personality": "You are a fox.",
+       "instructions": "Help with the garden and the bees.",
+       "face": {
+        "shape": "owl",
+        "color": "amber"
+       },
        "notices": false
       }
      }
@@ -600,7 +727,7 @@
   {
    "updates": [
     {
-     "place": "place-13",
+     "place": "place-15",
      "update": {
       "kind": "bot-gone",
       "bot": "bot-2"

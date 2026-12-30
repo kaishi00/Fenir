@@ -14,7 +14,7 @@ export type Invite = Person & { expires: number }
 export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note: string }
 /** A person's own Claude plan, through Claude Code on Fenir's computer. `on`: whether the owner lets anyone use one. */
 export type Claude = { on: boolean; signedIn: boolean; note: string }
-type All = { devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[] }
+type All = { devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -26,6 +26,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   invites: all("invites", (x) => ({ ...person(x), expires: integer(object(x, "invite").expires, "expires") })),
   accounts: parseAccounts,
   tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
+  profile: (x) => { const p = object(x, "answer"); return text(p.text ?? p.profile, "text") },
   chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
@@ -38,7 +39,7 @@ function saved(): Partial<All> {
     return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" ? copy[n] : copy)]])))
   } catch { return {} }
 }
-const lists = store<Partial<All>>(saved())
+export const lists = store<Partial<All>>(saved())
 let whose = me()?.person
 getting.on(() => { if (me()?.person !== whose) { whose = me()?.person; old = new Set(names); running = new Set(); lists.set(saved()) } })
 
@@ -86,7 +87,7 @@ onUpdate((u) => {
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") refresh("tokens")
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude"] : u.what === "profile" ? ["profile"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

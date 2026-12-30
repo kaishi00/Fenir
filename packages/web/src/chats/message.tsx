@@ -8,6 +8,7 @@ import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
 import { Markdown } from "./markdown.tsx"
+import { Suggested } from "./suggested.tsx"
 import type { Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
 import { nameOf, unkept } from "./state.ts"
@@ -98,6 +99,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Ans
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now lost={told} wrote={m.text !== ""} model={model} />}
+    {m.did?.map((d) => d.kind === "suggested" && <Suggested key={d.id} of={d} bot={bot} />)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{(end.more(!m.text) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>

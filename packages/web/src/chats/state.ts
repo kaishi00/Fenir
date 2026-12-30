@@ -210,6 +210,8 @@ export function sessions(a: App): Chat[] {
   else sessionsOf = { chats: a.data.chats, unsent: a.unsent, all }
   return sessionsOf.all
 }
+/** The oldest first, so that a new one moves none of the others. */
+export const inOrder = (bots: Record<string, Bot>): Bot[] => Object.values(bots).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1))
 const noMessages: Message[] = []
 export const messagesIn = (a: App, chat: string): Message[] => (Object.hasOwn(a.data.messages, chat) ? a.data.messages[chat]! : noMessages)
 export const modelFor = (a: App, chat: Chat | undefined, bot: Bot | undefined): Choice | null => chat?.model ?? bot?.model ?? null

@@ -1,6 +1,6 @@
 // The bots and sessions, beside every page, on Home and as a page of their own on a phone.
 import type { Bot, Chat } from "@fenir/protocol"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { linkTo, type Place } from "../places.ts"
 import { useDoing, Sign, Status } from "../status.tsx"
@@ -8,12 +8,12 @@ import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { moreChats } from "./load.ts"
 import { plain } from "./markdown.tsx"
-import { app, messagesIn, sessions } from "./state.ts"
+import { app, inOrder, messagesIn, sessions } from "./state.ts"
 import { dayOf } from "./when.ts"
 
 export const useBots = (): Bot[] => {
   const bots = useStore(app, (a) => a.data.bots)
-  return Object.values(bots).sort((x, y) => (x.name === "Fenir" ? -1 : y.name === "Fenir" ? 1 : x.name < y.name ? -1 : 1))
+  return useMemo(() => inOrder(bots), [bots])
 }
 /** In the order they had when the list appeared, so that nothing moves away under a finger. New ones come first. It is made again when one comes back to Fenir. */
 export function useSessions(): Chat[] {
@@ -53,7 +53,8 @@ export function Beside({ now }: { now: Place }) {
   const chosen = (chat: string) => (now.id === "chat" && now.chat === chat ? { "aria-current": "page" as const, "data-chosen": "" } : {})
   return <>
     <h2 className="label words">Bots</h2>
-    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot" title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><Face bot={b} /><b className="words">{b.name}</b><Status chat={b.chat} /></a></li>)}</ul>
+    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot" title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><Face bot={b} /><b className="words">{b.name}</b><Status chat={b.chat} /></a></li>)}
+      <li data-glide="new"><a className="pick" title="New bot" {...linkTo({ id: "bot" })} {...(now.id === "bot" ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><span className="face none-yet"><Icon name="plus" size={16} /></span><span className="words">New bot</span></a></li></ul>
     <div className="label-row"><h2 className="label words">Sessions</h2><a className="tool" title="New session" {...linkTo({ id: "new" })}><Icon name="plus" size={17} /><span className="unseen">New session</span></a></div>
     <ul className="sessions">{part.map((c) => <Session key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} chosen={chosen(c.id)} />)}
       {!part.length && listed && <li className="small muted none">None yet</li>}</ul>

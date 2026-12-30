@@ -7,6 +7,7 @@ import { Composer } from "../chats/composer.tsx"
 import { line } from "../chats/connection.ts"
 import { Beside, titleOf } from "../chats/lists.tsx"
 import { loading } from "../chats/load.ts"
+import { Make } from "../chats/make.tsx"
 import { New } from "../chats/new.tsx"
 import { app, chatIn } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
@@ -59,7 +60,7 @@ export function Frame({ me }: { me: Me }) {
     <main className="page" data-page={now.id} inert={covered}>
       <header className="top"><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about} /></div></header>
       <div className="scroll" ref={page} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": "Chat" } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/new.*/, "/new")}>
-        {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : <div className="as-page"><Beside now={now} /></div>}
+        {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : <div className="as-page"><Beside now={now} /></div>}
       </div></div>
       <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told />{writes && <Composer place={now} />}</div></div></div>
     </main>
@@ -75,7 +76,7 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
   if (now.id === "home") return <h1>{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1>
   if (now.id === "chats") return <h1>Chats</h1>
   const back = <a className="tool back" title="Chats" {...linkTo({ id: "chats" })}><Icon name="back" /><span className="unseen">Back to the chats</span></a>
-  if (now.id === "new") return <>{back}<h1>New session</h1></>
+  if (now.id === "new" || now.id === "bot") return <>{back}<h1>New {now.id === "bot" ? "bot" : "session"}</h1></>
   return <>{back}{chat && <Face bot={bot} />}<h1 className="cut">{chat ? titleOf(chat, bot) : "Chat"}</h1>
     {slow ? <span className="small muted slow" role="status">Updating</span> : chat?.kind === "session" && <span className="small muted with">with {bot?.name}</span>}
     <span className="space" />
@@ -149,6 +150,6 @@ function Bar({ now, covered }: { now: Place; covered: boolean }) {
   const bar = useRef<HTMLElement>(null)
   useGlide(bar)
   return <nav className="bar" aria-label="Main" inert={covered} ref={bar}>
-    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" ? "chats" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
+    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" || now.id === "bot" ? "chats" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
   </nav>
 }
