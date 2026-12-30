@@ -38,10 +38,14 @@ test("a reader gets at no file, address, database or program", async (t) => {
 
 test("a reader that never ends, takes too much or breaks is ended, and the reason is said", async () => {
   const why = (address: string, o: Partial<Limits> = {}) => readApart(reader("misbehaves"), none, { address }, going(), { ...limits, ...o }).then(() => "read", (e) => { assert.ok(e instanceof Refused); return e.message })
-  assert.deepEqual(await Promise.all([why("never", { ms: 1500 }), why("waits", { ms: 1500 }), why("text"), why("leaves"), why("breaks")]), [
-    "It couldn't be read: it takes too long.", "It couldn't be read: it takes too long.", "It couldn't be read: there is too much text in it.", "It couldn't be read. It may be damaged.", "It couldn't be read. It may be damaged.",
+  assert.deepEqual(await Promise.all([why("never", { ms: 1500 }), why("waits", { ms: 1500 }), why("text"), why("leaves"), why("breaks"), why("nonsense")]), [
+    "It couldn't be read: it takes too long.", "It couldn't be read: it takes too long.", "It couldn't be read: there is too much text in it.", "It couldn't be read. It may be damaged.", "It couldn't be read. It may be damaged.", "It couldn't be read. It may be damaged.",
   ])
   for (const what of ["objects", "bytes"]) assert.equal(await why(what, { megabytes: 200 }), "It couldn't be read: it takes too much memory.")
+})
+
+test("what a reader prints goes nowhere and doesn't hold it up", async () => {
+  assert.deepEqual(await readApart(reader("misbehaves"), none, { address: "prints" }, going(), { ...limits, ms: 10_000 }), { texts: [{ text: "done" }] })
 })
 
 test("Stop ends a tool that never ends, and closes what it had open", { tags: ["work.stop"] }, async (t) => {
