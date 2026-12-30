@@ -22,7 +22,7 @@ export const cases: Cases = {
   },
   // Everyone's device has the same ID, which each app makes for itself, and each is told only of its own person's answers.
   "notice-device": async (h) => {
-    const id = randomUUID(), before = h.told.length
+    const id = randomUUID()
     await needsSession(h, "PUT", "/v1/notices/device", device(id, "nobody"))
     for (const p of Object.values(h.people)) await h.ok(p.key, "PUT", "/v1/notices/device", device(id, p.name))
     // Ana signed in once more, with a device there, and that session ended.
@@ -30,12 +30,12 @@ export const cases: Cases = {
     await h.ok(ended.secret, "PUT", "/v1/notices/device", device(randomUUID(), "ended"))
     await h.ok(ana.key, "DELETE", `/v1/devices/${ended.id}`)
     // Until then it was hers, so an earlier answer of hers that was due just now may have reached it. Nothing does from here on.
-    const over = h.told.length
-    for (const p of Object.values(h.people)) await h.ok(p.key, "POST", `/v1/chats/${p.botChat}/messages`, { id: randomUUID(), text: `say ${h.mark(p.name, "message that is told")}` })
-    await until("everyone to be told", () => Object.keys(h.people).every((name) => h.told.slice(before).some((x) => x.person === name)))
-    for (const x of h.told) for (const m of h.markers) if (m.owner !== (x.person === "ended" ? "ana" : x.person)) assert.ok(!x.text.includes(m.text), `${x.person} was told ${m.owner}'s ${m.where}`)
-    for (const p of Object.values(h.people)) assert.ok(h.told.some((x) => x.person === p.name && h.markers.some((m) => m.owner === p.name && x.text.includes(m.text))))
-    assert.ok(!h.told.slice(over).some((x) => x.person === "ended"), "the device of an ended session was told")
+    for (const x of h.told) if (x.person === "ended") x.person = "ana"
+    const marks = Object.values(h.people).map((p) => ({ p, text: h.mark(p.name, "message that is told") }))
+    for (const { p, text } of marks) await h.ok(p.key, "POST", `/v1/chats/${p.botChat}/messages`, { id: randomUUID(), text: `say ${text}` })
+    await until("everyone to be told", () => marks.every(({ p, text }) => h.told.some((x) => x.person === p.name && x.text.includes(text))))
+    for (const x of h.told) for (const m of h.markers) if (m.owner !== x.person) assert.ok(!x.text.includes(m.text), `${x.person} was told ${m.owner}'s ${m.where}`)
+    assert.ok(!h.told.some((x) => x.person === "ended"), "the device of an ended session was told")
     // The same browser, with someone else signed in.
     await h.ok(h.people.ben.key, "PUT", "/v1/notices/device", device(randomUUID(), "ana"))
     assert.equal((await h.call(h.people.ana.key, "POST", `/v1/notices/device/${id}/test`)).status, 404)

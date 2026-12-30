@@ -207,6 +207,8 @@ END;
   { name: "pins", sql: `
 CREATE TABLE pins (account TEXT NOT NULL, model TEXT NOT NULL, effort TEXT, fast INTEGER NOT NULL, UNIQUE (account, model)) STRICT;
 ` },
+  // An app's own ID for something that was remembered already, so that asking again finds that, or that it was forgotten.
+  { name: "memory-asked", sql: "CREATE TABLE asked_as (id TEXT PRIMARY KEY, memory TEXT NOT NULL) STRICT;" },
   // What happened inside an answer, in order: a model's turn that asked for tools, then a row for each of its calls.
   // `did`: what the tools of an answer did that its person is shown, as JSON, with IDs only. A request without a
   // message or a chat is work that belongs to none, or to several.

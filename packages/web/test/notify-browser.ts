@@ -21,7 +21,12 @@ export async function browser(page: Page, { permission = "default", says = "gran
     put(window, "Notification", N)
     let sub: object | null = null
     const s = { endpoint: "https://push.example/1", toJSON: () => ({ endpoint: "https://push.example/1", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => { sub = null; return true } }
-    const r = { active: without === "worker" ? null : {}, installing: without === "worker" ? Object.assign(new EventTarget(), { state: "redundant" }) : null, pushManager: { getSubscription: async () => sub, subscribe: async () => sub = s }, getNotifications: async () => [], showNotification: async () => {} }
+    const r = { active: without === "worker" ? null : {}, installing: without === "worker" ? Object.assign(new EventTarget(), { state: "redundant" }) : null, pushManager: { getSubscription: async () => sub, subscribe: async () => {
+      const w = window as unknown as { held: unknown; slow?: Promise<void> }
+      w.held = (await navigator.locks.query()).held?.map((l) => l.name)
+      await w.slow
+      return sub = s
+    } }, getNotifications: async () => [], showNotification: async () => {} }
     put(navigator, "serviceWorker", { register: async () => r, ready: r.active ? Promise.resolve(r) : new Promise(() => {}), getRegistration: async () => r, addEventListener() {} })
   }, { permission, says, without, agent })
   return asked

@@ -1,3 +1,5 @@
+// How fast the server answers after years of use. `pnpm test:joined` runs this by itself, since the browsers of the
+// other tests would take the processor it measures.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
