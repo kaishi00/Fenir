@@ -5,8 +5,10 @@
 // few minutes in the server's memory, so that it can be taken back.
 import { randomUUID } from "node:crypto"
 import { showAgain, touch } from "../chats.ts"
+import { askedBefore } from "../outside.ts"
 import type { Db } from "../storage.ts"
 import { about, couldBe, couldName, factOf, naming, placeOf, placesIn, plain, sentences, type Fact, type Place } from "./places.ts"
+import { asksOf, forgotten } from "./asks.ts"
 import { notAlike } from "./given.ts"
 import type { OldMessage } from "./lines.ts"
 import { quoted } from "./quotes.ts"
@@ -103,8 +105,6 @@ export function stillNamed(db: Db, bot: string, texts: string[]): OldMessage[] {
 }
 
 type Said = { id: string; text: string }
-/** What the person said since the bot's last answer before then, which the next one is about. */
-const askedBefore = (db: Db, chat: string, created: number): string[] => db.prepare("SELECT id FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2 AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < ?2 AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)").all({ 1: chat, 2: created }).map((r) => r.id as string)
 /**
  * The bot's answers to what said it, all of each. A packing list for an operation gives it away without one of its
  * words, and no rule knows which sentence does. What else such an answer says is lost to models with it.
@@ -126,9 +126,9 @@ function drop(db: Db, forget: string, memories: Full[]): void {
 
 /**
  * Hides it in all that was said, whichever memory has it, and deletes it from Fenir's own. In the caller's transaction.
- * `asked`: the chat it was asked for in. `keep`: places that aren't about it. Undefined if there is nothing to forget.
+ * `asked`: the chat it was asked for in. `keep`: places that aren't about it. `ask`: the card that the person agreed to. Undefined if there is nothing to forget.
  */
-export function forget(db: Db, named: Named, o: { at: number; asked?: string | undefined; keep?: Place[] | undefined }): Forgotten | undefined {
+export function forget(db: Db, named: Named, o: { at: number; asked?: string | undefined; keep?: Place[] | undefined; ask?: string | undefined }): Forgotten | undefined {
   const { bot, elsewhere = [] } = named, { memories, facts, sources, others } = lookFor(db, named), kept = new Set(o.keep?.map(key))
   if (!memories.length && !elsewhere.length && !sources.length && !facts.some((f) => f.length)) return undefined // nobody said what
   const lines = could<{ message: string; nr: number; text: string }>(db, "SELECT g.message, g.nr, g.text FROM given g JOIN messages m ON m.id = g.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "g.text", facts, bot), says = about(db, facts, lines.map((l) => l.text), Infinity)
@@ -162,12 +162,23 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const suggestions = [...new Map(asked.filter((_, i) => of[i]).map((x) => [x.id, x])).values()]
   for (const x of suggestions) db.prepare("DELETE FROM suggestions WHERE id = ?").run(x.id)
 
+  // What the bot wanted to save or forget goes too if it names this. It couldn't be done any more anyway.
+  if (o.ask !== undefined) forgotten(db, o.ask, o.at)
+  const wanted = asksOf(db, bot), tells = about(db, facts, wanted.map((w) => [w.text ?? "", w.applies ?? "", ...(w.elsewhere ?? [])].join("\n"))), touched = new Set([...JSON.parse(gone), ...JSON.parse(hidden)] as string[])
+  const cards = wanted.filter((w, i) => tells[i] || [...w.memories ?? [], ...w.messages ?? []].some((x) => touched.has(x))).map((w) => w.id)
+  for (const card of cards) db.prepare("DELETE FROM asks WHERE id = ?").run(card)
+
+  // A page or a search that has it goes whole. The person's files stay, and only they change those.
+  const piece = "(p.text || coalesce((SELECT substr(n.text, 1, 1000) FROM pieces n WHERE n.long = p.long AND n.at = p.at + 1), ''))" // a sentence can go on in the next one
+  const pages = could<{ id: string; text: string }>(db, `SELECT p.long AS id, ${piece} AS text FROM pieces p JOIN long l ON l.id = p.long WHERE l.kind <> 'file' AND l.bot = ?`, piece, facts, bot), names = db.prepare("SELECT id, name || char(10) || coalesce(address, '') AS text FROM long WHERE kind <> 'file' AND bot = ?").all(bot) as { id: string; text: string }[], called = about(db, facts, names.map((p) => p.text))
+  for (const page of new Set([...placesIn(db, facts, pages).map((p) => p.message), ...names.filter((_, i) => called[i]).map((p) => p.id)])) db.prepare("DELETE FROM long WHERE id = ?").run(page)
+
   db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)
   hide(db, id, hiding)
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
-  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string)) // apps have the text of these
+  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards) // apps have the text of these
   return { id, facts, memories, suggestions, elsewhere, asked: o.asked }
 }
 

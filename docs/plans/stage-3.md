@@ -185,7 +185,7 @@ export interface Memory {                                  // every function tak
 - Forgetting is a part of its own: B5.
 - **Built** in `memory/{tools,given,lines,quotes,queue,rank}.ts`. What went with a message is in the table `given`, line by line as it was sent. A line goes when its memory or the old message goes. A memory's code, such as m-1a2b3c4d, is the start of its ID. 
 - Until C1 adds `chats.noticed`, every message counts as unread. C1 adds the column and the condition in `lately`, in `given.ts`.
-- The card that asks after an answer read something from outside comes with the first tool that does. Until then `remember` refuses, and tells the bot to ask the person.
+- The card that asks after an answer read something from outside is A3 in stage-3-web-files.md.
 - Measured with 200,000 messages and 2,000 memories: finding takes 9 ms in the middle and 11 ms at the 95th of 100, before the message goes out.
 
 **Behaviors:** `memory.remember`: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats." `memory.correct`: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way." `memory.forget`: "What a person forgets doesn't come back: not from the old message, not from a summary and not after a restart. The person still sees the message in its chat." `memory.own-bot`: "What one bot remembers never reaches another." All joined.

@@ -33,6 +33,9 @@ route("memory-forget", "DELETE", "/v1/bots/:bot/memory/:memory", (c) => {
 })
 route("memory-forget-undo", "POST", "/v1/bots/:bot/forgets/:forget/undo", async (c) => { await c.memory.undoForget(account(c), c.params.bot!, c.params.forget!) })
 
+/** The person's answer to what a bot may not save or forget by itself. */
+route("ask", "POST", "/v1/asks/:ask", async (c) => ({ ask: await c.asks.answer(account(c), c.params.ask!, oneOf(object(c.body, "body").answer, "answer", ["done", "declined"])) }))
+
 /** Everything, to keep or to take elsewhere. `zone`: whose days it is written in, such as Europe/Berlin. */
 route("memory-download", "GET", "/v1/memory/download", async (c) => {
   const a = account(c), as = oneOf(c.query.get("as") ?? "json", "as", ["json", "markdown"]), zone = parseZone(c.query.get("zone"))

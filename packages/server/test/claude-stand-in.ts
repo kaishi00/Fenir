@@ -46,7 +46,12 @@ if (args[0] === "auth") {
   if (servers) {
     // Fenir is the server of tools itself, and says so in the first line.
     const [server] = Object.keys(JSON.parse(servers).mcpServers as object), ask = (id: number | undefined, method: string, params: object = {}) => say({ type: "control_request", request_id: `r${id}`, request: { subtype: "mcp_message", server_name: server, message: { jsonrpc: "2.0", ...(id === undefined ? {} : { id }), method, params } } })
-    if (fs.existsSync(`${log}.no-tools`)) process.exit(1)
+    if (fs.existsSync(`${log}.no-tools`)) { // what is in there is the status that it ends with before it asked for the list
+      const status = Number(fs.readFileSync(`${log}.no-tools`, "utf8"))
+      if (status) say({ type: "result", subtype: "success", is_error: true, api_error_status: status, result: "It ended" })
+      await new Promise((r) => { process.stdout.write("", r) }) // or it could be lost
+      process.exit(1)
+    }
     ask(0, "initialize", { protocolVersion: "2025-11-25" })
     const hello = (await next()).response.response.mcp_response.result
     say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: {} } })

@@ -49,11 +49,11 @@ export function sentFrom(db: Db, answer: string): number {
   return beginOf(db, r?.since, r?.summary)
 }
 
-/** Saves one that waits, in place of any other that did. `id`: that of the request it came from. False if what it was made from is gone. */
+/** Saves one that waits, in place of any other that did. It is marked if anything up to there is, see outside.ts. `id`: that of the request it came from. False if what it was made from is gone. */
 export function add(db: Db, chat: string, s: Omit<Summary, "text" | "used">, from: Summary | undefined, now: number): boolean {
   if (!db.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat) || (from && !db.prepare("SELECT 1 FROM summaries WHERE id = ?").get(from.id))) return false
   db.prepare("DELETE FROM summaries WHERE chat = ? AND used IS NULL").run(chat)
-  db.prepare("INSERT INTO summaries (id, chat, upto, text, places, created) VALUES (?, ?, ?, ?, ?, ?)").run(s.id, chat, s.upto, JSON.stringify(s.words), JSON.stringify(s.places), now)
+  db.prepare("INSERT INTO summaries (id, chat, upto, text, places, created, outside) VALUES (?1, ?2, ?3, ?4, ?5, ?6, EXISTS (SELECT 1 FROM messages WHERE chat = ?2 AND created <= ?3 AND outside > 0))").run({ 1: s.id, 2: chat, 3: s.upto, 4: JSON.stringify(s.words), 5: JSON.stringify(s.places), 6: now })
   return true
 }
 

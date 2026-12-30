@@ -11,6 +11,9 @@ import type { Report, SyncResponse } from "@fenir/protocol"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { openChats } from "../packages/server/src/chats.ts"
 import { openClaude } from "../packages/server/src/claude.ts"
+import { openAsks } from "../packages/server/src/memory/asks.ts"
+import { openBoundary } from "../packages/server/src/memory/boundary.ts"
+import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
@@ -49,6 +52,8 @@ export type Person = {
   bot: string; botChat: string; chat: string
   /** Something that the bot suggested, which they haven't answered. */
   suggestion: string
+  /** A card about something to remember, which they haven't answered either. */
+  ask: string
   /** Something that bot remembers. */
   memory: string
   /** What Claude Code saved for them. Gia has nothing. */
@@ -208,6 +213,11 @@ export async function household(t: TestContext) {
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, texts()) // the ones before are older versions now
     for (const where of ["older profile", "profile"]) await ok(p.key, "PUT", "/v1/profile", { text: mark(p.name, where) })
     p.suggestion = openProfile(mine, () => {}).suggest(a, bot.chat, { to: "profile", line: mark(p.name, "suggestion") }).id!
+    // A card is about an answer, so there has to be one. This one says nothing.
+    const answer = randomUUID(), card = openAsks(openBoundary(openMemory(server, mine), mine, () => {}), mine)
+    mine.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, 0, 1, '', 'model', 'stand-in', 'stand-in', 'done')").run(answer, bot.chat)
+    p.ask = (await card.ask(a, answer, { what: "remember", text: mark(p.name, "card") }, new AbortController().signal)).id!
+    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }]), answer)
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
     p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
