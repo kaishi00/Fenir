@@ -350,7 +350,10 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
     // Not a part of a word, where words have spaces between them.
     assert.equal(placeIn("Never undo this.", "do this"), undefined)
     assert.equal(placeIn("Use form Ax.", "Use form A"), undefined)
+    assert.equal(placeIn("لا تكتبها أبدا", "لا تكتب"), undefined)
+    assert.deepEqual(placeIn("हमेशा हिंदी में लिखो।", "हिंदी में"), { start: 6, length: 9 })
     assert.deepEqual(placeIn("だからいつも日本語で答えてね", "いつも日本語で答えて"), { start: 3, length: 10 })
+    assert.deepEqual(placeIn("コーヒー3杯まで", "3杯まで"), { start: 4, length: 4 })
   })
 
   test("nothing is quoted that the model wasn't shown, and an empty summary counts only when the person took back all there was", async (t) => {

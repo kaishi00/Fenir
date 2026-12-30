@@ -97,15 +97,19 @@ export type Message = { id: string; chat: string; n: number; created: number; te
 )
 /**
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
- * `text`: null once it was forgotten. `until`: how long it can be undone, null once it can't.
+ * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
 export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean }
-  | { kind: "forgot"; forget: string; count: number; until: number | null }
+  | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
 /** One thing a bot remembers. `chat` and `message`: where it comes from, null if that is gone or it was typed in. `about`: when it was true, if that is another time. `applies`: the situation it holds for, null for always. `history`: what it replaced, the last first. */
 export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; created: number; about: number | null; applies: string | null; history: { text: string; created: number; replaced: number }[] }
+/** What forgetting it takes besides itself: where else in the bot's chats it was said, and what stays as it is, which the person wrote. */
+export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][] }
+/** What a person writes that goes with every message to a bot. */
+export const writtenFor = ["profile", "personality", "instructions"] as const
 const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const
 export type State = (typeof states)[number]
 const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
@@ -131,7 +135,7 @@ export type Update =
   /** Ask for it again. */
   | { kind: "changed"; what: (typeof asked)[number] }
 
-function parseModel(x: unknown): ModelRef {
+export function parseModel(x: unknown): ModelRef {
   const m = object(x, "model")
   return { account: id(m.account, "account"), model: text(m.model, "model") }
 }
@@ -211,7 +215,7 @@ export function parseDid(x: unknown): Did | undefined {
   const d = object(x, "did")
   switch (d.kind) {
     case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true }
-    case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until") }
+    case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "searched": return { kind: d.kind }
     case "suggested": return { kind: d.kind, id: id(d.id), to: oneOf(d.to, "to", suggestedTo), line: text(d.line, "line"), replaces: d.replaces === null ? null : text(d.replaces, "replaces"), answer: oneOf(d.answer, "answer", suggestionAnswers) }
   }
@@ -300,6 +304,13 @@ export function parseMemory(x: unknown): Memory {
     id: id(m.id), text: text(m.text, "text"), basis: oneOf(m.basis, "basis", ["said", "noticed"]), chat: or(m.chat, (v) => id(v, "chat")), message: or(m.message, (v) => id(v, "message")),
     created: integer(m.created, "created"), about: or(m.about, (v) => integer(v, "about")), applies: or(m.applies, (v) => text(v, "applies")),
     history: list(m.history, "history", (y) => { const h = object(y, "history"); return { text: text(h.text, "text"), created: integer(h.created, "created"), replaced: integer(h.replaced, "replaced") } }),
+  }
+}
+export function parseForgetPlaces(x: unknown): ForgetPlaces {
+  const a = object(x, "answer")
+  return {
+    places: list(a.places, "places", (y) => { const p = object(y, "place"); return { chat: id(p.chat, "chat"), message: id(p.message, "message"), start: integer(p.start, "start"), length: integer(p.length, "length"), text: text(p.text, "text") } }),
+    texts: list(a.texts, "texts", (t) => oneOf(t, "text", writtenFor)),
   }
 }
 export const parseMemories = (x: unknown): Memory[] => list(object(x, "answer").memories, "memories", parseMemory)

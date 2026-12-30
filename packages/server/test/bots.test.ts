@@ -74,6 +74,18 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     assert.equal((await a.bots(ana))[0]!.instructions, "Both")
   })
 
+  test("a password doesn't get into what goes with every message", async (t) => {
+    const { a, ana, fenir } = await setup(t)
+    for (const field of ["personality", "instructions"]) {
+      assert.equal((await a.call(ana, "PATCH", `/v1/bots/${fenir.id}`, { [field]: "Help guests.\nThe password: letmein1" })).status, 409)
+      assert.equal((await a.call(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Porter", [field]: "The password: letmein1" })).status, 409)
+    }
+    // One from before is in nobody's way.
+    a.db(ana).prepare("UPDATE bots SET instructions = 'The password: letmein1' WHERE id = ?").run(fenir.id)
+    await change(a, ana, fenir.id, { name: "Fern", instructions: "The password: letmein1" })
+    assert.deepEqual((await a.bots(ana)).map((b) => b.name), ["Fern"])
+  })
+
   test("the last 20 versions of each text are kept, and putting one back is a change like any other", async (t) => {
     const { a, ana, fenir } = await setup(t), versions = async (field: "personality" | "instructions"): Promise<Version[]> => (await a.ok(ana, "GET", `/v1/bots/${fenir.id}/versions`))[field]
     assert.deepEqual([await versions("personality"), await versions("instructions")], [[], []])

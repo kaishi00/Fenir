@@ -18,8 +18,8 @@ export function nextOf(db: Db, chat: string, to: For, l: Limits, now: number, an
   if (ready) {
     const last = db.prepare("SELECT account, model, began, coalesce(ended, started) AS at FROM requests WHERE chat = ? AND purpose IN ('chat', 'summary') AND began IS NOT NULL AND counted <> 'none' ORDER BY started DESC, rowid DESC LIMIT 1").get(chat)
     const then = contextOf(db, chat, to, { answering, summary: ready }), changed = last?.began !== fit.began || last.account !== to.ref.account || last.model !== to.ref.model
-    // Between two rounds, one that goes on just as the last one began needs no other beginning.
-    if (!then.full && takesOver(l, { now: answering !== undefined && !changed ? fit.estimate : fit.needs, then: then.needs, idleMs: last ? now - (last.at as number) : Infinity, changed, inAnswer: answering !== undefined })) {
+    // Between two rounds, one that goes on just as the last one began needs no other beginning, and neither does one that still fits whole.
+    if (!then.full && takesOver(l, { now: answering !== undefined && (!changed || fit.since === undefined) ? fit.estimate : fit.needs, then: then.needs, idleMs: last ? now - (last.at as number) : Infinity, changed, inAnswer: answering !== undefined })) {
       use(db, ready, now)
       return { ...then, summary: ready.id }
     }

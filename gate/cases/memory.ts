@@ -4,7 +4,7 @@ import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (h: Household): string[] => ["/v1/memory/download?as=json", "/v1/memory/download?as=markdown", ...own(h).flatMap((p) => [`/v1/bots/${p.bot}/memory`, `/v1/bots/${p.bot}/memory?words=mark`])]
+export const reads = (h: Household): string[] => ["/v1/reader", "/v1/memory/download?as=json", "/v1/memory/download?as=markdown", ...own(h).flatMap((p) => [`/v1/bots/${p.bot}/memory`, `/v1/bots/${p.bot}/memory?words=mark`])]
 
 /** Every person's bots remember something, with a marker in it. */
 const all = async (h: Household) => JSON.stringify(await Promise.all(own(h).map((p) => h.ok(p.key, "GET", "/v1/memory/download?as=json"))))
@@ -67,6 +67,19 @@ export const cases: Cases = {
     await others(h, async (me, them) => { for (const bot of [me.bot, them.bot]) await h.same(me.key, "POST", `/v1/bots/${bot}/forgets/${forgets.get(them.name)}/undo`, `/v1/bots/${bot}/forgets/${h.madeUp}/undo`) })
     for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, "POST", `/v1/bots/${h.people.ana.bot}/forgets/${forgets.get("ana")}/undo`)).status, 401)
     assert.equal(await all(h), before)
+  },
+  "reader": async (h) => {
+    for (const p of own(h)) assert.deepEqual(await h.ok(p.key, "GET", "/v1/reader"), { model: null })
+    for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, "GET", "/v1/reader")).status, 401)
+  },
+  "reader-change": async (h) => {
+    const { ana, ben, gia } = h.people, at = "/v1/reader", model = { account: h.family, model: "small" }
+    for (const key of [undefined, ana.secret]) assert.equal((await h.call(key, "PUT", at, { model })).status, 401)
+    // What isn't theirs to use is as good as made up, and what one chose counts for nobody else.
+    for (const [p, account] of [[ben, h.address], [gia, h.address], [ana, h.key], [gia, h.key]] as const) assert.deepEqual(await h.call(p.key, "PUT", at, { model: { account, model: "gpt-5.4" } }), await h.call(p.key, "PUT", at, { model: { account: h.madeUp, model: "gpt-5.4" } }))
+    await h.ok(ben.key, "PUT", at, { model })
+    assert.deepEqual([await h.ok(ana.key, "GET", at), await h.ok(ben.key, "GET", at), await h.ok(gia.key, "GET", at)], [{ model: null }, { model }, { model: null }])
+    await h.ok(ben.key, "PUT", at, { model: null })
   },
   "memory-download": async (h) => {
     for (const as of ["json", "markdown"]) {

@@ -170,6 +170,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
   },
+  "memory.notice": {
+    promise: "What a person says in passing is remembered without asking, minutes later and beside their chats, once and in their own words, unless they turned that off for the bot.",
+    joined: true,
+  },
   "memory.correct": {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",
     joined: true,
