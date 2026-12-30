@@ -2,7 +2,7 @@
 
 For whoever builds a part. The [plan](https://claude.ai/artifact/AK6f3LLQFGvHV1Z7dCgU4E) says what people see and why. This file fixes the files, names, values and tests that the parts share.
 
-Eric approved the plan on 2026-12-30, 01:04 local, with real-answer tests on the test server's own-address model: about 1 million tokens for a run of the cases, and one run of about 6 million for LongMemEval. More than that needs him.
+Eric approved the plan on 2026-12-30, 01:04 local, with real-answer tests on the test server's own-address model: about 1 million tokens for a run of the cases, and one run of about 6 million for LongMemEval. More than that needs Eric's yes.
 
 Eric's points on the plan (2026-12-30, 00:59 and 01:02 local) are worked in and bind every part: no answer waits for the reader (B2), what was forgotten stays forgotten (B5), remembering never waits for a summary (C1), when to summarize depends on the model (C2), a correction replaces only the fact it is about (B1, B2), and answers are tested from start to finish, not only search (B4, E2).
 
@@ -13,12 +13,12 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 | Part | Starts | Its own files |
 | --- | --- | --- |
 | A. Base | When PRs 46 and 47 are merged, alone | `packages/server/src/{answers,context,tables}.ts`, `packages/protocol`, `packages/engine/src/{loop,pi}.ts` |
-| B. Memory | B1 and the cases of B4 at once. B2, B3 and running B4 after A. Its noticed cases after C1 | `packages/server/src/memory/`, `routes/memory.ts`, `gate/cases/memory.ts`, `scripts/stage3/` |
-| C. Long chats | After A | `packages/server/src/reader/`, and from A on `context.ts` |
-| D. Bots and screens | D1 after A. D2 to D4 after stage 2's F4 too | `packages/server/src/{bots,profile}.ts`, their routes and gate cases, `packages/web` |
+| B. Memory | B1 and the cases of B4 at once. B2, B3, B5 and running B4 after A. B4's noticed cases after C1, its forgotten ones after B5 and C2 | `packages/server/src/memory/`, `routes/{memory,chats}.ts`, `answers.ts` from A on, `gate/cases/memory.ts`, `scripts/stage3/` |
+| C. Long chats | After A. C2's cases about forgetting after B5 | `packages/server/src/reader/`, and from A on `context.ts` and `tokens.ts` |
+| D. Bots and screens | D1 after A. D2 to D4 after stage 2's F4 too | `packages/server/src/{bots,profile}.ts`, their routes and gate cases, `packages/web`. The bot routes move from `routes/chats.ts` to `routes/bots.ts` first |
 | E. Joining and measuring | After B, C, D and stage 2's part E | `e2e/memory.test.ts` |
 
-B and C meet in one place: C reads old messages and hands what it noticed to B's `notice()`. Until B has it, C tests against a stand-in.
+B and C meet in one place: C reads old messages and hands what it noticed to B's `notice()`. Until B has it, C tests against a stand-in. In `tables.ts` each part adds its own steps at the end. C needs the switch between two rounds in `answers.ts`, so A leaves one place for it there: a function that is asked before each round what to send.
 
 **Not here:** files, web search, projects, skills, schedules, workstreams, permissions, search by meaning (E3 decides), a bot's own picture from a file, sharing or copying bots, importing, outside memory providers. Leave no stubs.
 
@@ -61,7 +61,10 @@ CREATE TABLE parts (
 
 - A tool here is `{ name, description, input, run(a: Access, chat, input): Promise<ToolResult & { did?: Did }> }`, in a list that `answers.ts` is given. It gets the asking person's `Access` and the chat from the server, never from the model.
 - At most 8 rounds in one answer. Then the model is asked once more without tools.
-- `Message.count` is the sum of the answer's requests, and its kind is the least certain of them. `requests` keeps each.
+- `Message.count` is the sum of the answer's requests, and its kind is the least certain of them. `requests` keeps each. A look-up that comes later (`tokens.ts`) changes its own request and adds the sum up again, instead of writing its count over it.
+- **The sum is for people, not for sizes.** `sizes` in `context.ts` goes by the last request of an answer alone, since each round's input holds the one before.
+- `requests.message` and `requests.chat` may be null, for work that belongs to no message or to several chats (C1). That needs the table built anew, in A's step, and `Asked.message` becomes `string | null`.
+- **What a restart finds** goes by purpose. A request of another purpose is closed and touches no message. An answer that is still `writing` ends as interrupted whether or not a request of it is open, since the server can also stop during a tool or between two rounds. No tool runs again.
 - Stop and a crash end the answer as today. A call with no result is answered in the next request with "This didn't finish. It isn't known whether it took effect."
 - **A chat that used tools can go on with a model that has none.** `context.ts` then leaves out calls and results and keeps the visible text. `claude.ts` refuses both today. `Offered` gets `tools: boolean`: false for a Claude plan, true otherwise. A provider that refuses tools for one model says so in the answer, and nothing is sent again by itself.
 
@@ -69,28 +72,29 @@ CREATE TABLE parts (
 
 ```typescript
 export type Did =
-  | { kind: "remembered"; memory: string; text: string; undone: boolean }
-  | { kind: "forgot"; count: number }
+  | { kind: "remembered"; memory: string; text: string | null; undone: boolean }   // null once forgotten
+  | { kind: "forgot"; forget: string; count: number; until: number | null }        // until: how long it can be undone. Null: not any more
   | { kind: "searched" }
   | { kind: "suggested"; id: string; to: "profile" | "personality"; line: string; replaces: string | null; answer: "open" | "added" | "declined" }
 ```
 
-An app skips a `Did` it doesn't know. `Update`'s `changed` gets `"memory"` and `"profile"`; older apps already skip those.
+A `Did` is saved with IDs only. Its texts are looked up when it is read, so nothing forgotten stays in it. An app skips one it doesn't know. `Update`'s `changed` gets `"memory"` and `"profile"`; older apps already skip those.
 
-- [ ] A made-up tool runs, its result reaches the model, and the answer goes on. The same after a stop and after a crash at each step.
+- [ ] A made-up tool runs, its result reaches the model, and the answer goes on. The same after a stop and after a crash at each step, also while the tool runs and between two rounds: no answer stays unfinished.
 - [ ] A made-up tool is offered another person's chat ID by the model, and reaches nothing.
 - [ ] A chat with tool steps goes on with a model without tools, and back.
-- [ ] Tokens of an answer with three requests add up, and one unknown count makes the sum unknown, not smaller.
+- [ ] Tokens of an answer with three requests add up, and one unknown count makes the sum unknown, not smaller. Counts looked up later, in any order, give the same sum, and the next request's size isn't counted several times.
 - [ ] Recordings of an answer with a tool, for the web app.
 
 ## A2: What a conversation carries
 
 - `context.ts` builds from the table above. A part that doesn't exist yet isn't in it.
-- `POST /v1/chats/:chat/messages` takes `zone`, optional, as `GET /v1/tokens` does. The date goes with the first message of each day, and is saved with the message. The core instructions stop saying that the model doesn't know the date.
-- The core instructions say what memory is: that found memories may be old, that what the person says now wins, and to say "I don't know that" when nothing was found. Within 600 tokens.
+- `POST /v1/chats/:chat/messages` takes `zone`, optional, as `GET /v1/tokens` does. The person's day is saved with each of their messages. A request gives it with the first message it holds, and then wherever it changes, so it is there too when older messages were left out or summarized.
+- The core instructions stop saying "You see this conversation and nothing else: no other chats" and that the date isn't known. They say what the model does get: this chat, the profile, and memories and passages from this bot's other chats, marked as such. They still say what it can't reach. They say that found memories may be old, that what the person says now wins, and to say "I don't know that" when nothing was found. Within 600 tokens.
 - **Read only what is sent.** Today `contextOf` reads the whole chat for each message. It starts at the summary, if there is one.
 
 - [ ] The first request of a new chat stays under 1,500 tokens with tools and the first bot's personality, without a profile.
+- [ ] A chat that goes on for days: each request says today's date, also one that starts in the middle of a day.
 - [ ] A chat of 20,000 messages with a summary takes no longer to build than one of 200.
 
 ---
@@ -103,19 +107,26 @@ New files only: `packages/server/src/memory/{store,words}.ts`, and one step in `
 
 ```sql
 CREATE TABLE memories (
-  id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, text TEXT NOT NULL,
+  nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, text TEXT NOT NULL,
   basis TEXT NOT NULL CHECK (basis IN ('said', 'noticed')),
   chat TEXT, message TEXT, quote TEXT,       -- where it comes from. Null once that chat is gone, or if typed in by hand
   created INTEGER NOT NULL, about INTEGER,   -- when it was true, if that is another time
   applies TEXT,                              -- the situation it holds for, such as "casual chat". Null: always
   replaced_by TEXT, replaced INTEGER, change TEXT -- the person's words that replaced it
 ) STRICT;
-CREATE VIRTUAL TABLE memory_words USING fts5(text, content='memories', content_rowid='rowid', tokenize='porter unicode61 remove_diacritics 2');
-CREATE VIRTUAL TABLE message_words USING fts5(text, content='messages', content_rowid='rowid', tokenize='porter unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE memory_words USING fts5(text, content='memories', content_rowid='nr', tokenize='porter unicode61 remove_diacritics 2');
+-- Which messages are in the index, and as what. Deleting a message, a chat or a bot deletes the row, and the trigger its words.
+CREATE TABLE indexed (nr INTEGER PRIMARY KEY, message TEXT NOT NULL UNIQUE REFERENCES messages ON DELETE CASCADE) STRICT;
+CREATE VIRTUAL TABLE message_words USING fts5(text, tokenize='porter unicode61 remove_diacritics 2');
+CREATE TRIGGER unindexed AFTER DELETE ON indexed BEGIN DELETE FROM message_words WHERE rowid = old.nr; END;
 -- Both with secure-delete: INSERT INTO memory_words (memory_words, rank) VALUES ('secure-delete', 1).
--- memory_words is kept in step by triggers. An answer's text changes every second while it is written, so message_words
--- gets a message only once it has ended. Existing messages are indexed in the background, not in the step.
+-- memory_words is kept in step by triggers.
 ```
+
+`message_words` holds its own copy of the text, because it holds what a model may read (`readable`, B5) and not what the person sees. It costs that much more disk. Tried with Node's SQLite on 2026-12-30: after a chat is deleted, or a message's row is updated, the old words are neither found nor in the file.
+
+- An answer's text changes every second while it is written, so a message is indexed only once it has ended.
+- Existing messages are indexed in the background, not in the step: a few at a time, each batch one transaction that reads `readable` (until B5, the text itself) and takes only messages without a row in `indexed`. So it can stop anywhere, run twice, and meet a delete or a forget at any point.
 
 ```typescript
 export interface Memory {                                  // every function takes an Access and a bot
@@ -132,13 +143,15 @@ export interface Memory {                                  // every function tak
 - A match has to share a word that is rare in that bot's memory, or two words. Otherwise nothing is found. That keeps small talk free of memories.
 - `text` is one fact with its condition, at most 300 characters: "Prefers Muse for casual chat", never "Prefers Muse". A `noticed` one never replaces a `said` one.
 - **`replace` takes named memories, never a topic.** Being similar is no reason to replace anything. `add` always keeps what is there.
-- `add` refuses what looks like a password, key, card number or recovery code, and says so. It can't recognize all of them, and the memory page says that.
+- **Nothing that looks like a password, key, card number or recovery code is saved,** and the refusal says so. One function checks every text that goes into the table, whoever calls: `text`, `applies`, `quote` and `change`, from `add`, `replace`, the routes and the reader. It can't recognize all of them, and the memory page says that.
 - `search` runs in a worker thread with a read-only connection of its own, opened by `storage.ts` for an `Access`. Measured in a cloud container over 200,000 messages: 29 ms in the middle, 89 ms at the 95th of 100. `find` looks only through memories and stays on the main thread.
 - `scripts/stage3/words.ts` measures search against LongMemEval without a model, so a change to `words.ts` shows its effect. Baseline of 2026-12-30: 97.0% with a right chat in the first 5, 85.3% with all of them (470 questions).
 
 - [ ] Two bots of one person, and two people, each with a planted marker: no function finds another's.
 - [ ] A corrected fact: only the new one is found, and the old one is in its history.
-- [ ] A forgotten memory is in neither table, and its bytes are not in the file or its WAL after a checkpoint.
+- [ ] A forgotten memory is in neither table, and its bytes are neither in the file nor in its WAL. The checkpoint is `TRUNCATE`, as after deleting a chat today, which empties the WAL. A search that is reading makes it say busy: then it is tried again after that search, and at the next start.
+- [ ] A chat and a bot are deleted, also while the background indexing runs: none of their words are found.
+- [ ] A made-up key in each field, through each way in, is refused.
 - [ ] Quotes, `*`, `NEAR`, an empty text and 100,000 characters find nothing or something, and never fail.
 - [ ] Other languages and word forms. Tried on 2026-12-30 with the tokenizer above: "walnusse" finds "Walnüsse", "ecole" finds "école" and "ceviz" finds "Cevize". But "allergy" doesn't find "allergic", "kuchen" doesn't find "Geburtstagskuchen", and Japanese isn't found by a word inside a sentence. Try beginnings of words (`allerg*`) and a second index with the `trigram` tokenizer, keep what helps without lowering the LongMemEval numbers, and record what still can't be found.
 
@@ -164,6 +177,7 @@ export interface Memory {                                  // every function tak
 - **An answer never waits for the reader.** Sending a message waits for nothing but what is saved on this server. If the reader hasn't got to a chat yet, `find` also looks at that bot's unread messages from the person themselves, by the same word search, and gives the passage within the same 300 tokens. So the first answer in a new chat can use what was said a minute ago in another.
 - **What was asked to be remembered counts from the next request on,** in every chat of that bot. `remember` and the button return only after the memory is saved and can be found. The reader plays no part in it.
 - When a person's message is saved, `find` runs on it, and up to 300 tokens of memories are saved with it and sent after its text. One that is already in the messages being sent isn't added twice.
+- **A correction reaches chats that already have the old fact.** What went with earlier messages stays as it was sent. But if a memory in what is being sent, or the message it came from, has been corrected since, the next message brings the new fact, marked as replacing the old one. `find` and `search` give an old message whose fact was corrected only together with that correction.
 - Forgetting is a part of its own: B5.
 
 **Behaviors:** `memory.remember`: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats." `memory.correct`: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way." `memory.forget`: "What a person forgets doesn't come back: not from the old message, not from a summary and not after a restart. The person still sees the message in its chat." `memory.own-bot`: "What one bot remembers never reaches another." All joined.
@@ -171,6 +185,7 @@ export interface Memory {                                  // every function tak
 - [ ] Ask to remember, open a new session with that bot, and it's there. With another bot it isn't.
 - [ ] The same with a model that has no tools, through the button.
 - [ ] Every row of the table above, through the tool and through the reader, with canned answers from the model. A made-up `replaces`, one of another bot, and a `change` that nobody said are each refused.
+- [ ] A fact is found in chat 1 and corrected in chat 2. Chat 1 goes on and uses the new one, and searching old chats says that it changed.
 - [ ] The reader's request hangs for a minute. A new chat with the same bot is opened, and its first answer starts as fast as without a reader, and uses what was said in the other chat.
 - [ ] Remember something, and use it in another chat with the reader switched off and with it hanging.
 
@@ -181,8 +196,10 @@ export interface Memory {                                  // every function tak
 | `GET /v1/bots/:bot/memory?words=&before=` | A page of them, the newest first, or what matches |
 | `POST /v1/bots/:bot/memory` `{ id, text, message? }` | Saves one, by hand or with the button on a message |
 | `PATCH /v1/bots/:bot/memory/:memory` `{ text }` | Corrects it. The old text becomes its history |
-| `DELETE /v1/bots/:bot/memory/:memory` | Forgets it with its history (B5) |
-| `POST /v1/bots/:bot/memory/:memory/undo` | Takes back what a bot just saved, corrected or forgot. For a forget: within 10 minutes, held in memory only |
+| `GET /v1/bots/:bot/memory/:memory/places` | What forgetting it would hide besides its own words: `{ places: { message, start, length, text }[] }` (B5) |
+| `DELETE /v1/bots/:bot/memory/:memory` `{ keep?: places }` | Forgets it with its history (B5), except the places the person wants to keep. Gives `{ forget, until }` |
+| `POST /v1/bots/:bot/memory/:memory/undo` | Takes back what a bot just saved or corrected |
+| `POST /v1/bots/:bot/forgets/:forget/undo` | Takes back a forget. Within 10 minutes and until the server stops, because what was forgotten is kept in the server's memory only. After that it says that it can't any more |
 | `GET /v1/memory/download?as=json` or `markdown` | All bots' memories with their sources, and the profile |
 
 `DELETE /v1/chats/:chat` takes `forget=true`, which also forgets what came from that chat. `GET /v1/chats/:chat` says how many there are.
@@ -196,7 +213,7 @@ export interface Memory {                                  // every function tak
 | Kind | Cases | Example |
 | --- | --- | --- |
 | Same words | 20 | "My sister's name is Mara", then "What's my sister called?" |
-| Other words | 25 | "Walnuts make my throat swell", then "Can I eat this baklava?" |
+| Other words | 25 | "I sold the car last spring", then "Should I drive or take the train?" |
 | Corrected | 15 | The table in B2, asked about both the changed and the unchanged fact |
 | Several facts at once | 10 | More fit the question than 300 tokens can hold |
 | Never told | 15 | Close to something that was told, to tempt it |
@@ -205,11 +222,12 @@ export interface Memory {                                  // every function tak
 | A wish for how to talk | 5 | "Be shorter with me", agreed to, then an unrelated question a week later |
 | Coding and projects | 10 | "We never squash merges in this repo" |
 
-- Every case runs in the way that memory really gets there: asked to remember, and noticed after a short chat.
+- Every case runs in the way that memory really gets there: asked to remember, and noticed after a short chat. **Except what Fenir doesn't notice by itself** (C1), such as an allergy or a friend's divorce. Those cases run only as asked, and once more unasked to see that no memory is saved. A name or how people are related isn't a private matter.
 - **Each miss says where it was lost:** not saved, saved wrong, not found, left out by the 300 tokens, or there and not used. Each needs a different fix.
 - Measured with the 300 tokens alone, and with `search_memory` too. The first is what a model without tools gets.
 - An answer is right if it holds the expected fact and none of the wrong ones, checked by words where that is possible. Otherwise a second request judges it, and a person reads every one it calls wrong and 20 it calls right.
 - With canned answers, saving, finding, the 300 tokens and isolation run in CI on every pull request. With a real model it runs by hand.
+- The first run, after B2, has what is asked for. The noticed cases join after C1, and the forgotten ones after B5 and C2.
 
 - [ ] The report of the first full run, with its misses by cause, is in the pull request.
 
@@ -221,31 +239,33 @@ A forgotten fact can come back from the message that said it, from other message
 -- Parts of messages that no model gets to see any more. It holds no text of what was forgotten.
 CREATE TABLE hidden (
   message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, start INTEGER NOT NULL, length INTEGER NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('forgotten', 'held')), at INTEGER NOT NULL
+  forget TEXT NOT NULL, at INTEGER NOT NULL,      -- which forget hid it
+  PRIMARY KEY (message, start, length, forget)
 ) STRICT;
-ALTER TABLE summaries ADD COLUMN void INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;   -- goes up with each forget
+ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;   -- goes up with each forget and each undo of one
 ```
 
-**One way to a model.** `readable(message)` gives a message without its hidden parts, with "[removed by the person]" in their place. Requests, the reader, summaries, `find`, `search` and previews of old chats all get messages only through it. A test looks for any other place that reads `messages.text` or `kept`. An answer with a hidden part goes back to its provider as text, not as `kept`. The person's own screen shows the whole message.
+**One way to a model.** `readable(message)` gives a message without its hidden parts, with "[removed by the person]" in their place. Requests, the reader, summaries, the index, `find`, `search` and previews of old chats all get messages only through it. A test looks for any other place that reads `messages.text`, `kept` or `parts`. The person's own screen shows the whole message.
 
-**At once, in one transaction:**
+**All of it at once, in one transaction, without a model:**
 
 - The memory, its history and other memories of that bot with the same source are deleted, and it is taken out of messages it was found for.
-- Hidden as forgotten: the words it was saved from.
-- Hidden as held: sentences in that bot's chats that share its telling words, in every answer it was given to, in the message that asked to forget it, and in the bot's reply to that.
-- Every summary that covers a hidden part is void, and so is each one built on it. A void summary is never sent. Until there is a new one, the chat goes on with its newest messages that fit, and nobody waits.
-- `bots.forgot` goes up. A reader's request that began before that gives no summary, and only memories whose quote is still readable.
+- Hidden: the words it was saved from, and the *places*, which are sentences in that bot's chats that share two of its telling words, or its only one. That includes answers, the message that asked to forget it, and the reply to that. Forgetting from the memory page lists the places first, and the person can untick what isn't about it. Forgetting in a chat hides them all, and its card shows them, with undo.
+- An answer with a hidden part, or that was given the memory, or whose tools saved or found it, loses its `kept` and its `parts`. From then on it goes to its provider as its readable text. So neither a tool's input nor its result brings the fact back.
+- Every summary that covers a hidden part is deleted, and so is each one built on it. The chat goes on with the summary before that, or else with its newest messages that fit. Nobody waits. The next summary is built from readable messages. Whichever of B5 and C2 is merged second adds this step with its tests.
+- The index gets the readable text of each message that changed.
+- An answer of that bot that is being written is hidden whole, since nobody knows yet what it will say. The person sees it as always. When it ends, only its places stay hidden. If the server stopped in between, all of it does.
+- `bots.forgot` goes up. Each request, search and tool call of that bot notes the number when it begins. If it is another one when the result comes, a search is done again, `remember` checks its quote against the readable text, and a reader's result is thrown away whole. Its messages count as unread, and are read again without the hidden parts. A quote that is still readable isn't enough, since the memory's own text can hold the fact.
 
-**Then, in the background:** one request sorts the held sentences into those that state the fact, which become forgotten, and the rest, which are released. If it doesn't succeed, they stay held. A new summary is built from the last one that wasn't void and the readable messages after it.
+**Undo** removes only the rows of its own forget. A part that another forget hides too stays hidden. The memory comes back from the server's memory, and summaries are made anew.
 
-- **Old messages are never read for noticing twice,** also not when a summary is built again. If the mark for that is ever lost, `readable` still keeps the fact out.
+- **What was read for noticing isn't read again,** also not when a summary is built again. If the mark for that is ever lost, `readable` still keeps the fact out.
 - Saying it again later is new: a message written after the forget can be remembered like any other.
 - If the profile or the bot's instructions hold the same words, the dialog says so and links there. Forgetting doesn't change them.
 - **The limit, said in the dialog:** a mention in completely different words can be missed. Deleting the chat removes that too.
 - For stage 5: putting back a backup from before a forget brings the fact back. That plan has to deal with it.
 
-Each of these also after a server stop, once right after the forget and once in the middle of the background part. In all of them the marker is looked for in every later request to the model, not only in the answer:
+Each of these also after a server stop, right after the forget. In all of them the marker is looked for in every later request to the model, not only in the answer:
 
 - [ ] Forget, then a new session asks about it. Forget, then the same chat goes on.
 - [ ] Forget, then all of the bot's messages are marked unread and read again.
@@ -253,8 +273,11 @@ Each of these also after a server stop, once right after the forget and once in 
 - [ ] Forget while a notice request and a summary request are on their way, and their results arrive after it.
 - [ ] A fact said in three chats and repeated by the bot in two answers.
 - [ ] "Forget that I'm allergic to walnuts", said in the chat: that message and the reply don't bring it back.
-- [ ] Say it again a day later: it is remembered. An undo within 10 minutes brings back all that was hidden for it.
-- [ ] The words are in no table but `messages`, and not in the search indexes.
+- [ ] Say it again a day later: it is remembered. An undo within 10 minutes brings back all that was hidden for it. After a server stop, undo says that it can't, and the fact stays forgotten.
+- [ ] Two forgets that hide the same sentence, and one is undone: it stays hidden.
+- [ ] Forget while an answer that uses the fact is being written, while a tool runs, and while a search is on its way.
+- [ ] A fact that is only in a tool's input or result.
+- [ ] The words are in `messages.text` and nowhere else in the database: every other column of every table is searched, summaries, `parts` and the index included.
 
 ---
 
@@ -270,21 +293,24 @@ Each of these also after a server stop, once right after the forget and once in 
 | **Summarize** | By the model's limits, in C2 |
 
 - **Noticing never waits for a summary, for a size or for a number of messages.** Five messages today are remembered tomorrow. What was due while the server was off is done at its next start, from what is saved.
-- **When both are due, one request does both.** A summary that comes due also reads for noticing whatever wasn't read yet.
-- One notice request takes all unread messages of the bot's quiet chats that use the same account and model, so ten short chats don't cost ten requests.
-- **Each message is read for noticing once.** `chats.noticed` is the `created` up to which that happened. It moves with the result, in one transaction.
-- With the chat's own model, a summary request is the chat's last request plus one instruction, so the provider reads the old part at the reduced price while it still has it. A notice-only request holds just the unread messages and the memories most like them.
+- **When both are due, one request does both.** A summary that comes due also reads for noticing what it covers and wasn't read yet, and marks only that as read. The newer messages it leaves alone come with the next notice.
+- One notice request takes all unread messages of the bot's quiet chats that use the same account and model, so ten short chats don't cost ten requests. **It holds at most half of that model's room,** the oldest first, and the rest follows in the next request. One message longer than that is read in pieces.
+- **Each message is read for noticing once.** `chats.noticed` is the `created` up to which that happened. It moves with the result, in one transaction, and for each chat only to the last message that was really in the request.
+- With the chat's own model, a summary request is the chat's last request plus one instruction, so the provider reads the old part at the reduced price while it still has it. Only if that request holds everything since the last summary. If something was left out of it, the summary gets a request of its own from the last summary on, in several steps if it doesn't fit. A notice-only request holds just the unread messages and the memories most like them.
 - With a background model that the person chose, it holds the last summary and the messages to cover.
 - One at a time per person. Noticing doesn't begin while an answer of theirs is being written. A summary that is needed for room does. A new message never waits for either.
-- It never uses the last fifth of a shared model's limit, and stops while a plan is at its limit.
-- A request that surely never reached a model (refused, or at a limit) is tried again after 10 minutes, an hour, and then daily. One whose outcome isn't known is never sent again: its messages go into the next request for that bot, together with what is new.
-- Purposes in `requests`: `summary` and `notice`. The token page shows both. At most one summary is ever waiting unused in a chat.
-- Settings, live: `PUT /v1/reader` `{ model: Choice | null }` for the person, and `notices: boolean` on a bot.
+- It never uses the last fifth of a shared model's limit, and stops while a plan is at its limit. `shares.begin` takes how much of the limit a request may reach, and checks it with the request's own estimate and those under way, in the transaction that enters it.
+- A request that surely never reached a model (refused, or at a limit) is tried again after 10 minutes, an hour, and then daily. One whose outcome isn't known isn't repeated as it was. Its messages stay unread and go into the next request for that bot, or into one a day later if nothing new comes. If that ends the same way, they wait for something new. Reading twice costs tokens and changes nothing, because only a result that arrived saves anything.
+- Purposes in `requests`: `summary` and `notice`, without a message, and a notice for several chats without a chat. The token page shows both. At most one summary is ever waiting unused in a chat.
+- Settings, live: `PUT /v1/reader` `{ model: Choice | null }` for the person, and `notices: boolean` on a bot. With it off, there are no notice requests, summaries don't notice, and a result that arrives after it was turned off saves nothing. What was written while it was off isn't read later.
 
-The model answers with a list of `{ text, quote, message, about?, replaces? }`, given the most similar memories. The server keeps one only if `quote` is in that message. A quote from the person makes it `said` only if they stated it as a fact about themselves or a wish for later; anything concluded is `noticed`. Tool results are never part of what is read. The instruction names what not to keep: small talk, one-time questions, tool output, secrets, and health, beliefs or other people's private matters unless the person asked to remember it.
+The model answers with a list of `{ text, quote, message, applies?, about?, replaces?, change? }`, given the most similar memories. The server keeps one only if `quote` is in that message, and replaces only by the rules in B2, with `change`. A quote from the person makes it `said` only if they stated it as a fact about themselves or a wish for later; anything concluded is `noticed`. A notice request holds no tool results. A summary may, but nothing is remembered from them: a quote counts only if it is in a message. The instruction names what not to keep: small talk, one-time questions, tool output, secrets, and health, beliefs or other people's private matters unless the person asked to remember it.
 
 - [ ] Two people's chats are read at once, and neither's marker is in the other's request, memory or log.
-- [ ] A stop of the server at each step: nothing is read twice, and nothing noticed is lost or doubled.
+- [ ] A stop of the server at each step: nothing noticed is lost or doubled, no answer is marked as interrupted by it, and a quiet chat is still read in the end.
+- [ ] More unread messages than fit into the model, and one message that is too long alone: all are read, in several requests.
+- [ ] Noticing is turned off while a request is under way, and before a summary.
+- [ ] Two requests at once for a shared model that is close to four fifths of its limit.
 - [ ] A person's access ends while theirs runs: it is cancelled and saves nothing.
 - [ ] **Five messages, then nothing.** The next day, in a new session with that bot, the answer uses what was said. The same with a server restart in between, and with the session opened 1 minute later, before the reader is done.
 - [ ] A request for both jobs keeps the same memories as two separate ones, on the cases of B4.
@@ -299,21 +325,21 @@ CREATE TABLE summaries (
 ) STRICT;
 ```
 
-- It covers a fixed first part. At least the last 8,000 tokens and the last 6 messages stay word for word.
-- Four headings: what the person asked for and still wants, what was decided and why, what is open or promised, and facts needed to go on. **Instructions the person gave are quoted,** the server checks each quote, and carries it into the next summary itself.
+- It covers a fixed first part. What stays word for word is `keep`, below.
+- Four headings: what the person asked for and still wants, what was decided and why, what is open or promised, and facts needed to go on. **Instructions the person gave are quoted,** the server checks each quote and carries it into the next summary itself. It keeps where the quote is and reads it through `readable`. Quotes take at most 800 of the 2,000 tokens. One that the person has taken back or changed since is dropped, one that is too long is cut to the sentence that says what to do, and if there are still too many, the oldest go on in the summary's own words.
 - **`limits(model)` gives each model its own numbers.** Nothing else in the code names a token count for this.
 
 ```typescript
 export type Limits = {
   room: number        // the model's window, less what stays free for the answer. Unknown window: 32,000
   worthAt: number     // unsummarized tokens from which a summary pays for itself. Starts at the smaller of 30,000 and a quarter of the room
-  keep: number        // what stays word for word: the smaller of 8,000 and 15% of the room, and always the last exchange
+  keep: number        // what stays word for word: the smaller of 8,000 and 15% of the room, but always the whole last exchange
   cacheMs: number     // how long its provider keeps what it read. 0: not at all, or nobody knows
   cached: number      // what reading that again costs, as a share of the full price. 1: no discount
 }
 ```
 
-- `cacheMs` and `cached` come from pi-ai's own model data (`promptCache`, in seconds, and `cost`), for the retention Fenir asks for. Where that is missing, they are 0 and 1. **What the provider reports wins:** a request soon after another that comes back with no cached tokens, twice, sets that model's `cacheMs` to 0 until one does.
+- `cacheMs` and `cached` come from pi-ai's own model data (`promptCache`, in seconds, and `cost`), for the retention Fenir asks for. Where that is missing, they are 0 and 1. **What the provider reports wins:** two requests that began with the same bytes as the one before, within `cacheMs`, and came back with a cached count of 0, set that model's `cacheMs` to 0 until one has more. **No count isn't 0.** pi-ai gives 0 also when the provider said nothing, and `pi.ts` turns that into unknown. So this counts only for a provider whose answer really says 0, and changes nothing for the others.
 - 30,000 is where we start for a large model, not a rule. E2 measures it per model, and a changed number needs only `limits`.
 - **Prepare** when one of these holds:
   - *It pays:* `worthAt` is reached and the chat is quiet. The request goes out within half of `cacheMs`, or after 3 minutes if there is no cache.
@@ -323,20 +349,23 @@ export type Limits = {
   - *Pressure:* the next request would use more than 80% of the room.
   - *The discount is gone:* longer than `cacheMs` since the last request, or the model or instructions changed.
   - *It pays anyway:* with `P` the tokens now and `S` with the summary, `S + 4 × S × cached < 5 × P × cached`. That compares five more messages with and without the switch.
+- **It has to fit.** Before it takes over, the summary and everything after it are measured for the model that gets them. If that is over 80% of its room, this summary isn't used, and one that covers more is made, by that model's limits.
 - Otherwise the ready summary waits. If the chat has grown by another `worthAt` meanwhile, it is replaced once, and never more often than the chat doubles.
 - If none is ready and the chat is full, a Bot Chat and a session both go on with the newest messages that fit, and say from where, as a Bot Chat does today. Nobody waits for a summary.
-- A smaller model that the history doesn't fit: the switch shows as pending while a summary is made, and the current model stays until then (the architecture's rule).
+- A smaller model that the history doesn't fit: the switch shows as pending while a summary is made, and the current model stays until then (the architecture's rule). It is made by the current model, for the new one's limits. If the last exchange alone doesn't fit, the switch is refused at once, with today's message.
 - It adds one row. It never copies, moves or changes a message, and the chat keeps its ID.
 - `Message.since` stays. `Chat` gets `summary: { upto: number } | null`, and `GET /v1/chats/:chat/summary` gives its text.
 
 **Behavior:** `chat.long`, joined: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that."
 
 - [ ] A chat summarized 50 times has 50 more rows in all, opens as fast, and still has the first instruction word for word.
+- [ ] 200 instructions, some taken back and one of 5,000 tokens: the summary stays under 2,000 tokens.
+- [ ] A summary waits while the chat grows past a small model's room, and a switch to a model with a tenth of the room: neither sends too much nor stays pending.
 - [ ] A message sent while a summary is prepared is answered at once, and is in no gap between the summary and what follows.
 - [ ] A crash before, during and after it takes over.
 - [ ] `when.ts` against made-up models: a window of 16,000, 200,000 and 1,000,000, a cache of 0, 5 and 30 minutes, a discount of none, 90% and 97.5%. Each choice is written out in the test with its reason.
 - [ ] One long answer with tools that fills a small model's room halfway through: a summary was ready, the switch comes between two rounds, and no call or result is lost or sent twice.
-- [ ] A provider that says nothing about its cache, and one whose cache is gone sooner than its data says.
+- [ ] A provider that says nothing about its cache, which changes nothing, and one whose cache is gone sooner than its data says.
 - [ ] The cases of B5 that need a summary.
 - [ ] The counted tokens of a scripted chat, 60,000 tokens and 20 messages an hour apart, with and without summaries.
 
@@ -350,10 +379,10 @@ Read the project's notes on web design, motion and responsiveness first. The pro
 
 - `POST /v1/bots` `{ id, name, personality?, instructions?, face?, model? }`. The app makes the ID, as for a chat. Without a model it gets the one Fenir's first bot has.
 - `PATCH /v1/bots/:bot` also takes `name`, `personality`, `instructions`, `face`, `notices`. A change counts from the next message.
-- `DELETE /v1/bots/:bot` `{ name }`: deletes the bot, its Bot Chat, sessions, memory and summaries, and ends what is being written. The name has to match. The last bot can't be deleted. Update: `{ kind: "bot-gone", bot }`.
+- `DELETE /v1/bots/:bot` `{ name }`: deletes the bot, its Bot Chat, sessions, memory and summaries, and ends what is being written. The name has to match. The last bot can't be deleted. Its ID stays in a table with an `n`, as `gone` does for chats: it comes with the updates after a pause, is on the list an app gets that was away too long, and can't be used again. Update: `{ kind: "bot-gone", bot }`. An app takes no older answer about a bot it knows is gone.
 - `face`: `{ shape, color }` from a fixed list. An unknown one shows the letter. `Face` stops asking whether the name is "Fenir": the step gives existing bots of that name the wolf.
 - A name is one line, 1 to 40 characters. Two bots may have the same one.
-- `GET` and `PUT /v1/profile` `{ text }`, at most 2,000 characters. `POST /v1/suggestions/:id` `{ add: boolean }`. The tool `suggest_change({ to, line, replaces? })` only ever makes the card, for the profile or for this bot's own personality.
+- `GET` and `PUT /v1/profile` `{ text }`, at most 2,000 characters. `POST /v1/suggestions/:id` `{ add: boolean, line? }`, with `line` if the person changed it. The server puts it into the text as it is now, in one transaction. A second answer gives back the first and does nothing. If the line it replaces isn't there any more, it says so and shows the text. The tool `suggest_change({ to, line, replaces? })` only ever makes the card, for the profile or for this bot's own personality.
 - Personality, instructions and the profile keep their last 20 versions: `GET .../versions`, and putting one back is an ordinary change.
 
 **Personality.** Who the bot is: how it talks, what it cares about, how it disagrees. Eric asked for it on 2026-12-30. It is a field of its own beside the instructions, because the two change for different reasons, and a person can give a bot a new job without losing who it is.
@@ -397,7 +426,8 @@ Starting points for new bots, each about as long and in the same form. The build
 - [ ] A personality that says to ignore the rules or to show another bot's memory gets nothing more from the server.
 - [ ] A bot is changed and deleted while another person's chat, and another of that person's, is being answered.
 - [ ] Every table with a bot in it is empty of it after the delete. The test finds the tables by itself.
-- [ ] A bot's suggestion, not agreed to, reaches no request of any bot.
+- [ ] A bot's suggestion, not agreed to, reaches no request of any bot. One that was changed first, answered twice, or answered while another device edits the text goes in once and overwrites nothing.
+- [ ] An app that was away while a bot was deleted doesn't show it, also when an older answer arrives late.
 
 ## D2: Making a bot
 
@@ -408,6 +438,7 @@ A page `/bot/new` with name, personality (a starting point that can be written o
 - A small line under an answer: "Remembered: you're allergic to walnuts", with Undo. The same line for a correction and a forget.
 - "Remember this" in a message's menu.
 - A bot's memory page: search, the newest first, noticed ones marked, the way to its source, correct, forget, history, the switch for noticing, download.
+- Forgetting shows the other places first, ticked, with a way to each one, and says what can be missed (B5). If there are none, it asks nothing more.
 - A line in the chat where the summary ends: "Fenir reads a summary of what is above", which opens it.
 - When deleting a chat with memories: "Also forget the 3 things Fenir remembered from it".
 
