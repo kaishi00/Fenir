@@ -27,6 +27,7 @@ import { openPins, type Pins } from "./pins.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openShares, type Shares } from "./shares.ts"
+import { openSkills, type Skills } from "./skills/store.ts"
 import { openTasks, type Tasks } from "./tasks.ts"
 import { endTask, taskTools } from "./tasktools.ts"
 import { openLookUps } from "./tokens.ts"
@@ -46,7 +47,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; reader: Reader; memory: Boundary; asks: AsksOpen; meaning: Meaning; notices: Notices; push: WebPush
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; reader: Reader; memory: Boundary; asks: AsksOpen; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -118,6 +119,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now), forTasks = taskTools(chats, tasks)
   const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, ...forTasks], given: Tool[] = o.tools?.(own, long) ?? own
   const tools = [...(given.some((t) => t.work) ? given : given.filter((t) => !forTasks.includes(t))), endTask(chats)] // a task without tools could do nothing that an answer can't
+  const skills = openSkills(chats, () => new Set(tools.map((t) => t.name)), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools), o)
@@ -152,7 +154,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, reader, memory, asks, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, reader, memory, asks, skills, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

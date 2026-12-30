@@ -20,9 +20,9 @@ const windows = process.platform === "win32", mac = process.platform === "darwin
 /**
  * `work` is the job's folder, `home` its own home folder and `temporary` its
  * folder for temporary files. The runner's folder is closed, apart from those
- * three. `space` holds all jobs of one space. `output` is the file it prints to.
+ * three. So is each of `closed`. `space` holds all jobs of one space. `output` is the file it prints to.
  */
-export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; hosts: string[] }
+export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[] }
 export type Contained = {
   file: string; args: string[]; cwd: string; env: Record<string, string>
   /** What it tried and was refused. */
@@ -126,13 +126,13 @@ async function openTheWay(own: string, places: string[], account: string): Promi
 }
 
 /** Everything on the disk but the system's own folders: homes, other disks, shares, and whatever else was put there. */
-function closedFolders(own: string, runner: string): string[] {
+function closedFolders(own: string, runner: string, more: string[]): string[] {
   const system = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "sbin", "snap", "sys", "usr",
     ...(mac ? ["Applications", "Library", "System", "cores", "private", "var"] : [])])
   const others = fs.readdirSync("/", { withFileTypes: true }).filter((e) => e.isDirectory() && !system.has(e.name)).map((e) => `/${e.name}`)
   // A Mac's own programs read parts of /private/var. Logs, mail and what programs put aside for a person are not among them.
   const inVar = mac ? ["tmp", "log", "mail", "spool", "folders", "root"].map((p) => `/private/var/${p}`) : []
-  return [...new Set([...others, own, path.dirname(own), runner, os.tmpdir(), "/tmp", ...inVar].filter((p) => fs.existsSync(p)).flatMap((p) => [p, fs.realpathSync(p)]))]
+  return [...new Set([...others, own, path.dirname(own), runner, ...more, os.tmpdir(), "/tmp", ...inVar].filter((p) => fs.existsSync(p)).flatMap((p) => [p, fs.realpathSync(p)]))]
     .filter((p) => p !== "/")
 }
 
@@ -170,7 +170,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   // Links in the way would name a place twice, once closed and once open.
   const [work, home, temporary, runner] = [l.work, l.home, l.temporary, l.runner].map((p) => fs.realpathSync.native(p)) as [string, string, string, string]
   const own = os.homedir(), id = randomBytes(16).toString("base64url")
-  const closed = windows ? [] : closedFolders(own, runner) // there it runs as another account, which can read none of this to begin with
+  const closed = windows ? [] : closedFolders(own, runner, l.closed) // there it runs as another account, which can read none of this to begin with
 
   let endTurn = () => {}
   if (windows) {

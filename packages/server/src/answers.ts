@@ -334,7 +334,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         const b = r.writing!, { message } = b
         transaction(db, () => {
           const nr = b.step ?? step(db, message, c) // one that couldn't run has no row yet
-          db.prepare("UPDATE step_counts SET ms = ? - started, failed = ?, tokens = ? WHERE message = ? AND nr = ?").run(now(), Number(given.failed ?? false), estimate(given.text), message, nr)
+          db.prepare("UPDATE step_counts SET ms = max(0, ? - started), failed = ?, tokens = ? WHERE message = ? AND nr = ?").run(now(), Number(given.failed ?? false), estimate(given.text), message, nr)
           delete b.step
           // In order, since a model can give two calls the same ID.
           db.prepare("UPDATE parts SET result = ?2, failed = ?3 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: message, 2: given.text, 3: Number(given.failed ?? false) })

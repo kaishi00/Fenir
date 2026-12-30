@@ -15,6 +15,7 @@ import { openAsks } from "../packages/server/src/memory/asks.ts"
 import { openBoundary } from "../packages/server/src/memory/boundary.ts"
 import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
+import { openPairing } from "../packages/server/src/pairing.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { add } from "../packages/server/src/reader/summaries.ts"
@@ -36,6 +37,7 @@ import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
 import * as runners from "./cases/runners.ts"
 import * as tasks from "./cases/tasks.ts"
+import * as skills from "./cases/skills.ts"
 import * as tokens from "./cases/tokens.ts"
 
 export type Marker = { owner: string; where: string; text: string }
@@ -56,6 +58,8 @@ export type Person = {
   ask: string
   /** Something that bot remembers. */
   memory: string
+  /** Something that bot knows how to do, in two versions. */
+  skill: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -63,7 +67,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tasks, bots, memory, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, tasks, bots, memory, skills, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -166,6 +170,7 @@ export async function household(t: TestContext) {
     p.done = await run(p, p, p.space, p.name, true)
     p.running = await run(p, p, p.space, p.name, false)
   }
+  const { runner: local } = openPairing(server).local(people.ana.id, mark("ana", "Fenir's own computer"), "linux")
   // Ana lets others use ChatGPT plans of their own. She and Ben are signed in to theirs, and Gia
   // isn't. The tokens end far in the future, so nothing asks to renew them.
   await ok(people.ana.key, "PUT", "/v1/chatgpt/others", { on: true })
@@ -220,6 +225,10 @@ export async function household(t: TestContext) {
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
     p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
+    p.skill = randomUUID()
+    const skill = () => [["SKILL.md", `---\nname: ${named}\ndescription: ${mark(p.name, "skill's description")}\n---\n${mark(p.name, "skill's text")}`], ["notes.md", mark(p.name, "skill's file")]].map(([path, text]) => ({ path, data: Buffer.from(text!).toString("base64") })), named = mark(p.name, "skill's name")
+    await ok(p.key, "POST", "/v1/skills", { id: p.skill, bots: [p.bot], files: skill() })
+    await ok(p.key, "PUT", `/v1/skills/${p.skill}`, { was: 1, files: skill() })
     for (const chat of [p.botChat, p.chat]) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await answered(p.key, chat)
@@ -248,7 +257,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, house, told, mark, again, ai, canned, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, told, mark, again, ai, canned, home, address, family, key, people, local, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */

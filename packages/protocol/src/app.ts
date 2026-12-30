@@ -137,7 +137,7 @@ const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["o
 export type State = (typeof states)[number]
 /** "steered": the person said something meanwhile, so it went on in another answer. */
 const states = ["writing", "done", "steered", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "skills"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
