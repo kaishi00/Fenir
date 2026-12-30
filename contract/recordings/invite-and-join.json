@@ -64,7 +64,8 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false
      }
     ]
    }
@@ -352,7 +353,8 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false
      }
     ]
    }
