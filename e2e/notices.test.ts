@@ -151,6 +151,65 @@ test("one that comes late neither covers a newer one, nor shows what was read or
   await expect(turn(b.page)).toHaveAttribute("aria-checked", "false")
 })
 
+/** What an iPhone does differently: one with the same tag doesn't take the place of the one before, and none can be taken away in its first 30 seconds, which nobody is told. */
+const likeAnIPhone = () => {
+  const w = globalThis as unknown as { young: boolean; later: (() => void)[] }, P = ServiceWorkerRegistration.prototype, show = P.showNotification, get = P.getNotifications
+  w.young = true
+  P.showNotification = function (title, o) { return show.call(this, title, { ...o, tag: `${o!.tag} ${crypto.randomUUID()}` }) }
+  P.getNotifications = async function () { return (await get.call(this)).map((n) => ({ title: n.title, body: n.body, tag: n.tag.split(" ")[0], data: n.data, icon: n.icon, silent: n.silent, close: () => { if (!w.young) n.close() } }) as unknown as Notification) }
+}
+test("on an iPhone, which takes nothing away in its first 30 seconds, what is out of date goes as soon as it can", { tags: ["notify.answer", "household.isolation"] }, async (t) => {
+  const { h, ana, fenir, browser, signIn, turnOn, deliver, next, say } = await setting(t), b = await browser(), bodies = async () => (await shown(b.page)).map((n) => n.body).sort()
+  await b.page.addInitScript(likeAnIPhone)
+  await b.page.clock.install()
+  await b.page.goto(h.base)
+  await signIn(b, "Ana")
+  await turnOn(b)
+  const worker = b.page.context().serviceWorkers()[0]!
+  await worker.evaluate(likeAnIPhone)
+  await worker.evaluate(() => { const w = globalThis as unknown as { later: (() => void)[] }; w.later = []; globalThis.setTimeout = ((f: () => void) => w.later.push(f)) as unknown as typeof setTimeout })
+  const old = async (yes: boolean) => { const set = (young: boolean) => { (globalThis as unknown as { young: boolean }).young = young }; await worker.evaluate(set, !yes); await b.page.evaluate(set, !yes) }
+  const wait = async () => { await old(true); await b.page.clock.fastForward(32_000) }
+  // A newer answer. Fenir may be closed, so the worker tries again by itself.
+  await say(ana, "say One")
+  await deliver(b, await next(1))
+  await expect.poll(bodies).toEqual(["One"])
+  await say(ana, "say Two")
+  const two = await next(2)
+  await deliver(b, two)
+  await expect.poll(bodies).toContain("Two")
+  await old(true)
+  await worker.evaluate(() => { for (const f of (globalThis as unknown as { later: (() => void)[] }).later.splice(0)) f() })
+  await expect.poll(bodies).toEqual(["Two"])
+  // Hidden from now on: the words go, and that there is an answer stays.
+  await old(false)
+  await b.page.getByRole("switch", { name: "Show the beginning of the answer" }).click()
+  await expect.poll(bodies).toContain("New answer")
+  await wait()
+  await expect.poll(bodies).toEqual(["New answer"])
+  // Read on another device.
+  await old(false)
+  const { answered } = (await ana.ok("GET", "/v1/chats")).chats.find((c: { id: string }) => c.id === fenir.chat)
+  const last = (await ana.ok("GET", `/v1/chats/${fenir.chat}/messages`)).messages.find((m: { created: number; from: string }) => m.from === "model" && m.created === answered)
+  await ana.ok("PUT", `/v1/chats/${fenir.chat}/read`, { message: last.id })
+  await pause(500)
+  await wait()
+  await expect.poll(bodies).toEqual([])
+  // She signs out, and the page stays open for whoever comes next.
+  await old(false)
+  await say(ana, "say Three")
+  await deliver(b, await next(3))
+  await expect.poll(bodies).toEqual(["New answer"])
+  await b.page.getByRole("button", { name: "Sign out", exact: true }).click()
+  await expect(b.page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+  // The page closes before it could try again.
+  await old(true)
+  await b.page.reload()
+  await b.page.evaluate(() => { (globalThis as unknown as { young: boolean }).young = false })
+  await b.page.clock.fastForward(32_000)
+  await expect.poll(bodies).toEqual([])
+})
+
 test("someone who left while the page closed is still forgotten the next time that Fenir opens", { tags: ["notify.answer", "household.isolation"] }, async (t) => {
   const { h, ana, browser, signIn, turnOn, deliver, next, say } = await setting(t), b = await browser()
   await signIn(b, "Ana")
