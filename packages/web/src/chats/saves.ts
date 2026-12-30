@@ -6,6 +6,8 @@ import type { AppState, Choice, Message, Models } from "@fenir/protocol"
 export type Unsent = {
   id: string; chat: string; text: string; created: number
   make?: { bot: string; model?: Choice }
+  /** Those that the person picked for it. */
+  skills?: { id: string; name: string }[]
   /** "waiting": not on its way. "unsure": it went, and no answer came. "refused": the server said no. */
   how: "waiting" | "sending" | "unsure" | "refused"; why?: string
 }

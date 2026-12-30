@@ -31,8 +31,8 @@ const all = (h: { a: Awaited<ReturnType<typeof home>>["a"] }) => { const r = h.a
 
 test("another text in a header keeps all else that it says", () => {
   const file = "---\nname: x\ndescription: >\n  long\n  one\nlicense: MIT\nmetadata:\n  description: inner\n---\nOld"
-  assert.equal(rewritten(file, "New: one", "Text"), "---\nname: x\ndescription: \"New: one\"\nlicense: MIT\nmetadata:\n  description: inner\n---\n\nText\n")
-  assert.equal(rewritten(file, undefined, "Text"), `${file.slice(0, -3)}\nText\n`)
+  assert.equal(rewritten(file, { description: "New: one" }, "Text"), "---\nname: x\ndescription: \"New: one\"\nlicense: MIT\nmetadata:\n  description: inner\n---\n\nText\n")
+  assert.equal(rewritten(file, {}, "Text"), `${file.slice(0, -3)}\nText\n`)
 })
 
 describe("a bot saves a skill", { tags: ["skill.save"] }, () => {

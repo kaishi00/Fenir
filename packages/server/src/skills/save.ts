@@ -54,7 +54,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
   const filesFor = (db: Db, w: Wanted, r?: Pick<Row, "id" | "version">) => {
     if (!r) return filesOf(w.name, w.description!, w.text!)
     const now = filesIn(db, r.id, r.version).find((f) => f.path === main)!
-    return [{ path: main, data: Buffer.from(rewritten(textOf(now.data)!, w.description, w.text!)) }]
+    return [{ path: main, data: Buffer.from(rewritten(textOf(now.data)!, { description: w.description }, w.text!)) }]
   }
   /** Saves it, with what `also` says about that. */
   function put(a: Access, db: Db, bot: string, skill: string, w: Wanted, also: (saved: Skill) => void): Skill {

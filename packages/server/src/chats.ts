@@ -89,7 +89,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing?.space === a.space ? writing.text : r.text }
-    if (r.sender === "person") return { ...all, from: "person" }
+    if (r.sender === "person") {
+      const picked = open(a).prepare("SELECT s.skill AS id, k.name FROM skill_picks s LEFT JOIN skills k ON k.id = s.skill WHERE s.message = ? ORDER BY s.nr").all(r.id) as { id: string | null; name: string | null }[]
+      return { ...all, from: "person", ...(picked.length ? { skills: picked.map((p) => ({ ...p })) } : {}) }
+    }
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
       ...(r.problem === null ? {} : { problem: r.problem }), ...(r.until === null ? {} : { until: r.until }), ...(r.since === null ? {} : { since: r.since }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),

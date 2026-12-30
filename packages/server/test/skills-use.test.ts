@@ -117,6 +117,7 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
       await h.say(chat, "Plan it", [s.id])
       assert.match(h.a.ai.notes.at(-1)!.join(), /The person picked this[^]*<skill name="trip-plan">\nFirst ask for the dates\./)
       assert.equal((await h.a.messages(h.ana, chat))[0]!.text, "Plan it")
+      assert.deepEqual((await h.a.messages(h.ana, chat)).map((m) => (m.from === "person" ? m.skills : 0)), [[{ id: s.id, name: "trip-plan" }], 0])
       await h.edit(s, "First ask for the budget.")
       await h.say(chat, "Go on")
       assert.match(h.a.ai.notes.at(-1)!.join(), /ask for the budget/)

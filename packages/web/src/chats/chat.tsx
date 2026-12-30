@@ -14,6 +14,7 @@ import { app, chatIn, messagesIn, shown } from "./state.ts"
 import { draft } from "./drafts.ts"
 import { useReading } from "./read.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
+import type { Unsent } from "./saves.ts"
 import { dayOf, sameDay } from "./when.ts"
 
 const step = 50
@@ -22,7 +23,7 @@ export const useGone = (id: string | undefined): boolean => {
   const none = useStore(missing, (m) => id !== undefined && m.includes(id)), deleted = useStore(app, (a) => id !== undefined && a.data.gone.includes(id))
   return none || deleted
 }
-type Row = { at: Message | { id: string; created: number; from: "me"; text: string }; day: string | undefined }
+type Row = { at: Message | { id: string; created: number; from: "me"; text: string; skills?: Unsent["skills"] }; day: string | undefined }
 
 export function Chat({ id }: { id: string }) {
   const flow = useRef<HTMLDivElement>(null)
@@ -59,7 +60,7 @@ export function Chat({ id }: { id: string }) {
   if (gone) return <Gone id={id} unsent={mine.map((u) => u.text)} bot={chat?.bot} />
   const rows: Row[] = [], shownRows = all.slice(from)
   let before = from > 0 ? all[from - 1]!.created : undefined
-  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text }))]) { rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined }); before = at.created }
+  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, skills: u.skills }))]) { rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined }); before = at.created }
   const waiting = next === undefined && !mine.length
   // Where the model began to read, by the last answer that it really read something for.
   const read = all.findLast((m) => m.from === "model" && (m.text || (m.count && m.count.kind !== "unknown"))), since = read?.from === "model" ? read.since : undefined
@@ -78,7 +79,7 @@ export function Chat({ id }: { id: string }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} skills={at.skills} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}

@@ -366,11 +366,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (!text.trim()) throw new Refused("There is no text in this message.")
       const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
       let first: Begun | undefined
-      const sent = transaction(db, () => {
-        const known = db.prepare("SELECT chat, text, sender, n, created FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"]; n: number; created: number } | undefined
+      transaction(db, () => {
+        const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined
         if (known) {
           if (known.chat !== chat || known.text !== text || known.sender !== "person") throw new Refused("Another message already has this ID.")
-          return { n: known.n, created: known.created }
+          return
         }
         if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
         const n = nextN(db), created = nextTime(db, chat)
@@ -383,11 +383,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           const ref = chats.modelOf(a, chat)!
           fitting(a, ref, contextOf(db, chat, by(a, chat, ref))) // a summary that leaves no room for it won't be sent
         }
-        return { n, created }
       })
       if (first) void answerAll(db, a, chat, first)
       else chats.saved(a.space)
-      return { id, chat, ...sent, text, from: "person" }
+      return chats.message(a, chat, id)
     },
     /**
      * Whether a chat needs a summary before it fits this model. Then it goes on with the one it has until there is one.

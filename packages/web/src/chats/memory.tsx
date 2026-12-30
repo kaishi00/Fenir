@@ -127,7 +127,7 @@ function Forgetting({ of: m, bot, words, asks, onClose }: { of: Memory; bot: Bot
     try {
       const x = await placesOf(bot.id, m.id)
       if (turn.current !== mine) return
-      if (x.places.length || x.texts.length || asks === "back") setFound(x)
+      if (x.places.length || x.texts.length || x.skills.length || asks === "back") setFound(x)
       else await go([])
     } catch (e) { if (turn.current === mine) says(e) }
   }
@@ -151,6 +151,7 @@ function Forgetting({ of: m, bot, words, asks, onClose }: { of: Memory; bot: Bot
         <p className="small muted">What says it in completely different words can be missed. Deleting that chat takes care of that too.</p></>
         : <p id={title}><b>Forget this?</b></p>}
       {found.texts.length > 0 && <p className="small">You also wrote it in {found.texts.map((t, i) => <span key={t}>{i > 0 && (i === found.texts.length - 1 ? " and in " : ", in ")}<Written bot={bot} in={t} before={leave} /></span>)}. Forgetting leaves that as it is, so {bot.name} still reads it there until you change it.</p>}
+      {found.skills.length > 0 && <p className="small">{found.skills.length === 1 ? "This skill says" : "These skills say"} something like it too: {found.skills.map((s, i) => <span key={s.id}>{i > 0 && ", "}<a className="text-button small" {...first(linkTo({ id: "skill", skill: s.id }), leave)}>{s.name}</a></span>)}. Forgetting leaves {found.skills.length === 1 ? "it" : "them"} as {found.skills.length === 1 ? "it is" : "they are"}.</p>}
     </div>}
     <p className="problem small" role="alert">{problem}</p>
     {!busy || found || problem ? <div className="buttons">{(found || problem) && <button type="button" className="button first" aria-disabled={busy} onClick={() => { if (!busy) void (sent ? go(sent) : found ? go(found.places.filter((p) => off.includes(keyOf(p)))) : look()) }}>{busy ? "Forgetting" : found && !sent ? "Forget it" : "Try again"}</button>}<button type="button" className="button quiet-button" aria-disabled={busy} onClick={() => { if (!busy) onClose() }}>{sent ? "Close" : "Keep it"}</button></div> : null}

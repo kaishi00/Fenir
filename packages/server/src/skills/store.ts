@@ -10,7 +10,7 @@ import { looksSecret } from "../memory/secrets.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { changedIn } from "./changed.ts"
-import { headerOf, written, type Header } from "./header.ts"
+import { headerOf, rewritten, written, type Header } from "./header.ts"
 import { fitsNow, needsOf, type Needs } from "./needs.ts"
 import { BadZip, clash, safePath, samePath, unzip, zipped, type File, type Most } from "../zip.ts"
 
@@ -220,6 +220,13 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         o.also?.(saved)
         return saved
       })
+    },
+    /** Its SKILL.md with what the person wrote in Fenir. All else that its header says stays. */
+    rewrite(a: Access, skill: string, o: { name: string; description: string; instructions: string }): File[] {
+      const db = chats.open(a), row = find(db, skill), [fresh] = filesOf(o.name, o.description, o.instructions)
+      if (row.origin !== "imported") return [fresh!]
+      const text = textOf(filesIn(db, skill, row.version)[0]!.data)!
+      return [{ path: main, data: Buffer.from(rewritten(text, { name: o.name === row.name ? undefined : o.name, description: o.description.replace(/\s+/g, " ").trim() }, o.instructions)) }]
     },
     /** Makes an older version the newest. `was`: the one that was the newest then, so that asking again undoes nothing that came after. */
     back(a: Access, skill: string, version: number, was: number, by: Change["by"] = "person"): Skill {

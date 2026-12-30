@@ -1,6 +1,6 @@
-// What the settings show from the server: devices, people, invitations, where models come from and what they took. The copy from
+// What the settings and the page for skills show from the server: devices, people, invitations, where models come from, what they took, and skills. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseMeaning, parseModel, parseSpent, text, type Account, type MeaningState, type ModelRef, type Spent } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseMeaning, parseModel, parseSkills, parseSpent, text, type Account, type MeaningState, type ModelRef, type Skill, type Spent } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -16,7 +16,7 @@ export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note:
 export type Claude = { on: boolean; signedIn: boolean; note: string }
 /** Which model reads the chats beside them. Null: each chat's own. */
 export type Reader = { model: ModelRef | null }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; skills: Skill[] }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -31,6 +31,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
   profile: (x) => { const p = object(x, "answer"); return text(p.text ?? p.profile, "text") },
   meaning: parseMeaning,
+  skills: parseSkills,
   chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
@@ -91,7 +92,7 @@ onUpdate((u) => {
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") refresh("tokens")
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "skills" ? ["skills"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

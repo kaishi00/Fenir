@@ -11,6 +11,7 @@ import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
 import { Suggested } from "./suggested.tsx"
 import type { Unsent } from "./saves.ts"
+import { SkillCard, SkillsIn, With } from "./skills.tsx"
 import { again, sentAt, tryAgain } from "./send.ts"
 import { nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
@@ -29,9 +30,9 @@ function useFlight(id: string) {
   }, [id])
   return bubble
 }
-export const Said = memo(function Said({ id, text, chat, bot }: { id: string; text: string; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
+export const Said = memo(function Said({ id, text, skills, chat, bot }: { id: string; text: string; skills?: Extract<Message, { from: "person" }>["skills"]; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
   const bubble = useFlight(id), { menu, below } = useMessageMenu({ bot, chat, message: id, text, whose: "your message" })
-  return <><div className="mine">{menu}<p className="said" ref={bubble}><span className="unseen">You: </span>{text}</p></div>{below}</>
+  return <><div className="mine">{menu}<p className="said" ref={bubble}><span className="unseen">You: </span>{text}</p></div>{skills && <With skills={skills} />}{below}</>
 })
 
 /** Under a message that is still on its way. */
@@ -100,7 +101,8 @@ export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Ans
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now lost={told} wrote={m.text !== ""} model={model} />}
-    {m.did?.map((d) => d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {m.did?.map((d) => d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "skill-card" ? <SkillCard key={d.id} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {m.did?.some((d) => d.kind === "skill") && <SkillsIn did={m.did} />}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{(end.more(!m.text) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>

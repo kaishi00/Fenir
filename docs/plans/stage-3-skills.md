@@ -186,6 +186,8 @@ Eric's design rules and "Nobody waits for what they don't need" hold. Every new 
 - **Importing:** a file, a zip or a folder, then the preview with the bots and what won't work.
 - **In a chat:** `/` in the message box, a line for what was used, made or changed with Undo, and the card.
 
+Built. A skill that is imported again can replace the one with its name, and that one's bots stay. What is written stays on the device until it is saved. The menu has Skills beside Home, and on a phone in the bar at the bottom.
+
 ---
 
 # Part E: The two tests

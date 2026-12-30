@@ -14,6 +14,7 @@ import { Menu } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
 import { send, startWith, stop } from "./send.ts"
+import { useSlash } from "./skills.tsx"
 import { app, chatIn, inOrder, messagesIn, modelFor, nameOf } from "./state.ts"
 import { dayOf } from "./when.ts"
 
@@ -58,6 +59,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
+  const skills = useSlash({ where, bot, text, onText: () => { keep(where, text.current!.value); fit() } })
   const point = (o: Partial<typeof home>) => { Object.assign(home, o); setTarget({ ...home }); if (!touch.matches) text.current!.focus() }
   function submit(e?: React.FormEvent) {
     e?.preventDefault()
@@ -67,19 +69,19 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
     if (!bot && !chatId) { setProblem("Your bots are still on their way. Try again in a moment."); return }
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
     setProblem("")
-    const from = text.current!.getBoundingClientRect()
+    const from = text.current!.getBoundingClientRect(), picked = skills.take()
     keep(where, "")
     text.current!.value = ""
     fit()
     if (fresh && bot) {
-      const { chat, message } = startWith(bot.id, choice, said)
+      const { chat, message } = startWith(bot.id, choice, said, picked)
       flights.set(message, from)
       if (place.id === "home") point({ fresh: false })
       setPicked(undefined)
       go({ id: "chat", chat })
     } else {
       const to = chatId ?? bot!.chat
-      flights.set(send(to, said), from)
+      flights.set(send(to, said, picked), from)
       if (place.id === "home") go({ id: "chat", chat: to })
     }
   }
@@ -113,10 +115,13 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
         <Choice label="Where your message goes" all={[["chat", "Bot Chat"], ["new", "New session"]] as const} chosen={fresh ? "new" : "chat"} onChoose={(x) => point({ fresh: x === "new" })} />
         <span className="muted small hint">{hint}</span>
       </div>}
+      {skills.list}
+      {skills.chips}
       <label htmlFor="message" className="unseen">Message</label>
-      <textarea id="message" ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }}
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
+      <textarea id="message" ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit(); skills.look() }} onBlur={skills.close} {...skills.aria}
+        onKeyDown={(e) => { if (skills.key(e)) return; if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <div className="composer-end">
+        {skills.button}
         <span className="space" />
         <ModelMenu key={spot} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
         {/* While an answer comes in, a message that is written already can still go out. */}

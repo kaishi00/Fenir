@@ -91,7 +91,8 @@ const doings = ["nothing", "thinking", "writing"] as const
 export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null } }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
-  | { from: "person" }
+  /** `skills`: those that the person picked for it. `name`: null once one isn't available any more. */
+  | { from: "person"; skills?: { id: string | null; name: string | null }[] }
   /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. */
   | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[] }
 )
@@ -233,7 +234,7 @@ export function parseDid(x: unknown): Did | undefined {
 export function parseMessage(x: unknown): Message {
   const m = object(x, "message")
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
-  if (oneOf(m.from, "from", ["person", "model"]) === "person") return { ...all, from: "person" }
+  if (oneOf(m.from, "from", ["person", "model"]) === "person") return { ...all, from: "person", ...(m.skills === undefined ? {} : { skills: list(m.skills, "skills", (y) => { const s = object(y, "skill"); return { id: s.id === null ? null : id(s.id), name: s.name === null ? null : text(s.name, "name") } }) }) }
   return {
     ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
     ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }),

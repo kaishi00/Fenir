@@ -195,6 +195,9 @@ export const behaviors: Record<string, Behavior> = {
   "memory.meaning": {
     promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
   },
+  "skill.library": {
+    promise: "A person writes, imports, changes, turns off, exports and deletes skills on one page, sees what an import holds and what in it won't work before it is saved, and can go back to an older version.",
+  },
   "skill.use": {
     promise: "A bot follows a skill that fits, or the one the person picked, and the person sees which.",
     joined: true,

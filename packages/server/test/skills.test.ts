@@ -78,7 +78,7 @@ test("what a skill needs", () => {
   assert.deepEqual(now(undefined, "If there is one, use mcp__github__issues", []), { how: "partly", missing: ["mcp__github__issues"] })
 })
 
-describe("a skill", () => {
+describe("a skill", { tags: ["skill.library"] }, () => {
   test("one that is written in Fenir, asked for twice, is there once", async (t) => {
     const { a, ana, fern, moss, list, get } = await home(t), body = { id: randomUUID(), bots: [fern.id], name: "How we plan a Trip!", description: "Plan a trip\nwith us: \"the\" way", instructions: "1. Ask where\n2. Ask when" }
     const { skill } = await a.ok(ana, "POST", "/v1/skills", body)
@@ -116,6 +116,14 @@ describe("a skill", () => {
     await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 27, text: md("trip", "Newer") })
     await refused("POST", `/v1/skills/${id}/back`, { version: 1, was: 26 }, /changed somewhere else/)
     assert.match((await get(id)).text, /Newer/)
+  })
+
+  test("what the person writes over an imported one leaves the rest of its header", async (t) => {
+    const { a, ana, add, get } = await home(t), { id } = await add({ zip: packed([file("SKILL.md", "---\nname: Big Trip\ndescription: >\n  Old\n  one\nlicense: MIT\n---\nOld text")]) })
+    await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 1, name: "Big Trip", description: "New: one", instructions: "New text" })
+    assert.equal((await get(id)).text, "---\nname: Big Trip\ndescription: \"New: one\"\nlicense: MIT\n---\n\nNew text\n")
+    await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 2, name: "trip", description: "New: one", instructions: "New text" })
+    assert.deepEqual([(await get(id)).name, (await get(id)).origin], ["trip", "imported"])
   })
 
   test("a card number with one group on each line is told by its first line", async (t) => {

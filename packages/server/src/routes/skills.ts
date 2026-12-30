@@ -37,7 +37,8 @@ route("skill-add", "POST", "/v1/skills", (c) => {
 }, largest)
 /** `was`: the version that the person had before them. */
 route("skill-change", "PUT", "/v1/skills/:skill", (c) => {
-  const a = account(c), b = object(c.body, "body"), { files, only } = filesIn(b)
+  const a = account(c), b = object(c.body, "body"), wrote = b.instructions !== undefined
+  const { files, only } = wrote ? { files: c.skills.rewrite(a, c.params.skill!, { name: text(b.name, "name"), description: text(b.description, "description"), instructions: text(b.instructions, "instructions") }), only: true } : filesIn(b)
   return { skill: c.skills.update(a, c.params.skill!, files, { by: "person", was: integer(b.was, "was", 1), only, anyway: anyway(b) }) }
 }, largest)
 route("skill-set", "PATCH", "/v1/skills/:skill", (c) => {

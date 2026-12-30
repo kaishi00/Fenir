@@ -79,3 +79,13 @@ export async function invite(page: Page, name: string, role = "Member"): Promise
   await page.getByRole("radio", { name: role }).click()
   await button(page, "Make the link").click()
 }
+/** Chooses the folder of a skill that the recording "skills" knows. */
+export async function chooseReport(page: Page): Promise<void> {
+  const ask = recording("skills").steps.find((s) => "ask" in s && s.ask.path === "/v1/skills/look") as { ask: { body: { files: { path: string; data: string }[] } } }
+  await page.getByLabel("A skill’s folder").evaluate((input: HTMLInputElement, files) => {
+    // Files that a script makes don't know which folder they are from, so that is written on them.
+    const all = files.map(({ path, data }) => Object.defineProperty(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], path.split("/").at(-1)!), "webkitRelativePath", { value: path }))
+    Object.defineProperty(input, "files", { value: all, configurable: true })
+    input.dispatchEvent(new Event("change", { bubbles: true }))
+  }, ask.ask.body.files)
+}

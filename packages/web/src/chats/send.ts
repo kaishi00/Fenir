@@ -46,7 +46,7 @@ async function run(chat: string): Promise<void> {
           putChat(made)
           change((a) => ({ ...a, older: { [chat]: null, ...a.older }, unsent: a.unsent.map(({ make, ...x }) => (x.chat === chat ? x : { ...x, ...(make ? { make } : {}) })) }))
         }
-        const { message } = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) as { message: unknown }
+        const { message } = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text, ...(u.skills ? { skills: u.skills.map((s) => s.id) } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) as { message: unknown }
         putMessage(parseMessage(message)) // which also takes it out of the unsent ones
         tries = 0
       } catch (e) {
@@ -66,15 +66,15 @@ function put(u: Unsent): void {
   change((a) => ({ ...a, unsent: [...a.unsent, u] }))
   void run(u.chat)
 }
-export function send(chat: string, text: string): string {
+export function send(chat: string, text: string, skills: NonNullable<Unsent["skills"]> = []): string {
   const id = newId()
-  put({ id, chat, text, created: Date.now(), how: "waiting" })
+  put({ id, chat, text, created: Date.now(), how: "waiting", ...(skills.length ? { skills } : {}) })
   return id
 }
 /** Starts a session with this message, and gives its chat. */
-export function startWith(bot: string, model: Choice | null, text: string): { chat: string; message: string } {
+export function startWith(bot: string, model: Choice | null, text: string, skills: NonNullable<Unsent["skills"]> = []): { chat: string; message: string } {
   const chat = newId(), message = newId()
-  put({ id: message, chat, text, created: Date.now(), how: "waiting", make: { bot, ...(model ? { model } : {}) } })
+  put({ id: message, chat, text, created: Date.now(), how: "waiting", make: { bot, ...(model ? { model } : {}) }, ...(skills.length ? { skills } : {}) })
   return { chat, message }
 }
 export function tryAgain(id: string): void {
