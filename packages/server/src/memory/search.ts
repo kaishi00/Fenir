@@ -2,7 +2,7 @@
 // it happens in a thread of its own, worker.ts.
 import { Worker } from "node:worker_threads"
 import type { Db } from "../storage.ts"
-import { looksFor } from "./words.ts"
+import { looksFor, wordsOf } from "./words.ts"
 
 export type Passage = { chat: string; message: string; from: "person" | "model"; created: number; text: string }
 export type Asked = { nr: number; file: string; bot: string; words: string[] }
@@ -47,7 +47,7 @@ export function passagesOf(db: Db, bot: string, words: string[]): Passage[] {
       return parts.map((part) => ({ at: at += part.length, w })).slice(0, 50)
     })
   }
-  return best.flatMap(({ all }) => all.slice(0, eachChat)).map(([nr]) => { const p = get.get(nr) as Passage; return { ...p, text: p.text.length <= longest ? p.text : around(p.text, [...places(nr, p.text), ...insideOf(p.text, inside.map((x) => x.word))]) } })
+  return best.flatMap(({ all }) => all.slice(0, eachChat)).map(([nr]) => { const p = get.get(nr) as Passage; return { ...p, text: p.text.length <= longest ? p.text : around(p.text, [...places(nr, p.text), ...insideOf(p.text, inside.map((x) => x.word))], longest) } })
 }
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
@@ -70,8 +70,11 @@ function insideOf(text: string, words: string[]): Place[] {
     return found
   })
 }
+/** What a text says about a question, in at most so many letters. */
+export const excerpt = (text: string, question: string, longest: number): string => (text.length <= longest ? text : around(text, insideOf(text, wordsOf(question)), longest))
+
 /** The part of a long message that has the most of the words. */
-function around(text: string, at: Place[]): string {
+function around(text: string, at: Place[], longest: number): string {
   let start = 0, most = 0
   for (const { at: from } of at) {
     const n = new Set(at.filter((x) => x.at >= from && x.at < from + longest - 100).map((x) => x.w)).size

@@ -244,4 +244,19 @@ CREATE INDEX requests_chat ON requests (chat, started);
 ` },
   // The person's own day when they sent a message, such as 2026-12-30. Null for a model's, and for those from before this.
   { name: "days", sql: "ALTER TABLE messages ADD COLUMN day TEXT;" },
+  // What went to the model with a person's message, line by line as it was sent. It goes when the memory or the old message
+  // that it came from does. What was sent stays the same otherwise, so that a provider can reuse what it has read.
+  { name: "given", sql: `
+CREATE TABLE given (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  memory TEXT, passage TEXT,                  -- the memory, or the message, that the line is about
+  text TEXT NOT NULL,
+  PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX given_memory ON given (memory) WHERE memory IS NOT NULL;
+CREATE INDEX given_passage ON given (passage) WHERE passage IS NOT NULL;
+CREATE INDEX memories_message ON memories (message) WHERE message IS NOT NULL;
+CREATE TRIGGER memories_given AFTER DELETE ON memories BEGIN DELETE FROM given WHERE memory = OLD.id; END;
+CREATE TRIGGER messages_given AFTER DELETE ON messages BEGIN DELETE FROM given WHERE passage = OLD.id; END;
+` },
 ]

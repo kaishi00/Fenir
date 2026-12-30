@@ -3219,7 +3219,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 513,
+         "input": 700,
          "output": 116,
          "cached": null
         }
@@ -3301,7 +3301,8 @@
         "account": "stand-in",
         "model": "stand-in-small"
        },
-       "state": "writing"
+       "state": "writing",
+       "since": "message-8"
       }
      }
     },
@@ -4198,10 +4199,11 @@
         "model": "stand-in-small"
        },
        "state": "done",
+       "since": "message-8",
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 747,
+         "input": 785,
          "output": 116,
          "cached": null
         }
@@ -5185,7 +5187,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 513,
+         "input": 785,
          "output": 116,
          "cached": null
         }
@@ -5268,7 +5270,7 @@
         "model": "stand-in-small"
        },
        "state": "writing",
-       "since": "message-10"
+       "since": "message-12"
       }
      }
     },
@@ -6165,11 +6167,11 @@
         "model": "stand-in-small"
        },
        "state": "done",
-       "since": "message-10",
+       "since": "message-12",
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 747,
+         "input": 785,
          "output": 116,
          "cached": null
         }
@@ -6210,7 +6212,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 513,
+        "input": 700,
         "output": 116,
         "cached": null
        }
@@ -6236,10 +6238,11 @@
        "model": "stand-in-small"
       },
       "state": "done",
+      "since": "message-8",
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 747,
+        "input": 785,
         "output": 116,
         "cached": null
        }
@@ -6269,7 +6272,7 @@
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 513,
+        "input": 785,
         "output": 116,
         "cached": null
        }
@@ -6295,11 +6298,11 @@
        "model": "stand-in-small"
       },
       "state": "done",
-      "since": "message-10",
+      "since": "message-12",
       "count": {
        "kind": "estimated",
        "tokens": {
-        "input": 747,
+        "input": 785,
         "output": 116,
         "cached": null
        }

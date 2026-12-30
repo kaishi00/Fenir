@@ -15,7 +15,7 @@ const note: Tool = { name: "note", description: "Writes something down.", input:
   fs.appendFileSync(asked, `noted ${input.text}\n`)
   return hold ? forever() : { text: "It is written down." }
 } }
-const web = serve(openServer(dir), { tools: [note], standin: { ...ai, async ask(r) {
+const web = serve(openServer(dir), { tools: () => [note], standin: { ...ai, async ask(r) {
   const text = r.messages.findLast((m) => m.from === "person")!.text, at = hold && text.split(" ")[0]
   if (at === "before") return forever() // as if it was killed just before it sent anything
   fs.appendFileSync(asked, `${text}\n`)

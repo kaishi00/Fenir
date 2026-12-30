@@ -1,0 +1,38 @@
+// How a model is shown what is remembered. Every text in it was written by
+// somebody, so none may look like something that Fenir says.
+import { dayIn } from "../days.ts"
+import type { Db } from "../storage.ts"
+import type { MemoryRow } from "./rank.ts"
+
+/** On one line, and without the tags that Fenir's own words are in. */
+export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*from-fenir)/gi, "(").replace(/\s+/g, " ").trim()
+
+/** Short names for a memory and an old message, which a model can give back. */
+export const codeOf = (kind: "m" | "p", id: string): string => `${kind}-${id.slice(0, 8)}`
+/** The start of the ID that a code stands for, however the model put it. */
+export const idOf = (kind: "m" | "p", code: string): string | undefined => new RegExp(`^\\[?${kind}-([A-Za-z0-9][A-Za-z0-9-]{0,7})\\]?$`).exec(code.trim())?.[1]
+
+const dayOf = (at: number) => dayIn("UTC", at)
+
+/** Such as "- [m-1a2b3c4d] Prefers Muse. Only for: casual chat (2026-12-30)". `old`: what it replaced. */
+export function memoryLine(m: MemoryRow, old: { text: string }[] = []): string {
+  const replaced = old.map((o) => `"${plain(o.text)}"`).join(" and ")
+  return `- [${codeOf("m", m.id)}] ${plain(m.text)}${m.applies ? `. Only for: ${plain(m.applies)}` : ""} (${m.basis === "said" ? "" : "noticed "}${dayOf(m.about ?? m.created)})${replaced ? `. Replaces ${replaced}` : ""}`
+}
+export type OldMessage = { message: string; from: "person" | "model"; created: number; text: string; now?: MemoryRow }
+export function passageLine(p: OldMessage): string {
+  return `- [${codeOf("p", p.message)}] ${dayOf(p.created)}, ${p.from === "person" ? "the person" : "you"}: ${plain(p.text)}${p.now ? ` (This changed since: ${plain(p.now.text)})` : ""}`
+}
+
+const headings = { memories: "What you remember:", passages: "From your other chats with them:" }
+type Line = { memory: string | null; text: string }
+/** All that went with one message. */
+export function noteOf(lines: Line[]): string {
+  const of = (heading: string, some: Line[]) => (some.length ? [heading, ...some.map((l) => l.text)] : [])
+  return [...of(headings.memories, lines.filter((l) => l.memory !== null)), ...of(headings.passages, lines.filter((l) => l.memory === null))].join("\n")
+}
+/** What went with a message. */
+export const givenWith = (db: Db) => {
+  const all = db.prepare("SELECT memory, text FROM given WHERE message = ? ORDER BY nr")
+  return (message: string): string => noteOf(all.all(message) as Line[])
+}

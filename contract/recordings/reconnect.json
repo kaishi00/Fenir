@@ -374,6 +374,12 @@
      }
     },
     {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    },
+    {
      "place": "place-8",
      "update": {
       "kind": "chat",
@@ -576,6 +582,12 @@
      "update": {
       "kind": "changed",
       "what": "models"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
      }
     },
     {

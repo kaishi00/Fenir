@@ -1,0 +1,95 @@
+// What goes along with a message: corrections of what the chat already has,
+// what is remembered about the message, and what the person said a moment ago
+// in another chat with that bot.
+import type { Db } from "../storage.ts"
+import { estimate } from "../tokens.ts"
+import { memoryLine, noteOf, passageLine, type OldMessage } from "./lines.ts"
+import { best, columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
+import { excerpt } from "./search.ts"
+import { withoutSecrets } from "./secrets.ts"
+
+/** Tokens that go with one message at most. */
+const most = 300
+const mostPassages = 3, passageLetters = 300
+/** The messages that are looked through beside the memories: the newest of the chats that were used last. */
+const chatsBack = 30, eachChat = 50, messagesBack = 200
+
+/** The one in use now, of a memory that was replaced. */
+function nowOf(db: Db, bot: string, id: string): MemoryRow | undefined {
+  const row = db.prepare(`WITH RECURSIVE next (id) AS (VALUES (?1) UNION SELECT m.replaced_by FROM memories m JOIN next ON m.id = next.id WHERE m.replaced_by IS NOT NULL)
+    SELECT nr, ${columns} FROM memories WHERE id IN next AND bot = ?2 AND replaced_by IS NULL`).get({ 1: id, 2: bot }) as Kept | undefined
+  return row && rowOf(row)
+}
+/** What replaced something that a message said, if that happened. */
+export function changedSince(db: Db, bot: string, message: string): MemoryRow | undefined {
+  const old = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ? AND replaced_by IS NOT NULL ORDER BY replaced DESC LIMIT 1").get(message, bot)
+  return old && nowOf(db, bot, old.id as string)
+}
+
+/** Memories that went to a model in a chat, from `start` on: with a message, or as what a tool gave. By their codes. */
+export function shown(db: Db, bot: string, chat: string, start: number): Map<string, string> {
+  const ids = new Map<string, string>()
+  const put = (id: string) => ids.set(id.slice(0, 8), id)
+  for (const r of db.prepare("SELECT DISTINCT g.memory FROM given g JOIN messages m ON m.id = g.message JOIN memories x ON x.id = g.memory WHERE m.chat = ? AND m.created >= ? AND x.bot = ?").all(chat, start, bot)) put(r.memory as string)
+  const codes = new Set<string>()
+  for (const r of db.prepare("SELECT p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.name IN ('remember', 'search_memory') AND p.result IS NOT NULL").all(chat, start)) {
+    for (const [, code] of (r.result as string).matchAll(/\[m-([A-Za-z0-9-]{1,8})\]/g)) codes.add(code!)
+  }
+  if (codes.size) for (const r of db.prepare("SELECT id FROM memories WHERE bot = ? AND substr(id, 1, 8) IN (SELECT value FROM json_each(?))").all(bot, JSON.stringify([...codes]))) put(r.id as string)
+  return ids
+}
+
+/**
+ * What the person said to this bot lately that isn't in the messages being sent, as far as it has to do with a text.
+ * The index of all messages would take longer the more there are, and what was said just now can still be waiting for
+ * it. So these few get one of their own for a moment, in memory.
+ */
+function lately(db: Db, { bot, chat, text, start }: Asked): OldMessage[] {
+  const newest = db.prepare(`
+    SELECT m.id AS message, m.created, coalesce(w.text, m.text) AS text, w.text IS NULL AS raw FROM messages m LEFT JOIN indexed i ON i.message = m.id LEFT JOIN message_words w ON w.rowid = i.nr
+    WHERE m.chat = ? AND m.sender = 'person' AND m.created < ? ORDER BY m.created DESC LIMIT ?`)
+  const all: { message: string; created: number; text: string }[] = []
+  for (const c of db.prepare("SELECT id FROM chats WHERE bot = ? ORDER BY active DESC LIMIT ?").all(bot, chatsBack)) {
+    for (const { raw, ...m } of newest.all(c.id!, c.id === chat ? start : Number.MAX_SAFE_INTEGER, eachChat) as { message: string; created: number; text: string; raw: number }[]) all.push(raw ? { ...m, text: withoutSecrets(m.text).normalize("NFC") } : m)
+    if (all.length >= messagesBack) break
+  }
+  if (!all.length) return []
+  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.lately USING fts5(text, content='', detail=none, tokenize='porter unicode61 remove_diacritics 2')")
+  const put = db.prepare("INSERT INTO temp.lately (rowid, text) VALUES (?, ?)"), matching = db.prepare("SELECT rowid AS nr FROM temp.lately WHERE lately MATCH ?")
+  for (const [i, m] of all.entries()) put.run(i, m.text)
+  try {
+    const low = all.map((m) => m.text.toLowerCase())
+    return best(text, all.length, (look) => ("match" in look ? matching.all(look.match).map((r) => r.nr as number) : low.flatMap((t, i) => (look.inside.some((x) => t.includes(x.slice(1, -1).toLowerCase())) ? [i] : []))))
+      .slice(0, mostPassages).map((i) => ({ ...all[i]!, from: "person", text: excerpt(all[i]!.text, text, passageLetters) }))
+  } finally { db.exec("INSERT INTO temp.lately (lately) VALUES ('delete-all')") }
+}
+
+type Asked = { bot: string; chat: string; message: string; text: string; start: number }
+/** Finds it and saves it, in place of what was found for this message before. */
+export function give(db: Db, asked: Asked): void {
+  const { bot, chat, message, text, start } = asked
+  db.prepare("DELETE FROM given WHERE message = ?").run(message)
+  // Also what the chat's own messages said, since those are sent too.
+  const has = new Set(shown(db, bot, chat, start).values())
+  for (const r of db.prepare("SELECT x.id FROM messages m JOIN memories x ON x.message = m.id WHERE m.chat = ? AND m.created >= ? AND x.bot = ?").all(chat, start, bot)) has.add(r.id as string)
+
+  const lines: { memory: string | null; passage: string | null; text: string }[] = []
+  function add(line: typeof lines[number]): boolean {
+    if (estimate(noteOf([...lines, line])) > most) return false
+    lines.push(line)
+    if (line.memory !== null) has.add(line.memory)
+    return true
+  }
+  const old = has.size ? db.prepare("SELECT id, text FROM memories WHERE replaced_by IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY replaced DESC, nr DESC").all(JSON.stringify([...has])) as { id: string; text: string }[] : []
+  const changes = Map.groupBy(old.flatMap((o) => { const m = nowOf(db, bot, o.id); return m && !has.has(m.id) ? [{ o, m }] : [] }), (x) => x.m.id)
+  for (const [id, all] of changes) add({ memory: id, passage: null, text: memoryLine(all[0]!.m, all.map((x) => x.o)) })
+  for (const m of ranked(db, bot, text)) if (!has.has(m.id)) add({ memory: m.id, passage: null, text: memoryLine(m) })
+  const source = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ?")
+  for (const p of lately(db, asked)) {
+    if (source.all(p.message, bot).some((m) => has.has(m.id as string))) continue // it is there in fewer words
+    const now = changedSince(db, bot, p.message)
+    add({ memory: null, passage: p.message, text: passageLine(now ? { ...p, now } : p) })
+  }
+  const save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?, ?, ?, ?, ?)")
+  for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text)
+}

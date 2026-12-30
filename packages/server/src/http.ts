@@ -11,6 +11,8 @@ import { openClaude, type Claude } from "./claude.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
+import { openMemory } from "./memory/store.ts"
+import { memoryTools } from "./memory/tools.ts"
 import { openModels, type Models } from "./models.ts"
 import { openNotices, type Notices, type Transport } from "./notices/send.ts"
 import { openWebPush, type WebPush } from "./notices/webpush.ts"
@@ -91,8 +93,8 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[] } = {}): http.Server {
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server. */
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: (own: Tool[]) => Tool[] } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
@@ -101,7 +103,9 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     ...o, port: () => (web.address() as AddressInfo | null)?.port,
     changed: (a, id) => models.changed(a, id),
   })
-  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now, o.tools)
+  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
+  const memory = openMemory(server, chats, o.now, (person) => updates.tell("memory", person)), own = memoryTools(memory, chats, (name) => tools.some((t) => t.name === name && t.outside)), tools = o.tools?.(own) ?? own
+  const answers = openAnswers(chats, models, updates, o.now, tools, memory.give)
   const pins = openPins(server, updates.say)
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const app = o.web === undefined ? undefined : files(o.web)
@@ -168,6 +172,6 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   })
   const lookUps = openLookUps(server, chats, models, o)
   web.on("listening", () => void notices.start())
-  web.on("close", () => { notices.close(); lookUps.close(); answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close() })
+  web.on("close", () => { notices.close(); lookUps.close(); answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close() })
   return web
 }
