@@ -109,6 +109,15 @@
       "name": "Another stand-in",
       "accountName": "Stand-in",
       "context": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "context": 1000
      }
     ],
     "problems": [],

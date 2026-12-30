@@ -213,6 +213,15 @@
      },
      {
       "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "context": 1000
+     },
+     {
+      "ref": {
        "account": "account-1",
        "model": "small"
       },
@@ -509,6 +518,15 @@
      },
      {
       "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "context": 1000
+     },
+     {
+      "ref": {
        "account": "account-1",
        "model": "large"
       },
@@ -564,6 +582,15 @@
       "name": "Another stand-in",
       "accountName": "Stand-in",
       "context": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "context": 1000
      }
     ],
     "problems": [],
