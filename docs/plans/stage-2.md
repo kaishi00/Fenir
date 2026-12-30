@@ -443,8 +443,9 @@ So Fenir runs Anthropic's own Claude Code, unchanged, and says that it is Fenir 
 | --- | --- |
 | `GET /v1/claude` | `{on, signedIn, note}`. It asks Claude Code whether they are signed in, so an app shows what it had and brings it up to date. |
 | `PUT /v1/claude/plans` | `{on}`, the owner only. |
-| `POST /v1/claude/sign-in` | Starts Claude Code's sign-in, and ends one that they started before. `{said, open, signedIn}`: all it has said, and whether it goes on. Nobody finishing it ends it after 15 minutes. |
-| `POST /v1/claude/sign-in/type` | `{text}`, one line, for the sign-in they started. The same answer. 409 if there is none. |
+| `POST /v1/claude/sign-in` | Starts Claude Code's sign-in, and ends one that they started before. `{id, said, open, signedIn}`: all it has said, and whether it goes on. Nobody finishing it ends it after 15 minutes. |
+| `GET /v1/claude/sign-in` | The same for the one they started last, as it is now. `{}` if there is none. |
+| `POST /v1/claude/sign-in/type` | `{id, text}`, one line, for that sign-in. The same answer. 409 if it is over or another one was started since. |
 | `DELETE /v1/claude` | Signs them out, and removes their folder. |
 
 Its models are in `GET /v1/models` with the account `claude`. A Claude plan can't use Fenir's tools yet. That comes with the tools.

@@ -184,18 +184,20 @@ test("a Claude plan is signed in to in Claude Code's own words, once the owner a
   await page.getByRole("switch", { name: "People here may use their own Claude plan" }).click()
   await offers.click()
   const first = "If the browser didn't open, visit:\nhttps://claude.example/authorize?state=1\nPaste code here if prompted > ", typed: string[] = []
-  await page.route("**/v1/claude/sign-in", (r) => r.fulfill({ json: { said: first, open: true, signedIn: false } }))
+  await page.route("**/v1/claude/sign-in", (r) => r.fulfill({ json: { id: "s1", said: r.request().method() === "GET" ? `${first}\nOne more line.` : first, open: true, signedIn: false } }))
   await page.route("**/v1/claude/sign-in/type", (r) => {
     const { text } = r.request().postDataJSON()
     typed.push(text)
     now.signedIn = text === "good#1"
-    return r.fulfill({ json: { said: `${first}That code wasn't accepted.\n`, open: false, signedIn: now.signedIn } })
+    return r.fulfill({ json: { id: "s1", said: `${first}That code wasn't accepted.\n`, open: false, signedIn: now.signedIn } })
   })
   await button(page, "Start Claude Code’s sign-in").click()
   const link = page.getByRole("link", { name: /claude\.example/ })
   await expect(link).toHaveAttribute("href", "https://claude.example/authorize?state=1")
   await expect(link).toHaveAttribute("rel", "noopener noreferrer")
   await expect(link).toBeFocused()
+  await expect(page.getByLabel("What Claude Code says")).toContainText("One more line.")
+  await expect(button(page, "Pick another")).toBeVisible()
   await page.getByLabel("Type to Claude Code").fill("bad#1")
   await button(page, "Send").click()
   await expect(page.getByLabel("What Claude Code says")).toContainText("That code wasn't accepted.")

@@ -33,8 +33,10 @@ export interface Claude {
   signIn(a: Access): Promise<boolean>
   /** The same from their own device. Starting again ends the one before. `done`: whether they signed in, once it is over. */
   startSignIn(a: Access): Promise<SignIn & { done: Promise<boolean> }>
-  /** Hands Claude Code a line that they typed. It isn't kept or logged. */
-  typeSignIn(a: Access, line: string): Promise<SignIn>
+  /** What the one they started last says now, or how it ended. */
+  nowSignIn(a: Access): SignIn | undefined
+  /** Hands Claude Code a line that they typed into that one. It isn't kept or logged. */
+  typeSignIn(a: Access, id: string, line: string): Promise<SignIn>
   /** False if Claude Code couldn't do it. The folder is gone either way. */
   signOut(a: Access): Promise<boolean>
   models(a: Access, signal: AbortSignal): Promise<Model[]>
@@ -43,7 +45,7 @@ export interface Claude {
 }
 
 /** All that Claude Code has said so far, as it said it, and whether it goes on. */
-export type SignIn = { said: string; open: boolean; signedIn: boolean }
+export type SignIn = { id: string; said: string; open: boolean; signedIn: boolean }
 /** One that nobody finishes is ended after this. */
 const signInMs = 15 * 60_000
 
@@ -157,36 +159,49 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     return is
   }
 
-  /** One for each person's space. */
-  const signIns = new Map<string, SignIn & { stop: AbortController; type: (line: string) => void; problem?: unknown; done: Promise<boolean> }>()
+  /** The last one for each person's space. `over`: Claude Code ended, and what came of it is being looked at. */
+  const signIns = new Map<string, SignIn & { over: boolean; /** How much it said, also of what `said` no longer holds. */ heard: number; stop: AbortController; type: (line: string) => void; problem?: unknown; done: Promise<boolean> }>()
   type Going = NonNullable<ReturnType<typeof signIns.get>>
+  const last = (a: Access) => signIns.get(a.space)
   async function login(a: Access, s: Going): Promise<boolean> {
     const before = hasFolder(a), folder = own(a)
     let worked = false
     try {
       worked = (await run(a, ["auth", "login"], AbortSignal.any([s.stop.signal, AbortSignal.timeout(signInMs)]), "talk", (child) => {
-        const hear = (x: string) => { s.said = (s.said + stripVTControlCharacters(x)).slice(-20_000) }
+        const hear = (x: string) => { s.heard += x.length; s.said = (s.said + stripVTControlCharacters(x)).slice(-20_000) }
         for (const from of [child.stdout, child.stderr]) from?.setEncoding("utf8").on("data", hear)
         s.type = (line) => child.stdin?.write(`${line}\n`)
       })) === 0
+      s.over = true
+      s.open = worked
       s.signedIn = worked && await signedIn(a)
-    } catch (e) { s.problem = e instanceof EngineError || e instanceof Refused ? e : failed("That sign-in took too long. Start again.") } finally {
+    } catch (e) { s.over = true; s.problem = e instanceof EngineError || e instanceof Refused ? e : failed("That sign-in took too long. Start again.") } finally {
       // They may have signed in on Fenir's computer meanwhile.
       if (!worked && !before && !(await signedIn(a).catch(() => s.said !== ""))) await fs.promises.rm(folder, gone).catch(() => {})
       s.open = false
-      signIns.delete(a.space)
     }
     return s.signedIn
   }
   /** Waits until it has said more, and nothing for a moment, or is over. */
   async function answered(s: Going, before: number): Promise<SignIn> {
-    let last = s.said
-    for (const end = Date.now() + 45_000; s.open && Date.now() < end; last = s.said) {
+    let was = s.heard
+    for (const end = Date.now() + 45_000; s.open && Date.now() < end; was = s.heard) {
       await pause(250)
-      if (s.said.length > before && s.said === last) break
+      if (!s.over && s.heard > before && s.heard === was) break
     }
+    return shown(s)
+  }
+  function shown(s: Going): SignIn {
     if (!s.open && s.problem) throw s.problem
-    return { said: s.said, open: s.open, signedIn: s.signedIn }
+    return { id: s.id, said: s.said, open: s.open, signedIn: s.signedIn }
+  }
+  /** Ends one that is going, and waits until nothing of it is left. */
+  async function endSignIn(a: Access, why: string): Promise<void> {
+    for (let s; (s = last(a)); ) {
+      s.stop.abort(new Refused(why))
+      await s.done
+      if (last(a) === s) signIns.delete(a.space)
+    }
   }
 
   const known = new Map<string, boolean>()
@@ -210,26 +225,31 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       return worked && await signedIn(a)
     },
     async startSignIn(a) {
-      if (!on()) throw new Refused(off)
       own(a)
-      for (let earlier; (earlier = signIns.get(a.space)); await earlier.done) earlier.stop.abort(new Refused("You started this sign-in again."))
-      const s: Going = { said: "", open: true, signedIn: false, stop: new AbortController(), type() {}, done: Promise.resolve(false) }
+      await endSignIn(a, "You started this sign-in again.")
+      if (!on()) throw new Refused(off)
+      const s: Going = { id: randomUUID(), said: "", open: true, signedIn: false, over: false, heard: 0, stop: new AbortController(), type() {}, done: Promise.resolve(false) }
       signIns.set(a.space, s)
       s.done = login(a, s)
       return { ...await answered(s, 0), done: s.done }
     },
-    async typeSignIn(a, line) {
+    nowSignIn(a) {
       own(a)
-      const s = signIns.get(a.space)
-      if (!s) throw new Refused("That sign-in is over. Start again.")
+      const s = last(a)
+      return s && shown(s)
+    },
+    async typeSignIn(a, id, line) {
+      own(a)
+      const s = last(a)
+      if (!s?.open || s.id !== id) throw new Refused("That sign-in is over. Start again.")
       s.said += "\n" // as Enter does in a terminal
-      const before = s.said.length
+      const before = s.heard
       s.type(line)
       return answered(s, before)
     },
     async signOut(a) {
       const folder = own(a)
-      for (let going; (going = signIns.get(a.space)); await going.done) going.stop.abort(new Refused("You signed out of Claude."))
+      await endSignIn(a, "You signed out of Claude.")
       known.delete(a.space)
       if (!hasFolder(a)) return true
       for (const r of running) if (r.person === a.person) r.stop.abort(failed("You signed out of Claude while this was being written."))

@@ -30,7 +30,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a shared model": async (page, open) => { await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" }); await button(page, "Change Home server").click(); await button(page, "Change the limit for Ben").click() },
   "a Claude plan to sign in to": async (page, open) => {
     await page.route("**/v1/claude", (r) => r.fulfill({ json: { on: true, signedIn: false, note: "Anthropic's rules: https://code.claude.com/docs/en/legal-and-compliance" } }))
-    await open("sign-in", { ...inside, path: "/settings/models" }); await page.route("**/v1/claude/sign-in", (r) => r.fulfill({ json: { said: "If the browser didn't open, visit:\nhttps://claude.example/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&state=1\nPaste code here if prompted > ", open: true, signedIn: false } }))
+    await open("sign-in", { ...inside, path: "/settings/models" }); await page.route("**/v1/claude/sign-in", (r) => r.fulfill({ json: { id: "s1", said: "If the browser didn't open, visit:\nhttps://claude.example/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&state=1\nPaste code here if prompted > ", open: true, signedIn: false } }))
     await page.getByRole("button", { name: /^Claude plan/ }).click(); await button(page, "Start Claude Code’s sign-in").click(); await page.getByLabel("Type to Claude Code").waitFor()
   },
   "what can be added": (_, open) => open("sign-in", { ...inside, path: "/settings/models" }),

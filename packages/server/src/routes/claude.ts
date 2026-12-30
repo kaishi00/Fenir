@@ -13,7 +13,7 @@ route("claude", "GET", "/v1/claude", async (c) => {
   let signedIn = c.claude.hasFolder(a), news = false
   if (on) {
     try { signedIn = await c.claude.signedIn(a, c.gone); news = c.claude.news(a, signedIn) } catch (e) {
-      if (!(e instanceof EngineError)) throw e
+      if (!(e instanceof EngineError) && !c.gone.aborted) throw e
       signedIn &&= c.models.has(a, "claude") // it couldn't say, so what was known stays
     }
   }
@@ -34,13 +34,14 @@ route("claude-plans", "PUT", "/v1/claude/plans", (c) => {
 route("claude-sign-in", "POST", "/v1/claude/sign-in", async (c) => {
   const a = own(c), { done, ...now } = await c.claude.startSignIn(a)
   // It can end after they left the page.
-  void done.then((yes) => { if (yes) { c.claude.news(a, true); c.models.again(a, "claude"); c.updates.tell("models", a.person) } })
+  void done.then((yes) => { if (yes) { c.claude.news(a, true); c.models.again(a, "claude"); c.updates.tell("models", a.person) } }, () => {})
   return now
 })
+route("claude-sign-in-now", "GET", "/v1/claude/sign-in", (c) => c.claude.nowSignIn(own(c)))
 route("claude-type", "POST", "/v1/claude/sign-in/type", (c) => {
-  const line = text(object(c.body, "body").text, "text")
+  const a = own(c), body = object(c.body, "body"), id = text(body.id, "id"), line = text(body.text, "text")
   if (line.length > 5000 || /\p{Cc}/u.test(line)) throw new BadRequest("text has to be one line")
-  return c.claude.typeSignIn(own(c), line)
+  return c.claude.typeSignIn(a, id, line)
 })
 route("claude-sign-out", "DELETE", "/v1/claude", async (c) => {
   const a = own(c), signedOut = await c.claude.signOut(a)

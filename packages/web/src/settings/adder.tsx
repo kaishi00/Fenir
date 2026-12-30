@@ -124,18 +124,24 @@ function useBack(plan: Plans, wanted: boolean, onDone: () => void) {
 }
 /** Signing in to Claude happens only inside Claude Code, on Fenir's computer. This shows what it says, as it says it, and hands it what one types. */
 function ClaudeForm({ back, onDone }: Form<undefined>) {
-  const [now, setNow] = useState<{ said: string; open: boolean }>(), [line, setLine] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)
+  const [now, setNow] = useState<{ id: string; said: string; open: boolean }>(), [line, setLine] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)
   const take = (x: unknown) => {
     const s = object(x, "answer")
     if (s.signedIn === true) return onDone(undefined)
-    setNow({ said: text(s.said, "said"), open: s.open === true })
-    setLine("")
+    setNow({ id: text(s.id, "id"), said: text(s.said, "said"), open: s.open === true })
   }
   const start = useSend(() => ask("POST", "/v1/claude/sign-in"), take)
   const type = useSend(async () => {
-    try { return await ask("POST", "/v1/claude/sign-in/type", { text: line.trim() }) } catch (e) { if (await works("claude")) return { signedIn: true }; throw e } // it may have worked, with its answer lost
-  }, take)
-  const going = now !== undefined
+    try { return await ask("POST", "/v1/claude/sign-in/type", { id: now?.id, text: line.trim() }) } catch (e) { if (await works("claude")) return { signedIn: true }; throw e } // it may have worked, with its answer lost
+  }, (x) => { setLine(""); take(x) })
+  const going = now !== undefined, busy = start.busy || type.busy
+  // Claude Code can say more at any time, or end. What another tab started is not this one's.
+  useEffect(() => {
+    if (!now?.open || busy) return
+    let over = false
+    const timer = setInterval(() => void ask("GET", "/v1/claude/sign-in").then((x) => { if (!over && object(x, "answer").id === now.id) take(x) }, () => {}), 2000)
+    return () => { over = true; clearInterval(timer) }
+  }, [now?.id, now?.open, busy])
   useEffect(() => { if (going) link.current?.focus() }, [going])
   useBack("claude", going, () => onDone(undefined))
   if (!now) return <form onSubmit={start.send}>
@@ -144,12 +150,12 @@ function ClaudeForm({ back, onDone }: Form<undefined>) {
     <Submit busy={start.busy ? "Starting Claude Code" : undefined} beside={start.busy ? null : back}>Start Claude Code’s sign-in</Submit>
   </form>
   const again = <button type="button" className="text-button" onClick={() => { type.setProblem(""); start.send() }}>Start again</button>
-  return <form onSubmit={(e) => { if (!now.open) start.send(e); else if (line.trim()) type.send(e); else { e.preventDefault(); input.current?.focus() } }}>
+  return <form onSubmit={(e) => { if (busy) e.preventDefault(); else if (!now.open) start.send(e); else if (line.trim()) type.send(e); else { e.preventDefault(); input.current?.focus() } }}>
     {now.open && <p className="muted">Open the link and sign in with your own plan. If Claude’s page gives you a code, paste it below.</p>}
     <div className="says" role="log" aria-label="What Claude Code says" tabIndex={0}>{now.said.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? <a key={i} ref={i === 1 ? link : undefined} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</div>
     {now.open && <Field label="Type to Claude Code" ref={input} value={line} onChange={setLine} autoComplete="off" autoCapitalize="none" spellCheck={false} />}
     <p className="problem" role="alert">{type.problem || start.problem}</p>
-    {now.open ? <Submit busy={type.busy ? "Waiting for Claude Code" : start.busy ? "Starting again" : undefined} beside={!type.busy && !start.busy && again}>Send</Submit>
+    {now.open ? <Submit busy={type.busy ? "Waiting for Claude Code" : start.busy ? "Starting again" : undefined} beside={!busy && <>{again}{back}</>}>Send</Submit>
       : <Submit busy={start.busy ? "Starting Claude Code" : undefined} beside={start.busy ? null : back}>Start again</Submit>}
   </form>
 }
