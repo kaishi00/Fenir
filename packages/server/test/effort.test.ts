@@ -149,6 +149,10 @@ describe("effort and fast mode", { tags: ["models.effort"] }, () => {
     assert.deepEqual(together.models, { "deepseek-ai/DeepSeek-V4.1-Flash": "off high" })
     assert.deepEqual(await together.sent("deepseek-ai/DeepSeek-V4.1-Flash", "high"), [{ enabled: true }, undefined, undefined, undefined])
     assert.deepEqual(await together.sent("deepseek-ai/DeepSeek-V4.1-Flash", "off"), [{ enabled: false }, undefined, undefined, undefined])
+    // What the library knows of it is for another format, so the words are the usual ones.
+    const google = await at("openai", "https://generativelanguage.googleapis.com/v1beta/openai", "gemma-4-31b-it", "gemini-2.5-flash")
+    assert.deepEqual(google.models, { "gemma-4-31b-it": "minimal high", "gemini-2.5-flash": "off low medium high" })
+    assert.deepEqual([(await google.sent("gemma-4-31b-it", "high"))[1], (await google.sent("gemini-2.5-flash", "off"))[1]], ["high", "none"])
     assert.deepEqual((await at("openai", "https://router.huggingface.co/v1", "CohereLabs/c4ai-command-r-08-2024")).models, { "CohereLabs/c4ai-command-r-08-2024": "" })
   })
 

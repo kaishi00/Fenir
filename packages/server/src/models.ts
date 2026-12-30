@@ -37,8 +37,8 @@ export interface Models {
   forget(a: Access, account: string): void
   close(): void
 }
-/** `at`: whose account it is. `from`: the name of who shares it, if it isn't the person's own. `slow`: they don't let others have faster answers. */
-type Source = { at: Access; from: string | null; account: string; name: string; models: Asker["models"] | undefined; slow?: boolean }
+/** `at`: whose account it is. `from`: the name of who shares it, if it isn't the person's own. `slow`: they don't let others have faster answers. `typed`: an address, whose models nobody has to know. */
+type Source = { at: Access; from: string | null; account: string; name: string; models: Asker["models"] | undefined; slow?: boolean; typed?: boolean }
 const unusable = "This shared model can't be used right now. Choose another one, or try again later."
 class NoTools extends EngineError {
   constructor(status?: number) { super("refused", "This model can't use Fenir's tools, so it didn't answer. Ask again, and it answers without them.", status) }
@@ -56,7 +56,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     if (chatgpt.allowed(a) && chatgpt.signedIn(a)) plans.push({ at: a, from: null, account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) })
     if (claude.on() && claude.hasFolder(a)) plans.push({ at: a, from: null, account: "claude", name: "Claude plan", models: (signal) => claude.models(a, signal) })
     const all = accounts.list(a), usable = (x: Account) => x.kind === "address" || x.key !== null
-    const source = (at: Access, from: string | null, { id, name }: Account, slow = false): Source => ({ at, from, account: id, name, models: accounts.asks(at, id), slow })
+    const source = (at: Access, from: string | null, { id, name, kind }: Account, slow = false): Source => ({ at, from, account: id, name, models: accounts.asks(at, id), slow, typed: kind === "address" })
     return [
       ...plans, ...all.filter(usable).map((x) => source(a, null, x)),
       // Their own goes first, should two have the same ID.
@@ -132,8 +132,10 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   let canned: Model[] | undefined
   void o.standin?.models(closing.signal).then((all) => { canned = all })
 
-  const offered = (s: Pick<Source, "account" | "name" | "from" | "slow"> & { at?: Access }, m: Model): Offered => ({
-    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: m.efforts ?? [...efforts], guessed: !m.efforts, effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id),
+  /** A list of a provider or a plan always says. One that doesn't was saved before that. */
+  const guessed = (s: Pick<Source, "typed">, m: Model) => !!s.typed && !m.efforts
+  const offered = (s: Pick<Source, "account" | "name" | "from" | "slow" | "typed"> & { at?: Access }, m: Model): Offered => ({
+    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: guessed(s, m) ? [...efforts] : m.efforts ?? [], guessed: guessed(s, m), effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id),
   })
   const standing = { account: "stand-in", name: "Stand-in", from: null }
 

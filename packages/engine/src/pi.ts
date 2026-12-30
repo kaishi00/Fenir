@@ -193,19 +193,21 @@ function choicesAt(to: Endpoint, m: PiModel<Api>): Effort[] {
   return several(levels(m).filter((e) => steps !== false || way !== undefined && (e === "off" || e === "high")))
 }
 /** Every effort, in the words that most have for it. */
-const words = { off: "none", ...Object.fromEntries(efforts.slice(1).map((e) => [e, e])) }
+const words = Object.fromEntries(efforts.map((e) => [e, e === "off" ? "none" : e])) as Record<Effort, string>
+/** The words for one that the library knows. What it says of another format doesn't count, and where it would leave one out, nobody would hear of it. */
+const wordsOf = (m: PiModel<Api>, same: boolean) => Object.fromEntries(efforts.map((e) => [e, levels(m).includes(e) ? (same && m.thinkingLevelMap?.[e]) || words[e] : null]))
 
 /** An address of someone's own. Most often the library knows nothing about its models. */
 async function atAddress(to: Endpoint, { model: id, effort }: AskRequest): Promise<{ models: Models; model: PiModel<Api> }> {
-  const models = createModels({ authContext: none, identity }), openai = to.style === "openai", api = apiOf(to), known = effort && await knownAt(to, id), way = known?.api === api ? known.compat : undefined
+  const models = createModels({ authContext: none, identity }), openai = to.style === "openai", api = apiOf(to), known = effort ? await knownAt(to, id) : undefined, same = known?.api === api, way = same ? known?.compat : undefined
   const model: PiModel<Api> = {
     id, name: id, api, provider: to.id, baseUrl: to.address, input: ["text"],
     // Nothing is said of thinking until someone chooses, so it does what it does by itself.
-    reasoning: !!effort && (known?.reasoning ?? true), ...(known ? known.thinkingLevelMap && { thinkingLevelMap: known.thinkingLevelMap } : { thinkingLevelMap: words }),
+    reasoning: !!effort && (known?.reasoning ?? true), thinkingLevelMap: known ? wordsOf(known, same) : words,
     // Anthropic's format has to say how long an answer may get, and older models take no more than this. Thinking counts too, and those that do it take more.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: effort && effort !== "off" ? known?.maxTokens ?? 32_000 : 8192,
     compat: openai ? { supportsReasoningEffort: true, ...way, supportsStore: new URL(to.address).host === "api.openai.com", supportsDeveloperRole: false } // a small server may refuse what it doesn't know
-      : known?.api === api ? { ...way } : { forceAdaptiveThinking: true },
+      : same ? { ...way } : { forceAdaptiveThinking: true },
   }
   models.setProvider(createProvider<Api>({
     id: to.id, baseUrl: to.address, models: [model], api: openai ? openAICompletionsApi() : anthropicMessagesApi(),
