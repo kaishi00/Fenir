@@ -7,7 +7,7 @@ import path from "node:path"
 import os from "node:os"
 import type { AddressInfo } from "node:net"
 import { parseArgs } from "node:util"
-import { providerIds } from "@fenir/engine"
+import { EngineError, providerIds } from "@fenir/engine"
 import { claudeNote, openClaude } from "./claude.ts"
 import { openPeople, plain, type People, type Person } from "./people.ts"
 import { serve } from "./routes.ts"
@@ -55,7 +55,7 @@ if (action === "reset-password") {
   try {
     const p = whoIn(openPeople(server), who)
     if (p && !claude.on()) {
-      console.log("The owner hasn't turned on Claude plans.")
+      console.error("The owner hasn't turned on Claude plans.")
       process.exitCode = 1
     } else if (p) {
       console.log(`${claudeNote}\n\nThis signs ${p.name} in. ${p.name} has to do it with their own Claude plan.\n`)
@@ -63,6 +63,10 @@ if (action === "reset-password") {
       console.log(done ? `${p.name} is signed in. Their models show up in Fenir's settings.` : `${p.name} isn't signed in.`)
       if (!done) process.exitCode = 1
     }
+  } catch (e) {
+    if (!(e instanceof EngineError)) throw e
+    console.error(e.message)
+    process.exitCode = 1
   } finally { claude.close(); server.close() }
 } else if (action === "serve") {
   const goneAfterMs = Number(values["gone-after"]) * 1000
