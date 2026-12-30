@@ -112,6 +112,24 @@ test("a check of the subscription that ends after someone has left sets nothing 
   expect(await subscribed(page)).toBe(false)
 })
 
+test("a change to the preview that ends after someone has left doesn't bring them back", async ({ page, open }) => {
+  await browser(page, { permission: "granted" })
+  await open("sign-in", account)
+  await tell(page).click()
+  await expect(preview(page)).toBeChecked()
+  // What the browser says of its subscription was so when it was asked, and comes late.
+  await page.evaluate(async () => {
+    const m = (await navigator.serviceWorker.getRegistration())!.pushManager, get = m.getSubscription, was = await get(), w = window as unknown as { come: () => void }
+    m.getSubscription = () => { m.getSubscription = get; return new Promise((done) => { w.come = () => done(was) }) }
+  })
+  await preview(page).click()
+  await expect.poll(() => page.evaluate(() => "come" in window)).toBe(true)
+  await leave(page)
+  await page.evaluate(() => { localStorage.setItem("fenir.notices", "next"); (window as unknown as { come: () => void }).come() })
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => localStorage.getItem("fenir.notices"))).toBe("next") // what the next person has written
+})
+
 test("someone who says no to the browser can still turn it on later, and one who blocks it reads what to do", async ({ page, open }) => {
   const asked = await browser(page, { says: "denied" })
   await open("sign-in", account)

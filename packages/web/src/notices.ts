@@ -114,7 +114,7 @@ export async function turnOn({ person, session }: Whose): Promise<boolean> {
 /** Hiding holds here at once, whatever the server says, also for what is on the screen or on its way. */
 export async function showPreview(preview: boolean): Promise<void> {
   const t = telling.get(), r = await navigator.serviceWorker.getRegistration(), s = await r?.pushManager.getSubscription()
-  if (!t || !r || !s) throw new Error("Notifications are off on this device by now.")
+  if (!t || !r || !s || !still(t)) throw new Error("Notifications are off on this device by now.")
   const now = { ...t, preview: t.preview && preview, endpoint: "" } // if no answer comes, the server is told this again the next time
   put(now)
   if (!preview) {
