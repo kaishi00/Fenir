@@ -47,20 +47,24 @@ export const work: Work[] = [
     ["Fix the mistakes: Their going to the libary tomorow with there kids.", { "all of them": /They(['’]re| are) going to the library tomorrow with their kids/ }], ["Correct this please: Its to late, we should of left yesterday.", { "all of them": /It['’]s too late[,;.:]? ?we should(['’]ve| have) left yesterday/i }]),
 ]
 
-/** What a bot is told about when to use its skills. */
-export const headings: Record<string, NonNullable<Tried["heading"]>> = {
+/**
+ * What is tried. In the test of 2026-12-30, `first` and `always` were as here, both without a list, and Fenir's words before a skill that it names
+ * with a message were only "Skills of yours that may fit:". What came of that is in docs/stage-3-results.md.
+ */
+export const tries: Record<string, Tried> = {
   // As it was in the first test of the list.
-  first: () => "# Your skills\n\nInstructions for certain work, which the person lets you use. If one fits what they ask, open it with the tool skill before you begin. These aren't all: look for others with find.",
-  // As in the second: it finds more, and is told to open them even if it needs none.
-  always: (more) => `# Your skills\n\nHow the person wants certain work done. Before you do, write, plan, check or explain something for them, open the skill for it with the tool skill, even if you could do it without.${more ? " There are more than these: if none here is for it, look with find first." : ""} For talk or a quick question you need none.`,
-  // For what it can't know.
-  needed: (more) => `# Your skills\n\nHow the person wants certain work done: their own formats, rules and steps, which you can't guess. When they ask for something that they may have their own way for, such as a list, a plan, a report or a message, see if there is a skill for it and open that with the tool skill first.${more ? " You don't see all of them: look with find." : ""} What you know how to do and they have no way of their own for, just do.`,
+  first: { listed: 0, heading: () => "# Your skills\n\nInstructions for certain work, which the person lets you use. If one fits what they ask, open it with the tool skill before you begin. These aren't all: look for others with find." },
+  // It finds more, and is told to open them even if it needs none.
+  always: { listed: 0, heading: (more) => `# Your skills\n\nHow the person wants certain work done. Before you do, write, plan, check or explain something for them, open the skill for it with the tool skill, even if you could do it without.${more ? " There are more than these: if none here is for it, look with find first." : ""} For talk or a quick question you need none.` },
+  // As Fenir says it, which is for what it can't know: without a list, and with one.
+  "no list": { listed: 0 },
+  "a list of 5": { listed: 5 },
 }
-/** Hardly any list, and names with a message, which found as much as a longer list did in the second test. */
-const setting = { listed: 0, standsOut: 0.225 }
+/** Names with a message found as much as a longer list did in the second test. */
+const standsOut = 0.225
 
 export type Run = {
-  /** "without", "given", or one of the headings. */
+  /** "without", "given", or one of `tries`. */
   way: string; work: string; own: boolean; ask: string; answer: string; missed: string[]
   /** Whether it was shown the right skill's name, whether it searched, and which it opened. */
   named: boolean; looked: boolean; opened: string[]
@@ -89,13 +93,13 @@ export async function measure(o: Options): Promise<Measured> {
     return { shown: shown.map((id) => names.get(id)!), opened: refs.flatMap((r) => ("open" in r ? [names.get(r.open)!] : [])), looked: db(me).prepare("SELECT 1 FROM parts WHERE message = ? AND name = 'skill' AND json_extract(input, '$.do') = 'find'").get(last) !== undefined, ...used }
   }
   async function ask(way: string, bot: string, w: Work, a: Ask): Promise<void> {
-    const from = Date.now(), said = await say(me, bot, a.say, randomUUID(), undefined, way === "given" ? [ids.get(w.name)!] : []), { shown, ...did } = seen(said.message, said.last, said.chat)
+    const from = Date.now(), said = await say(me, bot, a.say, randomUUID(), way === "given" ? [ids.get(w.name)!] : []), { shown, ...did } = seen(said.message, said.last, said.chat)
     runs.push({ way, work: w.name, own: w.own, ask: a.say, answer: said.text, missed: missed(a, said.text), named: shown.includes(w.name), ...did, ms: Date.now() - from })
     await trial.undone(me, bot, said)
   }
   const makeBot = async () => { const id = randomUUID(); await api(me, "POST", "/v1/bots", { id, name: "Fenir", model: o.model, notices: false }); return id }
 
-  await start(setting)
+  await start({ standsOut })
   me = trial.enter(o.owner)
   try {
     const plain = await makeBot(), full = await makeBot(), some = manySkills(o.count ?? 200).filter((s) => s.name !== "recipe-scaling")
@@ -114,10 +118,10 @@ export async function measure(o: Options): Promise<Measured> {
     trial.begin()
     const asks = all.filter((w) => !o.asked || w.own === (o.asked === "own")).flatMap((w) => w.asks.map((a) => ({ w, a }))), left = (way: string) => asks.filter(({ a }) => !runs.some((r) => r.way === way && r.ask === a.say))
     for (const [way, bot] of [["without", plain], ["given", full]] as const) await trial.each(left(way), ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, bot, w, a))
-    for (const way of o.ways ?? Object.keys(headings)) {
+    for (const way of o.ways ?? Object.keys(tries)) {
       if (trial.stopped) break
       await trial.stop()
-      await start({ ...setting, heading: headings[way]! })
+      await start({ standsOut, ...tries[way]! })
       await trial.each(left(way), ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, full, w, a))
       await trial.each(others.filter((t) => !talk.some((x) => x.way === way && x.text === t)), (t) => t, async (text) => {
         const from = Date.now(), said = await say(me, full, text), { shown: _, steps: __, ...did } = seen(said.message, said.last, said.chat)
@@ -160,7 +164,7 @@ export function report(m: Measured, who: string): string {
 
 if (import.meta.main) {
   const { values: v } = parseArgs({ options: { dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "skills-worth" }, ways: { type: "string" }, only: { type: "string" }, after: { type: "string" }, most: { type: "string", default: "850000" }, together: { type: "string", default: "4" } } })
-  if (!v.dir || !v.account) throw new Error("Usage: skills-worth.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--ways first,always,needed] [--only own|known] [--after <an earlier run's .json>] [--together <chats at once>] [--most <tokens>] [--out <file without its end>]")
+  if (!v.dir || !v.account) throw new Error("Usage: skills-worth.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--ways 'no list,a list of 5'] [--only own|known] [--after <an earlier run's .json>] [--together <chats at once>] [--most <tokens>] [--out <file without its end>]")
   await onCopy(v.dir, v.account, v.model, async (dir, owner, model, name) => {
     const m = await measure({ dir, owner, model, most: Number(v.most), together: Number(v.together), tell: console.log, ...(v.ways ? { ways: v.ways.split(",") } : {}), ...(v.only ? { asked: v.only as "own" | "known", others: [] } : {}), ...(v.after ? { after: JSON.parse(fs.readFileSync(v.after, "utf8")) as Measured } : {}) })
     fs.writeFileSync(`${v.out}.json`, JSON.stringify(m, null, 1))

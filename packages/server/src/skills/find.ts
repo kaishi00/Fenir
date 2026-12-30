@@ -9,12 +9,12 @@ export type Findable = { id: string; name: string; description: string; vector?:
 
 /**
  * How much nearer than the others one has to be to go along with a message, and how many do at most. How near one is says what a
- * message is about, not whether the person wants anything done: "Their bike has a flat tyre" is near a skill for bicycles. So this is
- * strict, and most of the time a model finds the skill in its list or with the tool. Tried with scripts/stage3/skills-find.ts: at 0.3 some skill
- * goes along for nothing with 4 in 100 messages with 40 skills and with 11 in 100 with 200, and the right one with 6 to 8 of 40
- * requests. At 0.225 it is 19 and 37 in 100, for 16 to 20 of 40.
+ * message is about, not whether the person wants anything done: "Their bike has a flat tyre" is near a skill for bicycles. So the
+ * words before the names say when to leave them closed. Tried with scripts/stage3/skills-find.ts: at 0.3 some skill goes along for nothing
+ * with 4 in 100 messages with 40 skills and with 11 in 100 with 200, and the right one with 6 to 8 of 40 requests. At 0.225 it is 19 and
+ * 37 in 100, for 16 to 20 of 40. A real model that hears no name hardly ever looks, and it opened none for 32 ordinary messages at 0.225.
  */
-const standsOut = 0.3, mostNamed = 2
+const standsOut = 0.225, mostNamed = 2
 /** With few skills their average says little, so it counts as if there were this many more that are as near as any skill is to any message. */
 const more = 10, usual = 0.07
 

@@ -192,11 +192,17 @@ Built. A skill that is imported again can replace the one with its name, and tha
 
 # Part E: The two tests
 
-## E1: How long the list is
+## E1: What a bot is told of its skills
 
-`scripts/stage3/skills-list.ts`: 40 requests that need a skill, some for one that isn't on the list, and 150 ordinary messages, with 200 and with 1,000 skills. Sizes 0, 5, 10 and 15, smallest first, each with no names in messages, with a few (0.3) and with more (0.225). The first that finds 90% and opens under 2% for nothing becomes `listed`, and larger ones aren't tried. It saves new and cached tokens as the provider counts them, for a first and a later message, and the time to the first word against the same chat without skills. **Up to 2.4 million tokens, my estimate.**
+The plan was the shortest list with which a bot opens the right skill for 90% of requests. Two runs on 2026-12-30 (GLM-5.4, 200 skills) got to 25 of 30 and 32 of 40 at best. Then Eric dropped that goal, 2026-12-30: tell not finding a skill from choosing not to use it, and compare what comes out. "A 90% skill-opening rate isn't worth achieving if we're just forcing the model to read instructions it doesn't need."
 
-**Built**, with a scripted model in CI, not run yet. A setting ends as soon as it can't reach its goal, so most of what is too short costs little. Seen with a scripted model: one that is good enough takes about 630,000 tokens for both counts of skills.
+So `scripts/stage3/skills-worth.ts` checks answers: without skills, with the right one given, and with 200 to choose from. What counts is right answers for the fewest tokens. A skill left closed is a miss only if the answer is wrong without it and right with it. Results: [stage-3-results.md](../stage-3-results.md). From them:
+
+- A bot is told that skills hold the person's own formats, rules and steps, and to just do what it knows how to do.
+- The names that go with a message say the same, since it opened every one that it was shown.
+- They go along from 0.225 on, because a bot that hears no name hardly ever looks.
+
+**Open:** the last wording with the names, and no list against a list of 5, are not tried with a real model yet.
 
 ## E2: Memory alone against a skill
 

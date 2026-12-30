@@ -142,7 +142,7 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     await until("what they mean", () => Number(h.db.prepare("SELECT count(*) AS n FROM skill_meanings").get()!.n) === 13)
     const chat = await h.open()
     await h.say(chat, "Where is my kayak?")
-    assert.match(h.a.ai.notes.at(-1)!.join(), /Skills of yours that may fit:\n- river: For a canoe/)
+    assert.match(h.a.ai.notes.at(-1)!.join(), /Skills of yours that are near this[^\n]*:\n- river: For a canoe/)
     await h.say(chat, "And my vessel?")
     assert.equal(h.a.ai.notes.at(-1)!.join().match(/- river/g)!.length, 1)
     const other = await h.open()

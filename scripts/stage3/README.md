@@ -37,16 +37,15 @@ for each summary, which takes a few minutes of quiet.
 
 # Measuring skills with a real model
 
-[skills-list.ts](skills-list.ts) finds out how many skills a bot's list has to
-name. A bot with 200 skills and one with 1,000 get 40 requests that need one, and
-150 messages that need none. It tries the shortest list first and stops at the
-first one with which the right skill is opened for 90% of requests, and one for
-nothing with fewer than 2% of messages. It says what each message took, new and
-cached, and how long the first word took, beside the same messages to a bot
-without skills. `--few` tries that it works, for a few thousand tokens. It stops
-at `--most` tokens, 2.4 million unless it says otherwise.
+[skills-worth.ts](skills-worth.ts) finds out whether the skills that a bot opens
+are worth reading, and whether those that it leaves closed were missed. 27
+requests go to a bot without skills, to one that is given the right skill, and
+to one that has 200 and decides by itself, and code checks every answer. For 15
+the skill says how this person wants it, for 12 it says what a good model knows.
+16 messages need none. `--after` goes on from an earlier run. It stops at
+`--most` tokens, 850,000 unless it says otherwise.
 
-    node scripts/stage3/skills-list.ts --dir ~/fenir-stage3-data --account Z.ai --model glm --out list
+    node scripts/stage3/skills-worth.ts --dir ~/fenir-stage3-data --account Z.ai --model glm --out worth
 
 [skills-against-memory.ts](skills-against-memory.ts) finds out for which kinds of
 work a skill does better than memory alone, since only those may ever be saved by

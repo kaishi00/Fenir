@@ -17,12 +17,15 @@ import { filesIn, textOf, type Row } from "./store.ts"
 
 /** Tokens that the tool, the list and what goes with the messages take together, at most, until the chat has a new summary (Eric, 2026-12-30). */
 export const ceiling = 450
-/** How many the list has. To be set by scripts/stage3/skills-list.ts: the fewest with which a model finds what it needs. */
+/** How many the list has. Whether none does as well is to be tried with scripts/stage3/skills-worth.ts. */
 const listed = 5
 const mostOpened = 3, mostPicked = 3, mostFound = 5, meaningMs = 150, stuckMs = 60_000
 const main = "SKILL.md"
-/** `more`: whether there are others than those that the list names. Tried with scripts/stage3/skills-list.ts: told only that it has some, a model does the work without looking. */
-const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain things done. When they want help with something, be it a text, a plan, advice, a check or an explanation, also if they only hint at it, see first if there is a skill for it, even if you could do it without, and open that with the tool skill.${more ? " The names that you see aren't all: if none is for it, use find before you answer." : ""} Only small talk and plain facts need none.`
+/**
+ * `more`: whether there are others than those that the list names. A skill is worth its tokens for what a model can't know. Told to open one even if
+ * it could do without, it read them for sorting a list too, and the answers were no better (scripts/stage3/skills-worth.ts).
+ */
+const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain work done: their own formats, rules and steps, which you can't guess. When they ask for something that they may have their own way for, such as a list, a plan, a report or a message, see if there is a skill for it and open that with the tool skill first.${more ? " You don't see all of them: look with find." : ""} What you know how to do and they have no way of their own for, just do.`
 
 const described = {
   name: "skill", description: "Your skills: saved instructions for certain work. If one fits the task, open it first and follow it. If the person asks, save how something is done: give only a name first, to get the rules.",

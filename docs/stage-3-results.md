@@ -200,3 +200,27 @@ GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a bro
 **How long a message waits on the server,** with a stand-in model on a Linux container: 200,000 messages in 5,000 chats and 300 memories saved, by words alone. From sending to the model's getting it, 100 times each: 12 to 14 ms in the middle, 20 to 21 ms at the 95th of 100. Under 50 was wanted.
 
 **Not tried:** the same on a second real model, or on one without tools, a month of real use, and 50 questions of LongMemEval with a model.
+
+## Skills: opened, and worth opening, 2026-12-30
+
+GLM-5.4 at Z.ai, a bot with 200 skills. 2,378,741 tokens in all.
+
+**How often it opens the right one** says little by itself. In a first run it did for at most 25 of 30, and for none of 5 with no list and no names with a message. Told to open one "even if you could do it without", it did for 32 of 40 without any list. In that second run it missed 12 of 64: 10 it had never been shown and didn't look for, 2 it was shown and passed. It never opened a wrong one.
+
+**Whether that made the answers better** (`scripts/stage3/skills-worth.ts`, 7195415 and 6a73c00), 27 requests, each once each way:
+
+| | The person's own way (15) | What a model knows anyway (12) | Tokens for those 12 | Opened for those 12 |
+| --- | --- | --- | --- | --- |
+| Without skills | 0 right | 12 right | 1,657 | |
+| Given the right skill | 14 right | 12 right | | |
+| 200 skills, first wording | 12 right | 12 right | 3,508 | 8 |
+| 200 skills, "even if you could do it without" | 14 right | 12 right | 3,586 | 8 |
+| 200 skills, "which you can't guess" | 7 of the 7 tried | 12 right | 2,634 | 5 |
+
+- A skill is worth its tokens where it holds what nobody can guess. The bot without skills wasn't told those wishes at all, so this doesn't say that a skill beats memory.
+- For splitting a bill, sorting or time zones it doubled the tokens and changed nothing.
+- A needed skill that didn't help was never one that the bot saw and left closed: it wasn't found, or another one was opened (`rent-letter` for an email to the landlord), or the answer was wrong in spite of it.
+- It opened every skill that Fenir named with a message. So the words before those names now say when to leave them closed. That isn't tried yet.
+- None was opened for 32 ordinary messages.
+
+**Not tried:** the last wording for emails, parties and ordinary messages, another model, and more than one try of each, so differences of one or two say nothing.
