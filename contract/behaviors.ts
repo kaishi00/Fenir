@@ -142,7 +142,7 @@ export const behaviors: Record<string, Behavior> = {
     open: "Not tried with a real key, because nobody here has one. `scripts/stage2/run-all.ts models` tries each that is added.",
   },
   "models.effort": {
-    promise: "A person chooses how much a model thinks, and whether it answers faster for more, from what that model has. Until they do, it does what it does by itself.",
+    promise: "A person chooses how much a model thinks, and whether it answers faster for more, from what that model has, or from every level where nobody says which it has. Until they do, it does what it does by itself.",
     joined: true,
   },
   "models.pins": {
