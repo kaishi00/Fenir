@@ -1,5 +1,5 @@
 // The bots and sessions, beside every page, on Home and as a page of their own on a phone.
-import type { Bot, Chat } from "@fenir/protocol"
+import { nameDrawings, type Bot, type Chat } from "@fenir/protocol"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { linkTo, type Place } from "../places.ts"
@@ -73,7 +73,7 @@ export function Row({ chat, bot, named = false }: { chat: Chat; bot: Bot | undef
     <Face bot={bot} size="small" /><b>{titleOf(chat, bot)}</b>
     <span className="small muted whose">{named && `with ${bot?.name ?? "Fenir"}`}</span>
     {s.doing === "idle" ? <span className="small muted">{never ? "" : dayOf(chat.active, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
-    <span className="last muted">{last ? plain(last.text.slice(0, 300)) : chat.kind === "bot-chat" && never ? `Never starts over, so ${bot?.name ?? "Fenir"} knows where you left off.` : ""}</span>
+    <span className="last muted">{last ? plain(nameDrawings(last.text.slice(0, 300))) : chat.kind === "bot-chat" && never ? `Never starts over, so ${bot?.name ?? "Fenir"} knows where you left off.` : ""}</span>
   </a></li>
 }
 export function Rows({ of, label }: { of?: string; label: string }) {

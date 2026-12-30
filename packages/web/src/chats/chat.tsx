@@ -1,5 +1,5 @@
 // A chat, a Bot Chat or a session. Its saved copy is there at once, and what is newer comes in below.
-import type { Message } from "@fenir/protocol"
+import { nameDrawings, type Message } from "@fenir/protocol"
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { Icon } from "../icon.tsx"
 import { calm, move, rise } from "../motion.ts"
@@ -102,7 +102,7 @@ function Finished({ of: m, name, here }: { of: Extract<Message, { from: "model" 
     const now = m && m.state !== "writing" ? m.id : "", before = was.current
     was.current = now
     if (before === undefined || before === now) return
-    setSaid(m && (m.state === "done" || m.state === "too-long") ? `${name}: ${plain(m.text)}` : "")
+    setSaid(m && (m.state === "done" || m.state === "too-long") ? `${name}: ${plain(nameDrawings(m.text))}` : "")
   }, [m, name, here])
   return <p className="unseen" role="status" data-finished="">{said}</p>
 }

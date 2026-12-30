@@ -11,7 +11,8 @@ export type Chart = {
   /** As many numbers as `x`. Null where there is none. `share` has one of them. */
   series: { name: string; y: (number | null)[] }[]
 }
-const isNumber = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x)
+/** Beyond these, no app can place it on an axis. */
+const isNumber = (x: unknown): x is number => typeof x === "number" && Math.abs(x) <= 1e15 && (x === 0 || Math.abs(x) >= 1e-15)
 const words = (x: unknown) => (typeof x === "string" ? x.trim().slice(0, 200) : "")
 
 /** Undefined if it isn't one, or has more than a chart can show. */
@@ -25,4 +26,23 @@ export function readChart(text: string): Chart | undefined {
   // A part of a whole can't be less than nothing.
   if (kind === "share" && (x.length > 8 || series[0]!.y.some((y) => y !== null && y < 0) || !series[0]!.y.some((y) => y))) return undefined
   return { kind, title: words(c.title), unit: words(c.unit), x, series }
+}
+
+/** For a preview: a chart or a diagram as that word alone. Blocks begin and end here as they do where they are drawn. */
+export function nameDrawings(text: string): string {
+  const all: string[] = []
+  let open: string | undefined, drawn = false
+  for (const line of text.split("\n")) {
+    const [, fence, name] = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line) ?? []
+    if (open === undefined) {
+      const is = fence && { chart: "Chart", mermaid: "Diagram" }[name!.toLowerCase()]
+      if (fence) { open = fence; drawn = !!is }
+      all.push(is || line)
+    } else {
+      const ends = fence?.startsWith(open) && line.trim() === fence
+      if (!drawn) all.push(line)
+      if (ends) { open = undefined; drawn = false }
+    }
+  }
+  return all.join("\n")
 }

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
-import { readChart } from "@fenir/protocol"
+import { nameDrawings, readChart } from "@fenir/protocol"
 import { pieces } from "../src/chats/rich/colors.ts"
 import { readChanges } from "../src/chats/rich/diff.ts"
 import { order } from "../src/chats/rich/order.ts"
-import { every, inUnit, range, short, ticks } from "../src/chats/rich/scale.ts"
+import { every, exact, inUnit, range, short, ticks } from "../src/chats/rich/scale.ts"
 import { cells, formula, plain, sides, written } from "../src/chats/split.ts"
 
 const all = new RegExp(written.source, "g"), found = (text: string) => [...text.matchAll(all)].map((m) => m.slice(1).find((g) => g !== undefined))
@@ -40,14 +40,22 @@ describe("what a bot draws with", { tags: ["chat.drawn"] }, () => {
     for (const [a, b] of [[0, 1], [0.001, 0.0042], [-5, -5], [0, 0], [98, 103], [1e9, 3e9], [-7, 1e6]] as const) { const t = ticks(a, b); assert.ok(t.length >= 2 && t.length <= 8 && t[0]! <= a && t.at(-1)! >= b, `${a} to ${b}: ${t}`) }
     assert.deepEqual([range([98, 103], false), range([98, 103], true), range([1, 9], false), range([-4, -1], true)], [[98, 103], [0, 103], [0, 9], [-4, 0]])
     assert.deepEqual([inUnit(1200, "$"), inUnit(-3, "€"), inUnit(12.345, "%"), inUnit(5, "mm"), inUnit(0.00123, ""), short(25_000, 30_000)], ["$1,200", "-€3", "12.35%", "5 mm", "0.00123", "25K"])
+    for (const [a, b] of [[1e12, 1e12 + 1], [-1e15, 1e15], [1e-15, 2e-15]] as const) { const t = ticks(a, b); assert.ok(new Set(t).size === t.length && t.length > 1 && t[0]! <= a && t.at(-1)! >= b * (1 - 1e-9), `${t}`) }
+    assert.deepEqual([exact(1.004), exact(1234.5678)], ["1.004", "1,234.5678"])
     assert.deepEqual([every(30, 100), every(90, 40)], [1, 3])
   })
 
   test("changes are read with and without their heads, and when they were counted wrong", () => {
     const [one, two] = readChanges("diff --git a/x.ts b/x.ts\nindex 1a..2b 100644\n--- a/x.ts\n+++ b/x.ts\n@@ -1,9 +1,9 @@ f()\n a\n-b\n+c\n+d\ndiff --git a/y b/y\n--- /dev/null\n+++ b/y\n@@ -0,0 +1 @@\n+e")
-    assert.deepEqual(one, { name: "x.ts", added: 2, removed: 1, lines: [{ is: "place", text: "f()" }, { is: "same", text: "a" }, { is: "removed", text: "b" }, { is: "added", text: "c" }, { is: "added", text: "d" }] })
+    assert.deepEqual(one, { name: "x.ts", added: 2, removed: 1, lines: [{ is: "place", text: "Line 1, f()" }, { is: "same", text: "a" }, { is: "removed", text: "b" }, { is: "added", text: "c" }, { is: "added", text: "d" }] })
     assert.deepEqual([two!.name, two!.added, two!.removed], ["y", 1, 0])
     assert.deepEqual(readChanges("-old\n+new").map((f) => [f.name, f.added, f.removed]), [["", 1, 1]])
+    // Its name can be only in the first line, and a change can be only to the file itself.
+    assert.deepEqual(readChanges("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/y b/y\n@@ -10 +12 @@\n-c\n+d").map((f) => [f.name, f.added, f.lines[0]!.text]), [["x", 1, "Line 1"], ["y", 1, "Line 12"]])
+    assert.deepEqual(readChanges("diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\ndiff --git a/a.png b/a.png\nindex 1a..2b 100644\nBinary files a/a.png and b/a.png differ").map((f) => [f.name, ...f.lines.map((l) => l.text)]),
+      [["new.ts", "Was old.ts"], ["run.sh", "Its rights are now 100755"], ["a.png", "Not text, so its changes can’t be shown"]])
+    assert.deepEqual(readChanges("-a\n\\ No newline at end of file\n+a")[0]!.lines.map((l) => l.text), ["a", "No line break at the end", "a"])
+    assert.deepEqual(readChanges("--- a/q\n+++ b/q\n@@ -1,2 +1,2 @@\n same\n--- old\n+++ new\n@@ -10 +10 @@\n-x").map((f) => [f.name, f.added, f.removed]), [["q", 1, 2]])
     // A removed line that looks like a head is none.
     assert.deepEqual(readChanges("--- a/q\n+++ b/q\n@@ -1,2 +1 @@\n--- x\n same").map((f) => [f.name, f.removed]), [["q", 1]])
   })
@@ -63,6 +71,9 @@ describe("what a bot draws with", { tags: ["chat.drawn"] }, () => {
     assert.deepEqual(order(["$3.20", "$11", "$2.50", "–"], false), [2, 0, 1, 3])
     assert.deepEqual(order(["$3.20", "$11", "$2.50", "–"], true), [1, 0, 2, 3])
     assert.deepEqual(order(["1,200 kg", "900 kg", "-5 kg"], false), [2, 1, 0])
+    assert.deepEqual(order(["1,25", "2,5", "1.200,5"], true), [2, 1, 0])
+    assert.deepEqual(order(["1,250", "900", "1,000,000.5"], false), [1, 0, 2])
+    assert.deepEqual(order(["10.2.1", "9.12.0"], false), [1, 0])
     assert.deepEqual(order(["Item 10", "item 2", "Äpfel", ""], false), [2, 1, 0, 3])
     assert.deepEqual(order(["2026-01-10", "2025-12-31", "2026-01-02"], false), [1, 2, 0])
   })
@@ -70,7 +81,9 @@ describe("what a bot draws with", { tags: ["chat.drawn"] }, () => {
   test("a table's rows, sides and words", () => {
     assert.deepEqual(cells("| a \\| b | c |"), ["a | b", "c"])
     assert.deepEqual(sides("| :-- | --: | :-: | --- |"), ["left", "right", "center", undefined])
-    assert.equal(plain("Look:\n\n```chart\n{\"kind\":\"bar\"}\n```\n\nThat is **all**."), "Look: Chart That is all.")
-    assert.equal(plain("```mermaid\nflowchart LR"), "Diagram")
+    assert.equal(plain(nameDrawings("Look:\n\n```chart\n{\"kind\":\"bar\"}\n```\n\nThat is **all**.")), "Look: Chart That is all.")
+    assert.equal(nameDrawings("~~~Mermaid\nflowchart LR"), "Diagram")
+    for (const same of ["```chart-js\nx\n```", "````md\n```chart\n{}\n```\n````\nEnd"]) assert.equal(nameDrawings(same), same)
+    assert.equal(nameDrawings("````chart\n```\n````\nEnd"), "Chart\nEnd")
   })
 })

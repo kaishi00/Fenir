@@ -1,4 +1,5 @@
 // Which answers a person is told about, on which of their devices, and what happens when that goes wrong.
+import { nameDrawings } from "@fenir/protocol"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
@@ -33,7 +34,7 @@ test("what is worth telling is decided by how an answer ended", () => {
 
 test("the preview is the beginning of an answer, in plain words", () => {
   assert.equal(preview("## Tea\n\n**Two** spoons of [green tea](https://example.com/x), `80 °C`.\n\n- wait\n- drink"), "Tea Two spoons of green tea, 80 °C. wait drink")
-  assert.equal(preview("Here:\n\n```chart\n{\"kind\":\"bar\"}\n```\n\nand\n\n```mermaid\nflowchart LR"), "Here: Chart and Diagram")
+  assert.equal(preview(nameDrawings("Here:\n\n```chart\n{\"kind\":\"bar\"}\n```\n\nand\n\n```mermaid\nflowchart LR")), "Here: Chart and Diagram")
   const long = preview("😀".repeat(500))
   assert.ok([...long].length <= 180 && long.endsWith("…") && !long.includes("\ufffd"))
   assert.equal(preview(`${" ".repeat(3999)}😀 tea`), "😀") // cut between letters, never inside one

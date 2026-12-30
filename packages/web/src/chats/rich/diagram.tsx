@@ -27,7 +27,7 @@ function useColors(): string {
 
 export function Diagram({ text }: { text: string }) {
   const m = useLoaded("mermaid", mermaid), colors = useColors(), light = useStore(look, isLight), box = useRef<HTMLElement>(null), large = useRef<HTMLDialogElement>(null)
-  const [room, setRoom] = useState(0), [got, setGot] = useState<{ of: string; picture: Picture | undefined }>(), [words, setWords] = useState(false)
+  const [room, setRoom] = useState(0), [got, setGot] = useState<{ of: string; picture: Picture | undefined }>(), [words, setWords] = useState(false), [tries, setTries] = useState(0)
   // In steps, so that dragging an edge doesn't draw it again for every pixel.
   useLayoutEffect(() => {
     const e = box.current
@@ -41,7 +41,15 @@ export function Diagram({ text }: { text: string }) {
     let here = true
     void m.draw(text, JSON.parse(colors), light, room).catch(() => undefined).then((picture) => { if (here) setGot({ of: text, picture }) })
     return () => { here = false }
-  }, [m, text, colors, light, room])
+  }, [m, text, colors, light, room, tries])
+  // Each kind of diagram has a part of its own, which can be missing without a connection.
+  const failed = got?.of === text && !got.picture
+  useEffect(() => {
+    if (!failed) return
+    const again = () => setTries((n) => n + 1)
+    addEventListener("online", again)
+    return () => removeEventListener("online", again)
+  }, [failed])
   const now = got?.of === text ? got : undefined, p = now?.picture
   const open = () => {
     const d = large.current!
@@ -51,7 +59,7 @@ export function Diagram({ text }: { text: string }) {
     img.height = p!.height * k
     move(d, [{ transform: "scale(.94)", opacity: 0 }, { transform: "none", opacity: 1 }], 220)
   }
-  if (now && !p) return <Code kind="mermaid" text={text} open={false} />
+  if (m === null || (now && !p)) return <Code kind="mermaid" text={text} open={false} />
   return <figure className="diagram" ref={box}>
     {p ? <><button type="button" className="diagram-open" aria-label="Open the diagram large" onClick={open}><img src={p.src} width={p.width} height={p.height} alt="" /></button>
       <div className="does"><button type="button" className="text-button small" aria-expanded={words} onClick={() => setWords(!words)}>{words ? "Hide the text" : "Show as text"}</button><CopyIt text={text} what="the diagram as text" /></div>

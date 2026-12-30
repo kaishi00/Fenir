@@ -1,13 +1,13 @@
 // Draws what a model writes. Nothing in it is ever taken for HTML, and no address in it is opened by itself:
 // a picture is a link to it. While an answer comes in, only its last part is read and drawn again.
-import { memo, useRef, type ReactNode } from "react"
+import { isValidElement, memo, useRef, type ReactNode } from "react"
 import { Changes } from "./rich/changes.tsx"
 import { Chart } from "./rich/chart.tsx"
 import { Code, Coming } from "./rich/code.tsx"
 import { Diagram } from "./rich/diagram.tsx"
 import { Formula } from "./rich/formula.tsx"
 import { Table, type Cell } from "./rich/table.tsx"
-import { cells, fence, formula, item, plain as onlyWords, rule, sides, splitter, written } from "./split.ts"
+import { cells, fence, formula, item, rule, sides, splitter, written } from "./split.ts"
 
 // The first four groups are formulas, so the marks of code are the sixth.
 const inline = new RegExp(`${written.source}|${/\\([\\`*_{}[\]()#+\-.!~|>$])|(`+)([^`]|[^`][\s\S]*?[^`])\6(?!`)|!?\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>]*?)>?(?:\s+["'(][^\n]*?["')])?\s*\)|\*\*(?=\S)([\s\S]*?\S)\*\*(?!\*)|(?<!\w)__(?=\S)([\s\S]*?\S)__(?!\w)|\*(?=[^\s*])([^*]*?[^\s*])\*|(?<!\w)_(?=\S)([^_]*?\S)_(?!\w)|~~(?=\S)([\s\S]*?\S)~~|(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]*_])/.source}`, "g")
@@ -24,7 +24,7 @@ function words(text: string, live: boolean, depth = 0, linked = false): ReactNod
     plain(text.slice(at, m.index))
     at = m.index + m[0].length
     const [whole, f1, f2, f3, f4, escaped, , code, label, url, bold, bold2, italic, italic2, struck, address] = m, key = all.length, inner = (t: string, link = linked) => words(t, live, depth + 1, link)
-    if (f1 ?? f2 ?? f3 ?? f4) all.push(<Formula key={key} text={(f1 ?? f2 ?? f3 ?? f4)!.trim()} />)
+    if (f1 ?? f2 ?? f3 ?? f4) all.push(<Formula key={key} text={(f1 ?? f2 ?? f3 ?? f4)!.trim()} written={whole} />)
     else if (escaped) plain(escaped)
     else if (code !== undefined) all.push(<code key={key}>{code.replace(/^ (.*) $/s, "$1")}</code>)
     else if (url !== undefined) all.push(link(url, whole.startsWith("!") ? `Picture: ${label || url}` : inner(label || url, true), key))
@@ -37,29 +37,32 @@ function words(text: string, live: boolean, depth = 0, linked = false): ReactNod
   return all
 }
 
-const cell = (text: string, live: boolean): Cell => ({ words: onlyWords(text), drawn: words(text, live) })
-/** A block of code, or what its name says it is. `open`: its end isn't written yet. */
-function block(kind: string, text: string, open: boolean, key: number): ReactNode {
-  const is = kind.toLowerCase()
-  if (is === "chart") return open ? <Coming key={key} what="a chart" /> : <Chart key={key} text={text} />
-  if (is === "mermaid") return open ? <Coming key={key} what="a diagram" /> : <Diagram key={key} text={text} />
+/** What one reads there. */
+const read = (n: ReactNode): string => (typeof n === "string" ? n : Array.isArray(n) ? n.map(read).join("") : isValidElement<{ children?: ReactNode; written?: string }>(n) ? n.props.written ?? read(n.props.children) : "")
+const cell = (text: string, live: boolean): Cell => { const drawn = words(text, live); return { words: read(drawn).trim(), drawn, linked: drawn.some(leads) } }
+const leads = (n: ReactNode): boolean => (Array.isArray(n) ? n.some(leads) : isValidElement<{ children?: ReactNode }>(n) && (n.type === "a" || leads(n.props.children)))
+/** A block of code, or what its name says it is. `ended`: its end is there. One that was stopped before it stays as it was written. */
+function block(kind: string, text: string, ended: boolean, live: boolean, key: number): ReactNode {
+  const is = kind.toLowerCase(), open = !ended && live
+  if (is === "chart" && (ended || open)) return open ? <Coming key={key} what="a chart" /> : <Chart key={key} text={text} />
+  if (is === "mermaid" && (ended || open)) return open ? <Coming key={key} what="a diagram" /> : <Diagram key={key} text={text} />
   if (!open && (is === "diff" || is === "patch")) return <Changes key={key} text={text} />
   return <Code key={key} kind={kind} text={text} open={open} />
 }
 
 function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
-  const all: ReactNode[] = []
+  const all: ReactNode[] = [], stops = (f: ReturnType<typeof formula>) => !!f && (f.whole || live)
   for (let i = 0; i < lines.length;) {
     const line = lines[i]!, key = all.length, f = fence.exec(line)
     if (!line.trim()) { i++; continue }
     if (f) {
       const end = lines.findIndex((l, j) => j > i && l.trim().startsWith(f[1]!) && /^[`~]+$/.test(l.trim())), stop = end < 0 ? lines.length : end
-      all.push(block(f[2]!, lines.slice(i + 1, stop).join("\n"), live && end < 0, key))
+      all.push(block(f[2]!, lines.slice(i + 1, stop).join("\n"), end >= 0, live, key))
       i = stop + 1
       continue
     }
     const sum = formula(lines, i)
-    if (sum && (sum.whole || live)) { all.push(sum.whole ? <Formula key={key} text={sum.text} alone /> : <Coming key={key} what="a formula" />); i = sum.next; continue }
+    if (sum && stops(sum)) { all.push(sum.whole ? <Formula key={key} text={sum.text} written={lines.slice(i, sum.next).join("\n")} alone /> : <Coming key={key} what="a formula" />); i = sum.next; continue }
     const h = /^ {0,3}(#{1,6})\s+(.*?)\s*#*$/.exec(line)
     // The page has its own title above, so an answer's headings begin below it.
     if (h) { const H = `h${Math.min(6, h[1]!.length + 2)}` as "h3"; all.push(<H key={key}>{words(h[2]!, live)}</H>); i++; continue }
@@ -96,7 +99,7 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
       i = j
       continue
     }
-    const j = until((l, k) => l.trim() !== "" && !fence.test(l) && !formula(lines, k)?.whole && !/^ {0,3}(#{1,6}\s|>)/.test(l) && !item.test(l))
+    const j = until((l, k) => l.trim() !== "" && !fence.test(l) && !stops(formula(lines, k)) && !/^ {0,3}(#{1,6}\s|>)/.test(l) && !item.test(l))
     // A model that breaks a line means it, unlike a book that was typed on narrow pages.
     all.push(<p key={key}>{lines.slice(i, j).flatMap((l, k) => [...(k ? [<br key={`b${k}`} />] : []), <span key={k}>{words(l.trim(), live)}</span>])}</p>)
     i = j

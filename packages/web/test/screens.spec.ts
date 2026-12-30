@@ -69,7 +69,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
 }
 
 /** Nothing sticks out at the side, and no text is cut off. */
-const sticksOut = (page: Page) => page.evaluate(() => {
+const sticksOut = (page: Page) => page.evaluate(async () => {
+  for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame) // what measures its own room has it by the next picture
   const wide = [...document.querySelectorAll("main *, nav *")].filter((e) => {
     const r = e.getBoundingClientRect()
     return r.width > 1 && !e.closest(".mark, .unseen, code, .tabs, .wide") && (r.right > innerWidth + 1 || r.left < -1)

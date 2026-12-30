@@ -24,7 +24,7 @@ export const sides = (line: string) => cells(line).map((c) => (c.endsWith(":") ?
 
 /** The words alone, for a preview and for a screen reader. */
 export function plain(text: string): string {
-  return text.replace(/^ {0,3}```(chart|mermaid)\b[^]*?(^ {0,3}```|$(?![^]))/gm, (_, k) => (k === "chart" ? "Chart" : "Diagram")).replace(/^ {0,3}(#{1,6}\s+|>\s?|[-*+]\s+|(`{3,}|~{3,}).*$)/gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|~~|`)/g, "").replace(/\s+/g, " ").trim()
+  return text.replace(/^ {0,3}(#{1,6}\s+|>\s?|[-*+]\s+|(`{3,}|~{3,}).*$)/gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|~~|`)/g, "").replace(/\s+/g, " ").trim()
 }
 
 /** Parts with an empty line between them. What belongs to one list or one piece of code stays together. */

@@ -1,7 +1,10 @@
+/** "1,200.5" and "1.200,5" are the same. "1,25" has a comma for its point, and "1,250" is more than a thousand. */
+const plainly = (n: string) => (/^\d{1,3}(\.\d{3})*,\d+$/.test(n) && !/^\d{1,3}(,\d{3})+$/.test(n) ? n.replaceAll(".", "").replace(",", ".") : /^\d{1,3}(\.\d{3}){2,}$/.test(n) ? n.replaceAll(".", "") : n.replaceAll(",", ""))
 /** A cell as a number, whatever stands around it, such as "$1,200" or "12 %". */
 function asNumber(words: string): number | undefined {
-  const m = /^[^\d\w+\-−.]*([+\-−]?)[^\d\w.]*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*[^\d]{0,12}$/.exec(words.trim())
-  return m ? Number(m[2]!.replaceAll(",", "")) * (m[1] === "-" || m[1] === "−" ? -1 : 1) : undefined
+  const m = /^[^\d\w+\-−.]*([+\-−]?)[^\d\w.]*(\d[\d.,]*\d|\d|\.\d+)\s*[^\d]{0,12}$/.exec(words.trim())
+  const n = m ? Number(plainly(m[2]!)) * (m[1] === "-" || m[1] === "−" ? -1 : 1) : NaN
+  return Number.isNaN(n) ? undefined : n // two points are a date or a version
 }
 const alone = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
 /** In which order the rows stand. By number if every cell has one, else as words. Empty ones are always last. */

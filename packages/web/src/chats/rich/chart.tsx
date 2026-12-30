@@ -1,11 +1,13 @@
 // A chart, drawn from the numbers a bot wrote. Colors tell series apart, never alone: names stand beside them, and all numbers are in a table one can open.
 import { readChart, type Chart as Of } from "@fenir/protocol"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Code, CopyIt } from "./code.tsx"
-import { every, inUnit, number, range, short, ticks } from "./scale.ts"
+import { every, exact, inUnit, range, short, ticks } from "./scale.ts"
 
 const color = (i: number) => ({ "--series": `var(--series-${i + 1})` })
 const wide = (words: string) => words.length * 7
+const nameOf = (series: Of["series"], i: number) => series[i]!.name || (series.length > 1 ? `Series ${i + 1}` : "")
 /** A year has no comma. */
 const under = (x: string | number) => String(x)
 
@@ -15,7 +17,7 @@ export function Chart({ text }: { text: string }) {
   const { kind, title, unit, series } = chart, named = series.length > 1
   return <figure className="numbers">
     <figcaption><b>{title || "Chart"}</b>{unit && <span className="small muted">{unit}</span>}</figcaption>
-    {named && <ul className="legend small">{series.map((s, i) => <li key={i} style={color(i)}>{s.name || `Series ${i + 1}`}</li>)}</ul>}
+    {named && <ul className="legend small">{series.map((s, i) => <li key={i} style={color(i)}>{nameOf(series, i)}</li>)}</ul>}
     {kind === "share" ? <Share of={chart} /> : <Plot of={chart} />}
     <div className="does"><button type="button" className="text-button small" aria-expanded={numbers} onClick={() => setNumbers(!numbers)}>{numbers ? "Hide the numbers" : "Show the numbers"}</button><CopyIt text={text} what="the chart as text" /></div>
     {numbers && <Numbers of={chart} />}
@@ -23,20 +25,21 @@ export function Chart({ text }: { text: string }) {
 }
 
 function Numbers({ of: { x, series, unit, title } }: { of: Of }) {
-  return <div className="wide" tabIndex={0} role="region" aria-label={`Numbers${title ? ` of ${title}` : ""}`}><table><thead><tr><td />{series.map((s, i) => <th key={i} scope="col">{s.name || unit || (series.length > 1 ? `Series ${i + 1}` : "Value")}</th>)}</tr></thead>
-    <tbody>{x.map((name, i) => <tr key={i}><th scope="row">{under(name)}</th>{series.map((s, k) => <td key={k}>{s.y[i] == null ? "–" : number(s.y[i]!)}</td>)}</tr>)}</tbody></table></div>
+  return <div className="wide" tabIndex={0} role="region" aria-label={`Numbers${title ? ` of ${title}` : ""}`}><table><thead><tr><td />{series.map((s, i) => <th key={i} scope="col">{nameOf(series, i) || unit || "Value"}</th>)}</tr></thead>
+    <tbody>{x.map((name, i) => <tr key={i}><th scope="row">{under(name)}</th>{series.map((s, k) => <td key={k}>{s.y[i] == null ? "–" : exact(s.y[i]!)}</td>)}</tr>)}</tbody></table></div>
 }
 
 function Share({ of: { x, series, unit } }: { of: Of }) {
   const y = series[0]!.y.map((n) => n ?? 0), all = y.reduce((a, b) => a + b, 0), part = (n: number) => { const p = (100 * n) / all; return p > 0 && p < 1 ? "under 1%" : `${Math.round(p)}%` }
-  return <><div className="parts" aria-hidden="true">{y.map((n, i) => n > 0 && <span key={i} style={{ ...color(i), flexGrow: n }} />)}</div>
-    <ul className="legend parted small">{x.map((name, i) => <li key={i} style={color(i)}>{under(name)} <b>{part(y[i]!)}</b> <span className="muted">{inUnit(y[i]!, unit)}</span></li>)}</ul></>
+  return <><div className="parts" aria-hidden="true">{y.map((n, i) => n > 0 && <span key={i} style={{ ...color(i), flexGrow: (100 * n) / all }} />)}</div>
+    <ul className="legend parted small">{x.map((name, i) => <li key={i} style={color(i)}>{under(name)} {series[0]!.y[i] == null ? <span className="muted">no number</span> : <><b>{part(y[i]!)}</b> <span className="muted">{inUnit(y[i]!, unit)}</span></>}</li>)}</ul></>
 }
 
 function Plot({ of: c }: { of: Of }) {
   const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [at, setAt] = useState<number>()
   useLayoutEffect(() => {
-    const e = box.current!, sized = new ResizeObserver(() => setW(e.clientWidth))
+    // In the same picture as the new width, so that it never sticks out.
+    const e = box.current!, sized = new ResizeObserver(() => flushSync(() => setW(e.clientWidth)))
     setW(e.clientWidth)
     sized.observe(e)
     return () => sized.disconnect()
@@ -51,9 +54,9 @@ function Plot({ of: c }: { of: Of }) {
     }
     setAt(best)
   }
-  const says = at === undefined ? undefined : c.series.flatMap((s, i) => (s.y[at] == null ? [] : [{ i, name: s.name, y: s.y[at]! }])), [mx, my] = at === undefined || !p ? [0, 0] : p.middle(at)
-  const told = says && `${under(c.x[at!]!)}: ${says.map((s) => `${c.series.length > 1 && s.name ? `${s.name} ` : ""}${inUnit(s.y, c.unit)}`).join(", ") || "no number"}`
-  return <div className="plot" ref={box} data-kind={c.kind}>
+  const says = at === undefined ? undefined : c.series.flatMap((s, i) => (s.y[at] == null ? [] : [{ i, name: nameOf(c.series, i), y: s.y[at]! }])), [mx, my] = at === undefined || !p ? [0, 0] : p.middle(at)
+  const told = says && `${under(c.x[at!]!)}: ${says.map((s) => `${s.name && c.series.length > 1 ? `${s.name} ` : ""}${inUnit(s.y, c.unit)}`).join(", ") || "no number"}`
+  return <div className="plot" data-kind={c.kind}><div ref={box} />
     {p && <svg width={w} height={p.height} role="slider" tabIndex={0} aria-label={`${c.title || "Chart"}, one place at a time`} aria-valuemin={1} aria-valuemax={n} aria-valuenow={(at ?? 0) + 1} aria-valuetext={told ?? `${n} places. The arrow keys go through them.`}
       onPointerMove={near} onPointerDown={near} onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(undefined) }} onBlur={() => setAt(undefined)}
       onKeyDown={(e) => {
@@ -88,15 +91,18 @@ function place({ kind, x, series }: Of, w: number) {
   const middle = (i: number): [number, number] => (lying ? [(left + right) / 2, top + band * (i + 0.5)] : [real ? left + inner + (x1 === x0 ? 0.5 : (xs[i]! - x0) / (x1 - x0)) * (right - left - 2 * inner) : left + band * (i + 0.5), 0])
   const fits = (words: string, room: number) => (wide(words) <= room ? words : `${words.slice(0, Math.max(1, Math.floor(room / 7) - 1))}…`)
   const step = every(Math.min(widest, 120), (right - left) / n), anchor = (px: number, words: string) => (px + wide(words) / 2 > w ? "end" : px - wide(words) / 2 < 0 ? "start" : "middle") as "end" | "start" | "middle"
-  const each = lying ? thick : Math.min(24, Math.max(1, (band * 0.75) / k - 2))
+  const gap = lying || band / k > 5 ? 2 : 0, each = lying ? thick : Math.min(24, (band * 0.75) / k - gap)
+  // Numbers can stand close together, so a name is left out where the one before it still is.
+  let taken = -Infinity
+  const free = (i: number) => { const px = middle(i)[0], half = wide(fits(names[i]!, 120)) / 2; if (px - half < taken) return false; taken = px + half + 12; return true }
   return {
     height, top, bottom, lying, middle, along, half: band / 2,
     lines: marks.map((m) => { const a = along(m); return { n: m, words: short(m, big), line: lying ? { x1: a, x2: a, y1: top, y2: bottom } : { x1: left, x2: right, y1: a, y2: a }, text: lying ? { x: a, y: height - 8, textAnchor: "middle" as const } : { x: left - 8, y: a + 4, textAnchor: "end" as const } } }),
     names: under0.length ? under0.map((v, i) => { const px = left + inner + ((v - x0) / (x1 - x0)) * (right - left - 2 * inner); return { i, words: under(v), x: px, y: height - 8, anchor: anchor(px, under(v)) } })
-      : names.flatMap((name, i) => (lying ? [{ i, words: fits(name, left - 12), x: left - 8, y: middle(i)[1] + 4, anchor: "end" as const }] : i % step ? [] : [{ i, words: fits(name, 120), x: middle(i)[0], y: height - 8, anchor: anchor(middle(i)[0], fits(name, 120)) }])),
+      : names.flatMap((name, i) => (lying ? [{ i, words: fits(name, left - 12), x: left - 8, y: middle(i)[1] + 4, anchor: "end" as const }] : (real ? !free(i) : i % step) ? [] : [{ i, words: fits(name, 120), x: middle(i)[0], y: height - 8, anchor: anchor(middle(i)[0], fits(name, 120)) }])),
     /** From nothing to there, round only at its end. */
     bar(i: number, s: number, y: number): string {
-      const across = (lying ? middle(i)[1] : middle(i)[0]) - (k * (each + 2) - 2) / 2 + s * (each + 2), from = along(0), to = along(y), long = Math.abs(to - from), r = Math.min(4, long, each / 2), d = to < from ? -1 : 1
+      const across = (lying ? middle(i)[1] : middle(i)[0]) - (k * (each + gap) - gap) / 2 + s * (each + gap), from = along(0), to = along(y), long = Math.abs(to - from), r = Math.min(4, long, each / 2), d = to < from ? -1 : 1
       return lying ? `M${from} ${across}H${to - d * r}Q${to} ${across} ${to} ${across + r}V${across + each - r}Q${to} ${across + each} ${to - d * r} ${across + each}H${from}Z`
         : `M${across} ${from}V${to - d * r}Q${across} ${to} ${across + r} ${to}H${across + each - r}Q${across + each} ${to} ${across + each} ${to - d * r}V${from}Z`
     },

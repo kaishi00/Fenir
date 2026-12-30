@@ -35,7 +35,7 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     await expect(last(page).locator(".katex-display")).toHaveCount(1)
     await expect(last(page).getByText("$HOME/$USER")).toBeVisible()
     await expect(last(page)).toContainText("It costs $5 or $10")
-    await expect(last(page)).toContainText("\\frac{1")
+    await expect(last(page)).toContainText("Broken: $\\frac{1$")
     await expect(last(page).locator(".formula a")).toHaveCount(0)
   })
 
@@ -109,7 +109,9 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     await expect(last(page).getByRole("columnheader", { name: "Price" }).getByRole("button")).toHaveCount(0)
     drawn.says(server, `Here:${whole}`)
     await expect(last(page).getByRole("columnheader", { name: "Price" }).getByRole("button")).toHaveCount(1)
-    // One that was stopped in the middle shows what there is.
+    // One that was stopped in the middle shows what there is, also if it could be drawn.
+    drawn.says(server, "Here:\n\n```mermaid\nflowchart LR\n  A --> B", "stopped")
+    await expect(last(page).getByRole("region", { name: "Code, mermaid" })).toContainText("A --> B")
     drawn.says(server, `Here:${whole.slice(0, half)}`, "stopped")
     await expect(last(page).getByRole("region", { name: "Code, chart" })).toContainText("Tomatoes")
   })
@@ -131,6 +133,13 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     expect(copied["text/html"]).toContain("<tr><td>Cheese &amp; ham</td><td>$11</td>")
     await price.getByRole("button").click()
     expect(await first()).toEqual(["Bread", "Cheese & ham", "Apples"])
+
+    // What is copied is what one reads, and nothing that a spreadsheet would run.
+    drawn.says(server, "| [Name](https://example.com) | `foo__bar` |\n| --- | --- |\n| - `a__b` | =1+1 |\n| +5% | **b** |")
+    await expect(table.getByRole("link", { name: "Name" })).toBeVisible()
+    await expect(table.getByRole("button", { name: "Sort by Name" })).toBeVisible()
+    await last(page).getByRole("button", { name: "Copy the table" }).click()
+    await expect.poll(() => page.evaluate(() => Object.assign({}, ...(window as unknown as { copied: object[] }).copied)["text/plain"])).toBe("Name\tfoo__bar\n'- a__b\t'=1+1\n+5%\tb")
   })
 
   test("code has colors and folds when it is long, and changes say what was added and removed", async ({ page, open }) => {
@@ -150,10 +159,23 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     await page.route(/assets\/katex-.*\.js/, (r) => (off ? r.abort() : r.continue()))
     const server = await open("first-chat", inChat)
     drawn.says(server, "The area is $\\pi r^2$.")
-    await expect(last(page)).toContainText("The area is \\pi r^2.")
+    await expect(last(page)).toContainText("The area is $\\pi r^2$.")
     off = false
     await page.waitForTimeout(200)
     await page.evaluate(() => dispatchEvent(new Event("online")))
     await expect(last(page).locator(".katex")).toHaveCount(1)
+    // A diagram needs more than one file. Until all are there, one sees what was written.
+    let missing = /assets\/mermaid-.*\.js/
+    await page.route(/assets\/.*\.js/, (r) => (missing.test(r.request().url()) ? r.abort() : r.continue()))
+    const online = async () => { await page.waitForTimeout(200); await page.evaluate(() => dispatchEvent(new Event("online"))) }
+    drawn.says(server, drawn.diagram)
+    await expect(last(page).getByRole("region", { name: "Code, mermaid" })).toBeVisible()
+    missing = /assets\/dist-.*\.js/
+    await online()
+    await page.waitForTimeout(300)
+    await expect(last(page).getByRole("region", { name: "Code, mermaid" })).toBeVisible()
+    missing = /nothing/
+    await online()
+    await expect(last(page).locator(".diagram img").first()).toBeVisible()
   })
 })

@@ -4,7 +4,7 @@
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export * from "./app.ts"
-export { charts, readChart, type Chart } from "./chart.ts"
+export { charts, nameDrawings, readChart, type Chart } from "./chart.ts"
 export { personalities } from "./personalities.ts"
 export { bad, id, integer, isId, list, object, oneOf, text, type Fields } from "./parse.ts"
 

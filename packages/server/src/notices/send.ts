@@ -1,6 +1,7 @@
 // Tells people's devices what they haven't read. How something gets to a device is a transport's business.
 // Nobody waits for any of this, and a try whose end isn't known is made again: the notice keeps its ID, and a
 // device shows an ID once.
+import { nameDrawings } from "@fenir/protocol"
 import { randomUUID } from "node:crypto"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
@@ -58,7 +59,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     if (!n) return
     if (!t || !signedIn(a.person, t)) return over(db, d)
     const words = n.why === "answered" ? n.text : n.problem ?? ""
-    const result = await send(t, { id: n.id, chat: n.chat, at: n.at, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(words) : null }, n.created + policy.lastsMs)
+    const result = await send(t, { id: n.id, chat: n.chat, at: n.at, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }, n.created + policy.lastsMs)
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)
     if (result === "unknown" || typeof result === "object") later(db, d, now() + Math.max(policy.againMs(d.tries, o.againMs), typeof result === "object" ? result.again : 0))
