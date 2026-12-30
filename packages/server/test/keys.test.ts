@@ -44,7 +44,9 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
 
     // The smallest size that anybody names counts.
     p.models = [{ id: known[id], context_length: 9000, top_provider: { context_length: 5000 } }]
-    if (id !== "google") assert.equal((await engine.models(AbortSignal.timeout(5000)))[0]!.context, 5000)
+    assert.equal((await engine.models(AbortSignal.timeout(5000)))[0]!.context, id === "google" ? 9000 : 5000)
+    // Nobody can type in the names here, so it doesn't ask for them.
+    await assert.rejects(openEndpoint({ id: "a1", name: "Mine", provider: id, address: `${p.providers[id]}/nowhere`, key: first }).models(AbortSignal.timeout(5000)), (e) => e instanceof EngineError && e.status === 404 && !/Type in/.test(e.message))
 
     const said = await engine.ask({ ...request(known[id], "say Hello there"), write: (x) => pieces.push(x) })
     assert.ok(!("wait" in said))

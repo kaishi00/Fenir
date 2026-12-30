@@ -31,6 +31,9 @@ route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
   c.answers.drop(a, chat)
 })
 route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(account(c), c.params.chat!, c.query.get("before") ?? undefined))
+/** Both name the message they are about, so that one that comes late, or twice, does no harm. */
+route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
+route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   const a = account(c), b = object(c.body, "body")
   return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text")) }

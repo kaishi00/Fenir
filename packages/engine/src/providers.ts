@@ -67,7 +67,7 @@ export function whyIn(problem: string): string | undefined {
 /** What an endpoint said about an error, for people to read. */
 export function said(to: Endpoint, status: number | undefined, body: string): string {
   let why = whyIn(body) ?? (status === undefined ? body : "")
-  if (to.key) for (const k of [to.key, encodeURIComponent(to.key)]) why = why.replaceAll(k, "[key]")
+  if (to.key && to.key.length > 3) for (const k of [to.key, encodeURIComponent(to.key)]) why = why.replaceAll(k, "[key]")
   why = why.replace(/\s+/g, " ").trim()
   return `${to.name} answered with an error${status === undefined ? "" : ` (${status})`}${why ? `: ${why.length > 300 ? `${why.slice(0, 300)}…` : why}` : "."}`
 }
@@ -141,12 +141,12 @@ export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_00
   } catch (e) {
     signal.throwIfAborted()
     if (late.aborted) throw new EngineError("refused", `${to.name} didn't answer within ${length(withinMs)}.`)
-    if (e instanceof EngineError && [404, 405, 501].includes(e.status!)) throw none()
+    if (e instanceof EngineError && !to.provider && [404, 405, 501].includes(e.status!)) throw none()
     throw e
   }
   let all: unknown
   try { const given = JSON.parse(text); all = given.data ?? (format === "google" ? given.models : undefined) } catch {}
-  if (!Array.isArray(all)) throw none()
+  if (!Array.isArray(all)) throw to.provider ? new EngineError("failed", `${to.name} gave a list of models that Fenir can't read.`) : none()
   const models = new Map<string, Model>()
   for (const given of all as Record<string, unknown>[]) {
     if (!given) continue
@@ -155,7 +155,7 @@ export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_00
     const name = [m.display_name, m.name].find((n) => typeof n === "string" && n) as string | undefined
     // Each kind of server has a word of its own for it.
     const size = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : undefined), route = size((m.top_provider as Record<string, unknown> | null | undefined)?.context_length)
-    const most = [m.max_input_tokens, m.context_length, m.max_model_len, m.max_context_length].map(size).find((n) => n !== undefined), context = most && route ? Math.min(most, route) : most
+    const most = [m.max_input_tokens, given.inputTokenLimit, m.context_length, m.max_model_len, m.max_context_length].map(size).find((n) => n !== undefined), context = most && route ? Math.min(most, route) : most
     models.set(m.id, { id: m.id, name: name ?? m.id, ...(context ? { context } : {}) })
   }
   return [...models.values()]

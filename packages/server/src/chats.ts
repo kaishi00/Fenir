@@ -13,7 +13,7 @@ type BotRow = { id: string; n: number; name: string; account: string | null; mod
 type ChatRow = { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; account: string | null; model: string | null; created: number; active: number }
 type MessageRow = {
   id: string; chat: string; n: number; created: number; text: string; sender: Message["from"]
-  account: string | null; model: string | null; state: string | null; problem: string | null; count: string | null; kept: string | null
+  account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; count: string | null; kept: string | null
 }
 
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
@@ -64,16 +64,17 @@ export function openChats(server: Server, now: () => number = Date.now) {
     for (const l of live.values()) if (l.space === a.space && l.chat === chat) return l.text ? "writing" : "thinking"
     return "nothing"
   }
-  const chatOf = (a: Access, r: ChatRow): Chat => ({
-    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active, doing: doing(a, r.id),
-  })
+  const ended = (a: Access, chat: string) => (open(a).prepare("SELECT state FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)?.state ?? null) as Chat["ended"]
+  const chatOf = (a: Access, r: ChatRow): Chat => { const now = doing(a, r.id); return {
+    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: refOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? ended(a, r.id) : null,
+  } }
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing?.space === a.space ? writing.text : r.text }
     if (r.sender === "person") return { ...all, from: "person" }
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
-      ...(r.problem === null ? {} : { problem: r.problem }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),
+      ...(r.problem === null ? {} : { problem: r.problem }), ...(r.until === null ? {} : { until: r.until }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),
     }
   }
   function find(db: Db, chat: string): ChatRow {
@@ -173,6 +174,14 @@ export function openChats(server: Server, now: () => number = Date.now) {
       if (end === undefined) throw new NotFound()
       const rows = db.prepare("SELECT * FROM messages WHERE chat = ? AND created < ? ORDER BY created DESC LIMIT ?").all(chat, end, page + 1) as MessageRow[], some = rows.slice(0, page)
       return { messages: some.reverse().map((r) => messageOf(a, r)), next: rows.length > page ? some[0]!.id : null }
+    },
+
+    message(a: Access, chat: string, message: string): Message {
+      const db = open(a)
+      find(db, chat)
+      const row = db.prepare("SELECT * FROM messages WHERE id = ? AND chat = ?").get(message, chat) as MessageRow | undefined
+      if (!row) throw new NotFound()
+      return messageOf(a, row)
     },
 
     /** The number of the account's latest change. */

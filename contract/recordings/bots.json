@@ -84,7 +84,8 @@
       "model": null,
       "created": 1767603600000,
       "active": 1767603600000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": null
      },
      {
       "id": "chat-1",
@@ -95,7 +96,8 @@
       "model": null,
       "created": 1767603600000,
       "active": 1767603600000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": null
      }
     ],
     "next": null
@@ -255,7 +257,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604080000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -291,7 +294,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604080000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -353,7 +357,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604080000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -406,7 +411,8 @@
      "model": null,
      "created": 1767604140000,
      "active": 1767604140000,
-     "doing": "nothing"
+     "doing": "nothing",
+     "ended": null
     }
    }
   },
@@ -425,7 +431,8 @@
        "model": null,
        "created": 1767604140000,
        "active": 1767604140000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": null
       }
      }
     }
@@ -481,7 +488,8 @@
        "model": null,
        "created": 1767604140000,
        "active": 1767604200000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -517,7 +525,8 @@
        "model": null,
        "created": 1767604140000,
        "active": 1767604200000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -588,7 +597,8 @@
        "model": null,
        "created": 1767604140000,
        "active": 1767604200000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -671,7 +681,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604260000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -707,7 +718,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604260000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -769,7 +781,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604260000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -822,7 +835,8 @@
      "model": null,
      "created": 1767604320000,
      "active": 1767604320000,
-     "doing": "nothing"
+     "doing": "nothing",
+     "ended": null
     }
    }
   },
@@ -841,7 +855,8 @@
        "model": null,
        "created": 1767604320000,
        "active": 1767604320000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": null
       }
      }
     }
@@ -897,7 +912,8 @@
        "model": null,
        "created": 1767604320000,
        "active": 1767604380000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -933,7 +949,8 @@
        "model": null,
        "created": 1767604320000,
        "active": 1767604380000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -1004,7 +1021,8 @@
        "model": null,
        "created": 1767604320000,
        "active": 1767604380000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -1087,7 +1105,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604440000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -1123,7 +1142,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604440000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -1176,7 +1196,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604440000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -1304,7 +1325,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604560000,
-       "doing": "thinking"
+       "doing": "thinking",
+       "ended": null
       }
      }
     },
@@ -1340,7 +1362,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604560000,
-       "doing": "writing"
+       "doing": "writing",
+       "ended": null
       }
      }
     },
@@ -1393,7 +1416,8 @@
        "model": null,
        "created": 1767603600000,
        "active": 1767604560000,
-       "doing": "nothing"
+       "doing": "nothing",
+       "ended": "done"
       }
      }
     },
@@ -1484,7 +1508,8 @@
       "model": null,
       "created": 1767603600000,
       "active": 1767604560000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": "done"
      },
      {
       "id": "chat-1",
@@ -1495,7 +1520,8 @@
       "model": null,
       "created": 1767603600000,
       "active": 1767604440000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": "done"
      },
      {
       "id": "chat-4",
@@ -1506,7 +1532,8 @@
       "model": null,
       "created": 1767604320000,
       "active": 1767604380000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": "done"
      },
      {
       "id": "chat-3",
@@ -1517,7 +1544,8 @@
       "model": null,
       "created": 1767604140000,
       "active": 1767604200000,
-      "doing": "nothing"
+      "doing": "nothing",
+      "ended": "done"
      }
     ],
     "next": null

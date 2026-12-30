@@ -70,7 +70,7 @@ CREATE INDEX messages_n ON messages (n);
 CREATE TABLE requests (
   id TEXT PRIMARY KEY, chat TEXT NOT NULL, message TEXT NOT NULL,
   account TEXT NOT NULL, model TEXT NOT NULL, purpose TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'sent',         -- then done, failed, interrupted or lost
+  state TEXT NOT NULL DEFAULT 'sent',         -- then done, stopped, failed, interrupted or lost
   counted TEXT NOT NULL DEFAULT 'unknown',    -- then final, estimated or none
   estimate INTEGER NOT NULL,                  -- ours, of the input
   input INTEGER, output INTEGER, cached INTEGER, -- empty until somebody said
@@ -88,6 +88,9 @@ CREATE TABLE accounts (
   address TEXT, sealed TEXT, typed INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE lists (account TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT; -- the models each account had when last asked, as JSON
+` },
+  { name: "until", sql: `
+ALTER TABLE messages ADD COLUMN until INTEGER;  -- when a model that is at its limit can work again
 ` },
   // A new key that couldn't be tried yet, sealed. `ending`: its last characters. `why`: what the last try ended with.
   // `again`: when the next one is. Both `pending` and `again` are null once the provider has refused it.

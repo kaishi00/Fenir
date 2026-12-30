@@ -52,7 +52,7 @@ export async function provider(o: { key?: string; slowMs?: number } = {}) {
       p.looks++
       await p.held
       if (p.listMs) await pause(p.listMs)
-      return p.down ? no(503, "Down for repairs") : wrongKey ? no(401, `Incorrect API key provided: ${key}`) : json(200, style === "google" ? { models: p.models.map((m: any) => ({ name: `models/${m.id}`, displayName: m.display_name })) } : { data: p.models })
+      return p.down ? no(503, "Down for repairs") : wrongKey ? no(401, `Incorrect API key provided: ${key}`) : json(200, style === "google" ? { models: p.models.map((m: any) => ({ name: `models/${m.id}`, displayName: m.display_name, inputTokenLimit: m.context_length })) } : { data: p.models })
     }
     const model = /^\/v1beta\/models\/([^/]+):streamGenerateContent$/.exec(pathname)?.[1]
     if (req.method !== "POST" || !(model || pathname === { openai: "/v1/chat/completions", responses: "/v1/responses", anthropic: "/v1/messages", google: "" }[style])) return no(404, "There is nothing here")
