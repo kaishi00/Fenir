@@ -323,12 +323,10 @@ describe("what goes", () => {
   test("a deleted file is gone from what models get, from what they read of it, and from the database", async (t) => {
     const h = await home(t), chat = await h.open(), id = await h.add("diary.txt", "The marigold is a secret.")
     await h.send(chat, "say Fine", [id]); await h.a.answered(h.ana, chat)
-    h.a.ai.next.push({ name: "read", input: { what: "diary.txt" } })
-    await h.a.send(h.ana, chat, "Quiet")
+    await h.a.send(h.ana, chat, 'use read 1 {"what":"diary.txt"} // say Read it') // without saying what is in it
     await h.a.answered(h.ana, chat)
+    assert.match(JSON.stringify(h.a.ai.asked.at(-1)), /marigold/) // it did read it
     await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
-    const { changes } = h.a.db(h.ana).prepare("DELETE FROM messages WHERE chat = ? AND text LIKE '%marigold%'").run(chat) // the stand-in said all of it
-    assert.equal(changes, 1)
     await h.a.send(h.ana, chat, "say And now"); await h.a.answered(h.ana, chat)
     assert.ok(!JSON.stringify([h.a.ai.asked.at(-1), h.got()]).includes("marigold"))
     assert.match(h.got(), /"diary\.txt": the person deleted it/)
