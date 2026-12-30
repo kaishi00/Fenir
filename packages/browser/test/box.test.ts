@@ -1,6 +1,7 @@
 // What a page or Chromium itself could try from inside the box. Each has a
 // control that gets through without it, so that a broken test can't pass.
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import dgram from "node:dgram"
 import { once } from "node:events"
 import fs from "node:fs"
@@ -82,6 +83,14 @@ describe("without the isolation there is no browser", { skip: !linux, tags: ["br
     const p = await person(t, {}, { place: { wayOut: "/nowhere/way-out" } })
     await assert.rejects(p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" }), /filter that keeps the home network closed isn't running/)
     assert.deepEqual(p.web.seen, [])
+  })
+  test("the filter ended and left its socket", async (t) => {
+    const p = await person(t, {})
+    const left = path.join(p.dir, "left")
+    spawnSync(process.execPath, ["-e", `require("net").createServer().listen(${JSON.stringify(left)},()=>process.kill(process.pid,"SIGKILL"))`], { stdio: "ignore", timeout: 10_000 })
+    assert.ok(fs.existsSync(left))
+    p.place.wayOut = left
+    await assert.rejects(p.open().act("nova", "c1", { do: "open", address: "http://site.test/" }), /isn't running/)
   })
   test("Chromium isn't there", async (t) => {
     const p = await person(t, {}, { program: "/nowhere/chrome" })

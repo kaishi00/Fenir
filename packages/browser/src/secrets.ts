@@ -41,10 +41,10 @@ export function openSecrets() {
     },
     /** An address can carry them in its own writing. If it does, only the site is left of it. */
     hideIn(address: string): string {
-      let read = address
-      // Twice, since an address inside an address is written that way.
-      for (let i = 0; i < 2; i++) try { read = decodeURIComponent(read.replaceAll("+", " ")) } catch { break }
-      if (this.hide(address) === address && this.hide(read) === read) return address
+      // Twice, since an address inside an address is written that way. A plus is itself or a space.
+      const read = new Set([address])
+      for (let i = 0; i < 2; i++) for (const a of [...read]) for (const b of [a, a.replaceAll("+", " ")]) try { read.add(decodeURIComponent(b)) } catch { read.add(b) }
+      if ([...read].every((a) => this.hide(a) === a)) return address
       const site = URL.parse(address)?.origin ?? ""
       return `${site && this.hide(site) === site ? site : ""}/${hidden}`
     },
@@ -63,7 +63,8 @@ export function valuesIn(focused: boolean): string[] {
   const value = (e: Element) => e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? (/^(checkbox|radio|button|submit|reset|file|image|range|color)$/.test(e.type) ? "" : e.value) : (e as HTMLElement).isContentEditable ? e.textContent ?? "" : ""
   const secret = (e: HTMLInputElement | HTMLTextAreaElement) => {
     if (e.type === "password" || /password|one-time-code|\bcc-(number|csc|exp)/.test(e.autocomplete)) return true
-    const said = [e.name, e.id, e.getAttribute("aria-label"), e.placeholder, ...[...e.labels ?? []].map((l) => l.textContent)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ")
+    const by = (e.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => id && (e.getRootNode() as Document | ShadowRoot).getElementById(id)?.textContent)
+    const said = [...by, e.title, e.name, e.id, e.getAttribute("aria-label"), e.placeholder, ...[...e.labels ?? []].map((l) => l.textContent)].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ")
     if (secretly.test(said)) return true
     return /code/i.test(said) && !harmless.test(said) && (e.inputMode === "numeric" || e.type === "tel" || e.type === "number" || (e.maxLength > 0 && e.maxLength <= 8))
   }

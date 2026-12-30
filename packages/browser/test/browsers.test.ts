@@ -1,6 +1,8 @@
 // Real Chromium, in its box. Linux only, as the box is.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import fs from "node:fs"
+import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import type { Picture } from "../src/index.ts"
@@ -38,6 +40,32 @@ describe("a bot uses a page", real, () => {
     assert.ok(!p.web.seen.includes("/bought"))
   })
 
+  test("another screen of the same document is another page, a place on it isn't", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, { "/": `<button onclick="history.pushState(0,'','/screen2')">Next</button><button onclick="location.hash='below'">Below</button><button onclick="fetch('/bought')">Buy</button>` }), b = p.browsers
+    const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), { number: page, text } = d.page!
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(text, /Below/), page })).page!.number, page)
+    assert.ok((await b.act("nova", "c1", { do: "click", ref: ref(text, /Next/), page })).page!.number > page)
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(text, /Buy/), page })).done, "no")
+    assert.ok(!p.web.seen.includes("/bought"))
+  })
+
+  test("what a page fetches while it opens is waited for", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, (q, r) => { if (q.url === "/late") setTimeout(() => r.end("Arrived"), 900); else r.end(`<p id=x>Loading</p><script>fetch("/late").then(r=>r.text()).then(t=>x.textContent=t)</script>`) })
+    assert.match((await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })).page!.text, /Arrived/)
+  })
+
+  test("what was asked of a closed tab opens nothing, and what can't be done starts nothing", { tags: ["browser.use"] }, async (t) => {
+    const p = await person(t, { "/": "<h1>One</h1>" }), b = p.browsers
+    assert.match((await b.act("nova", "c1", { do: "read" })).why!, /No page is open/)
+    await b.act("nova", "c1", { do: "open", address: "file:///etc/passwd" })
+    assert.deepEqual(b.running(), [])
+    const page = (await b.act("nova", "c1", { do: "open", address: "http://site.test/" })).page!.number
+    await b.act("nova", "c1", { do: "close", tab: 1, page })
+    assert.equal((await b.act("nova", "c1", { do: "open", address: "http://site.test/again", page })).done, "no")
+    assert.ok(!p.web.seen.includes("/again"))
+    assert.equal((await b.act("nova", "c1", { do: "open", address: "http://site.test/again" })).done, "yes")
+  })
+
   test("only web addresses open", { tags: ["browser.use"] }, async (t) => {
     const p = await person(t, {})
     for (const address of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "data:text/html,x", "view-source:http://site.test/", "about:blank"]) {
@@ -47,9 +75,9 @@ describe("a bot uses a page", real, () => {
   })
 
   test("what is in a password, code or card field is never read", { tags: ["browser.secrets"] }, async (t) => {
-    const p = await person(t, { "/": `<input type=password value="s3cret-pass" aria-label=Password><input autocomplete=cc-number value="4242424242424242" aria-label=Card><input name=smsCode maxlength=6 value=771203 aria-label=Code><input name=zip_code maxlength=5 value=12345 aria-label=Zip><p>You typed s3cret-pass and 4242 4242 4242 4242</p><iframe srcdoc="<input type=password aria-label=Inner value=inner-pass>"></iframe><div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML='<input type=password aria-label=Shadow value=shadow-pass>'</script>` })
+    const p = await person(t, { "/": `<input type=password value="s3cret-pass" aria-label=Password><input autocomplete=cc-number value="4242424242424242" aria-label=Card><input name=smsCode maxlength=6 value=771203 aria-label=Code><input name=zip_code maxlength=5 value=12345 aria-label=Zip><b id=l>Verification code</b><input aria-labelledby=l value=labelled-9><p>You typed s3cret-pass and 4242 4242 4242 4242</p><iframe srcdoc="<input type=password aria-label=Inner value=inner-pass>"></iframe><div id=h></div><script>h.attachShadow({mode:"open"}).innerHTML='<input type=password aria-label=Shadow value=shadow-pass>'</script>` })
     const { page } = await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    assert.doesNotMatch(page!.text, /s3cret|4242|771203|inner-pass|shadow-pass/)
+    assert.doesNotMatch(page!.text, /s3cret|4242|771203|inner-pass|shadow-pass|labelled-9/)
     assert.match(page!.text, /"Shadow" \[\w+\]: \[hidden\]/)
     assert.match(page!.text, /"Zip" \[\w+\]: 12345/)
   })
@@ -137,9 +165,32 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     const { page } = await read
     assert.match(page!.text, /Go on/)
     assert.doesNotMatch(page!.text, /gia|hunter2|493817/)
+    assert.doesNotMatch(fs.readFileSync(path.join(p.dir, "browser", "nova", "tabs.json"), "utf8"), /gia|hunter2|493817/)
     // Neither in the bot's other chats, which have the same sign-in.
     const other = await b.act("nova", "c2", { do: "open", address: p.web.seen.find((u) => u.startsWith("/in?"))!.replace(/^/, "http://site.test") })
     assert.doesNotMatch(other.page!.text, /gia|hunter2|493817/)
+  })
+
+  test("what is left after the person edited it is hidden too", { tags: ["browser.secrets"] }, async (t) => {
+    const p = await person(t, { "/": "<input id=x autofocus aria-label=Any>" }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "text", text: "XXmarigold" })
+    for (const key of ["Home", "Delete", "Delete"]) await b.input("nova", "c1", { do: "key", key })
+    await b.handBack("nova", "c1")
+    assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /"Any" \[\w+\]: \[hidden\]/)
+  })
+
+  test("closing lets go of whoever waits for the person", async (t) => {
+    const p = await person(t, { "/": "<h1>One</h1>" }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.act("nova", "c2", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1"); await b.takeOver("nova", "c2")
+    const one = b.act("nova", "c1", { do: "read" }), two = b.act("nova", "c2", { do: "read" })
+    await b.dropChat("nova", "c1")
+    assert.deepEqual(await one, { done: "no", why: "This chat is gone." })
+    await b.close()
+    assert.equal((await two).done, "no")
   })
 
   test("the person's input counts only while they have it", async (t) => {
@@ -235,6 +286,13 @@ describe("starting and stopping", real, () => {
     assert.equal((await b.act("nova", "c1", { do: "read" })).waits, true)
     await b.handBack("nova", "c1")
     assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /One/)
+  })
+
+  test("two that start together get their turn when only one can run", async (t) => {
+    const p = await person(t, { "/": "<h1>One</h1>" }, { most: 1 }), b = p.browsers
+    const all = await Promise.all(["nova", "remy"].map((bot) => b.act(bot, "c1", { do: "open", address: "http://site.test/" })))
+    assert.deepEqual(all.map((d) => d.done), ["yes", "yes"])
+    assert.equal(b.running().length, 1)
   })
 
   test("only so many run at once, and the one that was idle longest makes room", async (t) => {

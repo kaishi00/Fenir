@@ -3,7 +3,9 @@
 // Chromium's own sandbox works inside it, which it doesn't in the one that
 // contains commands. The only file that uses playwright-core.
 import { execFile } from "node:child_process"
+import { once } from "node:events"
 import fs from "node:fs"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
@@ -55,7 +57,11 @@ export async function checkBox(program: string): Promise<string | undefined> {
 export async function startChromium(place: Place, own: string, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<BrowserContext> {
   const why = await place.check() ?? await checkBox(program)
   if (why) throw new NoBrowser(why)
-  if (!fs.statSync(place.wayOut, { throwIfNoEntry: false })?.isSocket()) throw new NoBrowser("The filter that keeps the home network closed isn't running.")
+  // A filter that ended can leave its socket behind.
+  const filter = net.connect(place.wayOut)
+  const there = await once(filter, "connect", { signal: AbortSignal.timeout(3000) }).then(() => true, () => false)
+  filter.destroy()
+  if (!there) throw new NoBrowser("The filter that keeps the home network closed isn't running.")
   for (const d of ["data", "home"]) fs.mkdirSync(path.join(own, d), { recursive: true, mode: 0o700 })
   // Left behind by one that was killed. Only one runs with this profile, and in a box the number in it could belong to anyone.
   for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) fs.rmSync(path.join(own, "data", f), { force: true })

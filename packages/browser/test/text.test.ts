@@ -23,6 +23,8 @@ describe("secrets in a page's text", { tags: ["browser.secrets"] }, () => {
     s.add("p&ss word")
     assert.equal(s.hideIn("https://a.test/in?p=p%26ss+word"), "https://a.test/[hidden]")
     assert.equal(s.hideIn("https://a.test/in?next=%2Fgo%3Fp%3Dp%2526ss%2520word"), "https://a.test/[hidden]")
+    s.add("pass+word")
+    assert.equal(s.hideIn("https://a.test/in?p=pass%2Bword"), "https://a.test/[hidden]")
     assert.equal(s.hideIn("https://a.test/in?q=other"), "https://a.test/in?q=other")
   })
   test("what is being typed counts before it is finished, and its beginnings don't afterwards", () => {
@@ -76,5 +78,6 @@ test("after an action only what changed is told, or the whole if that is more", 
   const page = Array.from({ length: 40 }, (_, i) => `line ${i}`)
   assert.equal(changed(page, page), "(Nothing on the page looks different.)")
   assert.match(changed(page, [...page.slice(1), "new"])!, /^New or different:\n40: new\nGone:\nline 0\n/)
+  assert.equal(changed(page, [page[3]!, ...page.slice(0, 3), ...page.slice(4)]), undefined, "the same lines in another order")
   assert.equal(changed(page, page.map((l) => `${l}!`)), undefined)
 })

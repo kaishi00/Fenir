@@ -91,9 +91,20 @@ export function found(lines: string[], words: string): string {
 export function changed(before: string[], now: string[]): string | undefined {
   const old = new Map<string, number>()
   for (const l of before) old.set(l, (old.get(l) ?? 0) + 1)
-  const fresh = now.flatMap((l, i) => { const n = old.get(l) ?? 0; old.set(l, n - 1); return n > 0 ? [] : [`${i + 1}: ${l}`] })
+  const fresh: string[] = [], stayed: string[] = []
+  for (const [i, l] of now.entries()) {
+    const n = old.get(l) ?? 0
+    old.set(l, n - 1)
+    if (n > 0) stayed.push(l)
+    else fresh.push(`${i + 1}: ${l}`)
+  }
   const gone = [...old].flatMap(([l, n]) => Array<string>(Math.max(0, n)).fill(l))
   if (fresh.length + gone.length > Math.max(10, now.length / 2) || [...fresh, ...gone].join("\n").length > most / 2) return
+  // The same lines in another order are another page to read.
+  const left = new Map<string, number>()
+  for (const l of gone) left.set(l, (left.get(l) ?? 0) + 1)
+  const were = before.filter((l) => { const n = left.get(l) ?? 0; left.set(l, n - 1); return n <= 0 })
+  if (were.some((l, i) => l !== stayed[i])) return
   if (!fresh.length && !gone.length) return "(Nothing on the page looks different.)"
   return [...(fresh.length ? ["New or different:", ...fresh] : []), ...(gone.length ? ["Gone:", ...gone] : []), "(The rest is as you read it.)"].join("\n")
 }

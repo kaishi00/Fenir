@@ -15,7 +15,7 @@ household environment, its filter and its limits are parts S0 to S3.
 
 ## Rules
 
-- **One number for each page.** It goes up when the page becomes another one, a tab comes to the front, a person takes
+- **One number for each page.** It goes up when the page becomes another one or shows another screen, a tab comes to the front, a person takes
   over or gives back, or the browser was stopped. A bot gives the number it read with everything it does. An older one
   is refused, and the bot gets the page as it is now.
 - **One gate.** During a takeover nothing of the page is read. What waited is never done afterwards. What was under
