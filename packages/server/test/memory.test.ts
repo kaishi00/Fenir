@@ -279,7 +279,7 @@ test("secrets, long texts and empty ones are refused, wherever they are", (t) =>
   }
   assert.deepEqual(texts(h.memory.find(a, bot, "guest network harmless", 300)), [old.text])
   for (const text of ["", "  \n ", "x".repeat(301)]) assert.throws(() => h.memory.add(a, bot, said(text)), Refused)
-  for (const text of ["Keeps passwords in a password manager", "The vet's phone number is 555 0142", "Their passport runs out in May 2028", "Order number 20261230-1", "Lives at 12 Fenwick Lane, 69003 Lyon", "Likes the band Key and Peele", "The meeting is in room 210", "Password manager: Bitwarden", "The password manager is 1Password", "Passwort-Manager: KeePass", "x".repeat(300)]) h.memory.add(a, bot, said(text))
+  for (const text of ["Keeps passwords in a password manager", "The vet's phone number is 555 0142", "Their passport runs out in May 2028", "Order number 20261230-1", "Lives at 12 Fenwick Lane, 69003 Lyon", "Likes the band Key and Peele", "The meeting is in room 210", "Password manager: Bitwarden", "Moved in 2023 2024 2025 2026", "The password manager is 1Password", "Passwort-Manager: KeePass", "x".repeat(300)]) h.memory.add(a, bot, said(text))
 })
 
 test("a search of old messages gives no secrets", async (t) => {
@@ -290,9 +290,12 @@ test("a search of old messages gives no secrets", async (t) => {
   h.say(a, chat, "Router paid with\n4111 1111\n1111 1111")
   h.say(a, h.chats.make(a, randomUUID(), bot).id, "Router in room 12\n4111 1111 1111 1111\n34")
   h.say(a, chat, "Router 12 3782 822463 10005 7")
+  h.say(a, chat, "Router 12 3056 930902 5904 3")
+  const years = "Router replaced in\n2022\n2023\n2024\n2025\n2026"
+  h.say(a, h.chats.make(a, randomUUID(), bot).id, years)
   h.say(a, chat, "The router was a gift")
   const { passages } = await h.memory.search(a, bot, "router password hunter2 letmein")
-  assert.deepEqual(texts(passages).sort(), ["The guest network is slow.\nThe router is in the hall.", "The router was a gift", "Router in room 12\n34"].sort())
+  assert.deepEqual(texts(passages).sort(), ["The guest network is slow.\nThe router is in the hall.", "The router was a gift", "Router in room 12\n34", years].sort())
 })
 
 test("messages are found once they have ended, and what was there before is indexed beside other work", async (t) => {

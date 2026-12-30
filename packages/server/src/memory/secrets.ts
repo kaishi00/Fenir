@@ -14,14 +14,14 @@ const patterns = [
   /\bseed phrase\b[^.\n]{0,10}(?:[:=]|\bis\b)/i,
 ]
 
-/** As cards have it: the last digit follows from the others. */
+/** As cards have it: the last digit follows from the others, and none begins like a year. */
 function card(digits: string): boolean {
   const sum = [...digits].reverse().reduce((n, d, i) => n + (i % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][Number(d)]! : Number(d)), 0)
-  return sum % 10 === 0
+  return sum % 10 === 0 && /^(?:2[2-7]|[3-6])/.test(digits)
 }
 
 /** In the groups that cards have, each looked at by itself, since other numbers can come just before or after. */
-const cards = ["\\d{4}(?:[\\s-]?\\d{4}){3}", "\\d{4}(?:[\\s-]?\\d{4}){3}[\\s-]?\\d{3}", "\\d{4}[\\s-]?\\d{6}[\\s-]?\\d{5}", "\\d{13,19}"].map((n) => new RegExp(`(?<!\\d)(?=(${n})(?!\\d))`, "g"))
+const cards = ["\\d{4}(?:[\\s-]?\\d{4}){3}", "\\d{4}(?:[\\s-]?\\d{4}){3}[\\s-]?\\d{3}", "\\d{4}[\\s-]?\\d{6}[\\s-]?\\d{4,5}", "\\d{13,19}"].map((n) => new RegExp(`(?<!\\d)(?=(${n})(?!\\d))`, "g"))
 
 /** What a search may give of a message: its lines without the secrets, or nothing if they can't be told apart. */
 export function withoutSecrets(text: string): string {
