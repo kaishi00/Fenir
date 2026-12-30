@@ -89,12 +89,13 @@ if (action === "reset-password") {
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   const server = openServer(values.dir), people = openPeople(server)
   const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
-  const local = openLocal(server, openPairing(server))
+  const pairing = openPairing(server), local = openLocal(server, pairing)
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)
   const startLocal = (owner: string) => { if (runs) local.start(owner, `http://${here}:${(web.address() as AddressInfo).port}`) }
   if (!runs && !values["no-runner"]) console.log(`Fenir runs no commands on this computer, because it only answers at ${values.host}`)
+  if (!runs) pairing.localOff()
   people.onSetUp(startLocal)
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()

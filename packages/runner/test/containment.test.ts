@@ -62,7 +62,7 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     const secret = path.join(os.homedir(), `.fenir-test-${randomBytes(6).toString("hex")}`)
     fs.writeFileSync(secret, "marker")
     t.after(() => fs.rmSync(secret))
-    fs.writeFileSync(path.join(c.runner, "identity.json"), "marker")
+    fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ secret: "marker" }))
     fs.writeFileSync(path.join(c.dir, "beside"), "marker")
     fs.writeFileSync(path.join(c.work("j2"), "file"), "marker")
     fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")
@@ -79,6 +79,15 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
         // On Linux these show the way to its own job and nothing else.
         : { "the system's log": ["list", "/private/var/log"], "the shared folder": ["list", "/private/tmp"], "the runner's folder": ["list", c.runner], "all jobs": ["list", path.join(c.runner, "jobs")] }),
     }))
+  })
+
+  // One that every account may read, so only the runner's own rule closes it.
+  test("reading the server's folder", { skip: windows && "commands have another account there" }, async (t) => {
+    const c = computer(t), list = async () => (await c.end(c.start("ls /usr/share"))).printed
+    const open = await list()
+    fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ server: "/usr/share" }))
+    const closed = await list()
+    assert.deepEqual([open.split("\n").length > 5, closed.split("\n").length > 5], [true, false], closed)
   })
 
   test("reading what another person's command left", async (t) => {

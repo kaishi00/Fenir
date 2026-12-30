@@ -16,6 +16,7 @@ export type View = { id: string; state: State; outcome?: Outcome; output?: Outpu
 export class Refused extends Error {}
 
 const longestHoldMs = 25_000
+const withoutLocal = "Fenir was started without running commands on its own computer"
 
 /** `replaced`: the runner's record isn't the one the server saw last, so it can't tell what already ran. */
 export function decide(state: State, record: Seen, report?: Report["state"]): Decision {
@@ -59,6 +60,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     })
   }
 
+  const localOff = (runner: string) => db.prepare("SELECT 1 FROM runners WHERE id = ? AND fingerprint = 'off'").get(runner) !== undefined
   const isLocal = (runner: string) => db.prepare("SELECT 1 FROM runners WHERE id = ? AND kind = 'local'").get(runner) !== undefined
 
   /** The computer for a command that names none. */
@@ -66,7 +68,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     const role = db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role
     if (role !== "owner" || server.personalSpace(a.person) !== a.space) throw new Refused("Fenir's own computer runs commands only for its owner, in their own space")
     const local = db.prepare("SELECT id FROM runners WHERE kind = 'local'").get()
-    if (!local) throw new Refused("Fenir was started without running commands on its own computer")
+    if (!local) throw new Refused(withoutLocal)
     return local.id as string
   }
 
@@ -87,6 +89,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const s = server.space(a)
       runner ??= place(a)
       const { person } = server.runnerAccess(runner, a.space)
+      if (localOff(runner)) throw new Refused(withoutLocal)
       // Anything less than contained can reach all its owner can, so only they may ask for it, and only for themselves.
       if (c.level !== "contained" && (a.person !== person || server.personalSpace(person) !== a.space))
         throw new Refused("Only the computer's owner can run this without containment, in their own space")

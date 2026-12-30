@@ -11,7 +11,7 @@ import { folder, kill, lines, running, until, windows } from "../../runner/test/
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 const count = windows ? "Add-Content tally x" : "echo x >> tally"
 
-async function home(t: TestContext, ...more: string[]) {
+async function home(t: TestContext, ...first: string[]) {
   const dir = path.join(folder(t), "server"), runner = path.join(dir, "runner")
   fs.mkdirSync(runner, { recursive: true })
   fs.writeFileSync(path.join(runner, "settings.json"), JSON.stringify({ readable: tools }))
@@ -19,7 +19,7 @@ async function home(t: TestContext, ...more: string[]) {
   const h = {
     dir, space: "", log: () => log,
     get server() { return p! },
-    async start(): Promise<void> {
+    async start(more: string[] = first): Promise<void> {
       let out = ""
       const mine = p = spawn(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "serve", "--dir", dir, "--port", "0", "--no-downloads", ...more], { stdio: ["ignore", "pipe", "pipe"] })
       for (const s of [mine.stdout, mine.stderr]) s.on("data", (d) => { out += d; log += d })
@@ -91,6 +91,17 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     h.server.kill("SIGTERM")
     assert.deepEqual(await ended, [0, null])
     await until("the runner to end", () => !running(second!))
+  })
+
+  test("one that ran commands before refuses them at once with --no-runner, and runs them again without it", async (t) => {
+    const h = await home(t), ask = { job: "j1", command: "echo x", shell: windows ? "powershell" : "bash", level: "contained", hosts: [], timeoutMs: 60_000 }
+    const [here] = await h.runners()
+    await kill(h.server)
+    await h.start(["--no-runner"])
+    for (const more of [{}, { runner: here!.id }]) assert.equal((await h.call("POST", `/v1/spaces/${h.space}/commands`, { ...ask, ...more })).status, 409)
+    await kill(h.server)
+    await h.start()
+    assert.deepEqual((await h.state(await h.queue("echo x"), "settled")).outcome, { kind: "ended", exitCode: 0 })
   })
 
   test("--no-runner leaves it out", async (t) => {

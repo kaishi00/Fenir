@@ -50,6 +50,8 @@ export function openPairing(server: Server, now: () => number = Date.now) {
         return { runner, secret }
       })
     },
+    /** For a server that runs nothing on its own computer. `local` turns it on again. */
+    localOff(): void { db.prepare("UPDATE runners SET fingerprint = 'off' WHERE kind = 'local'").run() },
     checkSecret(secret: string): string | undefined {
       return db.prepare("SELECT id FROM runners WHERE fingerprint = ?").get(fingerprint(secret))?.id as string | undefined
     },
