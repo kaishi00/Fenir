@@ -196,6 +196,8 @@ Built. A skill that is imported again can replace the one with its name, and tha
 
 `scripts/stage3/skills-list.ts`: 40 requests that need a skill, some for one that isn't on the list, and 150 ordinary messages, with 200 and with 1,000 skills. Sizes 0, 5, 10 and 15, smallest first, each with no names in messages, with a few (0.3) and with more (0.225). The first that finds 90% and opens under 2% for nothing becomes `listed`, and larger ones aren't tried. It saves new and cached tokens as the provider counts them, for a first and a later message, and the time to the first word against the same chat without skills. **Up to 2.4 million tokens, my estimate.**
 
+**Built**, with a scripted model in CI, not run yet. A setting ends as soon as it can't reach its goal, so most of what is too short costs little. Seen with a scripted model: one that is good enough takes about 630,000 tokens for both counts of skills.
+
 ## E2: Memory alone against a skill
 
 `scripts/stage3/skills-against-memory.ts`: nine tasks, five times each way, 90 runs. Two each of reports from the web, files into a fixed format, and planning with a checklist, and three where memory should be enough. Checks by code where possible. Better means right more often, or as often with at least 20% fewer tokens or steps. **1 to 2 million tokens, my estimate.**
