@@ -1,6 +1,6 @@
 // Pairing computers, what they ask, and which spaces they work for.
-import { object, parseSyncRequest, text } from "@fenir/protocol"
-import { route } from "../http.ts"
+import { object, parseAskAnswer, parseSyncRequest, text } from "@fenir/protocol"
+import { route, Stream } from "../http.ts"
 
 route("pair", "POST", "/v1/pair", ({ body, pairing }) => {
   const b = object(body, "body")
@@ -36,3 +36,8 @@ route("runner-withdraw", "DELETE", "/v1/runners/:runner/spaces/:space", (c) => {
   c.pairing.own(c.person(), c.params.runner!)
   c.commands.withdraw(c.params.runner!, c.params.space!)
 })
+route("runner-asks", "GET", "/v1/runner/asks", (c) => {
+  const runner = c.runner()
+  return new Stream((res) => c.runnerAsks.connect(res, runner, () => { try { return c.runner() === runner && c.commands.connection(runner) === "connected" } catch { return false } }))
+})
+route("runner-answers", "POST", "/v1/runner/answers", (c) => c.runnerAsks.answered(c.runner(), parseAskAnswer(c.body), Buffer.byteLength(JSON.stringify(c.body))), 8 << 20) // it can bring a picture

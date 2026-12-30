@@ -16,6 +16,7 @@ import { openBoundary } from "../packages/server/src/memory/boundary.ts"
 import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
+import { openRunnerAsks } from "../packages/server/src/runner-asks.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { add } from "../packages/server/src/reader/summaries.ts"
@@ -82,7 +83,7 @@ export async function household(t: TestContext) {
   const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
   /** What each person's devices were told, by the name in their address. */
   const told: Captured[] = [], post = carrier((s) => { told.push({ person: s.to.slice(3), from: "a notification", text: JSON.stringify(s.told) }); return "handed-over" })
-  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t) })
+  const house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t) })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -255,8 +256,19 @@ export async function household(t: TestContext) {
     assert.deepEqual(none, real)
   }
 
+  /** What a person's computer hears, on the connection that it is asked over. */
+  async function listen(p: Person) {
+    const stop = new AbortController(), lines: any[] = []
+    const res = await fetch(`${base}/v1/runner/asks`, { signal: stop.signal, headers: { authorization: `Bearer ${p.secret}` } })
+    let rest = ""
+    void (async () => { for await (const text of res.body!.pipeThrough(new TextDecoderStream())) { const all = (rest + text).split("\n"); rest = all.pop()!; lines.push(...all.filter(Boolean).map((l) => JSON.parse(l))) } })().catch(() => {})
+    await until("the connection", () => lines.length > 0)
+    const heard = () => lines.slice(1)
+    return { id: (): string => lines[0].asks, heard, asked: async () => { await until("a question", () => heard().length > 0); return heard() }, cut: () => stop.abort() }
+  }
+
   const h = {
-    server, house, told, mark, again, ai, canned, home, address, family, key, people, local, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    runnerAsks, listen, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */

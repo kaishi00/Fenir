@@ -26,6 +26,7 @@ import { type Access, NotFound, type Server } from "./storage.ts"
 import { openPins, type Pins } from "./pins.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
+import { openRunnerAsks, type RunnerAsks } from "./runner-asks.ts"
 import { openShares, type Shares } from "./shares.ts"
 import { openSkills, type Skills } from "./skills/store.ts"
 import { openLookUps } from "./tokens.ts"
@@ -44,7 +45,7 @@ export class Stream {
 class OtherSite extends Error {}
 
 export type Context = {
-  server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
+  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
   chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
@@ -101,9 +102,9 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
 }
 
 /** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; readEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined } = {}): http.Server {
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; readEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
-  const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
+  const pairing = openPairing(server), commands = openCommands(server, o), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
   const shares = openShares(server, o.now)
   const accounts = openAccounts(server, shares, {
@@ -150,7 +151,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, skills, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, skills, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -186,6 +187,6 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   })
   const lookUps = openLookUps(server, chats, models, o)
   web.on("listening", () => { void notices.start(); void reader.start() })
-  web.on("close", () => { notices.close(); lookUps.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { runnerAsks.close(); notices.close(); lookUps.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }
