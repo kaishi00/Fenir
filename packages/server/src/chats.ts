@@ -12,7 +12,7 @@ const page = 50, sessionsPage = 100, longestTitle = 200
 
 type Chosen = { account: string | null; model: string | null; effort: string | null; fast: number }
 type BotRow = Chosen & { id: string; n: number; name: string; chat: string }
-type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number }
+type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number }
 type MessageRow = {
   id: string; chat: string; n: number; created: number; text: string; sender: Message["from"]
   account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null
@@ -21,6 +21,12 @@ type MessageRow = {
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
 export const touch = (db: Db, chat: string): void => { db.prepare("UPDATE chats SET n = ? WHERE id = ?").run(nextN(db), chat) }
+/**
+ * The person has read what was answered up to a message, or all of it. Whether that is news. Only answers that ended
+ * count: nobody has read the end of one that is still being written, also when they wrote something after it.
+ */
+export const readTo = (db: Db, chat: string, created: number = Number.MAX_SAFE_INTEGER): boolean =>
+  db.prepare("UPDATE chats SET read = r.upto FROM (SELECT max(created) AS upto FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing' AND created <= ?2) r WHERE id = ?1 AND r.upto > read").run({ 1: chat, 2: created }).changes > 0
 /** On one line, for lists. */
 export const titleOf = (text: string): string => {
   const line = text.trim().split(/[\r\n]/, 1)[0]!.replace(/\p{Cc}/gu, " ").trim(), letters = [...line]
@@ -68,9 +74,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
     for (const l of live.values()) if (l.space === a.space && l.chat === chat) return l.text ? "writing" : "thinking"
     return "nothing"
   }
-  const ended = (a: Access, chat: string) => (open(a).prepare("SELECT state FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)?.state ?? null) as Chat["ended"]
-  const chatOf = (a: Access, r: ChatRow): Chat => { const now = doing(a, r.id); return {
-    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? ended(a, r.id) : null,
+  /** The last answer that isn't being written any more. */
+  const answered = (a: Access, chat: string) => open(a).prepare("SELECT state, created FROM messages WHERE chat = ? AND sender = 'model' AND state <> 'writing' ORDER BY created DESC LIMIT 1").get(chat) as { state: NonNullable<Chat["ended"]>; created: number } | undefined
+  const chatOf = (a: Access, r: ChatRow): Chat => { const now = doing(a, r.id), last = answered(a, r.id); return {
+    id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? last?.state ?? null : null, read: r.read, answered: last?.created ?? null,
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
@@ -161,6 +168,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
         db.prepare(`UPDATE chats SET n = ?, title = ?, ${chosen} WHERE id = ?`).run(nextN(db), o.title === undefined ? row.title : title(o.title), ...cells(model), chat)
       })
       saved(a.space)
+      return this.get(a, chat)
+    },
+    /** On one device, so on all. A read that comes late, or twice, changes nothing. */
+    read(a: Access, chat: string, message: string): Chat {
+      const db = open(a), { created } = this.message(a, chat, message)
+      if (transaction(db, () => { const news = readTo(db, chat, created); if (news) touch(db, chat); return news })) saved(a.space)
       return this.get(a, chat)
     },
     /** Only its ID stays, for apps that were away. What its requests cost stays too. */

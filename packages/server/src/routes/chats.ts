@@ -36,6 +36,7 @@ route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
   c.chats.remove(a, chat) // or it is refused, and what is being written goes on
   c.answers.drop(a, chat)
 })
+route("chat-read", "PUT", "/v1/chats/:chat/read", (c) => ({ chat: c.chats.read(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(account(c), c.params.chat!, c.query.get("before") ?? undefined))
 /** Both name the message they are about, so that one that comes late, or twice, does no harm. */
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { move } from "./motion.ts"
 import { useStore } from "./store.ts"
 import { line } from "./chats/connection.ts"
-import { app, chatIn, type App } from "./chats/state.ts"
+import { app, chatIn, isUnread, type App } from "./chats/state.ts"
 
 export type Doing = "idle" | "queued" | "thinking" | "writing" | "done" | "failed" | "stopped" | "disconnected"
 export type State = { doing: Doing; words: string }
@@ -23,11 +23,11 @@ export function stateOf(a: App, chat: string, told: boolean): State {
   if (c?.doing === "writing") return states.writing
   if (c?.doing === "thinking") return states.thinking
   if (mine.length) return states.sending
-  // How the last answer ended counts until the person has looked.
-  if (!a.unread.includes(chat)) return idle
-  if (c?.ended === "failed") return states.noAnswer
-  if (c?.ended === "interrupted") return states.cut
-  return c?.ended === "done" || c?.ended === "too-long" ? states.done : idle // whoever stopped it knows
+  // How the last answer ended counts until the person has read it, here or on another device.
+  if (!c || !isUnread(a, c)) return idle
+  if (c.ended === "failed") return states.noAnswer
+  if (c.ended === "interrupted") return states.cut
+  return c.ended === "done" || c.ended === "too-long" ? states.done : idle // whoever stopped it knows
 }
 const moves = (d: Doing) => d === "thinking" || d === "writing"
 /** One kind of work can follow another in a blink, so each stays long enough to be seen. Whatever isn't work shows at once. */
