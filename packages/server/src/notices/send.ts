@@ -43,9 +43,12 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     const transport = transports.find((x) => x.kind === t.transport)
     if (!transport) return "refused" // an older server had it
     const late = new AbortController(), signal = AbortSignal.any([stop.signal, late.signal])
-    const end = Promise.withResolvers<Result>(), timer = setTimeout(() => { late.abort(); end.resolve("unknown") }, longestMs)
+    const end = Promise.withResolvers<Result>(), timer = setTimeout(() => late.abort(), longestMs)
     signal.addEventListener("abort", () => end.resolve("unknown"), { once: true })
-    try { return await Promise.race([transport.send({ id: t.id, address: t.address }, told, until, signal), end.promise]) } catch (e) { failed(e); return "unknown" } finally { clearTimeout(timer) }
+    try { return await Promise.race([transport.send({ id: t.id, address: t.address }, told, until, signal), end.promise]) } catch (e) { failed(e); return "unknown" } finally {
+      clearTimeout(timer)
+      late.abort() // or `stop` would hold on to it as long as the server runs
+    }
   }
 
   async function deliver(a: Access, db: Db, d: Delivery): Promise<void> {

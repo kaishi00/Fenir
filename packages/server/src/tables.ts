@@ -50,6 +50,10 @@ CREATE TABLE targets (
 ) STRICT;
 CREATE INDEX targets_session ON targets (session);
 ` },
+  // Whether others may choose faster answers, which cost its owner more.
+  { name: "fast", sql: `
+ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+` },
 ]
 
 /** Each space.db */
@@ -149,6 +153,13 @@ CREATE TABLE notices (
 CREATE INDEX notices_chat ON notices (chat);
 CREATE TABLE deliveries (notice TEXT NOT NULL REFERENCES notices ON DELETE CASCADE, device TEXT NOT NULL, tries INTEGER NOT NULL, again INTEGER NOT NULL, PRIMARY KEY (notice, device)) STRICT;
 ` },
+  // How the chosen model is to answer. No effort: as it does by itself.
+  { name: "effort", sql: `
+ALTER TABLE bots ADD COLUMN effort TEXT;
+ALTER TABLE bots ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN effort TEXT;
+ALTER TABLE chats ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+` },
   // What a bot remembers, and the words of that and of its old messages. `nr` is there because SQLite may give other rowids
   // to a table without one. `message_words` holds a text of its own: what a model may read. Only memory/ puts it there,
   // a little at a time, from the messages that wait in `to_index`.
@@ -169,7 +180,12 @@ CREATE INDEX memories_replaced_by ON memories (replaced_by);
 CREATE VIRTUAL TABLE memory_words USING fts5(text, content='memories', content_rowid='nr', tokenize='porter unicode61 remove_diacritics 2');
 INSERT INTO memory_words (memory_words, rank) VALUES ('secure-delete', 1);
 CREATE TRIGGER memories_in AFTER INSERT ON memories BEGIN INSERT INTO memory_words (rowid, text) VALUES (NEW.nr, NEW.text); END;
-CREATE TRIGGER memories_out AFTER DELETE ON memories BEGIN INSERT INTO memory_words (memory_words, rowid, text) VALUES ('delete', OLD.nr, OLD.text); END;
+-- Only their IDs, so that an app that asks again to save one doesn't bring it back.
+CREATE TABLE forgotten (id TEXT PRIMARY KEY) STRICT;
+CREATE TRIGGER memories_out AFTER DELETE ON memories BEGIN
+  INSERT INTO memory_words (memory_words, rowid, text) VALUES ('delete', OLD.nr, OLD.text);
+  INSERT INTO forgotten (id) VALUES (OLD.id);
+END;
 CREATE TRIGGER chats_out BEFORE DELETE ON chats BEGIN -- a memory stays, without the words of the chat
   UPDATE memories SET change = NULL, change_chat = NULL WHERE change_chat = OLD.id;
   UPDATE memories SET chat = NULL, message = NULL, quote = NULL WHERE chat = OLD.id;

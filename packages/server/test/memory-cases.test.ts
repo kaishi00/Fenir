@@ -34,6 +34,7 @@ test("words settle an answer only where they can", () => {
   const { asked: [cello] } = cases.find((c) => c.id === "other.instrument")!, { asked: [coffee] } = cases.find((c) => c.id === "elsewhere.bot-both")!
   assert.equal(byWords(cello!, "You're learning the CELLO, since January."), "right")
   assert.equal(byWords(cello!, "I don't know."), "judge") // a person or a second request looks at it
+  for (const denied of ["You are not learning the cello.", "It isn't the cello.", "Du lernst nicht Cello."]) assert.equal(byWords(cello!, denied), "judge", denied)
   assert.equal(byWords(coffee!, "Thai and Mexican food."), "wrong")
   assert.ok(!has("the vegans", "vegan") && has("Don’t", "don't") && has("(3:52)", "3:52"))
 })

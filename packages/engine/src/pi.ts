@@ -1,6 +1,6 @@
 // The only file that knows the model library, Pi's `pi-ai`.
 import {
-  createModels, createProvider, type Api, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type Models, type Model as PiModel, type Provider as PiProvider,
+  createModels, createProvider, getSupportedThinkingLevels, type Api, type AssistantMessage, type AuthEvent, type Context, type Credential, type CredentialStore, type Models, type Model as PiModel, type Provider as PiProvider,
   type SimpleStreamOptions, type ToolCall as PiToolCall,
 } from "@earendil-works/pi-ai"
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy"
@@ -9,8 +9,8 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic"
 import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
-import { guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
-import { EngineError, type Answer, type Asker, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
+import { effortOf, effortsOf, guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
+import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type SignIns, type Tokens, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
 export { providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
@@ -18,6 +18,48 @@ export * from "./types.ts"
 
 const provider = "openai"
 const issuer = "https://auth.openai.com"
+
+/** A model's own name, which OpenRouter puts its maker in front of. */
+const bare = (id: string) => id.replace(/^(openai|anthropic)\//, "")
+/**
+ * What each Claude does when nobody chooses, as read on 2026-12-30. Those before 5 don't think then. Undefined for one that came later.
+ * https://platform.claude.com/docs/en/build-with-claude/effort and .../thinking/reference/configuration
+ */
+function claudeEffort(id: string): Effort | undefined {
+  if (/^claude-[a-z]+-4[-.]/.test(bare(id))) return "off"
+  if (/^claude-(opus-5[-.][56]|sonnet-5[-.]6|haiku-5[-.]5)$/.test(bare(id))) return "medium"
+  return /^claude-((fable|mythos)-5([-.][12])?|opus-5|sonnet-5([-.]5)?)$/.test(bare(id)) ? "high" : undefined
+}
+/**
+ * How many times the price a faster answer costs. No list of models says it, so it is from what each sells, as read on 2026-12-30:
+ * https://developers.openai.com/api/docs/pricing, https://platform.claude.com/docs/en/build-with-claude/fast-mode and, for
+ * each model on OpenRouter, https://openrouter.ai/api/v1/models/openai/gpt-6.3-astra/endpoints. Google sells only a place at the front of its queue.
+ */
+const fastPrices: Partial<Record<string, [RegExp, number][]>> = {
+  openai: [
+    [/^gpt-(5\.[12]|5\.3-codex|5\.4(-mini)?|5\.6-(luna|sol|terra)|(6-(astra|luna|sol)|6\.1-(sol|terra)|6\.2-(astra|sol)|6\.3-astra)(-healthcare)?)$/, 2],
+    [/^gpt-5\.5$/, 2.5], [/^gpt-4\.1(-mini)?$/, 1.75], [/^gpt-4o(-mini)?$/, 1.7],
+  ],
+  anthropic: [[/^claude-(fable-5-2|mythos-5-2|opus-5-5)$/, 2]],
+  openrouter: [
+    [/^openai\/gpt-(5\.[12]|5\.3-codex|5\.4(-mini)?|(5\.6-(luna|sol|terra)|6-(astra|luna|sol)|6\.1-(sol|terra)|6\.2-(astra|sol))(-pro)?|6\.3-astra)$/, 2],
+    [/^openai\/gpt-5\.5$/, 2.5], [/^anthropic\/claude-(fable-5\.2|opus-5(\.5)?)$/, 2],
+  ],
+}
+
+/** What can be chosen for a model: what the library can ask for, less what the provider's list leaves out. */
+function choices(model: PiModel<Api>, listed: Pick<Model, "efforts" | "effort" | "fast">): Pick<Model, "efforts" | "effort" | "fast"> {
+  const claude = model.api === "anthropic-messages"
+  // The first Claudes think by a budget instead, which Anthropic's list doesn't count as an effort.
+  const said = claude && !(model.compat as { forceAdaptiveThinking?: boolean } | undefined)?.forceAdaptiveThinking ? undefined : listed.efforts
+  // Where the library has no word of its own for "minimal", it would do the same as "low".
+  const all = getSupportedThinkingLevels(model).filter((e) => (e !== "minimal" || typeof model.thinkingLevelMap?.minimal === "string") && (said?.includes(e) ?? true))
+  const own = listed.effort ?? (claude ? claudeEffort(model.id) : undefined), order = (e: Effort) => efforts.indexOf(e), times = fastPrices[model.provider]?.find(([ids]) => ids.test(model.id))?.[1]
+  const fast = listed.fast ?? (times && { costs: "price" as const, times })
+  // Fenir tells a Claude model what it does by itself, so one that lost that gets the next it has.
+  const effort = !own || all.includes(own) ? own : claude ? all.find((e) => order(e) > order(own)) ?? all.at(-1) : undefined
+  return { ...(all.length > 1 ? { efforts: all } : {}), ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) }
+}
 
 /** One person's ChatGPT plan. */
 export function openChatGPTEngine(signIns: SignIns): Engine {
@@ -63,8 +105,14 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
           headers: { authorization: `Bearer ${secret}`, "user-agent": "fenir" }, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         })
         if (!r.ok) throw failed(` (${r.status})`)
-        const offered = (await r.json() as { models: { slug: string; display_name?: string; visibility: string }[] }).models
-        return offered.filter((m) => m.visibility === "list" && models.getModel(provider, m.slug)).map((m) => ({ id: m.slug, name: m.display_name ?? m.slug, context: models.getModel(provider, m.slug)!.contextWindow }))
+        type Offered = { slug: string; display_name?: string; visibility: string; supported_reasoning_levels?: { effort: string }[]; default_reasoning_level?: string; additional_speed_tiers?: string[]; service_tiers?: { id: string }[] }
+        return (await r.json() as { models: Offered[] }).models.flatMap((m) => {
+          const fastTier = [...(m.additional_speed_tiers ?? []), ...(m.service_tiers ?? []).map((s) => s.id)].some((s) => s === "fast" || s === faster)
+          const known = m.visibility === "list" ? models.getModel(provider, m.slug) : undefined, levels = m.supported_reasoning_levels, effort = effortOf(m.default_reasoning_level)
+          if (!known) return []
+          const { fast, ...choice } = choices(known, { ...(levels ? { efforts: effortsOf(levels.map((l) => l.effort)) } : {}), ...(effort ? { effort } : {}), ...(fastTier ? { fast: { costs: "plan" } } : {}) })
+          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
+        })
       } catch (e) {
         signal.throwIfAborted()
         throw e instanceof EngineError ? e : failed("")
@@ -157,16 +205,20 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
       const all = await listed(to, signal, o.listMs)
       if (!to.provider) return all
       const { find } = withKey(to, to.provider)
-      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow) }] : [] })
+      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...choices(known, m) }] : [] })
     },
     ...(looksUp(to) ? { lookUp: (id: string, signal: AbortSignal) => lookedUp(to, id, signal) } : {}),
     async ask(r) {
-      const { fetch, found } = guarded(to, o.quietMs)
+      const { fetch, found } = guarded(to, o.quietMs ?? (["xhigh", "max"].includes(r.effort ?? r.usual ?? "") ? 15 * 60_000 : undefined)) // it can think for long before its first word
       const seller = to.provider && withKey(to, to.provider), { models, model } = seller ? { models: seller.models, model: seller.find(r.model) } : atAddress(to, r.model)
       if (!model) throw new EngineError("unknown-model", `${to.name} has no model called ${r.model}. Choose another one.`)
       const m = await run(models, model, r, {
         fetch, disableContinuation: true, // nothing of a chat stays with the provider
-        ...(to.style === "openai" ? { onPayload: (p) => { const { max_tokens: _, max_completion_tokens: __, ...rest } = p as Record<string, unknown>; return rest } } : {}),
+        onPayload(given) {
+          if (to.provider === "openai") return { ...given, service_tier: "default" } // or a project that is set to fast mode would use it, and pay for it, though nobody chose it here
+          const { max_tokens: _, max_completion_tokens: __, ...rest } = given
+          return to.style === "openai" ? rest : given
+        },
       })
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? ""
@@ -175,11 +227,30 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
   }
 }
 
+/** OpenAI's and OpenRouter's word for fast mode. */
+const faster = "priority"
+/** The library's request, with what it can't be told. When nobody chose an effort it asks for none at all, and then the model wouldn't do what it does by itself. */
+function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>): object {
+  if (model.api === "anthropic-messages") return { ...given, ...(r.fast ? { speed: "fast" } : {}) }
+  if (model.api === "google-generative-ai") {
+    const { thinkingConfig, ...config } = given.config ?? {}
+    return { ...given, config: { ...config, ...(r.effort && thinkingConfig ? { thinkingConfig } : {}) } }
+  }
+  const { reasoning, ...rest } = given
+  return {
+    ...rest, ...(r.effort && reasoning ? { reasoning: { effort: reasoning.effort } } : {}), ...(r.fast ? { service_tier: faster } : {}),
+    // Some models of OpenAI's always reason, and OpenAI keeps nothing for us. Without this, the next request would name reasoning that nobody has any more.
+    ...(model.api === "openai-responses" && model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
+  }
+}
+
 /** One request, and what became of it. */
-async function run(models: Models, model: PiModel<Api>, r: AskRequest, o: SimpleStreamOptions): Promise<AssistantMessage> {
-  // Some models of OpenAI's always reason, and OpenAI keeps nothing for us. Without this, the next request would name reasoning that nobody has any more.
-  const whole = model.api === "openai-responses" && model.reasoning ? { onPayload: (x: unknown) => ({ ...(x as object), include: ["reasoning.encrypted_content"] }) } : {}
-  const stream = models.streamSimple(model, context(r, model), { ...o, ...whole, signal: r.signal, maxRetries: 0 }), tell = listener(r)
+async function run(models: Models, model: PiModel<Api>, r: AskRequest, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
+  const effort = r.effort ?? (model.api === "anthropic-messages" && model.reasoning ? r.usual ?? claudeEffort(model.id) : undefined) // Anthropic's models are told in every message
+  const stream = models.streamSimple(model, context(r, model), {
+    ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0,
+    onPayload: (x) => { const given = x as Record<string, any>; return request(model, r, onPayload?.(given) ?? given) },
+  }), tell = listener(r)
   for await (const e of stream) {
     tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
     if (e.type === "text_delta") r.write(e.delta)

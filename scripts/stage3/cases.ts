@@ -243,9 +243,11 @@ export function has(text: string, words: string): boolean {
   const escaped = plain(words).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(plain(text))
 }
+/** "It doesn't listen on 5544" has the expected word too. */
+const denies = /n't\b|(?<!\p{L})(?:no|not|never|none|neither|nor|cannot|without|nicht|nie|kein\p{L}*|ohne|nunca|ない|ません)(?!\p{L})/u
 /** What the words of an answer say. "judge": they can't settle it. */
 export function byWords(question: Question, answer: string): "right" | "wrong" | "judge" {
   if (question.wrong?.some((w) => has(answer, w))) return "wrong"
-  if (!question.right.length) return "judge"
+  if (!question.right.length || denies.test(plain(answer))) return "judge"
   return question.right.every((some) => some.some((w) => has(answer, w))) ? "right" : "judge"
 }

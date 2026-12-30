@@ -29,8 +29,9 @@ test("a server that is told to stop ends a Claude Code that waits for someone to
   const waiting = Number(fs.readFileSync(pid, "utf8"))
   assert.ok(running(waiting))
 
-  const ended = once(server, "exit")
+  const ended = once(server, "exit"), begun = performance.now()
   server.kill("SIGTERM")
   assert.deepEqual(await ended, [0, null])
+  assert.ok(performance.now() - begun < 2500, "It ended only when its time was up") // which is after 3 seconds
   await until("Claude Code to end", () => !running(waiting))
 })

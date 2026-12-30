@@ -27,7 +27,7 @@ if (args[0] === "auth") {
         if (line.includes("#")) { code = line; break }
         process.stderr.write("That doesn't look like the full code. Copy all of it, including the # in the middle.\n")
       }
-      if (!code) await new Promise(() => setInterval(() => {}, 1000)) // it goes on waiting, also when nobody can type any more
+      if (!code) await after(600_000) // it goes on waiting, also when nobody can type any more
       if (!code.startsWith("good")) { process.stderr.write("Couldn't log in: That code wasn't accepted.\n"); process.exit(1) }
       process.stdout.write("Login successful.\n")
     }
@@ -45,7 +45,7 @@ if (args[0] === "auth") {
   if (given.type === "control_request") {
     note({ list: true })
     if (fs.existsSync(`${log}.no-list`)) process.exit(1)
-    say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", displayName: "Sonnet" }, { value: "opus", displayName: "Opus" }] } } })
+    say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] }, { value: "opus", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsFastMode: true }] } } })
   } else {
     const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { text: string }) => b.text) as string[]
     note({ asked: blocks, system: fs.readFileSync(file, "utf8"), env: process.env, cwd: process.cwd() })

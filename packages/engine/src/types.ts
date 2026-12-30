@@ -23,8 +23,19 @@ export type Message =
 
 /** `cached`: how much of the input the provider had seen before. */
 export type Tokens = { input: number; output: number; cached: number | null }
+/** How much a model thinks before it answers, from nothing to all it can. */
+export const efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
+export type Effort = (typeof efforts)[number]
+/** What a faster answer costs. "plan": the plan runs out sooner. "credits": it is paid for on top of the plan. "price": `times` the normal price. */
+export type Fast = { costs: "plan" | "credits" } | { costs: "price"; times: number }
 export type AskRequest = {
   model: string; system: string; messages: Message[]; tools: Tool[]; signal: AbortSignal
+  /** One of the model's own. Left out, it does what its provider has it do when nobody says. */
+  effort?: Effort
+  /** What it does by itself, as its list says. Some have to be told that too. */
+  usual?: Effort
+  /** Only for a model that has `fast`. */
+  fast?: boolean
   /** Each piece of the answer's text, as it comes. */
   write(text: string): void
   /** The provider's own id for this request and its counts so far, as soon as it says them. It leaves out what the provider hasn't said. */
@@ -77,8 +88,11 @@ export class EngineError extends Error {
   }
 }
 
-/** `context`: how many tokens fit into a request and its answer. Left out if nobody said. */
-export type Model = { id: string; name: string; context?: number }
+/**
+ * `context`: how many tokens fit into a request and its answer. Left out if nobody said.
+ * `efforts`: what can be chosen, the least first. Left out if there is nothing to choose. `effort`: what it does when nobody chooses, if that is known.
+ */
+export type Model = { id: string; name: string; context?: number; efforts?: Effort[]; effort?: Effort; fast?: Fast }
 
 export interface Asker {
   /** What there is now, the provider's first choice first. */

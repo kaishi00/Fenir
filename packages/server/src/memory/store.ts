@@ -82,6 +82,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   function check(db: Db, bot: string, m: NewMemory, change?: string): string {
     const line = (t: string) => t.normalize("NFC").replace(/\s+/g, " ").trim(), text = line(m.text)
     if (m.id !== undefined && !isId(m.id)) throw new Refused("This isn't an ID.")
+    if (m.id !== undefined && db.prepare("SELECT 1 FROM forgotten WHERE id = ?").get(m.id)) throw new Refused("This was forgotten.")
     if (!text) throw new Refused("There is nothing to remember.")
     if (text.length > longest) throw new Refused(`A memory is one fact of at most ${longest} characters.`)
     if ([m.text, m.quote, m.applies, change].some((t) => t && (looksSecret(t) || looksSecret(line(t))))) throw new Refused("This looks like a password, a key, a card number or a recovery code. Fenir doesn't remember those. A password manager keeps them safe.")

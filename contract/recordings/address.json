@@ -207,7 +207,18 @@
       "name": "Stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": null
+      "context": null,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high"
+      ],
+      "effort": "medium",
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
      },
      {
       "ref": {
@@ -217,7 +228,16 @@
       "name": "Another stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": null
+      "context": null,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": null
      },
      {
       "ref": {
@@ -227,7 +247,10 @@
       "name": "Small stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": 1000
+      "context": 1000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
      },
      {
       "ref": {
@@ -237,7 +260,10 @@
       "name": "Small",
       "accountName": "Home server",
       "from": null,
-      "context": 32000
+      "context": 32000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
      },
      {
       "ref": {
@@ -247,7 +273,10 @@
       "name": "Large",
       "accountName": "Home server",
       "from": null,
-      "context": 200000
+      "context": 200000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
      }
     ],
     "problems": [],
@@ -525,7 +554,18 @@
       "name": "Stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": null
+      "context": null,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high"
+      ],
+      "effort": "medium",
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
      },
      {
       "ref": {
@@ -535,7 +575,16 @@
       "name": "Another stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": null
+      "context": null,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": null
      },
      {
       "ref": {
@@ -545,7 +594,10 @@
       "name": "Small stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": 1000
+      "context": 1000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
      },
      {
       "ref": {
@@ -555,7 +607,10 @@
       "name": "Large",
       "accountName": "Cellar",
       "from": null,
-      "context": 200000
+      "context": 200000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
      }
     ],
     "problems": [],
@@ -596,7 +651,18 @@
       "name": "Stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": null
+      "context": null,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high"
+      ],
+      "effort": "medium",
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
      },
      {
       "ref": {
@@ -606,7 +672,16 @@
       "name": "Another stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": null
+      "context": null,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": null
      },
      {
       "ref": {
@@ -616,7 +691,10 @@
       "name": "Small stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": 1000
+      "context": 1000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
      }
     ],
     "problems": [],

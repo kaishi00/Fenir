@@ -18,7 +18,10 @@ export function standin(o: { slowMs?: number; between?: () => Promise<void>; loo
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     asked,
-    models: async () => [{ id: "stand-in", name: "Stand-in" }, { id: "stand-in-2", name: "Another stand-in" }, { id: "stand-in-small", name: "Small stand-in", context: 1000 }],
+    models: async () => [
+      { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1000 },
+    ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
     async ask(r) {

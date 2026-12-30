@@ -9,6 +9,8 @@ export type Asked = { nr: number; file: string; bot: string; words: string[] }
 export type Answered = { nr: number; passages: Passage[] } | { nr: number; failed: string }
 
 const mostChats = 5, eachChat = 2, longest = 600
+/** After this long without a search, a thread ends. */
+const restMs = 60_000
 /** How much the best messages of a chat count for it, the best first. Tried with scripts/stage3/words.ts. */
 const counts = [1, 0.7, 0.5, 0.3]
 
@@ -65,23 +67,27 @@ function around(text: string, words: string[]): string {
   return `${start ? "…" : ""}${cut}${start + longest < text.length ? "…" : ""}`
 }
 
-/** The way there from the server. The thread starts with the first search, and again if it broke. */
-export function openSearch() {
+/** A thread that looks through one database. It starts with the first search, and again if it broke. */
+function thread() {
   const waiting = new Map<number, PromiseWithResolvers<Passage[]>>()
-  let worker: Worker | undefined, last = 0
+  let worker: Worker | undefined, last = 0, resting: NodeJS.Timeout | undefined
 
   function start(): Worker {
     const w = new Worker(new URL("./worker.ts", import.meta.url))
     const over = (why: Error) => {
       if (worker !== w) return
       worker = undefined
+      clearTimeout(resting)
       for (const p of waiting.values()) p.reject(why)
       waiting.clear()
     }
     w.on("message", (a: Answered) => {
       const p = waiting.get(a.nr)
       waiting.delete(a.nr)
-      if (!waiting.size) w.unref() // so that it doesn't keep a program from ending
+      if (!waiting.size) {
+        w.unref() // so that it doesn't keep a program from ending
+        resting = setTimeout(() => void w.terminate(), restMs).unref()
+      }
       if ("failed" in a) p?.reject(new Error(`A search failed: ${a.failed}`))
       else p?.resolve(a.passages)
     })
@@ -90,14 +96,28 @@ export function openSearch() {
     return w
   }
   return {
-    passages(file: string, bot: string, words: string[]): Promise<Passage[]> {
+    ask(asked: Omit<Asked, "nr">): Promise<Passage[]> {
       const p = Promise.withResolvers<Passage[]>(), nr = ++last
+      clearTimeout(resting)
       worker ??= start()
       worker.ref()
       waiting.set(nr, p)
-      worker.postMessage({ nr, file, bot, words } satisfies Asked)
+      worker.postMessage({ nr, ...asked } satisfies Asked)
       return p.promise
     },
-    async close(): Promise<void> { await worker?.terminate() },
+    end: async (): Promise<void> => { await worker?.terminate() },
+  }
+}
+
+/** The way there from the server. Each person's database has a thread of its own, so that nobody waits for another's search. */
+export function openSearch() {
+  const threads = new Map<string, ReturnType<typeof thread>>()
+  return {
+    passages(file: string, bot: string, words: string[]): Promise<Passage[]> {
+      const t = threads.get(file) ?? thread()
+      threads.set(file, t)
+      return t.ask({ file, bot, words })
+    },
+    async close(): Promise<void> { await Promise.all(Array.from(threads.values(), (t) => t.end())) },
   }
 }

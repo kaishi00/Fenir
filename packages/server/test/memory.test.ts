@@ -137,6 +137,8 @@ test("what was forgotten is nowhere on disk, with all that it replaced", async (
   for (const word of ["zweiundneunzig", "achtundachtzig"]) assert.ok(onDisk().includes(word))
   assert.equal(h.memory.forget(a, bot, [now.id, "nothing"]), 1)
   for (const word of ["zweiundneunzig", "achtundachtzig", "zweiund", "achtund"]) assert.ok(!onDisk().includes(word), word)
+  // An app that never heard that it was saved asks again. That doesn't bring it back.
+  assert.throws(() => h.memory.add(a, bot, said("Weighs zweiundneunzig kilos", { id: old.id })), Refused)
   assert.deepEqual(texts(h.memory.find(a, bot, "Mondays zweiundneunzig achtundachtzig", 300)), [stays.text])
   const db = h.chats.open(a)
   for (const word of ["zweiundneunzig", "achtundachtzig"]) assert.equal(db.prepare("SELECT count(*) AS n FROM memory_words WHERE memory_words MATCH ?").get(word)!.n, 0)
@@ -318,6 +320,21 @@ test("what is forgotten while someone is reading leaves the disk once they are d
   reader.exec("COMMIT")
   reader.close()
   await until("it to be gone", () => !onDisk())
+})
+
+test("one person's long searches don't hold up another's", async (t) => {
+  const h = home(t), ana = h.person("Ana"), ben = h.person("Ben"), db = h.chats.open(ana.a)
+  db.exec("BEGIN")
+  for (let i = 0; i < 10_000; i++) h.say(ana.a, ana.first.chat, `A message about the garden and thing${i}, ${"long enough to take a moment to look through ".repeat(5)}`)
+  db.exec("COMMIT")
+  h.say(ben.a, ben.first.chat, "Ben likes quinces")
+  await Promise.all([h.memory.search(ana.a, ana.first.id, "garden"), h.memory.search(ben.a, ben.first.id, "quinces")])
+  await until("the index", () => !db.prepare("SELECT 1 FROM to_index").get())
+  let left = 40
+  const long = Array.from({ length: left }, () => h.memory.search(ana.a, ana.first.id, "garden schokoladenkuchen").then(() => { left-- }))
+  assert.equal((await h.memory.search(ben.a, ben.first.id, "quinces")).passages.length, 1)
+  assert.ok(left > 20, `${left} of Ana's were still to do`)
+  await Promise.all(long)
 })
 
 test("a search doesn't hold up the server, and its worker comes back after it broke", async (t) => {
