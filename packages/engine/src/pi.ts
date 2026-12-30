@@ -214,8 +214,11 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
       if (!model) throw new EngineError("unknown-model", `${to.name} has no model called ${r.model}. Choose another one.`)
       const m = await run(models, model, r, {
         fetch, disableContinuation: true, // nothing of a chat stays with the provider
-        ...(to.style === "openai" ? { onPayload: ({ max_tokens: _, max_completion_tokens: __, ...rest }) => rest } : {}),
-        ...(to.provider === "openai" ? { onPayload: (given) => ({ ...given, service_tier: "default" }) } : {}), // or a project that is set to fast mode would use it, and pay for it, though nobody chose it here
+        onPayload(given) {
+          if (to.provider === "openai") return { ...given, service_tier: "default" } // or a project that is set to fast mode would use it, and pay for it, though nobody chose it here
+          const { max_tokens: _, max_completion_tokens: __, ...rest } = given
+          return to.style === "openai" ? rest : given
+        },
       })
       if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
       const problem = m.errorMessage ?? ""
