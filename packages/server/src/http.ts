@@ -6,6 +6,7 @@ import { EngineError, type Asker, type Provider } from "@fenir/engine"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
 import { openApprovals, type Approvals } from "./approvals.ts"
+import { openViews, type Views } from "./views.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
 import { browserTool } from "./browser-tool.ts"
 import { openChats, type Chats } from "./chats.ts"
@@ -30,7 +31,7 @@ import { type Access, NotFound, type Server } from "./storage.ts"
 import { openPins, type Pins } from "./pins.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
-import { openRunnerAsks, type RunnerAsks } from "./runner-asks.ts"
+import { openRunnerAsks, OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
 import { openShares, type Shares } from "./shares.ts"
 import { openSkills, type Skills } from "./skills/store.ts"
 import { openLookUps } from "./tokens.ts"
@@ -54,7 +55,7 @@ export class Stream {
 class OtherSite extends Error {}
 
 export type Context = {
-  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; browser: BrowserOf; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
+  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; browser: BrowserOf; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
   chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
@@ -126,7 +127,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
-  const browser = openBrowser(chats, commands, runnerAsks), approvals = openApprovals(chats, o.now)
+  const browser = openBrowser(chats, commands, runnerAsks), approvals = openApprovals(chats, o.now), views = openViews(browser, o)
   const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, approvals)], tools: Tool[] = o.tools?.(own, long) ?? own
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
@@ -164,7 +165,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, browser, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, approvals, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, approvals, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -178,7 +179,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
       return [404, { error: "not found" }]
     } catch (e) {
       if (ended) return [401, { error: "not signed in" }]
-      const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode || e instanceof WrongPassword || e instanceof OtherSite ? 403 : e instanceof TooSoon ? 429
+      const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode || e instanceof WrongPassword || e instanceof OtherSite ? 403 : e instanceof TooSoon ? 429 : e instanceof OutcomeUnknown ? 502
         : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
       if (status === 500) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
@@ -200,6 +201,6 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   })
   const lookUps = openLookUps(server, chats, models, o)
   web.on("listening", () => { void notices.start(); void reader.start() })
-  web.on("close", () => { runnerAsks.close(); notices.close(); lookUps.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { views.close(); runnerAsks.close(); notices.close(); lookUps.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

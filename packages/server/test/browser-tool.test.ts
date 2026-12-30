@@ -9,6 +9,7 @@ import { Refused } from "../src/commands.ts"
 import { openPairing } from "../src/pairing.ts"
 import { OutcomeUnknown } from "../src/runner-asks.ts"
 import { openAsks } from "../../runner/src/asks.ts"
+import { parseBrowserView, type BrowserView } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { app } from "./app.ts"
 
@@ -183,4 +184,35 @@ describe("a bot on a site where its browser is signed in", { tags: ["browser.ask
     assert.ok(!acts.some((x) => x.may?.length), "nothing was allowed")
     assert.ok(waits() <= 1)
   })
+})
+
+test("a person watches, two pictures ahead at most, takes over and does things in order", { tags: ["browser.takeover"] }, async (t) => {
+  const a = await app(t, { lookEveryMs: 50 }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), heard: any[] = [], chat = await a.chat(ana), at = `/v1/chats/${chat}/browser`
+  a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+  let sent = 0
+  const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { signal, part }) => {
+    if (what.do === "kept") return []
+    if (what.do !== "watch") { heard.push(what.do === "input" ? what.input : what.do); return what.do !== "input" || what.input.do !== "back" }
+    for (; !signal.aborted; sent++) await part({ jpeg: Buffer.from([0xff, 0xd8, sent]).toString("base64"), width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn: "bot" })
+  } } })
+  t.after(() => asks.close())
+  const cut = new AbortController(), got: BrowserView[] = [], res = await fetch(a.base + at, { headers: { authorization: `Bearer ${ana.secret}` }, signal: cut.signal })
+  const reading = (async () => { let rest = ""; for await (const x of res.body!.pipeThrough(new TextDecoderStream())) { const all = (rest + x).split("\n\n"); rest = all.pop()!; for (const e of all) if (e.startsWith("data: ")) got.push(parseBrowserView(JSON.parse(e.slice(6)))) } })().catch(() => {})
+  await until("two pictures", () => got.length === 3)
+  await new Promise((r) => setTimeout(r, 200))
+  assert.deepEqual([got.length, sent], [3, 1], "nothing more until one was drawn")
+  const { view } = got[0] as { view: string }
+  await a.ok(ana, "POST", `${at}/seen`, { view, n: 2 })
+  await until("two more", () => got.length === 5)
+  assert.equal((await a.call(ben, "POST", `/v1/chats/${await a.chat(ben)}/browser/seen`, { view, n: 99 })).status, 404)
+  await a.ok(ana, "PUT", `${at}/turn`, { turn: "person" })
+  assert.deepEqual(await a.ok(ana, "POST", `${at}/input`, { inputs: [{ do: "down", x: 1, y: 2 }, { do: "text", text: "hi" }, { do: "back" }, { do: "key", key: "Enter" }] }), { done: false })
+  assert.deepEqual(heard, ["takeOver", { do: "down", x: 1, y: 2 }, { do: "text", text: "hi" }, { do: "back" }])
+  for (const bad of [{ do: "down", x: -1, y: 0 }, { do: "run" }, { do: "text", text: "x".repeat(10_001) }]) assert.equal((await a.call(ana, "POST", `${at}/input`, { inputs: [bad] })).status, 400)
+  // Signing out ends it.
+  a.people.end(ana.person, ana.session)
+  await reading
+  const now = sent
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(sent, now)
 })

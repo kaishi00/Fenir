@@ -29,6 +29,7 @@ import { standin } from "../packages/server/test/standin.ts"
 import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import { services } from "../packages/server/test/search-services.ts"
 import * as bots from "./cases/bots.ts"
+import * as browser from "./cases/browser.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
@@ -58,6 +59,8 @@ export type Person = {
   suggestion: string
   /** A card about something to remember, which they haven't answered either. */
   ask: string
+  /** What it asked before it did it, which they haven't answered. It may always act on shop.test. */
+  approval: string
   /** Something that bot remembers. */
   memory: string
   /** Something that bot knows how to do, in two versions. */
@@ -69,7 +72,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, bots, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -225,7 +228,9 @@ export async function household(t: TestContext) {
     const answer = randomUUID(), card = openAsks(openBoundary(openMemory(server, mine), mine, () => {}), mine)
     mine.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, 0, 1, '', 'model', 'stand-in', 'stand-in', 'done')").run(answer, bot.chat)
     p.ask = (await card.ask(a, answer, { what: "remember", text: mark(p.name, "card") }, new AbortController().signal)).id!
-    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "web", id: answer }]), answer)
+    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "approval", id: p.approval = randomUUID() }, { kind: "web", id: answer }]), answer)
+    mine.open(a).prepare("INSERT INTO approvals (id, message, of, value, title, may) VALUES (?, ?, 'site', ?, ?, '[\"chat\",\"always\"]')").run(p.approval, answer, `${p.name}.test`, mark(p.name, "question"))
+    mine.open(a).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'site', 'shop.test', ?, 1)").run(p.bot, mark(p.name, "permission"))
     // It also searched and read a page.
     for (const kind of ["search", "page"]) mine.open(a).prepare("INSERT INTO web (message, kind, text, address, done, at) VALUES (?, ?, ?, ?, 1, 1)").run(answer, kind, mark(p.name, `words of a ${kind}`), kind === "page" ? `https://example.org/${mark(p.name, "address of a page")}` : null)
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
