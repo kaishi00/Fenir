@@ -8,19 +8,22 @@ import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { contextOf, type For } from "../context.ts"
 import { forgotIn, readable } from "../memory/readable.ts"
+import { withoutSecrets } from "../memory/secrets.ts"
 import type { Memory } from "../memory/store.ts"
 import type { Models } from "../models.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate, settle, type How } from "../tokens.ts"
-import { askAfter, askWith, draftOf, parse, transcript, type Beside, type Draft, type Mark } from "./ask.ts"
+import { askAfter, askWith, bytesOf, draftOf, parse, transcript, type Beside, type Draft, type Mark } from "./ask.ts"
 import { limitsOf } from "./next.ts"
-import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type Unread as Part, type Talk, type Upto } from "./notice.ts"
+import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type From, type Unread as Part, type Talk } from "./notice.ts"
 import { add, exchanges, inUse, older, sizeOf, waiting, type Exchange, type Summary } from "./summaries.ts"
 import { againAfter, dueAt, type Limits } from "./when.ts"
 
 const day = 24 * 3600_000
 /** How often a chat is summarized for a smaller model that is to take over. After that it does as it is. */
 const mostTries = 3
+/** What a model that was chosen to read has room for at least, to be asked for a summary: the last one, all rules and some of the chat. */
+const leastRoom = 10_000
 
 export interface Reader {
   /** Something changed in this chat, or it is new. It and what else its bot has to read are looked at right after, never at once. */
@@ -180,47 +183,52 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text }], began: fit.began, summary: from?.id ?? null } }
   }
 
-  /** What a summary's request also asks, if anything that it covers wasn't read for that yet: only what came after the messages that were. */
-  function besideOf(a: Access, db: Db, chat: string, end: number, room: number): { beside: Beside; shown: string[] } | undefined {
+  /** How the bot talks, as much of it as a small model has room for. */
+  const talks = (a: Access, bot: string, room: number) => bytesOf(talk.now(a, bot), Math.floor(room / 8) * 4)
+  /** What a summary's request also asks, if anything that it covers wasn't read for that yet: only what came after the messages that were. Not if some from before `from` weren't, since it doesn't see those. */
+  function besideOf(a: Access, db: Db, chat: string, from: number, end: number, room: number): { beside: Beside; shown: string[] } | undefined {
     const { bot } = chats.get(a, chat), clean = readable(db)
     if (!notices(db, bot)) return undefined
-    const texts = db.prepare("SELECT m.id, m.text FROM messages m JOIN chats c ON c.id = m.chat WHERE c.id = ? AND m.sender = 'person' AND m.created > c.noticed AND m.created <= ? ORDER BY m.created").all(chat, end).map((r) => clean(r.id as string, r.text as string))
-    if (!texts.length) return undefined
-    const { ids, lines } = known(memory, a, bot, texts, room)
-    return { shown: ids, beside: besideWith(lines, talk.now(a, bot)) }
+    const all = db.prepare("SELECT m.id, m.text, m.created FROM messages m JOIN chats c ON c.id = m.chat WHERE c.id = ? AND m.sender = 'person' AND m.created > c.noticed AND m.created <= ? ORDER BY m.created").all(chat, end) as { id: string; text: string; created: number }[]
+    if (!all.length || all[0]!.created < from) return undefined
+    const texts = all.map((r) => withoutSecrets(clean(r.id, r.text))), { ids, lines } = known(memory, a, bot, texts, room)
+    const old = db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created >= ? AND created < ? LIMIT 1").get(chat, from, all[0]!.created)
+    return { shown: ids, beside: besideWith(lines, talks(a, bot, room), old && texts[0] ? texts[0].slice(0, 120) : undefined) }
   }
 
   /** Makes one summary, in as many requests as it takes. Whether it was made. */
   async function summarize(a: Access, chat: string, job: Job, signal: AbortSignal): Promise<boolean> {
-    const { db, ref, l } = job, end = job.cover[0]!.upto, forgot = forgotIn(db, chat), { bot } = chats.get(a, chat), reads = readerOr(a, ref)
-    /** Saves what was noticed beside it, up to a message that is whole. If the answer says nothing about that, those messages are read by themselves later. */
-    const noticed = (text: string, beside: ReturnType<typeof besideOf>, upto: number) => {
-      const found = beside && notices(db, bot) ? noticedIn(text) : undefined, last: Upto = new Map([[chat, upto]])
-      if (!found) return
-      save({ memory, talk }, a, db, bot, { shown: beside!.shown, given: found, last, forgot }, now())
-      read(db, last)
+    const { db, ref, l } = job, end = job.cover[0]!.upto, forgot = forgotIn(db, chat), { bot } = chats.get(a, chat)
+    const picked = readerOr(a, ref), reads = limitsOf(db, picked, models.known(a, picked)).room < leastRoom ? ref : picked
+    /** Whether all that was read so far was also read for what is worth remembering. After a gap the rest isn't, so that it is all read later. */
+    let whole = true
+    /** Saves what was noticed beside it, in messages up to `last`, of which those up to `upto` are whole. If the answer says nothing about that, those messages are read by themselves later. */
+    const noticed = (text: string, beside: ReturnType<typeof besideOf>, last: number, upto: number) => {
+      const found = beside && notices(db, bot) ? noticedIn(text) : undefined
+      if (!found || !save({ memory, talk }, a, db, bot, { shown: beside!.shown, given: found, last: new Map([[chat, last]]), forgot }, now())) { whole = !beside; return }
+      read(db, new Map([[chat, upto]]))
     }
     /** Saves it, if all that it was made from is still there, and nothing was forgotten since. */
-    const keep = (got: Got, beside: ReturnType<typeof besideOf>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, read: { from: number; to: number }, whole: number | undefined, upto: number) => {
+    const keep = (got: Got, beside: ReturnType<typeof besideOf>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, read: { from: number; to: number }, covers: number | undefined, upto: number) => {
       const kept = transaction(chats.open(a), () => {
         if (forgotIn(db, chat) !== forgot) { got.end("done"); return undefined }
         const given = parse(got.text), draft = given && draftOf(db, chat, before, given, tooMany, read, l.most)
-        const good = draft && (whole === undefined || add(db, chat, { id: got.id, upto: whole, ...draft }, from, now()))
-        if (good) noticed(got.text, beside, upto)
+        const good = draft && (covers === undefined || add(db, chat, { id: got.id, upto: covers, ...draft }, from, now()))
+        if (good) noticed(got.text, beside, read.to, upto)
         got.end(good ? "done" : "failed")
         return good ? draft : undefined
       })
       chats.saved(a.space) // an answer can have a suggestion now
       return kept
     }
-    const own = limitsOf(db, reads, models.known(a, reads)), also = besideOf(a, db, chat, end, own.room), first = reads === ref ? afterLast(a, chat, job, also?.beside) : undefined
+    const own = limitsOf(db, reads, models.known(a, reads)), begin = (inUse(db, chat)?.upto ?? -1) + 1, also = reads === ref ? besideOf(a, db, chat, begin, end, own.room) : undefined, first = reads === ref ? afterLast(a, chat, job, also?.beside) : undefined
     if (first) {
       const got = await ask(a, { chat }, ref, first.request, signal)
-      return !!got && !!keep(got, also, first.from, first.tooMany, first.from, { from: (first.from?.upto ?? -1) + 1, to: end }, end, end)
+      return !!got && !!keep(got, also, first.from, first.tooMany, first.from, { from: begin, to: end }, end, end)
     }
     let saved = job.base, draft: Draft | undefined = saved, mark: Mark | undefined = { created: (saved?.upto ?? -1) + 1, at: 0 }
     while (mark) {
-      const beside = besideOf(a, db, chat, end, own.room), bare = askWith(db, chat, draft, "", l.most, beside?.beside), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
+      const beside = whole ? besideOf(a, db, chat, mark.created, end, own.room) : undefined, bare = askWith(db, chat, draft, "", l.most, beside?.beside), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
       const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most, beside?.beside)
       const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text }] }, signal)
       draft = got && keep(got, beside, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto, part.next ? part.next.created - 1 : end)
@@ -238,7 +246,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
    */
   async function remember(a: Access, bot: string, { db, ref }: Unread, { messages, last }: Part, signal: AbortSignal, done: () => void): Promise<boolean> {
     const { ids, lines } = known(memory, a, bot, messages.map((m) => m.text), limitsOf(db, ref, models.known(a, ref)).room), forgot = memory.forgot(a, bot)
-    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", text: noticeText(messages, lines, talk.now(a, bot)) }] }, signal)
+    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", text: noticeText(messages, lines, talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room)) }] }, signal)
     if (!got) return false
     const saved = transaction(chats.open(a), () => {
       const found = noticedIn(got.text)
@@ -253,24 +261,26 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
   }
   /** Reads what one request holds, or one message that is too long for that in pieces. The rest is looked at again right after. */
   async function notice(a: Access, bot: string, news: Unread, signal: AbortSignal): Promise<void> {
-    const { db, ref } = news, { room } = limitsOf(db, ref, models.known(a, ref)), rest = estimate(noticeSystem, noticeText([], "", talk.now(a, bot))) + Math.min(1000, Math.floor(room / 16))
-    for (let at: number | undefined = 0; at !== undefined;) {
-      const part = unread(db, news.chats, Math.max(100, Math.floor(room / 2) - rest), at)
+    const { db, ref } = news, { room } = limitsOf(db, ref, models.known(a, ref)), rest = estimate(noticeSystem, noticeText([], "", talks(a, bot, room))) + Math.min(1000, Math.floor(room / 16))
+    let from: From | undefined
+    do {
+      const part = unread(db, news.chats, Math.max(100, Math.floor(room / 2) - rest), from)
       if (!part.last.size) return
       if (!part.messages.length) read(db, part.upto) // there is nothing in them that may be sent
       else if (!await remember(a, bot, news, part, signal, () => read(db, part.upto))) return
-      at = part.more
-    }
+      from = part.more
+    } while (from)
   }
 
   /** Does what is due in a chat, or for a bot, unless something else of this person's is under way. That then looks again at what waits. */
   async function run(w: Work): Promise<void> {
     const { a, kind, id } = w, at = key(a, id, kind)
     due.delete(at)
+    // A summary may be needed for the answer that is being written. Noticing never is, so it isn't even looked for.
+    if (kind === "bot" && chats.open(a).prepare("SELECT 1 FROM messages WHERE state = 'writing'").get()) { due.set(at, { ...w, at: now() }); return }
     const job = kind === "chat" ? jobIn(a, id) : undefined, news = kind === "bot" ? unreadIn(a, id) : undefined, when = job?.at ?? news?.at
     if (when === undefined || when === Infinity) return
-    // A summary may be needed for the answer that is being written. Noticing never is.
-    if (when > now() || running.has(a.space) || (news && news.db.prepare("SELECT 1 FROM messages WHERE state = 'writing'").get())) { due.set(at, { ...w, at: when }); return }
+    if (when > now() || running.has(a.space)) { due.set(at, { ...w, at: when }); return }
     const mine = { chats: news?.chats ?? [id], stop: new AbortController() }, signal = AbortSignal.any([mine.stop.signal, stop.signal])
     running.set(a.space, mine)
     try {
@@ -336,6 +346,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
         db.prepare("DELETE FROM reader").run()
         if (model) db.prepare("INSERT INTO reader (account, model) VALUES (?, ?)").run(model.account, model.model)
       })
+      for (const { id } of db.prepare("SELECT id FROM bots").all()) soon({ a, kind: "bot", id: id as string }) // another model has nothing to wait for
     },
     forget(a, account) { chats.open(a).prepare("DELETE FROM reader WHERE account = ?").run(account) },
     close() { clearInterval(timer); stop.abort() },

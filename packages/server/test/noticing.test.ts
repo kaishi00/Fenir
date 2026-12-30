@@ -1,10 +1,14 @@
 // What a person says in passing is remembered beside their chats, once, and only in their own words.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { EngineError, type AskRequest } from "@fenir/engine"
 import { provider } from "../../../e2e/provider.ts"
-import { until } from "../../runner/test/helpers.ts"
+import { folder, until } from "../../runner/test/helpers.ts"
+import { quotedWhole } from "../src/memory/quotes.ts"
+import { open as openDb } from "../src/storage.ts"
+import { spaceSteps } from "../src/tables.ts"
 import { estimate } from "../src/tokens.ts"
 import { app, type App, type Device } from "./app.ts"
 import { noticing, summary, wishing } from "./standin.ts"
@@ -95,6 +99,27 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
     await until("the question", () => a.ai.noticed.length)
   })
 
+  test("one that is still being answered when another is opened is read right after its answer", async (t) => {
+    const go = Promise.withResolvers<void>(), { a, ana, bot, chat } = await setup(t, { between: () => go.promise } as object)
+    await a.send(ana, chat, "slow This takes a while")
+    await new Promise((r) => setTimeout(r, 5))
+    await open(a, ana, bot)
+    await rest()
+    assert.equal(a.ai.noticed.length, 0)
+    go.resolve()
+    await until("the question", () => a.ai.noticed.length)
+  })
+
+  test("what was said before Fenir noticed anything isn't read", (t) => {
+    const file = path.join(folder(t), "x.db"), db = openDb(file, spaceSteps.slice(0, spaceSteps.findIndex((s) => s.name === "noticing")))
+    db.exec(`INSERT INTO bots (id, n, name, created) VALUES ('b', 1, 'Fenir', 1); INSERT INTO chats (id, bot, kind, n, title, created, active) VALUES ('c', 'b', 'session', 2, '', 1, 1), ('d', 'b', 'session', 3, '', 1, 1);
+      INSERT INTO messages (id, chat, n, created, text, sender) VALUES ('m', 'c', 4, 7, 'Hello', 'person'), ('o', 'c', 5, 9, 'Hi', 'model')`)
+    db.close()
+    const after = openDb(file, spaceSteps)
+    t.after(() => after.close())
+    assert.deepEqual(after.prepare("SELECT id, noticed FROM chats ORDER BY id").all().map((r) => [r.id, r.noticed]), [["c", 9], ["d", 0]])
+  })
+
   test("ten short chats go into one request", async (t) => {
     const { a, ana, bot, clock } = await setup(t), chats = []
     for (let i = 0; i < 10; i++) chats.push(await open(a, ana, bot))
@@ -137,6 +162,10 @@ describe("what counts as said", { tags: ["memory.notice"] }, () => {
     await until("the memories", async () => (await remembered(a, ana, bot)).length === 2)
     assert.deepEqual((await remembered(a, ana, bot)).map((m) => [m.text, m.basis]).sort(), [["Has a boat", "said"], ["Likes the sea", "noticed"]])
     assert.ok(!text(a.ai.noticed[0]).includes("hunter22"))
+  })
+
+  test("words count only whole, where they have spaces between them", () => {
+    for (const [text, quote, is] of [["I like teams", "I like tea", false], ["I like teams, and I like tea.", "I like tea", true], ["Unhappy with it", "happy with it", false], ["お茶が好きです", "お茶が好き", true], ["コーヒー3杯まで", "3杯まで", true], ["It’s  “My” boat", "it's \"my\" boat", true]] as const) assert.equal(quotedWhole(text, quote), is, `${text}: ${quote}`)
   })
 
   test("a correction replaces what it names, and only with the words that say so", async (t) => {
@@ -283,6 +312,7 @@ describe("the person's own choice", { tags: ["memory.notice", "settings.live"] }
     clock.ahead = 40 * hour
     await until("the next", () => a.ai.noticed.length === 2)
     assert.deepEqual(said(a.ai.noticed[1]), ["say This isn't"])
+    assert.ok(!text(a.ai.noticed[1]).includes("This is private"), "nor in the answer before it")
   })
 
   test("a model for it is used for both jobs from then on, and the chat's own once that is gone", async (t) => {
@@ -305,6 +335,29 @@ describe("the person's own choice", { tags: ["memory.notice", "settings.live"] }
   })
 })
 
+test("another model for it has nothing to wait for when the first one failed", { tags: ["memory.notice", "settings.live"] }, async (t) => {
+  const { a, ana, chat, clock } = await setup(t, { notices: (r) => { if (r.model === "mid") throw new EngineError("failed", "The connection broke."); return noticing() } })
+  await say(a, ana, chat, "say One")
+  clock.ahead = 11 * minute
+  await until("the first", () => asked(a, ana)[0]?.state === "failed")
+  await rest()
+  await a.ok(ana, "PUT", "/v1/reader", { model: { account: "stand-in", model: "stand-in-2" } })
+  await until("the second", () => !unread(a, ana).length)
+  assert.equal(a.ai.noticed.length, 2)
+})
+
+test("a small model gets no more of how the bot talks than it has room for", { tags: ["memory.notice"] }, async (t) => {
+  const { a, ana, bot, chat, clock } = await setup(t, { small: 3000 })
+  await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { model: { account: "stand-in", model: "stand-in-small" }, personality: "Be kind. ".repeat(270).trim() })
+  put(a, ana, chat, ["I have a boat"], Date.now())
+  await a.stop()
+  clock.ahead = 11 * minute
+  await a.start()
+  await until("the notice", () => !unread(a, ana).length)
+  const [r] = a.ai.noticed
+  assert.ok(estimate(r!.system, text(r)) < 2000, `${estimate(r!.system, text(r))}`)
+})
+
 describe("a summary that is due", { tags: ["memory.notice", "chat.long"] }, () => {
   const long = (n: number) => `no count Message ${n}: I like tea number ${n}. ${"more words ".repeat(290)}`.trim()
   test("notices what it covers in the same request, and leaves the rest for later", async (t) => {
@@ -316,6 +369,40 @@ describe("a summary that is due", { tags: ["memory.notice", "chat.long"] }, () =
     assert.equal(a.ai.noticed.length, 0)
     const { upto } = rows(a, ana, "SELECT upto FROM summaries")[0]!, left = (await a.messages(ana, chat)).filter((m) => m.from === "person" && m.created > upto).map((m) => m.text)
     assert.deepEqual(unread(a, ana), left)
+  })
+
+  test("after one that said nothing about it, the next leaves all of it for later too, and nothing is skipped", async (t) => {
+    const { a, ana, chat, clock } = await setup(t, { reads: (_, n) => (n === 1 ? summary() : JSON.stringify({ ...JSON.parse(summary()), remember: [] })) })
+    for (let n = 1; n <= 12; n++) await say(a, ana, chat, long(n))
+    await until("two summaries", () => rows(a, ana, "SELECT 1 FROM summaries").length > 1)
+    assert.ok(!text(a.ai.read[1]).includes('"remember"'))
+    assert.equal(unread(a, ana).length, 12)
+    clock.ahead = 11 * minute
+    await until("the notice", () => !unread(a, ana).length)
+    assert.equal(new Set(a.ai.noticed.flatMap(said)).size, 12)
+  })
+
+  test("is told which messages were read for it already", async (t) => {
+    const { a, ana, chat } = await setup(t)
+    await say(a, ana, chat, "say Read before")
+    a.db(ana).prepare("UPDATE chats SET noticed = (SELECT max(created) FROM messages WHERE chat = chats.id) WHERE id = ?").run(chat)
+    for (let n = 1; n <= 5; n++) await say(a, ana, chat, long(n))
+    await until("the summary", () => a.ai.read.length)
+    assert.ok(text(a.ai.read[0]).includes('begins with "no count Message 1: I like tea number 1.'))
+  })
+
+  test("a message that is read in pieces is noticed in its first piece as well, and no piece has a secret", async (t) => {
+    const reads = (_: unknown, n: number) => JSON.stringify({ ...JSON.parse(summary()), remember: n === 1 ? [{ text: "Has a boat", quote: "I have a boat", stated: true }] : [] })
+    const { a, ana, bot, chat } = await setup(t, { reads })
+    await a.ok(ana, "PUT", "/v1/reader", { model: { account: "stand-in", model: "mid" } })
+    await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { model: { account: "stand-in", model: "stand-in-2" } })
+    await say(a, ana, chat, `I have a boat\npassword: hunter22\n${"some words ".repeat(5000)}`)
+    for (let n = 1; n <= 9; n++) await say(a, ana, chat, long(n))
+    await until("the memory", async () => (await remembered(a, ana, bot)).length)
+    await until("the summary", () => rows(a, ana, "SELECT 1 FROM summaries").length)
+    assert.ok(a.ai.read.length > 1)
+    assert.deepEqual((await remembered(a, ana, bot)).map((m) => m.text), ["Has a boat"])
+    for (const r of a.ai.read) assert.ok(!text(r).includes("hunter22"))
   })
 
   test("doesn't notice when that is off, or when it was all read", async (t) => {

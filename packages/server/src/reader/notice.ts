@@ -4,7 +4,7 @@
 import { nextN, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { memoryLine } from "../memory/lines.ts"
-import { quoted } from "../memory/quotes.ts"
+import { quotedWhole } from "../memory/quotes.ts"
 import { readable } from "../memory/readable.ts"
 import { withoutSecrets } from "../memory/secrets.ts"
 import type { Memory as All, Noticed } from "../memory/store.ts"
@@ -29,11 +29,11 @@ export const notices = (db: Db, bot: string): boolean => db.prepare("SELECT 1 FR
 /** A bot's chats with something from the person that wasn't read yet, and from when on each can be. */
 export function unreadChats(db: Db, bot: string): { chat: string; at: number }[] {
   const rows = db.prepare(`
-    SELECT c.id AS chat, max(max(m.created), coalesce((SELECT max(ended) FROM requests WHERE chat = c.id AND purpose = 'chat'), 0)) AS last
-    FROM chats c JOIN messages m ON m.chat = c.id AND m.created > c.noticed AND m.sender = 'person' WHERE c.bot = ? GROUP BY c.id`).all(bot) as { chat: string; last: number }[]
+    SELECT c.id AS chat, max(m.created) AS said, max(max(m.created), coalesce((SELECT max(ended) FROM requests WHERE chat = c.id AND purpose = 'chat'), 0)) AS last
+    FROM chats c JOIN messages m ON m.chat = c.id AND m.created > c.noticed AND m.sender = 'person' WHERE c.bot = ? GROUP BY c.id`).all(bot) as { chat: string; said: number; last: number }[]
   const newest = db.prepare("SELECT id, created FROM chats WHERE bot = ? ORDER BY created DESC LIMIT 1").get(bot)
-  // They went on in another chat, which should know of it soon.
-  return rows.map(({ chat, last }) => ({ chat, at: newest!.id !== chat && (newest!.created as number) >= last ? 0 : last + quietMs }))
+  // They went on in another chat, which should know of it soon, perhaps while they were still being answered in this one.
+  return rows.map(({ chat, said, last }) => ({ chat, at: newest!.id !== chat && (newest!.created as number) >= said ? 0 : last + quietMs }))
 }
 /** Up to which message each of these chats was read, in this request. */
 export type Upto = Map<string, number>
@@ -45,22 +45,24 @@ export function read(db: Db, upto: Upto): void {
 type Row = { id: string; chat: string; created: number; day: string | null; text: string; answer: string | null; before: string | null }
 /** What the person said in one message, or in a piece of it, on which day, and the end of the answer that it follows. */
 export type Heard = { chat: string; id: string; day: string; text: string; answer: string }
-/** `last`: the last message of each chat in it, and `upto`: the last that is whole. `more`: how much of the only message was read, if that was too long for one request. */
-export type Unread = { messages: Heard[]; last: Upto; upto: Upto; more: number | undefined }
-/** What wasn't read yet in these chats, the oldest first, as much as so many tokens hold. `at`: how much of the first message was read already. */
-export function unread(db: Db, chats: string[], tokens: number, at = 0): Unread {
+/** `last`: the last message of each chat in it, and `upto`: the last that is whole. `more`: where the only message goes on, if that was too long for one request. */
+export type Unread = { messages: Heard[]; last: Upto; upto: Upto; more: From | undefined }
+/** So many letters into a message. */
+export type From = { id: string; at: number }
+/** What wasn't read yet in these chats, the oldest first, as much as so many tokens hold. `from`: only the rest of that one message. */
+export function unread(db: Db, chats: string[], tokens: number, from?: From): Unread {
   const messages: Heard[] = [], last: Upto = new Map(), upto: Upto = new Map(), clean = readable(db)
-  let left = tokens * 4, more: number | undefined
+  let left = tokens * 4, more: From | undefined
   for (const r of db.prepare(`
     SELECT m.id, m.chat, m.created, m.day, m.text, b.id AS answer, b.text AS before FROM messages m JOIN chats c ON c.id = m.chat
-    LEFT JOIN messages b ON b.chat = m.chat AND b.created = (SELECT max(created) FROM messages WHERE chat = m.chat AND created < m.created AND sender = 'model') WHERE c.id IN (SELECT value FROM json_each(?)) AND m.sender = 'person' AND m.created > c.noticed ORDER BY m.created`).iterate(JSON.stringify(chats)) as Iterable<Row>) {
+    LEFT JOIN messages b ON b.chat = m.chat AND b.created = (SELECT max(created) FROM messages WHERE chat = m.chat AND created < m.created AND created > c.unheard AND sender = 'model') WHERE c.id IN (SELECT value FROM json_each(?1)) AND m.sender = 'person' AND m.created > c.noticed AND (?2 IS NULL OR m.id = ?2) ORDER BY m.created`).iterate({ 1: JSON.stringify(chats), 2: from?.id ?? null }) as Iterable<Row>) {
     const whole = plain(withoutSecrets(clean(r.id, r.text))), said = r.before ? plain(withoutSecrets(clean(r.answer!, r.before))).trim() : ""
     const answer = said.length > before ? `…${said.slice(-before)}` : said, around = Buffer.byteLength(answer) + 120
-    const from = messages.length ? 0 : at, rest = whole.slice(from), size = Buffer.byteLength(rest) + around
+    const at = from?.at ?? 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + around
     if (size > left && messages.length) break
     const some = size > left ? bytesOf(rest, Math.max(200, left - around)) : rest
     last.set(r.chat, r.created)
-    if (some.length < rest.length) more = from + some.length
+    if (some.length < rest.length) more = { id: r.id, at: at + some.length }
     else upto.set(r.chat, r.created)
     if (some.trim()) messages.push({ chat: r.chat, id: r.id, day: r.day ?? new Date(r.created).toISOString().slice(0, 10), text: some, answer })
     left -= size
@@ -101,8 +103,8 @@ ${lines || "Nothing about this."}
 
 How the assistant talks already:
 ${talks || "Nothing is set."}`
-/** What a request asks about this, which can also be beside something else. */
-export const besideWith = (lines: string, talks: string): Beside => ({ shape, rules: rules(lines, talks) })
+/** What a request asks about this, which can also be beside something else. `from`: how the first message begins that wasn't read for it, if others come before. */
+export const besideWith = (lines: string, talks: string, from: string | undefined): Beside => ({ shape, rules: `${from === undefined ? "" : `For "remember" and "talk", take only what the person said from their message on that begins with ${JSON.stringify(from)}. What came before was read for that already.\n`}${rules(lines, talks)}` })
 
 export const noticeSystem = "You read what a person said to their assistant, and pick out what is worth remembering for their other chats."
 export const noticeText = (messages: Heard[], lines: string, talks: string): string => `${written(messages)}
@@ -150,7 +152,7 @@ export function save(to: { memory: Memory; talk: Talk }, a: Access, db: Db, bot:
     if (left.size) for (const m of messages.iterate(chat, bot, created) as Iterable<{ id: string; chat: string; text: string; created: number }>) {
       const text = clean(m.id, m.text)
       for (const g of left) {
-        if (!quoted(text, g.quote) || ("change" in g && g.change !== undefined && !quoted(text, g.change))) continue
+        if (!quotedWhole(text, g.quote) || ("change" in g && g.change !== undefined && !quotedWhole(text, g.change))) continue
         left.delete(g)
         from.set(g, m)
       }

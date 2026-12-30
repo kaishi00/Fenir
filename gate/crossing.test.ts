@@ -181,14 +181,14 @@ test("a bot's memory tools and what goes along with a message give nothing of an
     bots.push({ p, open, saved, told, code, passage: `p-${message.slice(0, 8)}` })
   }
   for (const me of bots) {
-    const chat = await me.open(), before = h.asked().length, words = `marigold code ${bots.flatMap((b) => [b.saved, b.told]).join(" ")}`
+    const chat = await me.open(), before = new Set(h.asked().map((x) => x.text)), words = `marigold code ${bots.flatMap((b) => [b.saved, b.told]).join(" ")}`
     let got = await answer(me.p, chat, "What is the marigold code?") + await answer(me.p, chat, "And now?", { name: "search_memory", input: { words: "marigold code mark" } })
     for (const b of bots) if (b !== me) {
       assert.match(await answer(me.p, chat, "Go on", { name: "search_memory", input: { around: b.passage } }), /no passage/)
       assert.match(await answer(me.p, chat, "Go on", { name: "remember", input: { text: "Marigold code: none", replaces: [b.code], change: "What is the marigold code?" } }), /^Not saved/)
       assert.match(await answer(me.p, chat, "Go on", { name: "remember", input: { forget: [b.code] } }), /^Not saved/)
     }
-    got += JSON.stringify(h.asked().slice(before))
+    got += JSON.stringify(h.asked().filter((x) => !before.has(x.text)))
     for (const b of bots) for (const mark of [b.saved, b.told]) assert.equal(got.includes(mark), b === me, `${me.p.name} and ${b.p.name}`)
     // The model names others' words itself here, so only what comes back counts.
     const found = await answer(me.p, chat, "Go on", { name: "search_memory", input: { words } })

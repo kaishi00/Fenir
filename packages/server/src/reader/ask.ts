@@ -1,7 +1,9 @@
 // What the reader asks a model for, and what it takes from the answer. The model
 // only says which words of the person still hold. The server looks them up in
 // their messages, and one that isn't there word for word is dropped.
+import { letter } from "../memory/quotes.ts"
 import { isHidden, readable } from "../memory/readable.ts"
+import { withoutSecrets } from "../memory/secrets.ts"
 import type { Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { parts, said, written, type Place, type Summary, type Words } from "./summaries.ts"
@@ -75,8 +77,7 @@ export function parse(answer: string): Given | undefined {
   return instructions.length || gone.length || parts.some((p) => words[p]) ? { instructions, gone, words } : undefined
 }
 
-/** In writing with spaces between words, a quote doesn't begin or end inside of one. */
-const letter = "(?![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}])[\\p{L}\\p{M}\\p{N}]", isLetter = new RegExp(letter, "u")
+const isLetter = new RegExp(letter, "u")
 /** Where a quote is in a text, also if spaces or quotation marks were changed. Of a very long one, its beginning. */
 export function placeIn(text: string, quote: string, from = 0): Omit<Place, "message"> | undefined {
   const words = quote.trim().split(/\s+/, 100).filter((w) => w)
@@ -147,7 +148,7 @@ export function transcript(db: Db, chat: string, from: Mark, end: number, tokens
   for (const m of db.prepare("SELECT id, created, sender, text FROM messages WHERE chat = ? AND created >= ? AND created <= ? ORDER BY created").iterate(chat, from.created, end) as Iterable<{ id: string; created: number; sender: string; text: string }>) {
     if (m.sender === "person" && last !== undefined) { upto = last; begins = { parts: all.length, created: m.created } }
     const used = m.sender === "person" ? [] : (steps.all(m.id) as { name: string; input: string; result: string | null }[]).map((s) => `[used ${s.name} with ${shorten(s.input, longestResult)}, which gave: ${shorten(s.result ?? "nothing", longestResult)}]`)
-    const whole = plain([...used, clean(m.id, m.text)].filter((x) => x).join("\n")), tag = m.sender === "person" ? "person" : "assistant"
+    const whole = plain(withoutSecrets([...used, clean(m.id, m.text)].filter((x) => x).join("\n"))), tag = m.sender === "person" ? "person" : "assistant"
     const at = m.created === from.created ? from.at : 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + 30
     if (!rest) { last = m.created; continue }
     if (size > left) {

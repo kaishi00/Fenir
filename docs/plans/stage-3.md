@@ -351,6 +351,8 @@ The model answers with a list of `{ text, quote, message, applies?, about?, repl
 - How the person wants to be talked to comes in the same answer, as `talk`. It becomes a suggestion for the bot's personality, shown at that chat's last answer. The request says how the bot talks already.
 - If the bot forgot something while the model was reading, nothing of the answer counts, and the messages are read again without it.
 - Open: whether one request for both jobs keeps the same memories as two, on B4's cases. Only a real model can show it.
+- Noticing begins with what is said after the update that brings it. Older chats count as read, since reading years of them would cost their person a lot, unasked. `search_memory` still finds them.
+- For B6: `remember` in `reader/run.ts` gets messages and calls `done`. Which messages are due and what was read stays outside of it, and a summary asks for this only if it is given `beside`.
 
 ## C2: Summaries
 
