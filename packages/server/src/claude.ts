@@ -1,18 +1,22 @@
 // Each person's own Claude plan. Anthropic lets only its own programs use one, so
 // Fenir runs Claude Code as Anthropic publishes it, and each person signs in inside
-// it, on Fenir's computer. Each has a folder and home of their own there. Fenir
-// never reads what is in it, and has no sign-in to Claude of its own.
-import { spawn } from "node:child_process"
+// it: in a terminal on Fenir's computer, or on their own device, where Fenir shows
+// what Claude Code says as it is and hands it what they type. Each has a folder and
+// home of their own. Fenir never reads what is in it, and has no sign-in to Claude
+// of its own, because Anthropic's rules allow the one and not the other.
+import { spawn, type ChildProcess } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { createInterface } from "node:readline"
+import { setTimeout as pause } from "node:timers/promises"
+import { stripVTControlCharacters } from "node:util"
 import { EngineError, keptAs, textOf, type Answer, type AskRequest, type Model, type Tokens } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
 /** Shown wherever this can be turned on, and to each person it is on for. */
-export const claudeNote = "Fenir runs Claude Code, Anthropic's own program, on its computer. Each person signs in there with their own Claude plan, and only their own chats use it. Anthropic lets people sign in to an unmodified Claude Code, also where someone else runs it for them, and asks whoever does that to accept its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. It doesn't let other apps send requests through someone's plan, and doesn't say which of the two a home server is, so it could end a person's access. A key from Anthropic has no such risk. The rules, as read on 2026-12-29: https://code.claude.com/docs/en/legal-and-compliance"
+export const claudeNote = "Fenir runs Claude Code, Anthropic's own program, on its computer. Each person signs in to it with their own Claude plan, and only their own chats use it. Fenir shows them Claude Code's own sign-in, hands on what they type there, and keeps none of it. Anthropic lets people sign in to an unmodified Claude Code, also where someone else runs it for them, and asks whoever does that to accept its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. It doesn't let other apps send requests through someone's plan, and doesn't say which of the two a home server is, so it could end a person's access. A key from Anthropic has no such risk. The rules, as read on 2026-12-30: https://code.claude.com/docs/en/legal-and-compliance"
 
 export interface Claude {
   /** Whether anyone here may use a Claude plan. Off until the owner turns it on. */
@@ -27,12 +31,21 @@ export interface Claude {
   news(a: Access, signedIn: boolean): boolean
   /** Claude Code's own sign-in, in the terminal this was started from. Fenir sees nothing of it. */
   signIn(a: Access): Promise<boolean>
+  /** The same from their own device. Starting again ends the one before. `done`: whether they signed in, once it is over. */
+  startSignIn(a: Access): Promise<SignIn & { done: Promise<boolean> }>
+  /** Hands Claude Code a line that they typed. It isn't kept or logged. */
+  typeSignIn(a: Access, line: string): Promise<SignIn>
   /** False if Claude Code couldn't do it. The folder is gone either way. */
   signOut(a: Access): Promise<boolean>
   models(a: Access, signal: AbortSignal): Promise<Model[]>
   ask(a: Access, r: AskRequest): Promise<Answer>
   close(): void
 }
+
+/** All that Claude Code has said so far, as it said it, and whether it goes on. */
+export type SignIn = { said: string; open: boolean; signedIn: boolean }
+/** One that nobody finishes is ended after this. */
+const signInMs = 15 * 60_000
 
 /** What a program needs of the server's surroundings. No key of the server's is among it. */
 const passed = ["PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "LANG", "LC_ALL", "TZ", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"]
@@ -82,20 +95,22 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     if (!hasFolder(a)) throw notSignedIn()
   }
 
-  function start(a: Access, args: string[], stdio: "inherit" | "pipe") {
+  function start(a: Access, args: string[], stdio: "inherit" | "pipe" | "talk") {
     const folder = own(a), [home, config, work, tmp] = ["home", "claude", "work", "tmp"].map((x) => path.join(folder, x)) as [string, string, string, string]
     for (const f of [home, config, work, tmp]) fs.mkdirSync(f, { recursive: true, mode: 0o700 })
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => passed.includes(name.toUpperCase())))
     // The config folder also names the entry in a Mac's Keychain, where Claude Code keeps sign-ins there. So those are
     // apart too: https://code.claude.com/docs/en/authentication#credential-management
     return spawn(command, [...program.slice(1), ...args], {
-      cwd: work, stdio: stdio === "inherit" ? "inherit" : ["pipe", "pipe", "ignore"], windowsHide: true,
-      env: { ...env, ...settings, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, CLAUDE_CONFIG_DIR: config, TMPDIR: tmp, TEMP: tmp, TMP: tmp },
+      cwd: work, stdio: stdio === "inherit" ? "inherit" : ["pipe", "pipe", stdio === "talk" ? "pipe" : "ignore"], windowsHide: true,
+      env: { ...env, ...settings, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, CLAUDE_CONFIG_DIR: config, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
+        // It would open a browser here, where someone else can be signed in to Claude. Node takes the address and does nothing with it.
+        ...(stdio === "talk" ? { BROWSER: process.execPath } : {}) },
     })
   }
 
-  /** Runs it to its end, and gives its exit code. It is ended when `given` is, when the person signs out or when the owner turns this off. */
-  async function run(a: Access, args: string[], given: AbortSignal | undefined, stdio: "inherit" | "pipe", input = "", hear: (line: string, end: () => void) => void = () => {}): Promise<number | null> {
+  /** Runs it to its end, and gives its exit code. `input`: all of it, or what to do with the running program. It is ended when `given` is, when the person signs out or when the owner turns this off. */
+  async function run(a: Access, args: string[], given: AbortSignal | undefined, stdio: "inherit" | "pipe" | "talk", input: string | ((child: ChildProcess) => void) = "", hear: (line: string, end: () => void) => void = () => {}): Promise<number | null> {
     const mine = { person: a.person, stop: new AbortController() }, signal = given ? AbortSignal.any([given, mine.stop.signal]) : mine.stop.signal
     signal.throwIfAborted()
     const child = start(a, args, stdio), end = () => { child.kill("SIGKILL") }
@@ -104,9 +119,12 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     signal.addEventListener("abort", end, { once: true })
     child.on("error", () => reject(new EngineError("refused", "Claude Code couldn't be started. It has to be installed on Fenir's computer. If it is, start Fenir with --claude and the program's full path. On Windows that is claude.exe, not claude.cmd.")))
     child.on("close", resolve)
-    if (child.stdout) createInterface({ input: child.stdout }).on("line", (line) => { if (!signal.aborted) hear(line, end) })
     child.stdin?.on("error", () => {}) // it can end before it has read everything
-    child.stdin?.end(input)
+    if (typeof input !== "string") input(child)
+    else {
+      if (child.stdout) createInterface({ input: child.stdout }).on("line", (line) => { if (!signal.aborted) hear(line, end) })
+      child.stdin?.end(input)
+    }
     try {
       const code = await over
       signal.throwIfAborted()
@@ -139,6 +157,38 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     return is
   }
 
+  /** One for each person's space. */
+  const signIns = new Map<string, SignIn & { stop: AbortController; type: (line: string) => void; problem?: unknown; done: Promise<boolean> }>()
+  type Going = NonNullable<ReturnType<typeof signIns.get>>
+  async function login(a: Access, s: Going): Promise<boolean> {
+    const before = hasFolder(a), folder = own(a)
+    let worked = false
+    try {
+      worked = (await run(a, ["auth", "login"], AbortSignal.any([s.stop.signal, AbortSignal.timeout(signInMs)]), "talk", (child) => {
+        const hear = (x: string) => { s.said = (s.said + stripVTControlCharacters(x)).slice(-20_000) }
+        for (const from of [child.stdout, child.stderr]) from?.setEncoding("utf8").on("data", hear)
+        s.type = (line) => child.stdin?.write(`${line}\n`)
+      })) === 0
+      s.signedIn = worked && await signedIn(a)
+    } catch (e) { s.problem = e instanceof EngineError || e instanceof Refused ? e : failed("That sign-in took too long. Start again.") } finally {
+      // They may have signed in on Fenir's computer meanwhile.
+      if (!worked && !before && !(await signedIn(a).catch(() => s.said !== ""))) await fs.promises.rm(folder, gone).catch(() => {})
+      s.open = false
+      signIns.delete(a.space)
+    }
+    return s.signedIn
+  }
+  /** Waits until it has said more, and nothing for a moment, or is over. */
+  async function answered(s: Going, before: number): Promise<SignIn> {
+    let last = s.said
+    for (const end = Date.now() + 45_000; s.open && Date.now() < end; last = s.said) {
+      await pause(250)
+      if (s.said.length > before && s.said === last) break
+    }
+    if (!s.open && s.problem) throw s.problem
+    return { said: s.said, open: s.open, signedIn: s.signedIn }
+  }
+
   const known = new Map<string, boolean>()
   return {
     on, hasFolder, signedIn,
@@ -159,8 +209,27 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       } finally { if (!worked && !before) await fs.promises.rm(own(a), gone) }
       return worked && await signedIn(a)
     },
+    async startSignIn(a) {
+      if (!on()) throw new Refused(off)
+      own(a)
+      for (let earlier; (earlier = signIns.get(a.space)); await earlier.done) earlier.stop.abort(new Refused("You started this sign-in again."))
+      const s: Going = { said: "", open: true, signedIn: false, stop: new AbortController(), type() {}, done: Promise.resolve(false) }
+      signIns.set(a.space, s)
+      s.done = login(a, s)
+      return { ...await answered(s, 0), done: s.done }
+    },
+    async typeSignIn(a, line) {
+      own(a)
+      const s = signIns.get(a.space)
+      if (!s) throw new Refused("That sign-in is over. Start again.")
+      s.said += "\n" // as Enter does in a terminal
+      const before = s.said.length
+      s.type(line)
+      return answered(s, before)
+    },
     async signOut(a) {
       const folder = own(a)
+      for (let going; (going = signIns.get(a.space)); await going.done) going.stop.abort(new Refused("You signed out of Claude."))
       known.delete(a.space)
       if (!hasFolder(a)) return true
       for (const r of running) if (r.person === a.person) r.stop.abort(failed("You signed out of Claude while this was being written."))
@@ -218,7 +287,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
 
       const status = last?.api_error_status ?? 0, why = (last?.result ?? "").slice(0, 300)
       if (status === 429) throw new EngineError("refused", `Your Claude plan has reached its limit. Try again later, or choose another model. Claude Code said: ${why}`, status)
-      if (status === 401) throw new EngineError("sign-in-ended", "Claude ended this sign-in. Sign in again on Fenir's computer.")
+      if (status === 401) throw new EngineError("sign-in-ended", "Claude ended this sign-in. Sign in again under Models in the settings.")
       if (signedOut && !started) throw notSignedIn()
       if (status === 404) throw new EngineError("unknown-model", `Your Claude plan doesn't offer ${r.model}. Choose another model.`)
       if (stopped !== "max_tokens" && (again || !stopped || !last || last.is_error))

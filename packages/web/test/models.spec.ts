@@ -172,8 +172,8 @@ test("the owner decides whether others may use plans of their own", async ({ pag
   expect(asked).toEqual([{ on: true }, { on: true }])
 })
 
-test("a Claude plan is signed in to on Fenir's computer, once the owner allows it", async ({ page, open }) => {
-  const now = { on: false, signedIn: false, note: "Anthropic's rules: https://code.claude.com/docs/en/legal-and-compliance", signInWith: "claude-sign-in person-1" }
+test("a Claude plan is signed in to in Claude Code's own words, once the owner allows it", async ({ page, open }) => {
+  const now = { on: false, signedIn: false, note: "Anthropic's rules: https://code.claude.com/docs/en/legal-and-compliance" }
   await page.route("**/v1/claude", (r) => { if (r.request().method() === "DELETE") { now.signedIn = false; return r.fulfill({ json: { signedOut: true } }) } return r.fulfill({ json: now }) })
   await page.route("**/v1/claude/plans", (r) => { now.on = r.request().postDataJSON().on; return r.fulfill({ json: { on: now.on, note: now.note } }) })
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
@@ -183,11 +183,26 @@ test("a Claude plan is signed in to on Fenir's computer, once the owner allows i
   await expect(page.getByRole("link", { name: "code.claude.com" })).toHaveAttribute("href", "https://code.claude.com/docs/en/legal-and-compliance")
   await page.getByRole("switch", { name: "People here may use their own Claude plan" }).click()
   await offers.click()
-  await expect(page.getByLabel("What to run")).toHaveText("pnpm fenir-server claude-sign-in person-1")
-  await button(page, "I’ve signed in").click()
-  await expect(problem(page).first()).toHaveText("Claude Code on Fenir’s computer isn’t signed in for you yet.")
-  now.signedIn = true
-  await button(page, "I’ve signed in").click()
+  const first = "If the browser didn't open, visit:\nhttps://claude.example/authorize?state=1\nPaste code here if prompted > ", typed: string[] = []
+  await page.route("**/v1/claude/sign-in", (r) => r.fulfill({ json: { said: first, open: true, signedIn: false } }))
+  await page.route("**/v1/claude/sign-in/type", (r) => {
+    const { text } = r.request().postDataJSON()
+    typed.push(text)
+    now.signedIn = text === "good#1"
+    return r.fulfill({ json: { said: `${first}That code wasn't accepted.\n`, open: false, signedIn: now.signedIn } })
+  })
+  await button(page, "Start Claude Code’s sign-in").click()
+  const link = page.getByRole("link", { name: /claude\.example/ })
+  await expect(link).toHaveAttribute("href", "https://claude.example/authorize?state=1")
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer")
+  await expect(link).toBeFocused()
+  await page.getByLabel("Type to Claude Code").fill("bad#1")
+  await button(page, "Send").click()
+  await expect(page.getByLabel("What Claude Code says")).toContainText("That code wasn't accepted.")
+  await button(page, "Start again").click()
+  await page.getByLabel("Type to Claude Code").fill(" good#1 ")
+  await button(page, "Send").click()
+  expect(typed).toEqual(["bad#1", "good#1"])
   await expect(page.getByText("You’re signed in to your Claude plan.")).toBeVisible()
   await button(page, "Change Claude plan").click()
   await button(page, "Sign out of your Claude plan").click()
@@ -253,7 +268,7 @@ test("a key can be added on a page without HTTPS, as in most homes", async ({ pa
 })
 
 test("a Claude plan can be reached while ChatGPT's part doesn't answer", async ({ page, open }) => {
-  await page.route("**/v1/claude", (r) => r.fulfill({ json: { on: true, signedIn: true, note: "Rules", signInWith: "claude-sign-in person-1" } }))
+  await page.route("**/v1/claude", (r) => r.fulfill({ json: { on: true, signedIn: true, note: "Rules" } }))
   await page.route("**/v1/chatgpt", () => {})
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
   await button(page, "Change Claude plan").click()

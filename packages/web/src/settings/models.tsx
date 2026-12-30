@@ -55,7 +55,7 @@ export function ModelsPage({ me }: { me: Me }) {
       {shared.length > 0 && <ul className="lines">{shared.map((s) => <li key={s.id}><div><b>{s.name}</b><p className="small muted">From {s.from}, for {s.models.length > 3 ? `${s.models.length} models` : s.models.join(", ")}</p></div></li>)}</ul>}
       {accounts && (adding || none ? <div className="adds">
         {!none && <div className="heading"><h2>Add a model account</h2><button className="text-button" onClick={() => { setAdding(false); back() }}>Close</button></div>}
-        <Adder owner={owner} plans={{ chatgpt: offer(plan?.allowed, plan?.signedIn), claude: offer(claude?.on, claude?.signedIn) }} claude={claude} onOpen={() => setAdding(true)} onAdded={(a) => {
+        <Adder owner={owner} plans={{ chatgpt: offer(plan?.allowed, plan?.signedIn), claude: offer(claude?.on, claude?.signedIn) }} onOpen={() => setAdding(true)} onAdded={(a) => {
           if (a === "chatgpt") put("chatgpt", (p) => ({ ...p, signedIn: true })); else if (a === "claude") put("claude", (c) => ({ ...c, signedIn: true })); else replaced(a)
           setAdding(false)
           setSaid(a === "chatgpt" ? "Your ChatGPT plan works." : a === "claude" ? "You’re signed in to your Claude plan." : a.pending ? `${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it.` : `${a.name} works.`)

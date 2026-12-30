@@ -41,6 +41,27 @@ export const cases: Cases = {
     assert.deepEqual([(await ask(h, ben)).state, (await h.ok(ben.key, "GET", "/v1/claude")).on], ["failed", false])
     await h.ok(ana.key, "PUT", at, { on: true })
   },
+  "claude-sign-in": async (h) => {
+    const { ana, ben, gia } = h.people, at = "/v1/claude/sign-in"
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "POST", at)).status, 401)
+    // Gia starts one. What Ben types reaches nobody's, and she is the one signed in at the end.
+    assert.equal((await h.ok(gia.key, "POST", at)).open, true)
+    assert.equal((await h.call(ben.key, "POST", `${at}/type`, { text: "good#ben" })).status, 409)
+    assert.deepEqual(await signedIn(h), ["ana", "ben"])
+    assert.equal((await h.ok(gia.key, "POST", `${at}/type`, { text: "good#gia" })).signedIn, true)
+    assert.match((await ask(h, gia)).text, /^login-good#gia/)
+    assert.deepEqual([(await ask(h, ana)).text, (await ask(h, ben)).text], [ana.claude, ben.claude])
+    await h.ok(gia.key, "DELETE", "/v1/claude")
+  },
+  "claude-type": async (h) => {
+    const { ana, ben, gia } = h.people, at = "/v1/claude/sign-in"
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "POST", `${at}/type`, { text: "good#1" })).status, 401)
+    await h.ok(gia.key, "POST", at)
+    for (const p of [ana, ben]) assert.equal((await h.call(p.key, "POST", `${at}/type`, { text: "good#1" })).status, 409)
+    for (const text of ["two\nlines", 1]) assert.equal((await h.call(gia.key, "POST", `${at}/type`, { text })).status, 400)
+    assert.equal((await h.ok(gia.key, "POST", `${at}/type`, { text: "bad#1" })).signedIn, false)
+    assert.deepEqual(await signedIn(h), ["ana", "ben"])
+  },
   "claude-sign-out": async (h) => {
     const { ana, ben, gia } = h.people, at = "/v1/claude"
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "DELETE", at)).status, 401)

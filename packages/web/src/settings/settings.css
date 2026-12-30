@@ -31,8 +31,9 @@
 .lines li > div:not(.buttons, .link) { flex: 1 1 180px; overflow-wrap: anywhere; }
 .lines .buttons { align-items: center; gap: 4px 16px; }
 .lines .link { flex-basis: 100%; display: grid; gap: 6px; }
-.link code, .command { display: block; padding: 9px 12px; border-radius: calc(8px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
-.command { margin-top: 10px; }
+.link code { display: block; padding: 9px 12px; border-radius: calc(8px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
+.says a { color: var(--turn-text); text-decoration: underline; word-break: break-all; }
+.says { padding: 12px 14px; max-height: 40vh; overflow-y: auto; border-radius: calc(8px * var(--k)); background: var(--raised); font-family: ui-monospace, monospace; font-size: 0.875rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .person.invited { background: none; border: 1.5px dashed var(--edge); }
 .unfolds { display: grid; gap: 16px; max-width: 420px; }
 .unfolds .option { gap: 6px 12px; }

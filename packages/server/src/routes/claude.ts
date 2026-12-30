@@ -1,7 +1,8 @@
-// Each person's own Claude plan. Signing in happens in Claude Code itself, on
-// Fenir's computer (see main.ts), so there is no address for it here.
+// Each person's own Claude plan. Signing in happens in Claude Code itself: on
+// Fenir's computer (see main.ts), or through here, where its words go to the
+// person as they are and what they type goes to it.
 import { EngineError } from "@fenir/engine"
-import { object } from "@fenir/protocol"
+import { object, text } from "@fenir/protocol"
 import { claudeNote } from "../claude.ts"
 import { BadRequest, route, type Context } from "../http.ts"
 import type { Access } from "../storage.ts"
@@ -20,7 +21,7 @@ route("claude", "GET", "/v1/claude", async (c) => {
   if (news && signedIn && !c.models.has(a, "claude")) { c.models.again(a, "claude"); c.updates.tell("models", a.person) }
   // Claude ended the sign-in itself, so what was saved goes.
   if (on && !signedIn && c.models.has(a, "claude")) { c.models.forget(a, "claude"); c.updates.tell("models", a.person) }
-  return { on, signedIn, note: claudeNote, signInWith: `claude-sign-in ${a.person}` }
+  return { on, signedIn, note: claudeNote }
 })
 route("claude-plans", "PUT", "/v1/claude/plans", (c) => {
   const a = own(c), { on } = object(c.body, "body")
@@ -29,6 +30,17 @@ route("claude-plans", "PUT", "/v1/claude/plans", (c) => {
   c.models.again(undefined, "claude")
   c.updates.tell("models")
   return { on: c.claude.on(), note: claudeNote }
+})
+route("claude-sign-in", "POST", "/v1/claude/sign-in", async (c) => {
+  const a = own(c), { done, ...now } = await c.claude.startSignIn(a)
+  // It can end after they left the page.
+  void done.then((yes) => { if (yes) { c.claude.news(a, true); c.models.again(a, "claude"); c.updates.tell("models", a.person) } })
+  return now
+})
+route("claude-type", "POST", "/v1/claude/sign-in/type", (c) => {
+  const line = text(object(c.body, "body").text, "text")
+  if (line.length > 5000 || /\p{Cc}/u.test(line)) throw new BadRequest("text has to be one line")
+  return c.claude.typeSignIn(own(c), line)
 })
 route("claude-sign-out", "DELETE", "/v1/claude", async (c) => {
   const a = own(c), signedOut = await c.claude.signOut(a)
