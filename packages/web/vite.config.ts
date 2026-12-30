@@ -18,6 +18,16 @@ function later(bundle: Rolldown.OutputBundle): Set<string> {
   const brings = (c: Rolldown.OutputChunk) => [c.fileName, ...(c.viteMetadata?.importedCss ?? []), ...(c.viteMetadata?.importedAssets ?? [])], now = new Set(chunks.filter((c) => first.has(c.fileName)).flatMap(brings))
   return new Set(chunks.filter((c) => !first.has(c.fileName)).flatMap(brings).filter((f) => !now.has(f)))
 }
+/**
+ * Some browsers remember for good that a part of the app couldn't be fetched, so asking again would never help. Now nothing is
+ * imported before all of it has come (`fenirLoad` in src/chats/rich/load.ts).
+ */
+const again: Plugin = { name: "again", apply: "build", renderChunk: { order: "post", handler(code, chunk, _, { chunks }) {
+  if (!chunk.dynamicImports.length) return null
+  const needs = (name: string, all = new Set<string>()) => { if (!all.has(name) && chunks[name]) { all.add(name); for (const n of chunks[name].imports) needs(n, all) } return all }
+  const file = (from: string) => path.posix.join(path.posix.dirname(chunk.fileName), from)
+  return { code: code.replace(/\bimport\(\s*(["'`])(\.[^"'`]+)\1\s*\)/g, (whole, _, from) => (chunks[file(from)] ? `fenirLoad(${JSON.stringify([...needs(file(from))])},()=>${whole})` : whole)), map: null }
+} } }
 /** Every browser Fenir runs in reads woff2. */
 const oneFont: Plugin = { name: "one-font", enforce: "pre", transform: { filter: { id: /katex\.css/ }, handler: (code) => code.replace(/,\s*url\([^)]*\.(woff|ttf)\)\s*format\([^)]*\)/g, "") } }
 
@@ -37,9 +47,9 @@ const keep: Plugin = {
 }
 
 export default defineConfig({
-  plugins: [react(), oneFont, keep],
+  plugins: [react(), oneFont, again, keep],
   worker: { format: "es" },
-  build: { assetsInlineLimit: 0 }, // the server's rules let a page load nothing that is written into it
+  build: { assetsInlineLimit: 0, modulePreload: false }, // the server's rules let a page load nothing that is written into it
   // `pnpm dev` at the root starts a server to try things on.
   server: { proxy: { "/v1": "http://127.0.0.1:8421" } },
 })

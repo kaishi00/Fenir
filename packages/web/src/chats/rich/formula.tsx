@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef } from "react"
 import { useLoaded } from "./load.ts"
 
-const katex = () => import("./katex.ts")
+const katex = async () => { const k = await import("./katex.ts"); await k.ready(); return k }
 export function Formula({ text, written, alone = false }: { text: string; /** With what stands around it. */ written: string; /** On a line of its own. */ alone?: boolean }) {
   const box = useRef<HTMLSpanElement>(null), k = useLoaded("katex", katex)
   useLayoutEffect(() => {
