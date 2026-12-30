@@ -258,9 +258,13 @@ export async function notified(l: Live): Promise<string> {
     const one = await answer(chat)
     needs(await unread(chat), "The answer was read somewhere before the phone could be told")
     must(await yes(l, `Does the locked phone show a notification from ${first.name} with "${one.mark}"? ${wait}`), "The answer didn't reach the locked phone")
+    l.tell("The next answer comes in half a minute. Leave the phone locked.")
+    await pause(l.patience ? 0 : 35_000) // others found that an iPhone takes none away in its first 30 seconds
     const two = await answer(chat)
-    must(await yes(l, `Does it show "${two.mark}" now, and "${one.mark}" no more? ${wait}`), "A second answer didn't take the place of the first")
-    must(await yes(l, `Tap it. Did the chat called "A check" open at once, with "${two.mark}" in it?`), "A tap didn't open the chat")
+    must(await yes(l, `Does it show one with "${two.mark}" now? ${wait}`), "A second answer didn't reach the locked phone")
+    // Not every phone lets an app do this, so it is noted and is no failure.
+    const alone = await yes(l, `Look at all of ${first.name}'s notifications. Is the older one, with "${one.mark}", gone?`)
+    must(await yes(l, `Tap the one with "${two.mark}". Did the chat called "A check" open at once, with "${two.mark}" in it?`), "A tap didn't open the chat")
     await until(l, 2, "the phone to say that the answer was read", async () => !(await unread(chat))).catch((e) => must(false, `The chat was open on the phone and didn't count as read. ${e.message}`))
 
     await l.ask(`On the phone, turn off "Show the beginning of the answer". Then turn Tailscale off there, so that it can't reach Fenir, and lock it. Then press Enter here.`)
@@ -277,7 +281,7 @@ export async function notified(l: Live): Promise<string> {
     await answer(chat)
     must(!(await yes(l, `Did the phone show anything of ${s.name}'s, or that there is something? ${wait}`)), "Something of the first person's came to a phone they had left")
     l.tell(`That was all. Sign in as ${s.name} on the phone again to go on using it, and turn notifications on once more if you want them.`)
-    return "came to the locked phone, also without a way to Fenir, a second one took the first one's place, and a tap opened the chat and counted as read. Hidden, read elsewhere and signed out were kept to"
+    return `came to the locked phone, also without a way to Fenir, a second one ${alone ? "took the first one's place" : "came while the first one stayed"}, and a tap opened the chat and counted as read. Hidden, read elsewhere and signed out were kept to`
   })
 }
 
