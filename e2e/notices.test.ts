@@ -11,7 +11,8 @@ import { provider } from "./provider.ts"
 import { pushService, type Pushed, type subscriber } from "./push.ts"
 
 type Browser = { page: Page; cdp: CDPSession; mine: ReturnType<typeof subscriber>[]; registration: () => string }
-const shown = (page: Page) => page.evaluate(async () => (await (await navigator.serviceWorker.getRegistration())!.getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, silent: n.silent })))
+/** In its turn, as the app does (notices.ts says why). */
+const shown = (page: Page) => page.evaluate(() => navigator.locks.request("fenir.notices", async () => (await (await navigator.serviceWorker.getRegistration())!.getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, silent: n.silent }))))
 const settings = async (page: Page) => { await page.getByRole("link", { name: /Settings$/ }).click(); await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible() }
 const turn = (page: Page) => page.getByRole("switch", { name: "Tell me on this device" })
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
