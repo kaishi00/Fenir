@@ -8,7 +8,7 @@ import { showAgain, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate } from "../tokens.ts"
-import { countOf, ended, forget, lookFor, takeBack, type Forgotten } from "./forget.ts"
+import { countOf, ended, forget, lookFor, staysGone, takeBack, type Forgotten } from "./forget.ts"
 import { changedSince, give, sentIn, shown } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
@@ -149,6 +149,16 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     })
   }
 
+  /** `later`: those since then. Undefined if it was taken back already. */
+  function undoable(a: Access, db: Db, bot: string, id: string) {
+    const row = db.prepare("SELECT undone FROM forgets WHERE id = ? AND bot = ?").get(id, bot), f = forgets.get(id)
+    if (!row) throw new NotFound()
+    if (row.undone) return undefined
+    if (!f || until(a.space, id) === null) throw new Refused("This can't be taken back any more. Fenir keeps what was forgotten for ten minutes, and only until it restarts.")
+    const all = [...forgets.values()], later = all.slice(all.indexOf(f) + 1).filter((x) => x.space === a.space && db.prepare("SELECT 1 FROM forgets WHERE id = ? AND bot = ?").get(x.id, bot))
+    return { f, later }
+  }
+
   /** As an app shows it. */
   function shownAs(db: Db, m: MemoryRow): Remembered {
     const { quote: _, ...rest } = m
@@ -163,6 +173,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     goneOf: (a: Access, ids: string[]): Set<string> => new Set(chats.open(a).prepare("SELECT id FROM forgotten WHERE undone = 0 AND id IN (SELECT value FROM json_each(?))").all(JSON.stringify(ids)).map((r) => r.id as string)),
     /** Those of another memory that say all of one of these texts. */
     sayingSame(a: Access, texts: string[], rows: MemoryRow[]): MemoryRow[] { const is = about(chats.open(a), texts.map(factOf), rows.map((m) => `${m.text}\n${m.applies ?? ""}`), Infinity); return rows.filter((_, i) => is[i]) },
+    /** What went with messages of one that another memory replaced doesn't go again. */
+    notGiven(a: Access, ids: string[]): void { chats.open(a).prepare("DELETE FROM given WHERE memory IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids)) },
     /** The text of one that may be saved. Throws if it may not, whichever memory would keep it. */
     check: (a: Access, bot: string, m: NewMemory, change?: string): string => check(open(a, bot), bot, m, change),
     /** A page of what is in use, the newest first, or what has to do with some words. */
@@ -241,19 +253,18 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (!elsewhere.length && !get(db, bot, id)) throw new NotFound()
       return lookFor(db, { bot, memories: [id], elsewhere }).others.map((p) => { const m = text.get(p.message) as { chat: string; text: string }; return { ...p, chat: m.chat, text: m.text.slice(p.start, p.start + p.length) } })
     },
-    /** What was hidden can be read again, unless another forget hides it too. Gives what another memory had of it. */
-    undoForget(a: Access, bot: string, id: string): MemoryRow[] {
-      const db = open(a, bot), row = db.prepare("SELECT undone FROM forgets WHERE id = ? AND bot = ?").get(id, bot), f = forgets.get(id)
-      if (!row) throw new NotFound()
-      if (row.undone) return []
-      if (!f || until(a.space, id) === null) throw new Refused("This can't be taken back any more. Fenir keeps what was forgotten for ten minutes, and only until it restarts.")
-      const all = [...forgets.values()], later = all.slice(all.indexOf(f) + 1).filter((x) => x.space === a.space && db.prepare("SELECT 1 FROM forgets WHERE id = ? AND bot = ?").get(x.id, bot))
+    /** What another memory had of a forget that is about to be taken back. */
+    wouldBeBack(a: Access, bot: string, id: string): MemoryRow[] { const db = open(a, bot), b = undoable(a, db, bot, id); return b ? staysGone(db, b.f, b.later).back : [] },
+    /** What was hidden can be read again, unless another forget hides it too. */
+    undoForget(a: Access, bot: string, id: string): void {
+      const db = open(a, bot), b = undoable(a, db, bot, id)
+      if (!b) return
+      const { f, later } = b
       transaction(db, () => takeBack(db, bot, f, later))()
       clearTimeout(f.timer)
       forgets.delete(id)
       chats.saved(a.space)
       changed(a.person)
-      return f.elsewhere
     },
     /** How many a chat's bot has from it. */
     from: (a: Access, chat: string): number => Number(chats.open(a).prepare("SELECT count(*) AS n FROM memories WHERE chat = ? AND replaced_by IS NULL").get(chat)!.n),

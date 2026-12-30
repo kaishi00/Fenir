@@ -2,6 +2,7 @@
 import { id, integer, list, object, oneOf, text, type Memory } from "@fenir/protocol"
 import { dayIn, parseZone } from "../days.ts"
 import { route, type Context } from "../http.ts"
+import { NotFound } from "../storage.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
@@ -15,8 +16,10 @@ route("memory-add", "POST", "/v1/bots/:bot/memory", async (c) => {
   return { memory: await c.memory.one(a, bot, memory.id) }
 })
 route("memory-correct", "PATCH", "/v1/bots/:bot/memory/:memory", async (c) => {
-  const a = account(c), bot = c.params.bot!, b = object(c.body, "body"), old = await c.memory.one(a, bot, c.params.memory!), now = text(b.text, "text")
-  const { id: made } = await c.memory.replace(a, bot, [old.id], { id: id(b.id), text: now, basis: "said", ...(old.applies === null ? {} : { applies: old.applies }) }, now)
+  const a = account(c), bot = c.params.bot!, b = object(c.body, "body"), now = text(b.text, "text"), fresh = { id: id(b.id), text: now, basis: "said" as const }
+  const old = await c.memory.one(a, bot, c.params.memory!).catch(async (e: unknown) => { if (e instanceof NotFound) { const memory = await c.memory.corrected(a, bot, fresh); if (memory) return { memory } } throw e })
+  if ("memory" in old) return old
+  const { id: made } = await c.memory.replace(a, bot, [old.id], { ...fresh, ...(old.applies === null ? {} : { applies: old.applies }) }, now)
   return { memory: await c.memory.one(a, bot, made) }
 })
 route("memory-undo", "POST", "/v1/bots/:bot/memory/:memory/undo", async (c) => { await c.memory.undo(account(c), c.params.bot!, c.params.memory!) })

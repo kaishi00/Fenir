@@ -26,7 +26,7 @@ function madeUp() {
     async save(of, m, signal) { await step("save", signal); if (!all.some((x) => x.of === of && x.id === m.id)) all.push({ ...m, of }) },
     async get(of, id, signal) { await step("get", signal); return all.find((m) => m.of === of && m.id.startsWith(id)) },
     async list(of, _, signal) { await step("list", signal); return { memories: all.filter((m) => m.of === of).reverse(), next: null } },
-    async delete(of, ids, signal) { await step("delete", signal); for (const id of ids) all.splice(all.findIndex((m) => m.of === of && m.id === id), 1) },
+    async delete(of, ids, signal) { await step("delete", signal); for (const m of all.filter((x) => x.of === of && ids.includes(x.id))) all.splice(all.indexOf(m), 1) },
     async empty(of: string) { for (const m of all.filter((x) => x.of === of)) { const i = all.indexOf(m); all.splice(i, 1) } },
   }
   return {
@@ -250,6 +250,95 @@ describe("another memory in place of Fenir's own", () => {
     h.theirs.memory.empty = empty
     await h.a.ok(h.ana, "DELETE", h.at, { name: "Fern" })
     assert.deepEqual(h.theirs.all.map((m) => m.text), ["Lives in Lisbon"])
+  })
+
+  test("asked again after a lost answer, each says and does the same", async (t) => {
+    const h = await home(t), id = await h.add("Has a red canoe"), made = randomUUID(), body = { id: made, text: "Has a blue canoe" }
+    assert.equal((await h.a.call(h.ana, "PATCH", `${h.at}/memory/${id}`, { id, text: "Has a red canoe" })).status, 409)
+    for (let i = 0; i < 2; i++) assert.equal((await h.a.ok(h.ana, "PATCH", `${h.at}/memory/${id}`, body)).memory.id, made)
+    assert.equal((await h.a.call(h.ana, "PATCH", `${h.at}/memory/${id}`, { ...body, text: "Has a boat" })).status, 404)
+    const gone = await h.a.ok(h.ana, "DELETE", `${h.at}/memory/${made}`), { save } = h.theirs.memory
+    assert.deepEqual(await h.a.ok(h.ana, "DELETE", `${h.at}/memory/${made}`), gone)
+    assert.equal((await h.a.call(h.ana, "POST", `${h.at}/memory`, body)).status, 409)
+    h.theirs.memory.save = async () => { throw new Error() }
+    assert.equal((await h.a.call(h.ana, "POST", `${h.at}/forgets/${gone.forget}/undo`)).status, 409)
+    h.theirs.memory.save = save
+    await h.a.ok(h.ana, "POST", `${h.at}/forgets/${gone.forget}/undo`)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `${h.at}/memory`)).memories.map((m: { text: string }) => m.text), ["Has a blue canoe"])
+  })
+
+  test("what it couldn't delete is deleted when that is asked again", { tags: ["memory.forget"] }, async (t) => {
+    const h = await home(t), id = await h.add("Has a canoe"), gone = h.theirs.memory.delete
+    h.theirs.memory.delete = async () => { throw new Error() }
+    assert.equal((await h.a.call(h.ana, "DELETE", `${h.at}/memory/${id}`)).status, 409)
+    h.theirs.memory.delete = gone
+    await h.a.ok(h.ana, "DELETE", `${h.at}/memory/${id}`)
+    assert.equal(h.theirs.all.length, 0)
+  })
+
+  test("what was forgotten again since stays forgotten when the first is taken back", { tags: ["memory.forget"] }, async (t) => {
+    const h = await home(t), id = await h.add("Has a canoe"), first = await h.a.ok(h.ana, "DELETE", `${h.at}/memory/${id}`)
+    const again = await h.add("Has a canoe")
+    await h.a.ok(h.ana, "DELETE", `${h.at}/memory/${again}`)
+    await h.a.ok(h.ana, "POST", `${h.at}/forgets/${first.forget}/undo`)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `${h.at}/memory`)).memories, [])
+  })
+
+  test("a memory it wasn't asked for is never changed, and rows that can't be read are left out", async (t) => {
+    const h = await home(t), other = await h.add("Plays the trumpet"), { get } = h.theirs.memory, wrong = h.theirs.all[0]!
+    h.theirs.memory.get = async () => wrong
+    assert.equal((await h.a.call(h.ana, "DELETE", `${h.at}/memory/${randomUUID()}`)).status, 404)
+    h.theirs.memory.get = get
+    assert.equal(h.theirs.all[0]!.id, other)
+    const of = wrong.of, bad = [row(of, { id: "x".repeat(80) }), row(of, { applies: {} as string }), row(of, { text: "The password is\nhunter2-Zq9!x" })]
+    h.theirs.all.push(...bad, row(of, { id: "cat", text: "Has a cat", chat: "no ID!" }))
+    const { memories } = await h.a.ok(h.ana, "GET", `${h.at}/memory`)
+    assert.deepEqual(memories.map((m: { id: string; chat: string | null }) => [m.id, m.chat]), [["cat", null], [other, null]])
+    assert.equal((await h.a.ok(h.ana, "POST", `${h.at}/memory`, { id: "dog", text: "Has a dog" })).memory.id, "dog")
+  })
+
+  test("forgetting one that names another bot's message hides nothing there", { tags: ["memory.forget", "memory.own-bot"] }, async (t) => {
+    const h = await home(t), moss = h.a.bot(h.ana, "Moss"), theirs = await h.a.chat(h.ana, moss.id), id = await h.add("Likes walnuts")
+    await h.say(theirs, "I like walnuts")
+    h.theirs.all[0]!.message = (await h.a.messages(h.ana, theirs))[0]!.id
+    await h.a.ok(h.ana, "DELETE", `${h.at}/memory/${id}`)
+    assert.deepEqual(h.a.db(h.ana).prepare("SELECT * FROM hidden").all(), [])
+  })
+
+  test("a corrected fact, and one that a tool gave, don't go along again", async (t) => {
+    const h = await home(t), chat = await h.open(), id = await h.add("Has a red canoe")
+    await h.say(chat, "Which canoe do I have?")
+    await h.a.ok(h.ana, "PATCH", `${h.at}/memory/${id}`, { id: randomUUID(), text: "Has a blue canoe" })
+    const from = h.a.ai.asked.length
+    await h.uses(chat, "search_memory", { words: "canoe" })
+    assert.doesNotMatch(h.sent(from), /red canoe/)
+    const two = await h.open()
+    await h.uses(two, "search_memory", { words: "canoe" }, "Look")
+    await h.say(two, "Which canoe do I have?")
+    assert.doesNotMatch(JSON.stringify(h.a.ai.notes.at(-1)), /blue canoe/)
+  })
+
+  test("both go when one is Fenir's own and one is the other memory's", { tags: ["memory.forget"] }, async (t) => {
+    const h = await home(t), chat = await h.open()
+    h.theirs.use(false)
+    await h.add("Plays the trumpet"); await h.say(chat, "Do I play the trumpet?")
+    h.theirs.use(true)
+    await h.add("Has a canoe"); await h.uses(chat, "search_memory", { words: "canoe" })
+    const own = h.a.db(h.ana).prepare("SELECT id FROM memories").get()!.id as string
+    await h.uses(chat, "remember", { forget: [`m-${own.slice(0, 8)}`, `m-${h.theirs.all[0]!.id.slice(0, 8)}`] })
+    assert.deepEqual([h.rows(), h.theirs.all], [[], []])
+  })
+
+  test("stopped while it is looked for, the same can be asked again before it answers", async (t) => {
+    const h = await home(t), chat = await h.open(), { find } = h.theirs.memory
+    let asked = 0
+    h.theirs.memory.find = () => { asked++; h.theirs.memory.find = find; return new Promise(() => {}) }
+    await h.a.send(h.ana, chat, "Which canoe do I have?")
+    const m = (await h.a.messages(h.ana, chat)).at(-1)!
+    await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/stop`, { message: m.id })
+    await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/again`, { message: m.id })
+    assert.equal((await h.a.answered(h.ana, chat)).state, "done")
+    assert.equal(asked, 1)
   })
 
   test("nothing outside memory/ uses the store or reads its tables", () => {

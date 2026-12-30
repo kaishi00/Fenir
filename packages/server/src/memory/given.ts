@@ -75,7 +75,7 @@ export function give(db: Db, asked: Asked): void {
   const { bot, chat, message, text, start, elsewhere = false, found = elsewhere ? [] : ranked(db, bot, text) } = asked
   db.prepare("DELETE FROM given WHERE message = ?").run(message)
   // Also what the chat's own messages said, since those are sent too.
-  const has = new Set((elsewhere ? sentIn(db, chat, start).ids : shown(db, bot, chat, start)).values())
+  const sentThere = elsewhere ? sentIn(db, chat, start) : undefined, has = new Set((sentThere?.ids ?? shown(db, bot, chat, start)).values())
   if (!elsewhere) for (const r of db.prepare("SELECT x.id FROM messages m JOIN memories x ON x.message = m.id WHERE m.chat = ? AND m.created >= ? AND x.bot = ?").all(chat, start, bot)) has.add(r.id as string)
 
   const lines: { memory: string | null; passage: string | null; text: string }[] = []
@@ -89,7 +89,7 @@ export function give(db: Db, asked: Asked): void {
   const changes = Map.groupBy(old.flatMap((o) => { const m = nowOf(db, bot, o.id); return m && !has.has(m.id) ? [{ o, m }] : [] }), (x) => x.m.id)
   for (const [id, all] of changes) add({ memory: id, passage: null, text: memoryLine(all[0]!.m, all.map((x) => x.o)) })
   const sent = db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ? AND created >= ?"), from = new Set<string>()
-  for (const m of found) if (!has.has(m.id) && !(m.message !== null && sent.get(m.message, chat, start)) && add({ memory: m.id, passage: null, text: memoryLine(m) }) && m.message !== null) from.add(m.message)
+  for (const m of found) if (!has.has(m.id) && !sentThere?.codes.has(m.id.slice(0, 8)) && !(m.message !== null && sent.get(m.message, chat, start)) && add({ memory: m.id, passage: null, text: memoryLine(m) }) && m.message !== null) from.add(m.message)
   const source = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ?")
   for (const p of lately(db, asked)) {
     if (from.has(p.message) || (!elsewhere && source.all(p.message, bot).some((m) => has.has(m.id as string)))) continue // it is there in fewer words

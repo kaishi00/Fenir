@@ -4,7 +4,7 @@
 // here, whichever memory is used. Fenir's own is the only one that there is.
 // Everything outside this folder goes through here.
 import { randomUUID } from "node:crypto"
-import { most, type Memory as Remembered } from "@fenir/protocol"
+import { isId, most, type Memory as Remembered } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { NotFound, type Access } from "../storage.ts"
@@ -42,15 +42,19 @@ export type OtherMemory = {
 
 type Of = { a: Access; bot: string }
 const text = (x: unknown, longest: number): x is string => typeof x === "string" && x.length > 0 && x.length <= longest
-const orNull = (x: unknown, longest: number) => (text(x, longest) ? x : null)
+const named = (x: unknown) => (typeof x === "string" && isId(x) ? x : null)
+/** Over several lines, a secret can look like none until they are one. */
+const secret = (x: string) => looksSecret(x) || looksSecret(x.replace(/\s+/g, " "))
 const time = (x: unknown): x is number => Number.isSafeInteger(x) && Math.abs(x as number) <= 8.64e15
 
 /** As it may go to a model or an app, or undefined if it may not. */
 function checked(of: string, m: Theirs | undefined): MemoryRow | undefined {
-  if (!m || m.of !== of || !text(m.text, most.memory) || typeof m.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]{7,99}$/.test(m.id) || looksSecret(m.text) || (m.applies && looksSecret(m.applies))) return undefined
+  if (!m || m.of !== of || !text(m.text, most.memory) || named(m.id) === null || secret(m.text)) return undefined
+  const applies = m.applies ?? null
+  if (applies !== null && (!text(applies, most.memory) || secret(applies))) return undefined // without it, it would hold always
   return {
-    id: m.id, text: m.text, basis: m.basis === "said" ? "said" : "noticed", chat: orNull(m.chat, 100), message: orNull(m.message, 100), quote: orNull(m.quote, longestQuote),
-    created: time(m.created) ? m.created : 0, about: time(m.about) ? m.about : null, applies: orNull(m.applies, most.memory),
+    id: m.id, text: m.text, basis: m.basis === "said" ? "said" : "noticed", chat: named(m.chat), message: named(m.message), quote: text(m.quote, longestQuote) ? m.quote : null,
+    created: time(m.created) ? m.created : 0, about: time(m.about) ? m.about : null, applies,
   }
 }
 
@@ -75,26 +79,26 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
   async function ask<T>(waitMs: number, run: (signal: AbortSignal) => Promise<T>, problem = unreached): Promise<T> {
     const signal = AbortSignal.any([closing.signal, AbortSignal.timeout(waitMs)]), late = Promise.withResolvers<never>(), stop = () => late.reject(signal.reason)
     signal.addEventListener("abort", stop, { once: true })
-    try { return await Promise.race([late.promise, run(signal)]) } catch (e) {
+    try { signal.throwIfAborted(); return await Promise.race([late.promise, run(signal)]) } catch (e) {
       console.error(`Another memory failed: ${(e as Error)?.name}`)
       throw new Refused(problem)
     } finally { signal.removeEventListener("abort", stop) }
   }
   const shown = (m: MemoryRow): Remembered => { const { quote: _, ...rest } = m; return { ...rest, history: [] } }
-  /** Those that it has, by their IDs. */
-  async function named(o: OtherMemory, of: Of, ids: string[]): Promise<MemoryRow[]> {
+  /** Those that it has, by their IDs or codes. What wasn't asked for isn't touched. */
+  async function those(o: OtherMemory, of: Of, ids: string[]): Promise<MemoryRow[]> {
     chats.bot(of.a, of.bot)
-    return some(of, await ask(answersMs, async (signal) => (await Promise.all([...new Set(ids)].map((id) => o.get(nameOf(of), id, signal)))).filter((m) => m !== undefined)))
+    return some(of, await ask(answersMs, async (signal) => (await Promise.all([...new Set(ids)].map(async (id) => { const m = await o.get(nameOf(of), id, signal); return m && (m.id === id || m.id.slice(0, 8) === id) ? m : undefined }))).filter((m) => m !== undefined)))
   }
   /** What was just hidden here. If the other memory can't delete it now, it still isn't used again. */
-  async function deleted(o: OtherMemory, of: Of, gone: MemoryRow[]): Promise<void> {
+  async function deleted(o: OtherMemory, of: Of, gone: string[]): Promise<void> {
     changed(of.a.person)
-    if (gone.length) await remove(o, of, gone.map((m) => m.id), "It is forgotten here and no bot gets it again, but the memory couldn't be reached and may still have it.")
+    if (gone.length) await remove(o, of, gone, "It is forgotten here and no bot gets it again, but the memory couldn't be reached and may still have it.")
   }
   const remove = (o: OtherMemory, of: Of, ids: string[], problem?: string) => ask(answersMs, (signal) => o.delete(nameOf(of), ids, signal), problem)
   /** `forgot`: what that was when this was asked for. In its turn. */
   async function save(o: OtherMemory, of: Of, m: NewMemory, forgot: number, change?: string): Promise<{ memory: MemoryRow; known: boolean }> {
-    const clean = own.check(of.a, of.bot, m, change), there = m.id === undefined ? undefined : (await named(o, of, [m.id]))[0]
+    const clean = own.check(of.a, of.bot, m, change), there = m.id === undefined ? undefined : (await those(o, of, [m.id]))[0]
     if (there) {
       if (there.text !== clean) throw new Refused("Another memory already has this ID.")
       return { memory: there, known: true }
@@ -108,12 +112,12 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
 
   return {
     /**
-     * What is remembered about a text, for `give`. It never takes longer than an answer may wait, and never fails.
+     * Looks for what is remembered about a text, for `give`, once this is called. It never takes longer than an answer may wait, and never fails.
      * Undefined if there is nothing to wait for, since `give` finds it by itself.
      */
-    before(a: Access, chat: string, text: string): Promise<MemoryRow[]> | undefined {
+    before(a: Access, chat: string, text: string): (() => Promise<MemoryRow[]>) | undefined {
       const o = other(a), of = { a, bot: chats.get(a, chat).bot }
-      return o && ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => some(of, all)).catch(() => [])
+      return o && (() => ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => some(of, all)).catch(() => []))
     },
     /** Saves with a message what is remembered about it. `found`: from `before`. In the caller's transaction. */
     give: (a: Access, chat: string, message: string, text: string, start: number, found?: MemoryRow[]): void => own.give(a, chat, message, text, start, { found, elsewhere: other(a) !== undefined }),
@@ -129,9 +133,14 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
     async one(a: Access, bot: string, id: string): Promise<Remembered> {
       const o = other(a)
       if (!o) return own.one(a, bot, id)
-      const [m] = await named(o, { a, bot }, [id])
+      const [m] = await those(o, { a, bot }, [id])
       if (!m) throw new NotFound()
       return shown(m)
+    },
+    /** What a correction made that is asked for again, after another memory deleted what it replaced. */
+    async corrected(a: Access, bot: string, m: NewMemory): Promise<Remembered | undefined> {
+      const o = other(a), [there] = o && m.id !== undefined ? await those(o, { a, bot }, [m.id]) : []
+      return there && there.text === own.check(a, bot, m) ? shown(there) : undefined
     },
     async add(a: Access, bot: string, m: NewMemory): Promise<Added> {
       const o = other(a)
@@ -145,10 +154,13 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       if (!o) return own.replace(a, bot, ids, m, change)
       const forgot = own.forgot(a, bot)
       return inTurn(nameOf(of), async () => {
-        const old = await named(o, of, ids), again = m.id !== undefined && (await named(o, of, [m.id])).length > 0
+        if (m.id !== undefined && ids.includes(m.id)) throw new Refused("Another memory already has this ID.")
+        const old = await those(o, of, ids), again = m.id !== undefined && (await those(o, of, [m.id])).length > 0
         if (!again && old.length < new Set(ids).size) throw new NotFound()
         const { memory } = await save(o, of, m, forgot, change)
-        if (old.length) await remove(o, of, old.map((x) => x.id), "The new one is saved, but the memory may still have the old one too. Forget that later.")
+        if (!old.length) return memory
+        own.notGiven(a, old.map((x) => x.id)) // nothing says later that it isn't true any more
+        await remove(o, of, old.map((x) => x.id), "The new one is saved, but the memory may still have the old one too. Forget that later.")
         return memory
       })
     },
@@ -163,11 +175,11 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       const o = other(a), of = { a, bot }
       if (!o) return own.forget(a, bot, ids, how)
       return inTurn(nameOf(of), async () => {
-        const those = await named(o, of, ids), texts = [...those.map((m) => m.text), ...(how.text === undefined ? [] : [how.text])], has = new Set(those.map((m) => m.id))
+        const asked = await those(o, of, ids), texts = [...asked.map((m) => m.text), ...(how.text === undefined ? [] : [how.text])], has = new Set(asked.map((m) => m.id))
         // And whatever else says the same there.
         const looked = await ask(answersMs, (signal) => Promise.all(texts.map((t) => o.find(nameOf(of), t, signal)))).catch(() => undefined), near = some(of, looked?.flat() ?? [])
-        const gone = [...those, ...own.sayingSame(a, texts, [...new Map(near.filter((m) => !has.has(m.id)).map((m) => [m.id, m])).values()])], done = own.forget(a, bot, gone.length ? [] : ids, { ...how, elsewhere: gone })
-        await deleted(o, of, gone)
+        const gone = [...asked, ...own.sayingSame(a, texts, [...new Map(near.filter((m) => !has.has(m.id)).map((m) => [m.id, m])).values()])], done = own.forget(a, bot, ids.filter((id) => !has.has(id)), { ...how, elsewhere: gone })
+        await deleted(o, of, [...new Set([...gone.map((m) => m.id), ...own.goneOf(a, ids)])]) // asked again, also what it couldn't delete before
         if (!looked) throw new Refused("It is forgotten, but the memory couldn't be searched for others that say the same. Look for them on its page later.")
         return done
       })
@@ -175,13 +187,18 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
     async places(a: Access, bot: string, id: string): Promise<ReturnType<Memory["places"]>> {
       const o = other(a)
       if (!o) return own.places(a, bot, id)
-      const there = await named(o, { a, bot }, [id])
+      const there = await those(o, { a, bot }, [id])
       if (!there.length) throw new NotFound()
       return own.places(a, bot, id, there)
     },
     async undoForget(a: Access, bot: string, id: string): Promise<void> {
-      const back = own.undoForget(a, bot, id), o = other(a)
-      if (o && back.length) await inTurn(nameOf({ a, bot }), async () => { for (const m of back) await ask(answersMs, (signal) => o.save(nameOf({ a, bot }), m, signal), "The memory didn't answer. It isn't known whether it has this again.") })
+      const o = other(a), name = nameOf({ a, bot })
+      if (!o) return own.undoForget(a, bot, id)
+      await inTurn(name, async () => {
+        // First there, so that it can be asked again if that fails. Until it is taken back here, nothing uses it.
+        for (const m of own.wouldBeBack(a, bot, id)) await ask(answersMs, (signal) => o.save(name, m, signal), "The memory didn't answer. It isn't known whether it has this again, so it stays forgotten. Try again later.")
+        own.undoForget(a, bot, id)
+      })
     },
     async search(a: Access, bot: string, text: string): Promise<Found> {
       const o = other(a), name = nameOf({ a, bot })
@@ -194,7 +211,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       const o = other(a), { bot } = chats.get(a, chat)
       if (!o) return own.shown(a, chat, start)
       const { ids, codes } = own.sent(a, chat, start)
-      for (const m of await named(o, { a, bot }, [...codes].filter((c) => !ids.has(c)))) ids.set(m.id.slice(0, 8), m.id)
+      for (const m of await those(o, { a, bot }, [...codes].filter((c) => !ids.has(c)))) ids.set(m.id.slice(0, 8), m.id)
       return ids
     },
 
@@ -211,7 +228,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
           before = next
         }
         own.removeWith(a, chat, from)
-        await deleted(o, of, from)
+        await deleted(o, of, from.map((m) => m.id))
       })
     },
     /** Before a bot is deleted. If the other memory can't delete what it has, the bot stays, so that this can be tried again. */

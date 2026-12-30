@@ -55,7 +55,9 @@ function could<T>(db: Db, select: string, column: string, facts: Fact[], bot: st
 }
 
 /** What forgetting takes: the memories, the words they are from, and the other places that say the same. */
-export function lookFor(db: Db, { bot, memories: ids, text, elsewhere = [] }: Named): { memories: Full[]; facts: Fact[]; sources: Place[]; others: Place[] } {
+export function lookFor(db: Db, { bot, memories: ids, text, elsewhere: rows = [] }: Named): { memories: Full[]; facts: Fact[]; sources: Place[]; others: Place[] } {
+  // Another memory can name any message, also one of another bot.
+  const inside = db.prepare(`SELECT 1 ${inBot} AND m.id = ?`), elsewhere = rows.map((m) => (m.message === null || inside.get(bot, m.message) ? m : { ...m, message: null, quote: null }))
   let memories = withHistory(db, bot, ids)
   const sources = [...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)), own = [...[...memories, ...elsewhere].map((m) => factOf(m.text)), ...(text === undefined ? [] : [factOf(text)])]
   // Another memory goes too if it is from the same words, or says all of it again, also in when it applies. One that is only similar stays.
@@ -143,6 +145,12 @@ function dropSummaries(db: Db, chat: string, created: number): void {
   if (db.prepare("DELETE FROM summaries WHERE chat = ? AND (upto >= ? OR created >= ?)").run(chat, created, created).changes) touch(db, chat)
 }
 
+/** What another memory had that comes back. What a later forget is about too stays forgotten, and comes back with that one. */
+export function staysGone(db: Db, f: Forgotten, later: Forgotten[]): { back: MemoryRow[]; gone: [MemoryRow, Forgotten][] } {
+  const gone = new Map<MemoryRow, Forgotten>()
+  for (const l of later) for (const [i, is] of about(db, l.facts, f.elsewhere.map((m) => `${m.text}\n${m.applies ?? ""}`), Infinity).entries()) if (is && !gone.has(f.elsewhere[i]!)) gone.set(f.elsewhere[i]!, l)
+  return { back: f.elsewhere.filter((m) => !gone.has(m)), gone: [...gone] }
+}
 /**
  * Only what this forget hid. In the caller's transaction. `later`: those since then. What one of them is about too
  * stays forgotten, and comes back with that one. Gives what to do once this is saved.
@@ -168,7 +176,9 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
     db.prepare("DELETE FROM forgotten WHERE id = ?").run(m.id)
     add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined)
   }
-  for (const m of f.elsewhere) db.prepare("DELETE FROM forgotten WHERE id = ? AND forget = ?").run(m.id, f.id)
+  const others = staysGone(db, f, later)
+  for (const m of others.back) db.prepare("DELETE FROM forgotten WHERE id = ? AND forget = ?").run(m.id, f.id)
+  for (const [m, l] of others.gone) db.prepare("UPDATE forgotten SET forget = ? WHERE id = ?").run(l.id, m.id)
   for (const x of suggestions) if (there.get(x.chat)) db.prepare("INSERT INTO suggestions (id, bot, chat, field, line, replaces, answer) VALUES (?, ?, ?, ?, ?, ?, ?)").run(x.id, x.bot, x.chat, x.field, x.line, x.replaces, x.answer)
   db.prepare("UPDATE forgets SET undone = 1 WHERE id = ?").run(f.id)
   showAgain(db, f.id, ...f.memories.map((m) => m.id), ...f.suggestions.map((x) => x.id as string))
@@ -176,6 +186,7 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
   return () => {
     for (const m of f.memories) goes.get(m.id)?.memories.push(m)
     for (const [l, x] of goesOn) l.suggestions.push(x)
+    for (const [m, l] of others.gone) l.elsewhere.push(m)
   }
 }
 

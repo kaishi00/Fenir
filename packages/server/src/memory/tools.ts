@@ -108,7 +108,8 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
         const fact = given(input, "text"), applies = given(input, "applies"), quote = given(input, "quote"), change = given(input, "change"), names: unknown = input.replaces ?? [], gone = input.forget ?? undefined
         if (fact === undefined && gone === undefined) throw new Refused("There is nothing to remember.")
         for (const [name, codes] of Object.entries({ replaces: names, forget: gone ?? [] } as Record<string, unknown>)) if (!Array.isArray(codes) || codes.some((x) => typeof x !== "string")) throw new Refused(`"${name}" has to be a list of codes.`)
-        const known = await memory.shown(a, chat, now?.start ?? 0)
+        const forgot = memory.forgot(a, bot), known = await memory.shown(a, chat, now?.start ?? 0)
+        if (memory.forgot(a, bot) !== forgot) throw new Refused("Not saved: something was forgotten in the meantime.") // it may be about that
         const named = (codes: string[]) => codes.map((name) => {
           const id = known.get(idOf("m", name) ?? "")
           if (id === undefined) throw new Refused(`Not saved: you haven't seen a memory ${name.slice(0, 20)} here. Look for it with search_memory first.`)
