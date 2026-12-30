@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { parseAccount, parseAccounts, parseAsked, parseBots, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef } from "@fenir/protocol"
+import { open, type Db } from "../../packages/server/src/storage.ts"
 import { Answered, must, needs, pause, until, type Api } from "../checks.ts"
 
 export type Side = { name: string; api: Api }
@@ -134,9 +135,7 @@ export async function together(l: Live, o: { dir?: string | undefined; log?: str
       const theirs = i === 1 && refs[k]!.account === shared.ref.account
       if (theirs) sharing++
       most = Math.max(most, ++going)
-      const end = await reply(l, s, chat)
-      going--
-      if (theirs) sharing--
+      const end = await reply(l, s, chat).finally(() => { going--; if (theirs) sharing-- })
       whole(end, "a model")
       must(end.text.includes(marks[k]!), "An answer is missing its word")
       await then()
@@ -178,12 +177,19 @@ export async function together(l: Live, o: { dir?: string | undefined; log?: str
   }
   return `four answers, ${most} of them at once, from ${new Set(sides.flatMap((x) => x.refs.map((r) => `${r.account} ${r.model}`))).size} models. None stopped when the shared model's settings changed, and nobody's words were with the other${o.dir ? ", on the disk either" : ""}${o.log ? " or in the log" : ""}`
 }
+/** All that a database holds. */
+export function values(db: Db): string {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name as string)
+  return JSON.stringify(tables.map((name) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]))
+}
 /** Someone's words are in the folder of their own space, and in no other file. */
 export function search(dir: string, words: string[], space: string): void {
   let own = 0
   for (const file of fs.readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    const at = path.join(dir, file)
     let text: string
-    try { text = fs.readFileSync(path.join(dir, file), "latin1") } catch { continue } // a folder, or one that just went away
+    try { text = fs.readFileSync(at, "latin1") } catch { continue } // a folder, or one that just went away
+    if (file.endsWith(".db")) { const db = open(at, []); try { text += values(db) } finally { db.close() } } // a word can be split between two pages of the file
     const has = words.filter((w) => text.includes(w)).length
     if (file.split(path.sep).includes(space)) own += has
     else must(!has, `Someone's words are in ${path.basename(file)}, outside of their own space`)

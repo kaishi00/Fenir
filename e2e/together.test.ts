@@ -7,7 +7,8 @@ import { test, type TestContext } from "node:test"
 import { isDeepStrictEqual } from "node:util"
 import { parseAsked, parseBots, parseChats, parseMessages, type Message } from "@fenir/protocol"
 import { until } from "../packages/runner/test/helpers.ts"
-import type { Db, Server } from "../packages/server/src/storage.ts"
+import type { Server } from "../packages/server/src/storage.ts"
+import { values } from "../scripts/stage2/live.ts"
 import { answers, expect, house, write, type Client, type Page } from "./house.ts"
 import { provider } from "./provider.ts"
 
@@ -53,11 +54,6 @@ const kept = (page: Page, chat: string): Promise<Message[] | undefined> => page.
   open.onsuccess = () => { const r = open.result.transaction("saved").objectStore("saved").get(`chat ${chat}`); r.onsuccess = () => { open.result.close(); yes(r.result) } }
 }), chat)
 
-/** Every value in every table. */
-function values(db: Db): string {
-  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name as string)
-  return JSON.stringify(tables.map((name) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]))
-}
 /** Each of someone's words that is where only the other's may be. */
 const found = (text: string, words: string[]) => words.filter((w) => text.includes(w))
 
