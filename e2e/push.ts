@@ -39,7 +39,7 @@ export async function pushService() {
   }
   const server = http.createServer(async (req, res) => {
     const parts: Buffer[] = []
-    for await (const part of req) parts.push(part as Buffer)
+    try { for await (const part of req) parts.push(part as Buffer) } catch { return } // it was closed halfway
     got.push({ to: p.origin + req.url, headers: req.headers, body: Buffer.concat(parts) })
     if (p.how === "silent") return
     if (p.how === "cut") return void (req.socket as Socket).destroy()

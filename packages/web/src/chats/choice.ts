@@ -40,7 +40,7 @@ export function useChoice({ bot, chat, picked, onPick, everywhere = false, onPro
     }
     saving.current = false
     setAsked(undefined)
-    for (const why of problems.values()) onProblem(why)
+    if (problems.size) onProblem([...new Set(problems.values())].join(" "))
   }
   return {
     now, choose, saving: asked !== undefined, forBot, done: () => setFirst(false),

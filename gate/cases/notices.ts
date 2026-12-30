@@ -29,11 +29,13 @@ export const cases: Cases = {
     const { ana } = h.people, ended = signedIn(h.server, ana.id, "Lent phone")
     await h.ok(ended.secret, "PUT", "/v1/notices/device", device(randomUUID(), "ended"))
     await h.ok(ana.key, "DELETE", `/v1/devices/${ended.id}`)
+    // Until then it was hers, so an earlier answer of hers that was due just now may have reached it. Nothing does from here on.
+    const over = h.told.length
     for (const p of Object.values(h.people)) await h.ok(p.key, "POST", `/v1/chats/${p.botChat}/messages`, { id: randomUUID(), text: `say ${h.mark(p.name, "message that is told")}` })
     await until("everyone to be told", () => Object.keys(h.people).every((name) => h.told.slice(before).some((x) => x.person === name)))
-    for (const x of h.told) for (const m of h.markers) if (m.owner !== x.person) assert.ok(!x.text.includes(m.text), `${x.person} was told ${m.owner}'s ${m.where}`)
+    for (const x of h.told) for (const m of h.markers) if (m.owner !== (x.person === "ended" ? "ana" : x.person)) assert.ok(!x.text.includes(m.text), `${x.person} was told ${m.owner}'s ${m.where}`)
     for (const p of Object.values(h.people)) assert.ok(h.told.some((x) => x.person === p.name && h.markers.some((m) => m.owner === p.name && x.text.includes(m.text))))
-    assert.ok(!h.told.some((x) => x.person === "ended"), "the device of an ended session was told")
+    assert.ok(!h.told.slice(over).some((x) => x.person === "ended"), "the device of an ended session was told")
     // The same browser, with someone else signed in.
     await h.ok(h.people.ben.key, "PUT", "/v1/notices/device", device(randomUUID(), "ana"))
     assert.equal((await h.call(h.people.ana.key, "POST", `/v1/notices/device/${id}/test`)).status, 404)
