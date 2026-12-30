@@ -31,13 +31,13 @@ export function Asks({ of: given, bot }: { of: Ask; bot: Bot | undefined }) {
     } finally { setSaying(undefined) }
   }
   if (answer !== "open") {
-    const about = given.what === "forget" ? (answer === "done" ? "" : given.replaces.join(" ")) : given.text
+    const about = given.what === "forget" ? (answer === "done" ? "" : [given.text, ...given.replaces].filter(Boolean).join(". ")) : given.text
     return <p className="remembered small muted" ref={end} tabIndex={-1}><Icon name="keep" size={16} /><span>{ended[given.what][answer]}{about ? <>: {answer === "done" ? <b>{about}</b> : about}</> : "."}</span></p>
   }
   return <div className="suggested" role="group" aria-label={`${name} asks to ${d.asks}`}>
     <p className="small muted">{name} would {d.asks}. It read something from outside in this chat, so it asks you first:</p>
     {given.what === "correct" ? <>{given.replaces.map((r) => <p key={r}><span className="small muted">Now</span><del>{r}</del></p>)}<p><span className="small muted">Then</span><b>{given.text}</b></p></>
-      : given.what === "forget" ? given.replaces.map((r) => <p key={r}><b>{r}</b></p>) : <p><b>{given.text}</b></p>}
+      : given.what === "forget" ? <>{given.text !== null && <p><span className="small muted">All that it remembers about</span><b>{given.text}</b></p>}{given.replaces.map((r) => <p key={r}><b>{r}</b></p>)}</> : <p><b>{given.text}</b></p>}
     <div className="buttons"><button type="button" className="button first" aria-disabled={!!saying} onClick={() => void say("done")}>{saying === "done" ? d.doing : d.yes}</button>
       <button type="button" className="button" aria-disabled={!!saying} onClick={() => void say("declined")}>{saying === "declined" ? "Saying no" : "No"}</button></div>
     <p className="problem small" role="alert">{problem}</p>

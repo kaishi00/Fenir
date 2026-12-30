@@ -90,7 +90,7 @@ async function load(name: Name): Promise<void> {
 onUpdate((u) => {
   // From here on changes are told. What was loaded before may have missed some.
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
-  if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") refresh("tokens")
+  if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") { refresh("tokens"); refresh("web") } // how often it searched
   if (u.kind !== "changed") return
   const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "web" ? ["web"] : []
   for (const name of now) refresh(name)

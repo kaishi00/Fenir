@@ -79,7 +79,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       try {
         const { title, texts, links = [] } = await load(address, signal), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
         const { id } = await save(a, { kind: "page", bot, chat, name, address, texts, links }, signal)
-        db.prepare("UPDATE web SET text = ?, long = ?, done = 1 WHERE nr = ?").run(name, id, nr)
+        transaction(db, () => show().prepare("UPDATE web SET text = ?, long = ?, done = 1 WHERE nr = ?").run(name, id, nr))
+        chats.saved(a.space) // what is read of it can still fail
         return id
       } catch (e) {
         if (!signal.aborted && db.isOpen) { transaction(db, () => show().prepare("UPDATE web SET done = 2 WHERE nr = ?").run(nr)); chats.saved(a.space) }

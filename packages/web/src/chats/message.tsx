@@ -105,7 +105,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Ans
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} />}
     {web && !writing && <Looked of={web} />}
-    {m.did?.map((d) => d.kind === "asks" ? <Asks key={d.id} of={d} bot={bot} /> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{(end.more(!m.text) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>

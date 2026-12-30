@@ -45,7 +45,7 @@ test("the owner reads who gets the words, turns searching on, and sets what it i
   await expect(problem(page).filter({ hasText: "Tick first" })).toBeVisible()
   await page.getByRole("checkbox").check()
   await button(page, "Try it and use it").click()
-  await expect(page.getByText(/without a browser, at http:\/\/garden\.example\/draw/)).toBeVisible()
+  await expect(page.getByText(/gets their addresses for that, at http:\/\/garden\.example\/draw/)).toBeVisible()
 
   await button(page, "Add a network").click()
   await page.getByLabel("The network’s addresses").fill("203.0.113.0/24")
@@ -58,6 +58,7 @@ test("the owner reads who gets the words, turns searching on, and sets what it i
   await expect(page.getByLabel("The network’s addresses")).toHaveValue("my router")
 
   await button(page, "Change Parallel").click()
+  await expect(page.getByText(/^Parallel gets what a bot searches for/)).toBeVisible() // before it can be pressed
   await button(page, "Search with Parallel").click()
   await expect(page.getByText("Bots search with Parallel now.")).toBeVisible()
 })
