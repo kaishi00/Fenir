@@ -468,7 +468,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       // Outside of what a takeover waits for.
       if (c.taken !== before) return afterPerson(result as { done: Done["done"]; why: string })
       if (signal?.aborted) return result
-      return { ...result, ...await look({ after: true }) }
+      // How it went is said also when there is nothing to look at anymore.
+      return { ...result, ...await look({ after: true }).catch((e) => { if (e instanceof NoBrowser) return {}; throw e }) }
     })
     c.queue = mine.catch(() => {})
     try { return await mine } catch (e) {

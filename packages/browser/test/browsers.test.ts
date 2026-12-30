@@ -259,6 +259,15 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   })
 })
 
+test("a bot that is deleted while it does something leaves that unknown, and no profile", { ...real, tags: ["browser.use"] }, async (t) => {
+  const p = await person(t, (q, r) => { if (q.url === "/") r.end("x") }), b = p.browsers, d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+  const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow", page: d.page!.number })
+  await until("the request", () => p.web.seen.includes("/slow"))
+  await b.dropBot("nova")
+  assert.equal((await slow).done, "unknown")
+  assert.equal(fs.existsSync(path.join(p.dir, "browser", "nova")), false)
+})
+
 describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
   test("pictures come while the page changes, a slow one gets the newest, and it ends", async (t) => {
     const p = await person(t, { "/": `<title>Clock</title><h1 id=x></h1><script>let n=0;setInterval(()=>x.textContent=++n,30)</script>` }), b = p.browsers
