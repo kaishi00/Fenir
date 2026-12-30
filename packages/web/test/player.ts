@@ -73,6 +73,10 @@ export async function play(from: string | Recording, o: { after?: string; signed
   const theirs = new Map<string, string>(), ours = new Map<string, string>()
   const pair = (recorded: unknown, given: unknown) => { if (typeof recorded === "string" && typeof given === "string") { theirs.set(recorded, given); ours.set(given, recorded) } }
   const swap = <T>(x: T, by: Map<string, string>): T => (by.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v === "string" ? by.get(v) ?? v : v)) as T : x)
+  /** What the app gets: with its own ids, and with what it has read. */
+  const given = <T>(x: T): T => swap(readTo.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v?.read === "number" && readTo.has(v.id) ? { ...v, read: Math.max(v.read, readTo.get(v.id)!) } : v)) as T : x, theirs)
+  /** The app says what was read when it was, which is another moment than in the recording. So that is kept here. */
+  const readTo = new Map<string, number>()
   const known = (where: string) => where.split("/").map((p) => ours.get(p) ?? p).join("/")
 
   /** What a client that kept up knows now. Recordings about signing in have no bots, so those come from another. */
@@ -117,14 +121,14 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/models") return (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/models") ?? all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
     return undefined
   }
-  function answer(method: string, path: string, given: unknown): { status: number; answer: unknown; wait?: number } {
-    const asked = `${method} ${path}`, where = known(path), body = swap(given, ours), key = `${method} ${where}`
+  function answer(method: string, path: string, sent: unknown): { status: number; answer: unknown; wait?: number } {
+    const asked = `${method} ${path}`, where = known(path), body = swap(sent, ours), key = `${method} ${where}`
     p.asked.push(asked)
     if (method === "GET") {
       if (key !== "GET /v1/house" && !signedIn) return { status: 401, answer: { error: "not signed in" } }
       if (/^\/v1\/chats\/[^/]+/.test(where) && !Object.hasOwn(now().chats, where.split("/")[3]!)) return { status: 404, answer: { error: "not found" } }
       const have = read(where)
-      if (have !== undefined) return { status: 200, answer: swap(have, theirs) }
+      if (have !== undefined) return { status: 200, answer: given(have) }
       // What held after the last change, or what comes next if the app asks sooner than the recorded one did.
       const next = steps.findIndex((s, i) => i > at && changes(s)), until = next < 0 ? steps.length : next
       const found = (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === key && s.status !== 401) ?? all.find((s) => what(s) === key && s.status !== 401))
@@ -137,10 +141,15 @@ export async function play(from: string | Recording, o: { after?: string; signed
     } else if (reads(method, where)) {
       const found = all.find((s) => what(s) === key && isDeepStrictEqual(s.ask.body, body))
       if (found) return found
+    } else if (/\/read$/.test(where) && what(steps.slice(at + 1).find(changes) as Asked ?? all[0]!) !== key) {
+      const chat = where.split("/")[3]!, m = now().messages[chat]?.find((m) => m.id === (body as { message: string }).message)
+      if (!m) return { status: 404, answer: { error: "not found" } }
+      readTo.set(chat, Math.max(readTo.get(chat) ?? 0, m.created))
+      return { status: 200, answer: given({ chat: now().chats[chat] }) }
     } else {
       // Sent twice with the same id, it is there once.
       const id = (body as { id?: string } | undefined)?.id, before = id !== undefined && steps.slice(0, at + 1).filter(isAsked).find((s) => s.status === 200 && what(s) === key && (s.ask.body as { id?: string }).id === id)
-      if (before) return { ...before, answer: swap(before.answer, theirs) }
+      if (before) return { ...before, answer: given(before.answer) }
       const plain = (x: unknown) => (x === undefined ? {} : { ...(x as object), device: "", id: "" }) // each browser has a name and ids of its own
       const i = steps.findIndex((s, i) => i > at && isAsked(s) && what(s) === key && isDeepStrictEqual(plain(s.ask.body), plain(body)))
       if (i >= 0) {
@@ -148,20 +157,20 @@ export async function play(from: string | Recording, o: { after?: string; signed
         while (told < i) told++
         at = i
         told = i + 1
-        pair((s.ask.body as { id?: string } | undefined)?.id, (given as { id?: string } | undefined)?.id)
+        pair((s.ask.body as { id?: string } | undefined)?.id, (sent as { id?: string } | undefined)?.id)
         if (s.status === 200 && /^POST \/v1\/(set-up|sign-in|join)$/.test(key)) signedIn = true
         if (s.status === 200 && key === "DELETE /v1/sign-in") signedIn = false
         if (!p.byHand) queueMicrotask(() => { while (p.next()); })
-        return s.status === 429 ? { ...s, wait: 1 } : { ...s, answer: swap(s.answer, theirs) }
+        return s.status === 429 ? { ...s, wait: 1 } : { ...s, answer: given(s.answer) }
       }
     }
-    p.unknown.push(`${asked} ${JSON.stringify(given) ?? ""}`)
+    p.unknown.push(`${asked} ${JSON.stringify(sent) ?? ""}`)
     return { status: 404, answer: { error: "not found" } }
   }
 
   // Everything that was said, so that an app that comes back gets what it missed.
   const said: { place: string; update: Update }[] = [], open = new Set<http.ServerResponse>()
-  const write = (res: http.ServerResponse, { place, update }: { place: string; update: Update }) => res.write(`id: ${place}\ndata: ${JSON.stringify(swap(update, theirs))}\n\n`)
+  const write = (res: http.ServerResponse, { place, update }: { place: string; update: Update }) => res.write(`id: ${place}\ndata: ${JSON.stringify(given(update))}\n\n`)
   const say = (update: Update) => { const one = { place: newer(said.length + 1), update }; said.push(one); for (const res of open) write(res, one) }
   function listen(res: http.ServerResponse, after: string | null): void {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" }).write("retry: 1000\n\n")

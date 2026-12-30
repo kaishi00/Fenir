@@ -1,0 +1,717 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "devices"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say Read here"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767604020000,
+     "text": "say Read here",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767604020000,
+       "text": "say Read here",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604020000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604020000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Read "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": "here"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604020000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604020001
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 10,
+       "created": 1767604020001,
+       "text": "Read here",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 3,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604020000,
+      "text": "say Read here",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767604020001,
+      "text": "Read here",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 3,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/chats/chat-2/read",
+    "body": {
+     "message": "message-2"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 11,
+     "title": "say Read here",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767604020000,
+     "doing": "nothing",
+     "ended": "done",
+     "read": 1767604020001,
+     "answered": 1767604020001
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 11,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604020000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604020001,
+       "answered": 1767604020001
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "say Read on the phone"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 12,
+     "created": 1767604200000,
+     "text": "say Read on the phone",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604200000,
+       "text": "say Read on the phone",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 14,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604200000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604020001,
+       "answered": 1767604020001
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 15,
+       "created": 1767604200001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 16,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604200000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604020001,
+       "answered": 1767604020001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "Read "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 5,
+      "text": "on th"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 10,
+      "text": "e pho"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 15,
+      "text": "ne"
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 17,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604200000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604020001,
+       "answered": 1767604200001
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 18,
+       "created": 1767604200001,
+       "text": "Read on the phone",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 5,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604020000,
+      "text": "say Read here",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767604020001,
+      "text": "Read here",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 3,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604200000,
+      "text": "say Read on the phone",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 18,
+      "created": 1767604200001,
+      "text": "Read on the phone",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 5,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 19,
+       "title": "say Read here",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604200000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604200001,
+       "answered": 1767604200001
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

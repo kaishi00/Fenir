@@ -9,8 +9,9 @@ import { toNew } from "./back.ts"
 import { details, messages as load, missing, older } from "./load.ts"
 import { plain } from "./markdown.tsx"
 import { Reply, Said, Unanswered, Way } from "./message.tsx"
-import { app, chatIn, messagesIn, seen, shown } from "./state.ts"
+import { app, chatIn, messagesIn, shown } from "./state.ts"
 import { draft } from "./drafts.ts"
+import { useReading } from "./read.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay } from "./when.ts"
 
@@ -32,11 +33,9 @@ export function Chat({ id }: { id: string }) {
     shown.chat = id
     void load(id)
     void details(id)
-    const look = () => { if (document.visibilityState === "visible") seen(id) }
-    look()
-    document.addEventListener("visibilitychange", look)
-    return () => { document.removeEventListener("visibilitychange", look); if (shown.chat === id) shown.chat = undefined }
+    return () => { if (shown.chat === id) shown.chat = undefined }
   }, [id])
+  useReading(flow, id)
   const last = all.at(-1)
   const onItsWay = mine.some((u) => u.how !== "refused")
   // Not when `mine` changes: a message leaves it a moment before it is in the chat, and then `last` is still the answer before.

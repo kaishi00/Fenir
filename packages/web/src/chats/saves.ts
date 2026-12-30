@@ -9,8 +9,10 @@ export type Unsent = {
   /** "waiting": not on its way. "unsure": it went, and no answer came. "refused": the server said no. */
   how: "waiting" | "sending" | "unsure" | "refused"; why?: string
 }
+/** An answer that was read, by its `created`, and that the server may not know of yet. */
+export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */
-export type Head = Omit<AppState, "messages"> & { person: string; place: string | undefined; next: string | null; listed: boolean; older: Record<string, string | null>; models: Models | undefined; unread: string[] }
+export type Head = Omit<AppState, "messages"> & { person: string; place: string | undefined; next: string | null; listed: boolean; older: Record<string, string | null>; models: Models | undefined; reads: Record<string, Read> }
 export type Saved = { head: Head; messages: Record<string, Message[]>; unsent: Unsent[] }
 
 const name = "fenir", shelf = "saved"
@@ -39,7 +41,7 @@ export async function read(person: string): Promise<Saved | undefined> {
     return { head: head ?? empty(person), messages, unsent }
   } catch { return undefined } // it isn't allowed here, or is broken. The server has everything but what wasn't sent
 }
-export const empty = (person: string): Head => ({ person, place: undefined, bots: {}, chats: {}, reload: [], old: [], gone: [], next: null, listed: false, older: {}, models: undefined, unread: [] })
+export const empty = (person: string): Head => ({ person, place: undefined, bots: {}, chats: {}, reload: [], old: [], gone: [], next: null, listed: false, older: {}, models: undefined, reads: {} })
 
 /** `changed`: the chats whose messages changed. Without any, they go. */
 export const write = (head: Head, changed: [chat: string, messages: Message[] | undefined][]): Promise<unknown> => shelfFor("readwrite", (s) => {

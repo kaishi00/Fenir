@@ -123,4 +123,9 @@ CREATE INDEX requests_look_at ON requests (look_at) WHERE look_at IS NOT NULL;
 CREATE INDEX requests_started ON requests (started);
 CREATE INDEX requests_chat ON requests (chat, started);
 ` },
+  // The `created` of the last answer that the person has read. What had ended before this was kept counts as read.
+  { name: "read", sql: `
+ALTER TABLE chats ADD COLUMN read INTEGER NOT NULL DEFAULT 0;
+UPDATE chats SET read = coalesce((SELECT max(created) FROM messages WHERE chat = chats.id AND sender = 'model' AND state <> 'writing'), 0);
+` },
 ]

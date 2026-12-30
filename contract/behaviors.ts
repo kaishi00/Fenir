@@ -88,6 +88,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,
   },
+  "chat.read": {
+    promise: "A chat that was read on one device is read on all of the person's devices.",
+    joined: true,
+  },
   "app.saved-copy": {
     promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",
     real: ["Phone"],
