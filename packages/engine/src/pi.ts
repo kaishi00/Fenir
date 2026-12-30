@@ -10,7 +10,7 @@ import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
-import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type SignIns, type Tokens, type Wait } from "./types.ts"
+import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type SignIns, type Tokens, type ToolCall, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
 export { providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
@@ -390,9 +390,7 @@ function message(m: Message, model: PiModel<Api>): Context["messages"][number] {
 function answer(m: AssistantMessage, saidCached: boolean): Answer {
   const tokens = counted(m, saidCached)
   return {
-    text: m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""),
-    calls: m.content.filter((b): b is PiToolCall => b.type === "toolCall")
-      .map((b) => ({ id: b.id, name: b.name, input: b.arguments, ...(b.argumentsError ? { problem: b.argumentsError } : {}) })),
+    text: textIn(m.content), calls: callsIn(m.content),
     tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null },
     cut: m.stopReason === "length",
     kept: JSON.stringify(m),
@@ -400,13 +398,17 @@ function answer(m: AssistantMessage, saidCached: boolean): Answer {
 }
 
 /** Keeps an answer that didn't come through the library, so that any model can go on from it. */
-export function keptAs(model: string, text: string, tokens: Tokens | null): string {
+export function keptAs(model: string, text: string, tokens: Tokens | null, calls: ToolCall[] = []): string {
   const input = (tokens?.input ?? 0) - (tokens?.cached ?? 0), output = tokens?.output ?? 0, cacheRead = tokens?.cached ?? 0
   const m: AssistantMessage = {
-    role: "assistant", content: [{ type: "text", text }], api: "anthropic-messages", provider: "anthropic", model, stopReason: "stop", timestamp: 0,
+    role: "assistant", content: [...(text || !calls.length ? [{ type: "text" as const, text }] : []), ...calls.map((c) => ({ type: "toolCall" as const, id: c.id, name: c.name, arguments: c.input as PiToolCall["arguments"], ...(c.problem === undefined ? {} : { argumentsError: c.problem }) }))],
+    api: "anthropic-messages", provider: "anthropic", model, stopReason: calls.length ? "toolUse" : "stop", timestamp: 0,
     usage: { input, output, cacheRead, cacheWrite: 0, totalTokens: input + output + cacheRead, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
   }
   return JSON.stringify(m)
 }
-/** What an earlier answer said, for something that takes only text. */
-export const textOf = (kept: string): string => ((JSON.parse(kept) as Partial<AssistantMessage>).content ?? []).flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")
+const contentOf = (kept: string): AssistantMessage["content"] => (JSON.parse(kept) as Partial<AssistantMessage>).content ?? []
+const textIn = (all: AssistantMessage["content"]) => all.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")
+const callsIn = (all: AssistantMessage["content"]): ToolCall[] => all.filter((b): b is PiToolCall => b.type === "toolCall").map((b) => ({ id: b.id, name: b.name, input: b.arguments, ...(b.argumentsError ? { problem: b.argumentsError } : {}) }))
+/** What an earlier answer said and asked for, for something that takes only text. */
+export const saidIn = (kept: string): { text: string; calls: ToolCall[] } => { const all = contentOf(kept); return { text: textIn(all), calls: callsIn(all) } }

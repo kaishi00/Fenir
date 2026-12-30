@@ -39,27 +39,27 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 
 ## A1: Fenir's tools on Claude plans
 
-Today `ask` in `claude.ts` refuses every request with tools. That is Fenir's own limit. [Nous Research's plugin](https://github.com/NousResearch/hermes-official-plugins/tree/main/claude-subscription-directsdk) (MIT, read on 2026-12-30) lists Hermes' tools to an unmodified Claude Code, takes the request for one, runs it itself, and starts Claude Code again with the whole conversation. So its own loop stays in charge.
+[Nous Research's plugin](https://github.com/NousResearch/hermes-official-plugins/tree/main/claude-subscription-directsdk) (MIT, read on 2026-12-30) lists Hermes' tools to an unmodified Claude Code, takes the request for one, runs it itself, and starts Claude Code again with the whole conversation. So its own loop stays in charge. Fenir does the same without its relay, through which the person's sign-in passes. Fenir never touches a sign-in.
 
-**Try this first, by hand, before building anything around it:**
+**How it works**, tried on 2026-12-30 with the real Claude Code 2.1.358 and a stand-in for Anthropic:
 
-1. Claude Code gets an MCP server that only lists Fenir's tools (`--mcp-config`, beside `--strict-mcp-config`). Its built-in tools stay off. It runs nothing and knows nothing of the person.
-2. When Claude asks for a tool, `ask` reads the call from the stream. All calls of that turn count, so it waits for the turn's `message_stop`.
-3. The MCP server holds its answer back. `ask` ends Claude Code there and returns the calls. Fenir's loop runs them as with any other model.
-4. The next request starts Claude Code again with the calls and results in the conversation.
+1. Claude Code gets one MCP server of the type `sdk`: Fenir itself, over the same pipe as the chat. So nothing else is started, and no file or program holds a list. Its built-in tools stay off.
+2. Fenir sends the chat once Claude Code has the list. So no request leaves without the tools.
+3. When Claude asks for tools, `ask` reads the calls from the stream. At the turn's `message_stop` it has all of them and the count, ends Claude Code and returns the calls. Nobody answers the call inside Claude Code.
+4. Fenir's loop runs them as with any other model. The next request starts Claude Code again with the calls and results in the conversation.
 
-- **No relay between Claude Code and Anthropic.** The plugin has one, and the person's sign-in passes through it. Fenir never touches a sign-in.
-- What has to be seen on a real plan: that no second request leaves before Claude Code is ended, that the tokens of the first are counted, and that the plan still reuses what it has read. If a second request can leave, stop and say so in the thread. Don't add a relay.
-- Calls and results go between tags of their own, as `<you>` and `<person>` do today. A result can hold such a tag, so all of them are taken out of it first.
+- **No flag is given up.** `--safe-mode` keeps out MCP servers that Claude Code would start or connect to, but not one of the type `sdk`.
+- **`--max-turns 1` is the second lock.** For a tool that doesn't exist or input that isn't JSON, Claude Code has its answer at once, and would ask again within milliseconds: without the flag it did so hundreds of times. With it no second request left, also when nobody ended Claude Code.
+- Claude Code used to put its folder and the date behind the chat, and what the plan can reuse ended there. So each request paid for the whole chat again. Two of its settings leave both out, and the mark is now at the end of the chat. They aren't in its documentation, so a new version may bring this back. Nothing else would break.
+- Calls and results go between tags of their own, as `<you>` and `<person>` do. A result can hold such a tag, so all of them are taken out of it first.
 - What is saved of such a turn (`kept`) holds its calls with their IDs and inputs, not only the text. Otherwise a chat that goes on with another model would send results that belong to no call.
-- `--safe-mode` or `--restricted` may keep the MCP server from starting. Find out which flag does, and say what giving it up would let in. None that lets in the computer's own set-up is given up, and Eric says yes before any flag is dropped on a real plan.
-- `takesTools` in `models.ts` says false for every Claude plan today, and `asksOf` then takes the tools out. It says true once this works, in the list of models too.
 - `claudeNote` stays as it is. Anthropic's rules are as unclear as before.
+- Still to be seen on a real plan: that the tokens of a turn with calls are counted, and that the plan reuses what it has read.
 
-- [ ] With a stand-in for Claude Code: one call, two calls in one turn, a call that breaks off, Stop during a call, and a sign-out during a call. No process is left.
-- [ ] A stand-in that would go on by itself gets no chance to.
-- [ ] Two people with a plan each: neither's tools, results or folder reach the other.
-- [ ] A chat with calls goes on from a Claude plan to another model, and back.
+- [x] With a stand-in for Claude Code: one call, two calls in one turn, a call that breaks off, Stop during a call, and a sign-out during a call. No process is left.
+- [x] A stand-in that would go on by itself gets no chance to.
+- [x] Two people with a plan each: neither's tools, results or folder reach the other.
+- [x] A chat with calls goes on from a Claude plan to another model, and back.
 - [ ] On a real plan: remember something and find it in a new session. The number of requests is what Fenir counted.
 
 ## A2: Counting steps
