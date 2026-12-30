@@ -88,7 +88,7 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     await h.say(await h.open(), "say Walnuts?")
     assert.match(h.a.ai.notes.at(now)!.join(), /Allergic to walnuts/)
     const after = (await h.messages(chat)).find((x) => x.id === m.id) as Answer
-    assert.deepEqual(after.did!.filter((d) => d.kind === "forgot"), [{ kind: "forgot", forget: did.forget, count: 0, until: null }])
+    assert.deepEqual(after.did!.filter((d) => d.kind === "forgot"), [{ kind: "forgot", forget: did.forget, count: 0, until: null, undone: true }])
   })
 
   test("apps get the answer again that shows what was saved, once that is forgotten or taken back", async (t) => {
@@ -113,6 +113,16 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.equal(did[0]!.kind, "forgot")
     h.clean(await h.everything([chat, other]))
     assert.ok(from)
+  })
+
+  test("the page says which texts of the person's say it too, and forgetting leaves those", async (t) => {
+    const h = await home(t), m = await h.add("Allergic to walnuts"), texts = async () => (await h.a.ok(h.ana, "GET", `${h.at}/memory/${m.id}/places`)).texts
+    assert.deepEqual(await texts(), [])
+    await h.a.ok(h.ana, "PUT", "/v1/profile", { text: `- Call me Ana.\n- ${fact}.` })
+    await h.a.ok(h.ana, "PATCH", h.at, { instructions: "Plan meals. My allergic reaction to walnuts is bad.", personality: "You like walnuts." })
+    assert.deepEqual(await texts(), ["profile", "instructions"])
+    await h.forget(m.id)
+    assert.match((await h.a.ok(h.ana, "GET", "/v1/profile")).text, /walnuts/)
   })
 
   test("the page shows where else it is, and the person can keep some of that", async (t) => {
