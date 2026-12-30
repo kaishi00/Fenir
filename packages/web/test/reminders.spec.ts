@@ -74,7 +74,7 @@ test("a device somewhere else moves nothing before the person says so", { tag: "
   await on(page)
   const sent: unknown[] = []
   let here: string | null = "Asia/Tokyo"
-  await page.route("**/v1/schedules", async (r) => { const answer = await r.fetch(), all = await answer.json(); await r.fulfill({ response: answer, json: { ...all, zone: { own: "America/New_York", here } } }) })
+  await page.route("**/v1/schedules", (r) => r.fulfill({ json: { schedules: [], zone: { own: "America/New_York", here } } }))
   await page.route("**/v1/zone", (r) => { sent.push(r.request().postDataJSON()); here = null; return r.fulfill({ json: { zone: { own: "America/New_York", here } } }) })
   await open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer", path: "/coming-up" })
   const question = page.getByRole("group", { name: "Your time zone" })

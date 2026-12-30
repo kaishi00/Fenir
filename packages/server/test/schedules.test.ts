@@ -168,6 +168,75 @@ describe("a change", { tags: ["remind.change"] }, () => {
   })
 })
 
+describe("an answer, a change or an undo that comes at another moment than one thinks", { tags: ["remind.change", "remind.consent"] }, () => {
+  const own = { do: "set", text: "Vitamins", at: "2027-01-05T07:00", repeat: { unit: "day" }, quote: "every day at 7" } as const
+  test("nobody agrees to something newer than what they saw, and a yes to what is so already is over with", async (t) => {
+    const { a, ana, ask } = await setup(t), s = did(await ask("Vitamins every day at 7", own)), at = `/v1/schedules/${s.id}`
+    const first = did(await ask("What a day", { do: "cancel", code: code(s) })), second = did(await ask("What a day", { do: "pause", code: code(s) }))
+    assert.equal((await a.call(ana, "POST", `${at}/answer`, { answer: "done", version: first.version })).status, 409)
+    await a.ok(ana, "POST", `${at}/turn`, { what: "pause" })
+    did(await ask("What a day", { do: "resume", code: code(s) }))
+    await a.ok(ana, "POST", `${at}/turn`, { what: "resume" })
+    assert.equal(second.wants?.what, "pause")
+    assert.equal((await a.ok(ana, "GET", at)).schedule.wants, null)
+    const fourth = did(await ask("What a day", { do: "resume", code: code(s) })), yes = (await a.ok(ana, "POST", `${at}/answer`, { answer: "done", version: fourth.version })).schedule as Schedule
+    assert.deepEqual([yes.wants, yes.state], [null, "on"])
+    // An answer that was lost on its way is given again.
+    assert.equal((await a.ok(ana, "POST", `${at}/answer`, { answer: "done", version: fourth.version })).schedule.state, "on")
+  })
+
+  test("a put-off time survives other words and an undo, and one that is done late doesn't take it", async (t) => {
+    const { a, ana, ask, to } = await setup(t), s = did(await ask("Remind me at 11: pills", { do: "set", text: "Pills", at: "2027-01-04T11:00", quote: "Remind me at 11" })), at = `/v1/schedules/${s.id}`, one = Date.parse("2027-01-04T16:00:00Z"), two = one + 10 * minute, three = one + 60 * minute
+    await to("2027-01-04T16:00:00Z")
+    const off = (await a.ok(ana, "POST", `${at}/put-off`, { at: two })).schedule as Schedule
+    assert.equal((await a.call(ana, "PATCH", at, { words: "Old", version: s.version })).status, 409)
+    const words = (await a.ok(ana, "PATCH", at, { words: "The blue pills", version: off.version })).schedule as Schedule
+    assert.deepEqual([words.words, words.next, words.state], ["The blue pills", two, "on"])
+    assert.equal((await a.call(ana, "PATCH", at, { words: "x".repeat(501) })).status, 409)
+    did(await ask("Cancel it", { do: "cancel", code: code(s), quote: "Cancel it" }))
+    assert.equal((await a.ok(ana, "POST", `${at}/undo`)).schedule.next, two)
+    await to("2027-01-04T16:10:00Z")
+    await a.ok(ana, "POST", `${at}/put-off`, { at: three })
+    assert.equal((await a.ok(ana, "POST", `${at}/done`, { due: one })).schedule.next, three)
+    assert.equal((await a.ok(ana, "POST", `${at}/done`, { due: two })).schedule.next, null)
+    assert.equal((await a.call(ana, "PATCH", at, { words: "  " })).status, 409) // also when it is over
+  })
+
+  test("a bot's change can still be taken back after it came, and doesn't come twice that day", async (t) => {
+    const { a, ana, ask, to, came } = await setup(t), s = did(await ask("Vitamins every day at 7", own))
+    did(await ask("Make it 6", { do: "change", code: code(s), at: "2027-01-05T06:00", quote: "Make it 6" }))
+    await to("2027-01-05T11:00:00Z")
+    assert.equal((await came()).length, 1)
+    assert.equal((await a.ok(ana, "POST", `/v1/schedules/${s.id}/undo`)).schedule.next, Date.parse("2027-01-06T12:00:00Z"))
+  })
+})
+
+test("a question that wasn't answered can be asked again after a reminder came, and the reminder doesn't take its place", async (t) => {
+  const { a, ana, chat, ask, to } = await setup(t)
+  did(await ask("Remind me at 11: pills", { do: "set", text: "Pills", at: "2027-01-04T11:00", quote: "Remind me at 11" }))
+  await a.send(ana, chat, "hang")
+  await until("the question", () => a.ai.asked.at(-1)?.messages.some((m) => m.from === "person" && m.text === "hang"))
+  const q = (await a.messages(ana, chat)).at(-1)!
+  await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: q.id })
+  await to("2027-01-04T16:00:00Z")
+  const before = a.ai.asked.length
+  await a.ok(ana, "POST", `/v1/chats/${chat}/again`, { message: q.id })
+  await until("a second try", () => a.ai.asked.length > before)
+  assert.ok(a.ai.asked.at(-1)!.messages.some((m) => m.from === "person" && m.text === "hang"))
+})
+
+test("a message that isn't taken says nothing about the time zone", { tags: ["remind.zone"] }, async (t) => {
+  const { a, ana, chat, say, list, clock } = await setup(t), id = randomUUID(), at = `/v1/chats/${chat}/messages`
+  assert.equal((await a.call(ana, "POST", at, { id: randomUUID(), text: " ", zone: "Asia/Tokyo" })).status, 409)
+  assert.equal((await list()).zone.own, null)
+  await a.ok(ana, "POST", at, { id, text: "say Hi", zone: ny })
+  await a.answered(ana, chat)
+  await say("say Hi", "Asia/Tokyo")
+  clock.now += minute
+  await a.ok(ana, "POST", at, { id, text: "say Hi", zone: ny })
+  assert.deepEqual((await list()).zone, { own: ny, here: "Asia/Tokyo" })
+})
+
 describe("a time zone", { tags: ["remind.zone"] }, () => {
   test("of a device is only a hint, and what repeats moves when the person says so", async (t) => {
     const { ana, a, ask, list } = await setup(t), daily = did(await ask("Every day at 7: pills", { do: "set", text: "Pills", at: "2027-01-05T07:00", repeat: { unit: "day" }, quote: "Every day at 7" }))
@@ -234,11 +303,14 @@ describe("consent", { tags: ["remind.consent"] }, () => {
 test("what was forgotten still comes to the person, and goes to no model", { tags: ["memory.forget"] }, async (t) => {
   const { a, ana, ask, say, to, came } = await setup(t), bot = (await a.bots(ana))[0]!.id
   const { memory } = await a.ok(ana, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text: "Colonoscopy" })
-  await ask("Remind me at 11 of my colonoscopy", { do: "set", text: "Colonoscopy papers", at: "2027-01-04T11:00", quote: "Remind me at 11" })
+  await ask("Remind me at 11 of my colonoscopy", { do: "set", text: "Colonoscopy papers 📄📄📄 colonoscopy", at: "2027-01-04T11:00", quote: "Remind me at 11" })
   await a.ok(ana, "DELETE", `/v1/bots/${bot}/memory/${memory.id}`)
   await to("2027-01-04T16:00:00Z")
-  assert.deepEqual((await came()).map((m) => m.text), ["Colonoscopy papers"])
+  assert.deepEqual((await came()).map((m) => m.text), ["Colonoscopy papers 📄📄📄 colonoscopy"])
   const before = a.ai.asked.length
+  // Forgotten a second time, after it came, and that is taken back. The first one still counts.
+  const again = await a.ok(ana, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text: "Colonoscopy" }), { forget } = await a.ok(ana, "DELETE", `/v1/bots/${bot}/memory/${again.memory.id}`)
+  await a.ok(ana, "POST", `/v1/bots/${bot}/forgets/${forget}/undo`)
   await ask("Which reminders are there", { do: "list" })
   await say("say Good")
   assert.ok(a.ai.asked.length > before)

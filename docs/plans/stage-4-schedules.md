@@ -39,6 +39,7 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 - **What happens once keeps its moment** wherever the person goes. What repeats goes by their own time zone, or by a place they named. A device somewhere else changes nothing: `here` in `GET /v1/schedules` is there for a client to ask about it once.
 - **A bot's change counts at once only with the person's own words for it,** in what they wrote since the last answer, in an answer that they began. If something from outside is in the chat, those words also have to name what it is about. Otherwise it is `proposed`, or waits in `wants`, and nothing comes of it before they agree. A bot's change can be taken back once.
 - **Forgetting** doesn't stop a reminder. It still comes to the person with its words, and no model reads them.
+- **Two things at once:** an answer to a bot can name the `version` that the person saw, and is refused if there is a newer one. Putting off and marking done count as changes.
 
 | What | Value |
 | --- | --- |

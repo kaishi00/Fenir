@@ -52,7 +52,7 @@ const would = { change: ["would change this reminder", "Change it", "Changing"],
 /** What a bot would like to do. Nothing of it counts before the person agrees. */
 function Asks({ of: s, name, onSaid }: { of: Schedule; name: string; onSaid: (s: Schedule) => void }) {
   const { doing, problem, run } = useDoing(), w = s.wants, [does, yes, busy] = w ? would[w.what] : ["would set this reminder", "Set it", "Setting"]
-  const say = (answer: "done" | "declined") => void run(answer, async () => onSaid(await schedule("POST", `/${s.id}/answer`, { answer })))
+  const say = (answer: "done" | "declined") => void run(answer, async () => onSaid(await schedule("POST", `/${s.id}/answer`, { answer, version: s.version })))
   return <div className="suggested" role="group" aria-label={`${name} ${does}: ${s.words}`}>
     <p className="small muted">{name} {does}:</p>
     {w?.set ? <><div><span className="small muted">Now</span><p>{s.words}</p><When of={s} zone={s.zone} next={s.next} /></div><div><span className="small muted">Then</span><p><b>{w.set.words}</b></p><When of={w.set} zone={w.set.zone ?? s.zone} /></div></>

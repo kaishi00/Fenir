@@ -93,7 +93,7 @@ export const turnsOf = (db: Db, message: string): string[] => db.prepare("SELECT
 type Row = { id: string; sender: Message["from"]; created: number; card: string | null; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
 type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
 /** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. */
-type Item = { id: string; said: Said; size: number; row?: Row; day?: string | null; given?: string }
+type Item = { id: string; said: Said; size: number; row?: Row; day?: string | null; given?: string; /** Fenir says it, and nobody has to answer it. */ told?: true }
 
 const roomIn = (context: number | null) => (context === null ? Infinity : context - forAnswer(context))
 /** How much of the room a chat's messages take after some were left out. The rest is for what comes, so that each request goes on from the one before for a while. */
@@ -175,7 +175,7 @@ function read(db: Db, chat: string, { ref, task, tools = [] }: For, room: number
     // What Fenir tells the person, such as what came of a task, is there for the bot too, but asks nothing of it.
     if (m.sender === "fenir") {
       const { text, asks: wakes } = fromCard(db, chat, m, room), said = fromFenir(text.replace(/<(?=\/?from-fenir>)/gi, "‹"))
-      add([{ id: m.id, said: { from: "person", text: said }, size: estimate(said), day: m.day }, ...answered(!all && !asks)])
+      add([{ id: m.id, said: { from: "person", text: said }, size: estimate(said), day: m.day, ...(wakes ? {} : { told: true }) }, ...answered(!all && !asks)])
       if (wakes) asks++
       if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
       continue
@@ -267,7 +267,7 @@ export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
     return { system, messages, tools, estimate: size(i), needs, raw: raw(i), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
   }
   if ((whole || goesOn) && size(0) <= room) return given(0)
-  const newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person")) // an empty chat has only the instructions
+  const newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person" && !p.told)) // an empty chat has only the instructions
   if (size(newest) > room) return given(newest, true)
   const start = items.findIndex((p, i) => p.said.from === "person" && size(i) <= refill * room)
   return given(start < 0 ? newest : start)

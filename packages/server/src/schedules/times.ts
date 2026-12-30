@@ -38,7 +38,11 @@ function* days(first: PlainDate, r: Repeat, from: PlainDate): Generator<PlainDat
 /** The first time after a moment. `last`: the day it came last, on which it doesn't come again, also not after a change of time zone. Undefined: never again. */
 export function nextAfter({ at, zone, repeat }: When, after: number, last?: string | null): number | undefined {
   const first = clock(at), moment = (d: PlainDate) => d.toPlainDateTime(first.toPlainTime()).toZonedDateTime(zone).epochMilliseconds, start = moment(first.toPlainDate())
-  if (!repeat) return start > after && !last ? start : undefined
+  if (!repeat) {
+    if (last) return undefined
+    const later = first.toZonedDateTime(zone, { disambiguation: "later" }).epochMilliseconds // the second time, if the first has passed
+    return start > after ? start : later > after ? later : undefined
+  }
   const end = repeat.until === undefined ? undefined : day(repeat.until)
   if (repeat.unit === "minute") {
     const step = repeat.every * 60_000, next = start > after ? start : start + (Math.floor((after - start) / step) + 1) * step

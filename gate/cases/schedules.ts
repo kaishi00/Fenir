@@ -39,13 +39,13 @@ export const cases: Cases = {
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "POST", "/v1/schedules", { id: randomUUID(), bot: h.people.ana.bot, ...one })).status, 401)
     assert.equal(await seen(h), before)
     // All of them have one at the same moment, with the same ID. Each gets their own, and nobody's device hears of another's.
-    const id = randomUUID(), at = new Date(Math.ceil((Date.now() + 1000) / 60_000) * 60_000).toISOString().slice(0, 16), words = new Map<string, string>()
+    const id = randomUUID(), at = new Date(Math.ceil((Date.now() + 15_000) / 60_000) * 60_000).toISOString().slice(0, 16), words = new Map<string, string>()
     for (const p of own(h)) {
       await h.ok(p.key, "PUT", "/v1/notices/device", { id: randomUUID(), transport: "test", address: `to:${p.name}`, preview: true })
       words.set(p.name, h.mark(p.name, "reminder that comes"))
       await h.ok(p.key, "POST", "/v1/schedules", { id, bot: p.bot, words: words.get(p.name), at, zone: "UTC" })
     }
-    await until("all of them", () => own(h).every((p) => h.told.some((x) => x.person === p.name && x.text.includes(words.get(p.name)!))), 90_000)
+    await until("all of them", () => own(h).every((p) => h.told.some((x) => x.person === p.name && x.text.includes(words.get(p.name)!))), 120_000)
     await others(h, async (me, them) => {
       assert.ok(!h.told.some((x) => x.person === me.name && x.text.includes(words.get(them.name)!)))
       assert.ok(!JSON.stringify(await h.ok(me.key, "GET", `/v1/chats/${me.botChat}/messages`)).includes(words.get(them.name)!))

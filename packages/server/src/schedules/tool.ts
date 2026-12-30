@@ -49,7 +49,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
     if (minutes !== undefined) {
       if (typeof minutes !== "number" || !(minutes >= 1 && minutes <= 527_040)) throw new Refused('"in_minutes" is a number from 1 on.')
       try { when = clockIn(Math.ceil((now() + minutes * 60_000) / 60_000) * 60_000, by) } catch { throw new Refused("There is no such time zone. Name one like Europe/Lisbon.") }
-    } else if (at !== undefined) try { when = parseAt(at.slice(0, 16).replace(" ", "T")) } catch { throw new Refused('"at" is a day and time such as 2027-01-08T15:00.') }
+    } else if (at !== undefined) try { when = parseAt(at.replace(" ", "T").replace(/^(.{16}):\d\d(\.\d+)?$/, "$1")) } catch { throw new Refused('"at" is a day and time on the clock there, such as 2027-01-08T15:00, with nothing behind it.') }
     return { ...(said === undefined ? {} : { words: said }), ...(when === undefined ? {} : { at: when }), ...(zone === undefined ? {} : { zone }), ...(repeat === undefined ? {} : { repeat }), ...(missed === undefined ? {} : { missed }) }
   }
 
@@ -84,9 +84,9 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         if (c.at === undefined) throw new Refused('Say in "at" or "in_minutes" when.')
         const often = c.repeat?.unit === "minute", p: Planned = { words: c.words, at: c.at, zone: c.zone ?? null, repeat: c.repeat ?? null, missed: c.missed ?? (often ? "skip" : "once") }
         // Asked again after an answer that broke off, it is there already.
-        const same = schedules.list(a).find((s) => s.bot === bot && s.state === "on" && s.words === p.words && s.at === p.at && s.own === (p.repeat !== null && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat))
-        if (same) return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
-        const ok = asked(p.words), s = schedules.set(a, randomUUID(), { ...p, bot, chat, proposed: !ok, outside: markOf(db, answer.id) > 0 }), here = hereZone(db)
+        const same = schedules.list(a).find((s) => s.bot === bot && (s.state === "on" || s.state === "proposed") && s.missed === p.missed && s.words === p.words && s.at === p.at && s.own === (p.repeat !== null && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat))
+        if (same?.state === "on") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
+        const ok = asked(p.words), s = same ? (ok ? schedules.answer(a, same.id, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat, proposed: !ok, outside: markOf(db, answer.id) > 0 }), here = hereZone(db)
         const other = s.own && here !== null && here !== s.zone ? ` It goes by the person's own time zone, though their device says ${here} now.` : ""
         return { text: ok ? `Set. ${told(s)}${other}${quiet}` : `${waits} ${told(s)}`, did: { kind: "schedule", id: s.id } }
       }

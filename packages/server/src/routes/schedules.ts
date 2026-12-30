@@ -26,7 +26,7 @@ route("schedule", "GET", "/v1/schedules/:schedule", (c) => { const a = account(c
 route("schedule-change", "PATCH", "/v1/schedules/:schedule", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.change(account(c), c.params.schedule!, given(b), version(b)) } })
 route("schedule-turn", "POST", "/v1/schedules/:schedule/turn", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.turn(account(c), c.params.schedule!, oneOf(b.what, "what", ["cancel", "pause", "resume"]), version(b)) } })
 /** To what a bot would like to do. */
-route("schedule-answer", "POST", "/v1/schedules/:schedule/answer", (c) => ({ schedule: c.schedules.answer(account(c), c.params.schedule!, oneOf(object(c.body, "body").answer, "answer", ["done", "declined"]) === "done") }))
+route("schedule-answer", "POST", "/v1/schedules/:schedule/answer", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.answer(account(c), c.params.schedule!, oneOf(b.answer, "answer", ["done", "declined"]) === "done", version(b).version) } })
 /** Takes back what a bot changed. */
 route("schedule-undo", "POST", "/v1/schedules/:schedule/undo", (c) => ({ schedule: c.schedules.undo(account(c), c.params.schedule!) }))
 /** `due`: which time it was. */

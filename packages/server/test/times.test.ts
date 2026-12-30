@@ -25,6 +25,7 @@ test("the clock time stays over both changes of a year", { tags: ["remind.on-tim
   assert.deepEqual(some("2027-03-13T02:30", { unit: "day", every: 1 }, 3), ["2027-03-13T02:30", "2027-03-14T03:30", "2027-03-15T02:30"])
   assert.deepEqual(some("2027-11-06T01:30", { unit: "day", every: 1 }, 3), ["2027-11-06T01:30", "2027-11-07T01:30", "2027-11-08T01:30"])
   assert.equal(nextAfter({ at: "2027-11-07T01:30", zone: ny, repeat: null }, 0), Date.parse("2027-11-07T05:30:00Z"))
+  assert.equal(nextAfter({ at: "2027-11-07T01:10", zone: ny, repeat: null }, Date.parse("2027-11-07T05:50:00Z")), Date.parse("2027-11-07T06:10:00Z")) // the second 1:10, when the first is over
   // Hours are counted as they pass.
   assert.deepEqual(some("2027-03-14T00:00", { unit: "minute", every: 120 }, 3), ["2027-03-14T00:00", "2027-03-14T03:00", "2027-03-14T05:00"])
 })

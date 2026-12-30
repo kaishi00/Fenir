@@ -1030,7 +1030,8 @@
     "method": "POST",
     "path": "/v1/schedules/schedule-2/answer",
     "body": {
-     "answer": "done"
+     "answer": "done",
+     "version": 1
     }
    },
    "status": 200,
@@ -1570,7 +1571,7 @@
      "chat": "chat-1",
      "own": false,
      "state": "over",
-     "version": 1,
+     "version": 2,
      "next": null,
      "undo": false,
      "wants": null,

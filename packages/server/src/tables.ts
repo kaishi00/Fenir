@@ -451,8 +451,10 @@ CREATE TABLE schedules (
   id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT REFERENCES chats ON DELETE SET NULL,
   words TEXT NOT NULL, at TEXT NOT NULL, zone TEXT, repeat TEXT, missed TEXT NOT NULL CHECK (missed IN ('once', 'skip')),
   state TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, next INTEGER, again INTEGER, last TEXT, was TEXT, wants TEXT,
-  outside INTEGER NOT NULL DEFAULT 0, forget TEXT REFERENCES forgets ON DELETE SET NULL, created INTEGER NOT NULL
+  outside INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
 ) STRICT;
+CREATE TABLE schedule_forgets (schedule TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE, forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE, PRIMARY KEY (schedule, forget)) STRICT;
+CREATE INDEX schedule_forgets_forget ON schedule_forgets (forget);
 CREATE INDEX schedules_bot ON schedules (bot);
 CREATE INDEX schedules_chat ON schedules (chat) WHERE chat IS NOT NULL;
 CREATE INDEX schedules_next ON schedules (next) WHERE next IS NOT NULL;
