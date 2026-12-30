@@ -46,6 +46,8 @@ async function setting(t: TestContext) {
   }
   const signIn = async ({ page }: Browser, name: string) => {
     const other = page.getByRole("button", { name: /someone else/i })
+    // Until the app knows who is signed in, neither of them is there to look for.
+    await expect(other.or(page.getByLabel("Password", { exact: true })).first()).toBeVisible()
     if (await other.isVisible()) await other.click()
     const field = page.getByLabel("Name")
     if (await field.isVisible()) await field.fill(name)

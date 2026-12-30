@@ -44,10 +44,11 @@ export function Chat({ id }: { id: string }) {
 
   // More of what is saved first, and then from the server.
   // `top`: the first one drawn. It stays that when new ones come, so that nobody loses the one they are reading.
+  // Only once the chat is loaded: one's own message can be there sooner, and what was said before it isn't further up.
   const [top, setTop] = useState<string>(), [wants, setWants] = useState(false), at = all.findIndex((m) => m.id === top), from = at < 0 ? Math.max(0, all.length - step) : at, up = from > 0 || !!next
   const show = () => setTop(all[Math.max(0, from - step)]!.id), more = () => { if (from > 0) show(); else if (next) { setWants(true); void older(id) } }
   useLayoutEffect(() => {
-    if (wants && from > 0) { setWants(false); show() } else if (at < 0 && all.length) setTop(all[from]!.id)
+    if (wants && from > 0) { setWants(false); show() } else if (at < 0 && all.length && next !== undefined) setTop(all[from]!.id)
   })
   // The one that a link leads to can be further up than what is here.
   const goal = useStore(target, (t) => (t?.chat === id ? t.message : undefined)), found = goal === undefined ? -1 : all.findIndex((m) => m.id === goal)
