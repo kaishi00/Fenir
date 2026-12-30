@@ -5,8 +5,8 @@ import { copy } from "../copy.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
-import { letGoOfChange, onSaved, remember, undo, useChange } from "./memories.ts"
-import { Pop } from "./menu.tsx"
+import { letGoOfChange, onSaved, remember, undo, useChange, useWaiting } from "./memories.ts"
+import { Pop, through } from "./menu.tsx"
 import { Over } from "./state.ts"
 
 /** One fact, to write or to write over. Enter saves it. */
@@ -49,6 +49,9 @@ export const RememberedBy = ({ of: d, bot }: { of: Extract<Did, { kind: "remembe
 /** What can be done with a message, and what came of it below. */
 export function useMessageMenu({ bot, chat, message, text, whose }: { bot: string | undefined; chat: string; message: string; text: string; whose: string }) {
   const [writes, setWrites] = useState<string>(), [sent, setSent] = useState<string>(), [saved, setSaved] = useState<Memory>(), [said, setSaid] = useState(""), change = useChange(sent), from = useRef<HTMLSpanElement>(null)
+  // One from before the page was loaded again.
+  const waits = useWaiting(message)
+  useEffect(() => { if (waits) setSent((s) => s ?? waits) }, [waits])
   useEffect(() => (sent === undefined ? undefined : onSaved((id, m) => { if (id === sent) setSaved(m) })), [sent])
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 2500); return () => clearTimeout(t) }, [said])
   /** What was marked in it, or all of it if that is short enough to be one thing. */
@@ -57,9 +60,11 @@ export function useMessageMenu({ bot, chat, message, text, whose }: { bot: strin
     const some = marked && !marked.isCollapsed && row?.contains(marked.anchorNode) && row.contains(marked.focusNode) ? marked.toString().replace(/\s+/g, " ").trim() : ""
     return some || (text.trim().length <= most.memory ? text.trim().replace(/\s+/g, " ") : "")
   }
+  /** Before the menu opens, which can end what was marked. */
+  const mark = (e: React.SyntheticEvent) => { if (!(e.target as Element).closest(".menu")) marked.current = pick() }
   const marked = useRef(""), close = () => { setWrites(undefined); requestAnimationFrame(() => from.current?.querySelector("button")?.focus({ preventScroll: true })) }
-  const menu = bot === undefined ? null : <span className="message-menu" ref={from} onPointerDownCapture={() => { marked.current = pick() }} onKeyDownCapture={() => { marked.current = pick() }}>
-    <Pop button={<Icon name="more" size={18} />} label={`More for ${whose}`} side={whose === "your message" ? "right" : "left"} kind="menu" look="little" inside={(shut) => <div role="menu" aria-label={`More for ${whose}`}>
+  const menu = bot === undefined ? null : <span className="message-menu" ref={from} onPointerDownCapture={mark} onKeyDownCapture={mark}>
+    <Pop button={<Icon name="more" size={18} />} label={`More for ${whose}`} side={whose === "your message" ? "right" : "left"} kind="menu" look="little" inside={(shut) => <div role="menu" aria-label={`More for ${whose}`} onKeyDown={(e) => through(e, ".pick", "", () => {})}>
       <button type="button" className="pick" role="menuitem" onClick={() => { shut(false); setSaved(undefined); setSent(undefined); setWrites(marked.current) }}><Icon name="keep" />Remember this</button>
       <button type="button" className="pick" role="menuitem" onClick={() => { shut(); void copy(text).then((ok) => setSaid(ok ? "Copied" : "This browser doesn’t let Fenir copy.")) }}><Icon name="copy" />Copy</button>
     </div>} /></span>

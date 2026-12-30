@@ -76,6 +76,31 @@ test("what a bot just saved or corrected is taken back, and what it replaced hol
   assert.equal((await a.call(ana, "POST", `${at}/${randomUUID()}/undo`)).status, 404)
 })
 
+test("taking a correction back leaves what was remembered before it", { tags: ["memory.correct"] }, async (t) => {
+  const { a, ana, at, add, page } = await home(t), boston = await add("Lives in Boston"), lyon = await add("Lives in Lyon"), first = await add("Has a dog")
+  const cat = (await a.ok(ana, "PATCH", `${at}/${first.id}`, { id: randomUUID(), text: "Has a cat" })).memory as Memory
+  // Both are corrected to something that is there already.
+  for (const [old, there] of [[boston, lyon], [lyon, cat]] as const) {
+    const { memory } = await a.ok(ana, "PATCH", `${at}/${old.id}`, { id: randomUUID(), text: there.text })
+    assert.equal(memory.id, there.id)
+    await a.ok(ana, "POST", `${at}/${there.id}/undo`)
+    assert.deepEqual(texts(await page()).sort(), ["Has a cat", "Lives in Boston", "Lives in Lyon"])
+  }
+  assert.deepEqual((await page()).find((m) => m.id === cat.id)!.history.map((h) => h.text), ["Has a dog"], "what it replaced when it was made stays replaced")
+})
+
+test("every answer that names what was taken back is sent again, and its chat", { tags: ["memory.correct"] }, async (t) => {
+  const { a, ana, bot, at } = await home(t), chat = await a.chat(ana, bot.id), kept = await a.fresh(ana)
+  a.ai.next.push({ name: "remember", input: { text: "Lives in Lyon" } })
+  await a.send(ana, chat, "I live in Lyon")
+  const m = await a.answered(ana, chat), did = m.did![0]!, chats = async () => (await a.ok(ana, "GET", "/v1/chats")).chats.find((c: { id: string }) => c.id === chat).n as number
+  assert.ok(did.kind === "remembered" && kept)
+  const before = await chats()
+  await a.ok(ana, "POST", `${at}/${did.memory}/undo`)
+  const shown = (await a.messages(ana, chat)).find((x) => x.id === m.id)!
+  assert.ok(shown.n > m.n && await chats() > before && shown.n !== await chats())
+})
+
 test("a download has every bot's memories with their history", async (t) => {
   const { a, ana, at, add } = await home(t), old = await add("Lives in Boston")
   await a.ok(ana, "PATCH", `${at}/${old.id}`, { id: randomUUID(), text: "Lives in Lyon # not a *heading*" })

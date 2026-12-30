@@ -84,6 +84,12 @@ describe("what a bot suggests", { tags: ["bot.personality", "profile.everywhere"
     assert.match(again.heard, /doesn't want it/)
   })
 
+  test("one that the server never got to show doesn't stand in the way of asking", async (t) => {
+    const { a, ana, fenir, suggest } = await setup(t), { card } = await suggest(fenir.chat, { to: "profile", line: "I like tea." })
+    a.db(ana).exec("UPDATE messages SET did = NULL") // as if it stopped in between
+    assert.notEqual((await suggest(fenir.chat, { to: "profile", line: "I like tea." })).card!.id, card!.id)
+  })
+
   test("it goes into the text as it is by then, and says so when what it replaces is gone", async (t) => {
     const { a, ana, fenir, suggest, answer } = await setup(t), put = (text: string) => a.ok(ana, "PUT", "/v1/profile", { text })
     await put("- I live in Lyon.\n- I teach.")

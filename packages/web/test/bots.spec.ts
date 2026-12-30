@@ -42,6 +42,26 @@ test("a new bot is made from a starting point that can be written over, and noth
   await expect(field(page, "Name")).toHaveValue("")
 })
 
+test("what is changed while a bot is being made goes to it too", { tag: "@bot.make" }, async ({ page, open }) => {
+  const server = await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-1" }), sent: unknown[] = []
+  await page.route("**/v1/bots/*", async (r) => {
+    const change = r.request().postDataJSON(), { bots } = await (await fetch(`${server.url}/v1/bots`, { headers: await r.request().allHeaders() })).json()
+    sent.push(change)
+    await r.fulfill({ json: { bot: { ...bots.at(-1), id: r.request().url().split("/").at(-1), ...change, n: 900 } } })
+  })
+  await (await lists(page)).getByRole("link", { name: "New bot" }).click()
+  await field(page, "Name").fill("Kiko")
+  await page.getByRole("radio", { name: "Fox" }).click()
+  await page.getByRole("radio", { name: "Amber" }).click()
+  await field(page, "What it’s for").fill("Help with the garden.")
+  await field(page, "Personality, in words").fill("You are a fox.")
+  server.slowMs = 800
+  await button(page, "Make Kiko").click()
+  await field(page, "What it’s for").fill("Help with the garden and the bees.")
+  await expect.poll(() => sent).toEqual([{ instructions: "Help with the garden and the bees." }])
+  await expect(page).toHaveURL(/\/chat\//)
+})
+
 test("a bot is changed beside its chat, and each change shows on the rest of the page", { tag: "@bot.make" }, async ({ page, open: start }, { project }) => {
   await start("own-bots", kiko)
   await open(page, /^What it’s for/)

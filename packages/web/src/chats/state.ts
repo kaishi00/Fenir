@@ -115,6 +115,18 @@ export const readUpTo = (a: App, c: Chat): number => Math.max(c.read ?? 0, a.rea
 export const isUnread = (a: App, c: Chat): boolean => (c.answered ?? 0) > readUpTo(a, c)
 const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
 
+/** Called with each bot that is gone from now on, however this device came to know of it. */
+export function onGoneBot(f: (bot: string) => void): void {
+  let had = app.get().data.goneBots
+  app.on(() => {
+    const now = app.get().data.goneBots
+    if (now === had) return
+    const news = now.filter((b) => !had.includes(b))
+    had = now
+    for (const b of news) f(b)
+  })
+}
+
 /** What came over the connection, in order. Several at once are one drawing. */
 export function take(updates: { place?: string; update: Update }[]): void {
   change((a) => {

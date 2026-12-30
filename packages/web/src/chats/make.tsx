@@ -1,13 +1,13 @@
 // Making a bot. What is filled in stays on this device until it is made.
 import { most, object, parseBot, personalities, type Bot, type Choice, type Look } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
-import { go } from "../places.ts"
+import { go, place } from "../places.ts"
 import { NoAnswer } from "../server.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { Face, Faces, unused } from "./bot.tsx"
-import { letGoOf, type, useEdit } from "./edits.ts"
+import { letGoOf, type, useEdit, written } from "./edits.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
 import { newId } from "./send.ts"
@@ -23,6 +23,8 @@ export function Make() {
   const bots = useBots(), listed = useStore(app, (a) => a.listed || Object.keys(a.data.bots).length > 0)
   return listed ? <Form bots={bots} /> : <p className="muted" role="status">Loading your bots</p>
 }
+/** Whether two values say the same, in whatever order. */
+const alike = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typeof a === "object" && typeof b === "object" && Object.entries(a).every(([k, v]) => alike(v, (b as Record<string, unknown>)[k])))
 function Form({ bots }: { bots: Bot[] }) {
   const { value } = useEdit("new"), [empty] = useState((): Draft => ({ id: newId(), name: "", face: unused(bots), instructions: "", start: "fenir", texts: {}, model: null })), d = read(value) ?? empty
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [modelProblem, setModelProblem] = useState(""), name = useRef<HTMLInputElement>(null), starts = useRef<HTMLDivElement>(null), id = useId()
@@ -39,10 +41,20 @@ function Form({ bots }: { bots: Bot[] }) {
     setProblem("")
     try {
       // With the same id each time, so that one whose answer was lost isn't made twice.
-      const bot = parseBot((await asMe()("POST", "/v1/bots", { id: d.id, name: called, personality: who, instructions: d.instructions, face: d.face, ...(model ? { model } : {}) }) as { bot: unknown }).bot)
+      const ask = asMe()
+      let bot = parseBot((await ask("POST", "/v1/bots", { id: d.id, name: called, personality: who, instructions: d.instructions, face: d.face, ...(model ? { model } : {}) }) as { bot: unknown }).bot)
+      // What was written meanwhile, or after a try whose answer was lost, goes after it.
+      for (let had: Record<string, unknown> = { ...bot }; ;) {
+        const now = read(written("new")) ?? d
+        const all: Record<string, unknown> = { name: now.name.trim() || called, personality: (now.texts[now.start] ?? personalities.find((p) => p.id === now.start)!.text).trim(), instructions: now.instructions.trim(), face: now.face, ...(now.model ? { model: now.model } : {}) }
+        const news = Object.entries(all).filter(([k, v]) => !alike(v, had[k]))
+        if (!news.length) break
+        bot = parseBot((await ask("PATCH", `/v1/bots/${d.id}`, Object.fromEntries(news)) as { bot: unknown }).bot)
+        had = all
+      }
       putBots([bot])
       letGoOf("new")
-      go({ id: "chat", chat: bot.chat })
+      if (place.get().id === "bot") go({ id: "chat", chat: bot.chat })
     } catch (e) {
       if (e instanceof Over) return
       setProblem(e instanceof NoAnswer ? `${e.message} What you wrote is kept here. Try again when it’s back.` : (e as Error).message)

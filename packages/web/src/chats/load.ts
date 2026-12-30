@@ -1,12 +1,12 @@
 // Loads what the updates don't bring: the lists, a chat's messages and the models. What is on the screen goes first.
-import { parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
+import { isId, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
 import { look } from "../me.ts"
 import { linkTo } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
-import { app, askMine, change, heard, Over, putBots, putChat, putChats, putMessages, putPins, shown } from "./state.ts"
+import { app, askMine, change, heard, Over, putBots, putChat, putChats, putMessages, putPins, shown, take } from "./state.ts"
 
 /** Chats that aren't there, or are someone else's. Nobody says which. */
 export const missing = store<readonly string[]>([])
@@ -43,6 +43,7 @@ export function messages(chat: string): Promise<void> {
     } catch (e) {
       if (!(e instanceof Refused) || e.status !== 404) throw e
       missing.set([...missing.get(), chat])
+      take([{ update: { kind: "gone", chat } }]) // and nothing of it stays
     } finally { loading.set(loading.get().filter((c) => c !== chat)) }
   })
 }
@@ -54,14 +55,18 @@ export function details(chat: string): Promise<void> {
     try { putChat(parseChat((await askMine("GET", `/v1/chats/${chat}`) as { chat: unknown }).chat)) } catch (e) {
       if (!(e instanceof Refused) || e.status !== 404) throw e
       missing.set([...missing.get(), chat])
+      take([{ update: { kind: "gone", chat } }]) // and nothing of it stays
     }
   })
 }
 /** A message to go to in its chat, once that is on the screen. */
 export const target = store<{ chat: string; message: string } | undefined>(undefined)
+// The same from an address, as in a new tab.
+const [, inChat, wanted] = /^\/chat\/([^/#]+)#(.+)$/.exec(location.pathname + location.hash) ?? []
+if (inChat && isId(wanted)) { target.set({ chat: inChat, message: wanted }); history.replaceState(null, "", location.pathname) }
 export const linkToMessage = (chat: string, message: string | null) => {
   const link = linkTo({ id: "chat", chat })
-  return { ...link, onClick: (e: Parameters<typeof link.onClick>[0]) => { if (message !== null && !(e.metaKey || e.ctrlKey || e.shiftKey)) target.set({ chat, message }); link.onClick(e) } }
+  return { ...link, href: message === null ? link.href : `${link.href}#${message}`, onClick: (e: Parameters<typeof link.onClick>[0]) => { if (message !== null && !(e.metaKey || e.ctrlKey || e.shiftKey)) target.set({ chat, message }); link.onClick(e) } }
 }
 export function older(chat: string): Promise<void> {
   const page = async (first: boolean): Promise<void> => {

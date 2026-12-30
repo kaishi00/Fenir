@@ -22,6 +22,13 @@ export type DidId = { kind: Did["kind"]; id?: string }
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
 export const touch = (db: Db, chat: string): void => { db.prepare("UPDATE chats SET n = ? WHERE id = ?").run(nextN(db), chat) }
+/** What a tool did is shown in another way now, by its ID. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
+export function showAgain(db: Db, did: string): void {
+  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' = ?)").all(did)) {
+    db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
+    touch(db, m.chat as string)
+  }
+}
 /**
  * The person has read what was answered up to a message, or all of it. Whether that is news. Only answers that ended
  * count: nobody has read the end of one that is still being written, also when they wrote something after it.

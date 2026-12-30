@@ -10,7 +10,7 @@ import { line } from "./connection.ts"
 import { choose, useEdit } from "./edits.ts"
 import { linkToMessage } from "./load.ts"
 import { further, letGoOfChange, remember, search, undo, useMemories, type Change } from "./memories.ts"
-import { fits, Pop } from "./menu.tsx"
+import { fits, Pop, through } from "./menu.tsx"
 import { Fact } from "./remembered.tsx"
 import { Slide } from "./slide.tsx"
 import { app, askMine, Over } from "./state.ts"
@@ -86,7 +86,7 @@ function One({ of: m, bot, change }: { of: Memory; bot: Bot; change: Change | un
   const { chat, message } = m, about = [dayOf(m.created), m.basis === "noticed" ? "noticed by itself" : "", m.applies === null ? "" : `only for ${m.applies}`, m.about === null ? "" : `about ${dayOf(m.about)}`].filter(Boolean).join(", ")
   return <li ref={item} data-glide={m.id}>
     <div className="memory"><p>{change?.text ?? m.text}</p>
-      {!change && <Pop button={<Icon name="more" size={18} />} label={`More for “${m.text}”`} side="right" kind="menu" look="little" inside={(shut) => <div role="menu" aria-label="More">
+      {!change && <Pop button={<Icon name="more" size={18} />} label={`More for “${m.text}”`} side="right" kind="menu" look="little" inside={(shut) => <div role="menu" aria-label="More" onKeyDown={(e) => through(e, ".pick", "", () => {})}>
         <button type="button" className="pick" role="menuitem" onClick={() => { shut(false); setWrites(true) }}>Correct it</button>
         {chat !== null && <a className="pick" role="menuitem" {...linkToMessage(chat, message)}>See where it’s from</a>}
         {m.history.length > 0 && <button type="button" className="pick" role="menuitem" onClick={() => { shut(); setOpen(!open) }}>{open ? "Hide what it was before" : "See what it was before"}</button>}

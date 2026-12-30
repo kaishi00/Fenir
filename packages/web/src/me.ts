@@ -127,7 +127,7 @@ export async function look(): Promise<void> {
 }
 
 /** Drops what this browser kept for anyone but the one who is in. What is kept says whose it is, because another tab can still write while it goes. */
-export const tidy = (): void => { for (const n of ["fenir.drafts", "fenir.edits", "fenir.lists"]) if (read(n, (x) => (x as { person?: string }).person) !== me()?.person) kept.drop(n) }
+export const tidy = (): void => { for (const n of ["fenir.drafts", "fenir.edits", "fenir.memories", "fenir.lists"]) if (read(n, (x) => (x as { person?: string }).person) !== me()?.person) kept.drop(n) }
 
 // Another tab signed out, or signed in as someone else. Starting again leaves nothing of the last person behind.
 addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); location.reload() } })

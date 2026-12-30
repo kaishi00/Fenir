@@ -17,8 +17,7 @@ function put(db: Db): (message: string, text: string) => void {
 
 /** Puts in messages that wait, the newest first, for a moment, and then takes out what was deleted. Whether that was all. */
 export function indexSome(db: Db): boolean {
-  if (!db.prepare("SELECT 1 FROM to_index UNION ALL SELECT 1 FROM to_unindex LIMIT 1").get()) return true
-  let taken = false
+  if (!db.prepare("SELECT 1 FROM to_index UNION ALL SELECT 1 FROM to_unindex LIMIT 1").get()) return cleared(db)
   const all = transaction(db, () => {
     const end = performance.now() + stretchMs, one = put(db)
     const some = db.prepare("SELECT t.message, m.text FROM to_index t JOIN messages m ON m.id = t.message ORDER BY t.nr DESC LIMIT 500").all() as { message: string; text: string }[]
@@ -28,16 +27,21 @@ export function indexSome(db: Db): boolean {
     }
     if (some.length === 500) return false
     const old = db.prepare("SELECT nr FROM to_unindex LIMIT 500").all() as { nr: number }[], out = db.prepare("DELETE FROM message_words WHERE rowid = ?"), gone = db.prepare("DELETE FROM to_unindex WHERE nr = ?")
+    if (old.length) taken.add(db)
     for (const { nr } of old) {
       out.run(nr)
       gone.run(nr)
       if (performance.now() > end) return false
     }
-    taken = old.length > 0
     return old.length < 500
   })
-  if (all && taken) emptyLog(db)
-  return all
+  return all && cleared(db)
+}
+/** Where words were taken out that are still in the log, maybe over several turns. */
+const taken = new WeakSet<Db>()
+function cleared(db: Db): true {
+  if (taken.delete(db)) emptyLog(db)
+  return true
 }
 
 /** Puts in what waits of one bot, from the chats that were used last, for a moment. So what was just said is found however many others wait. In the caller's transaction. */

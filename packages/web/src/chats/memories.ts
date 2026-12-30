@@ -7,7 +7,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { kept, store, useStore } from "../store.ts"
 import { line, onUpdate } from "./connection.ts"
 import { newId } from "./send.ts"
-import { app, asMe, askMine, Over } from "./state.ts"
+import { app, asMe, askMine, onGoneBot, Over } from "./state.ts"
 
 type Page = { all: Memory[]; next: string | null }
 /** Something to save, or in place of `old`. Its ID stays the same however often it is sent, so it is saved once. `message`: where it comes from. */
@@ -28,9 +28,12 @@ const first = 50, cut = (p: Page): Page => (p.all.length > first ? { all: p.all.
 function put(f: (all: All) => All): void {
   const now = f(memories.get())
   memories.set(now)
-  if (person()) kept.set(file, JSON.stringify({ person: person(), pages: Object.fromEntries(Object.entries(now.pages).map(([b, p]) => [b, cut(p)])), changes: now.changes }))
+  if (!person()) return
+  const saved = f(read()) // another tab may have written others
+  kept.set(file, JSON.stringify({ person: person(), pages: Object.fromEntries(Object.entries(saved.pages).map(([b, p]) => [b, cut(p)])), changes: saved.changes }))
 }
 const putPage = (bot: string, f: (p: Page) => Page) => put((all) => (Object.hasOwn(all.pages, bot) ? { ...all, pages: { ...all.pages, [bot]: f(all.pages[bot]!) } } : all))
+const gone = (bot: string) => app.get().data.goneBots.includes(bot)
 const swap = (id: string, c: Change | undefined) => put((all) => ({ ...all, changes: all.changes.flatMap((x) => (x.id !== id ? [x] : c ? [c] : [])) }))
 
 /** Whoever is here now goes on with their own. */
@@ -51,13 +54,14 @@ function load(bot: string): Promise<void> {
     const ask = asMe()
     while (old.has(bot) || !Object.hasOwn(memories.get().pages, bot)) {
       old.delete(bot)
-      const many = memories.get().pages[bot]?.all.length ?? 0, all: Memory[] = []
+      const all: Memory[] = []
       let next: string | null = null
       do {
         const x = await ask("GET", `/v1/bots/${bot}/memory${next ? `?before=${next}` : ""}`)
         all.push(...parseMemories(x))
         next = parseNext(x)
-      } while (next && all.length < many)
+      } while (next && all.length < (memories.get().pages[bot]?.all.length ?? 0)) // more may have come meanwhile
+      if (gone(bot)) return
       put((a) => ({ ...a, pages: { ...a.pages, [bot]: { all, next } } }))
     }
   })().catch((e) => {
@@ -127,11 +131,11 @@ export async function undo(bot: string, memory: string): Promise<void> {
 
 line.on(() => { goOn(); bring() })
 onUpdate((u) => {
-  if (u.kind === "bot-gone") put(({ pages: { [u.bot]: _, ...pages }, changes }) => ({ pages, changes: changes.filter((c) => c.bot !== u.bot) }))
   if (!(u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind" || u.kind === "gone" || (u.kind === "changed" && u.what === "memory"))) return
-  for (const bot of Object.keys(memories.get().pages)) old.add(bot)
+  for (const bot of [...Object.keys(memories.get().pages), ...running.keys()]) old.add(bot)
   bring()
 })
+onGoneBot((bot) => put(({ pages: { [bot]: _, ...pages }, changes }) => ({ pages, changes: changes.filter((c) => c.bot !== bot) })))
 
 /** `page`: undefined until it came for the first time. */
 export function useMemories(bot: string): { page: Page | undefined; changes: Change[] } {
@@ -144,3 +148,5 @@ export function useMemories(bot: string): { page: Page | undefined; changes: Cha
   return { page, changes: changes.filter((c) => c.bot === bot) }
 }
 export const useChange = (id: string | undefined): Change | undefined => useStore(memories, (all) => (id === undefined ? undefined : all.changes.find((c) => c.id === id)))
+/** What still has to be saved from a message, by its ID. */
+export const useWaiting = (message: string): string | undefined => useStore(memories, (all) => all.changes.find((c) => c.message === message)?.id)

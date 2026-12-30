@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import { most, type Did, type Version } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
 import { alterBot, findBot, keep, textOf, unchanged, versionsOf } from "./bots.ts"
-import { nextN, type Chats, type DidId } from "./chats.ts"
+import { showAgain, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { looksSecret } from "./memory/secrets.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
@@ -57,7 +57,8 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
     const lines = textIn(db, { field: to, bot }).split("\n"), old = replaces === undefined ? undefined : lines[at(lines, replaces)]
     if (replaces !== undefined && (old === undefined || !bare(replaces))) throw new Refused("The line that this would replace isn't there.")
     if (at(lines, line) >= 0) throw new Refused("This line is there already.")
-    const before = (db.prepare("SELECT * FROM suggestions WHERE bot = ? AND field = ? AND line = ? AND answer <> 'added'").all(bot, to, line) as Row[]).map((r) => r.answer)
+    // One that no message shows was saved just before the server stopped, and nobody could answer it.
+    const before = (db.prepare("SELECT * FROM suggestions s WHERE bot = ? AND field = ? AND line = ? AND (answer = 'declined' OR (answer = 'open' AND EXISTS (SELECT 1 FROM messages m, json_each(m.did) WHERE m.chat = s.chat AND value ->> 'id' = s.id)))").all(bot, to, line) as Row[]).map((r) => r.answer)
     if (before.includes("declined")) throw new Refused("The person was asked about this line before and doesn't want it.")
     if (before.includes("open")) throw new Refused("The person has this suggestion already and hasn't answered it yet.")
     const id = randomUUID()
@@ -94,7 +95,7 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
           else alterBot(db, r.bot, { personality: next }, now())
         }
         db.prepare("UPDATE suggestions SET answer = ?, line = ?, replaces = ? WHERE id = ?").run(o.add ? "added" : "declined", o.add ? line : r.line, replaces, id)
-        db.prepare("UPDATE messages SET n = ? WHERE chat = ? AND did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' = ?)").run(nextN(db), r.chat, id) // so that every app shows the answer
+        showAgain(db, id)
         return { profile: o.add && r.field === "profile" }
       })
       chats.saved(a.space)

@@ -75,6 +75,57 @@ test("one is corrected in place, and what it was before can be put back", { tag:
   expect(server.unknown).toEqual([])
 })
 
+test("the menu of one is used with the arrow keys", { tag: "@memory.correct" }, async ({ page, open }) => {
+  await open("memory", { ...known, after: "PATCH /v1/bots/bot-1/memory/memory-4" })
+  await more(page, /^More for “Lives in Boston/).press("Enter")
+  await expect(item(page, "Correct it")).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await expect(item(page, "See where it’s from")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/chat\/chat-2$/)
+})
+
+test("where one comes from opens in a tab of its own too", { tag: "@memory.remember" }, async ({ page, open }) => {
+  const server = await open("memory", { ...known, after: "PATCH /v1/bots/bot-1/memory/memory-4" })
+  await more(page, /^More for “Lives in Boston/).click()
+  const to = await item(page, "See where it’s from").getAttribute("href")
+  await page.goto(server.url + to)
+  await expect(page.locator('.row[data-row="message-1"]')).toBeFocused()
+  await expect(page).toHaveURL(/\/chat\/chat-2$/)
+})
+
+test("only the words that are marked are remembered, and what waits shows again after a reload", { tag: "@memory.remember" }, async ({ page, open }) => {
+  await open("memory", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" })
+  const last = page.locator(".row").filter({ hasText: "You: I’m allergic to walnuts" })
+  await last.hover()
+  await last.evaluate((row) => {
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const at = n.textContent!.indexOf("walnuts")
+      if (at >= 0) return getSelection()!.setBaseAndExtent(n, at, n, at + 7)
+    }
+  })
+  await last.getByRole("button", { name: "More for your message" }).click()
+  await item(page, "Remember this").click()
+  const box = page.getByRole("textbox", { name: "What to remember" })
+  await expect(box).toHaveValue("walnuts")
+  await page.route("**/v1/bots/bot-1/memory", (r) => r.abort()) // it never gets there
+  await box.press("Enter")
+  await expect(last).toContainText("walnuts")
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("fenir.memories") ?? "")).toContain("walnuts")
+  await page.reload()
+  await expect(last).toContainText("To remember when the connection is back: walnuts")
+})
+
+test("what a deleted bot remembered leaves this device, also when it was away for long", { tag: "@bot.make" }, async ({ page, open }) => {
+  const server = await open("memory", { ...known, after: "POST /v1/bots/bot-1/memory" })
+  await expect(all(page)).toHaveCount(2)
+  const saved = () => page.evaluate(() => localStorage.getItem("fenir.memories") ?? "")
+  await expect.poll(saved).toContain("Boston")
+  server.tell({ kind: "far-behind", gone: [], bots: ["bot-1"] })
+  await expect.poll(saved).not.toContain("Boston")
+})
+
 test("they are searched, and a link leads to the message that one comes from", { tag: "@memory.remember" }, async ({ page, open }) => {
   await open("memory", { ...known, after: "PATCH /v1/bots/bot-1/memory/memory-4" })
   await page.getByRole("searchbox", { name: "Search what Fenir remembers" }).fill("bins")

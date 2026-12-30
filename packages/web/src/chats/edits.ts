@@ -3,10 +3,10 @@
 import { faceColors, object, parseBot, shapes, text, type Bot, type Look } from "@fenir/protocol"
 import { me } from "../me.ts"
 import { NoAnswer, Refused } from "../server.ts"
-import { lists, put } from "../settings/lists.ts"
+import { lists, put, refresh } from "../settings/lists.ts"
 import { kept, store, useStore } from "../store.ts"
-import { line, onUpdate } from "./connection.ts"
-import { app, asMe, Over, putBots } from "./state.ts"
+import { line } from "./connection.ts"
+import { app, asMe, onGoneBot, Over, putBots } from "./state.ts"
 
 /** `was`: what the server had when it began. `how`: still being written, on its way, or waiting for the connection. `why`: what the server had against it. */
 export type Edit = { was: string; text: string; how: "written" | "saving" | "waits"; why?: string }
@@ -44,12 +44,14 @@ function saved(key: Key, bots: Record<string, Bot>): string | undefined {
 }
 const now = (key: Key) => saved(key, app.get().data.bots)
 
-/** Saves it, and gives nothing: what came of it is in the edit and in what the server has. */
-async function send(key: Key, { text: to, was }: Edit, ask: ReturnType<typeof asMe>): Promise<void> {
-  if (key === "profile") { const now = text(object(await ask("PUT", "/v1/profile", { text: to, was }), "answer").text, "text"); put("profile", () => now); return }
+/** Saves it, and gives what the server made of it, which another device can have changed again by now. */
+async function send(key: Key, { text: to, was }: Edit, ask: ReturnType<typeof asMe>): Promise<string> {
+  if (key === "profile") { const now = text(object(await ask("PUT", "/v1/profile", { text: to, was }), "answer").text, "text"); put("profile", () => now); refresh("profile"); return now }
   const [bot, field] = parts(key), isText = field === "personality" || field === "instructions"
   const value = field === "face" ? faceIn(to) : field === "notices" ? to === "true" : to
-  putBots([parseBot((await ask("PATCH", `/v1/bots/${bot}`, { [field]: value, ...(isText ? { was: { [field]: was } } : {}) }) as { bot: unknown }).bot)])
+  const b = parseBot((await ask("PATCH", `/v1/bots/${bot}`, { [field]: value, ...(isText ? { was: { [field]: was } } : {}) }) as { bot: unknown }).bot)
+  putBots([b])
+  return inBot(b, field)
 }
 const running = new Set<Key>()
 let later: ReturnType<typeof setTimeout> | undefined, tries = 0
@@ -64,10 +66,10 @@ export async function save(key: Key): Promise<void> {
     for (;;) {
       const e = edits.get()[key]
       if (e?.how !== "saving") break
-      await send(key, e, ask)
+      const has = await send(key, e, ask)
       tries = 0
       const then = edits.get()[key]
-      if (then) set(key, then.text === e.text ? undefined : { ...then, was: now(key) ?? e.text })
+      if (then) set(key, then.text === e.text ? undefined : { ...then, was: has })
     }
   } catch (e) {
     if (e instanceof Over) return
@@ -86,7 +88,7 @@ export async function save(key: Key): Promise<void> {
 /** What waits goes out when the connection is back. */
 function goOn(): void { if (line.get().on && app.get().person) for (const [k, e] of Object.entries(edits.get())) if (e.how === "waits") void save(k as Key) }
 line.on(goOn)
-onUpdate((u) => { if (u.kind === "bot-gone") for (const k of Object.keys(edits.get())) if (k.startsWith(`${u.bot} `)) set(k as Key, undefined) })
+onGoneBot((bot) => { for (const k of Object.keys({ ...read(), ...edits.get() })) if (k.startsWith(`${bot} `)) set(k as Key, undefined) })
 
 export function type(key: Key, text: string): void {
   const e = edits.get()[key], was = e?.was ?? now(key) ?? ""
@@ -94,6 +96,8 @@ export function type(key: Key, text: string): void {
 }
 /** For what is chosen at a press. */
 export const choose = (key: Key, value: string): void => { type(key, value); void save(key) }
+/** What is written now, whatever is on the screen. */
+export const written = (key: Key): string | undefined => edits.get()[key]?.text
 export const letGoOf = (key: Key): void => set(key, undefined)
 /** It takes the place of what another device wrote after all. */
 export function keepMine(key: Key): void { const e = edits.get()[key]; if (e) { set(key, { was: now(key) ?? e.was, text: e.text, how: "written" }); void save(key) } }
