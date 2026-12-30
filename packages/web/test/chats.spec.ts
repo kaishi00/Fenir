@@ -154,10 +154,14 @@ test("a Bot Chat that is too long for its model says from where it is read, and 
 })
 
 test("a long Bot Chat says that it is read from further up, until that message is there too", async ({ page, open }) => {
+  let go = () => {}
+  const held = new Promise<void>((done) => { go = done }) // a short page asks for them by itself
+  await page.route("**/messages?before=*", async (r) => { await held; await r.fallback() })
   await open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1", most: 3 })
   const note = chat(page).locator(".note")
   await expect(note).toHaveText("This chat is longer than the model can read. Fenir answers from a message further up, and you still see everything.")
-  await button(page, "Earlier messages").click()
+  go()
+  await page.getByRole("button", { name: /earlier messages$/i }).click({ timeout: 1000 }).catch(() => {}) // unless it did
   await expect(note).toHaveText("This chat is longer than the model can read. Fenir answers from the messages below, and you still see everything.")
 })
 
