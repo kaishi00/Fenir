@@ -38,7 +38,7 @@ export function Chat({ id }: { id: string }) {
     return () => { document.removeEventListener("visibilitychange", look); if (shown.chat === id) shown.chat = undefined }
   }, [id])
   const last = all.at(-1)
-  useEffect(() => { if (last?.from === "model" && last.text && sentAt.has(id)) firstWord(id) }, [last, id])
+  useEffect(() => { if (last?.from !== "model") return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing") sentAt.delete(id) }, [last, id])
 
   // More of what is saved first, and then from the server.
   // `top`: the first one drawn. It stays that when new ones come, so that nobody loses the one they are reading.

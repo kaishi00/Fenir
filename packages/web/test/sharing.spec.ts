@@ -1,0 +1,66 @@
+// Letting others use a model: the owner's side, and what the others see.
+import { button, expect, problem, test } from "./app.ts"
+
+test.use({ timezoneId: "UTC" }) // the recording's days
+
+test("the owner shares a model, sees what each person used, and sets a limit", { tag: "@models.shared" }, async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  await open("sharing", { signedIn: true, after: "POST /v1/accounts", path: "/settings/models" })
+  const row = page.getByRole("listitem").filter({ hasText: "Home server" }).first(), share = page.getByRole("switch", { name: "Let everyone here use it" })
+  await expect(row).not.toContainText("Everyone here can use it")
+  await button(page, "Change Home server").click()
+  await expect(share).not.toBeChecked()
+  await share.click()
+  await expect(share).toBeChecked()
+  await expect(row).toContainText("Everyone here can use it.")
+  await expect(row).toContainText("26 tokens counted in the last 30 days")
+  await expect(row).toContainText("No limit")
+
+  await button(page, "Set a limit for Ben").click()
+  await expect(page.getByLabel("At most this many tokens")).toBeFocused()
+  await page.keyboard.type("1.5")
+  await page.keyboard.press("Enter")
+  await expect(problem(page)).toHaveText("Type a whole number of tokens, such as 50,000.")
+  await page.getByLabel("At most this many tokens").fill("20")
+  await page.getByRole("radio", { name: "7 days" }).click()
+  await button(page, "Save the limit").click()
+  await expect(row).toContainText("At most 20 tokens in 7 days")
+  await expect(button(page, "Change the limit for Ben")).toBeFocused()
+  await page.getByText("Every day as a table").click()
+  await expect(page.getByRole("row").nth(1)).toHaveText("TodayBen26NoneNone")
+
+  await share.click()
+  await expect(share).not.toBeChecked()
+  await expect(row).not.toContainText("At most 20 tokens")
+})
+
+test("a limit that couldn't be saved stays in its form", async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  await page.route("**/share", (r) => r.abort())
+  await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  await button(page, "Change the limit for Ben").click()
+  await expect(page.getByLabel("At most this many tokens")).toHaveValue("20")
+  await page.getByLabel("At most this many tokens").fill("50,000")
+  await button(page, "Save the limit").click()
+  await expect(problem(page)).toContainText("Whether it was saved isn’t known yet.")
+  await expect(page.getByLabel("At most this many tokens")).toHaveValue("50,000")
+  await button(page, "Cancel").click()
+  await expect(page.getByRole("listitem").filter({ hasText: "Ben" }).last()).toContainText("At most 20 tokens in 7 days")
+})
+
+test("someone else sees whose model it is, and when their limit opens again", { tag: "@models.shared" }, async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  await open("shared-limit", { signedIn: true, after: "POST /v1/join", path: "/settings/models" })
+  await expect(page.getByRole("listitem").filter({ hasText: "Home server" })).toContainText("From Ana, for Small")
+  await expect(page.getByRole("button", { name: /^Change/ })).toHaveCount(0)
+  await page.getByRole("link", { name: "Home", exact: true }).click()
+  await page.getByRole("button", { name: /model$/ }).click()
+  await page.getByRole("menuitemradio", { name: "Small Home server, from Ana" }).click()
+  await page.getByLabel("Message", { exact: true }).fill("say Hello from Ana's model")
+  await page.getByRole("button", { name: "Send", exact: true }).click()
+  await expect(page.getByRole("article").first()).toContainText("Hello from Ana's model")
+  await page.getByLabel("Message", { exact: true }).fill("say And again")
+  await page.getByRole("button", { name: "Send", exact: true }).click()
+  await expect(page.getByRole("alert").filter({ hasText: "the limit that Ana set for you" })).toContainText("It opens again in about 7 days.")
+})

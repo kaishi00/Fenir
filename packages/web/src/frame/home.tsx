@@ -1,5 +1,5 @@
 import { useBots, Row, Rows } from "../chats/lists.tsx"
-import { app, sessions } from "../chats/state.ts"
+import { accountOf, app, sessions } from "../chats/state.ts"
 import { Icon, type IconName } from "../icon.tsx"
 import type { Me } from "../me.ts"
 import { linkTo } from "../places.ts"
@@ -29,9 +29,9 @@ const Todo = ({ tab, icon, name, what }: { tab: string; icon: IconName; name: st
 function Aside() {
   const models = useStore(app, (a) => a.models)
   if (!models) return <aside className="aside" />
-  const names = [...new Set(models.models.map((m) => m.accountName))]
+  const names = [...new Set(models.models.map(accountOf))]
   return <aside className="aside"><section><h2 className="label">Models</h2>
-    {names.length ? <ul>{names.map((n) => { const of = models.models.filter((m) => m.accountName === n); return <li key={n}><b>{n}</b><span className="small muted">{of.length === 1 ? of[0]!.name : `${of.length} models`}</span></li> })}</ul>
+    {names.length ? <ul>{names.map((n) => { const of = models.models.filter((m) => accountOf(m) === n); return <li key={n}><b>{n}</b><span className="small muted">{of.length === 1 ? of[0]!.name : `${of.length} models`}</span></li> })}</ul>
       : <p className="muted small">{models.loading.length ? "On their way" : "None yet. Fenir can’t answer before it has one."}</p>}
   </section></aside>
 }

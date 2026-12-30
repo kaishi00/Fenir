@@ -8,7 +8,7 @@ import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { Rows } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
-import { app, askMine, putBots, putChat, same, take } from "./state.ts"
+import { accountOf, app, askMine, putBots, putChat, same, take } from "./state.ts"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
@@ -34,7 +34,7 @@ function Default({ bot }: { bot: Bot }) {
         setAsked(key)
         setProblem("")
         try { putBots([parseBot((await askMine("PATCH", `/v1/bots/${bot.id}`, { model: m.ref }) as { bot: unknown }).bot)]) } catch (e) { setProblem(`${(e as Error).message} The model stays as it was.`) } finally { setAsked(undefined) }
-      }}><span>{m.name}</span><span className="small muted">{asked === key ? "Saving" : m.accountName}</span></button></li>
+      }}><span>{m.name}</span><span className="small muted">{asked === key ? "Saving" : accountOf(m)}</span></button></li>
     })}</ul>
     <p className="problem small" role="alert">{problem}</p>
     <p className="small muted">{models && !models.models.length ? "Fenir has no model yet." : `Every chat with ${bot.name} uses it, unless you pick another one there.`}</p>

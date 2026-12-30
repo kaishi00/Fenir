@@ -73,6 +73,20 @@
   {
    "ask": {
     "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ben",
+    "role": "member",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
     "path": "/v1/models"
    },
    "status": 200,
@@ -183,7 +197,7 @@
      "id": "message-1",
      "chat": "chat-1",
      "n": 4,
-     "created": 1767604140000,
+     "created": 1767604200000,
      "text": "say Hello from Ana's model",
      "from": "person"
     }
@@ -199,7 +213,7 @@
        "id": "message-1",
        "chat": "chat-1",
        "n": 4,
-       "created": 1767604140000,
+       "created": 1767604200000,
        "text": "say Hello from Ana's model",
        "from": "person"
       }
@@ -217,7 +231,7 @@
        "title": "",
        "model": null,
        "created": 1767603840000,
-       "active": 1767604140000,
+       "active": 1767604200000,
        "doing": "thinking",
        "ended": null
       }
@@ -231,7 +245,7 @@
        "id": "message-2",
        "chat": "chat-1",
        "n": 7,
-       "created": 1767604140001,
+       "created": 1767604200001,
        "text": "",
        "from": "model",
        "model": {
@@ -254,7 +268,7 @@
        "title": "",
        "model": null,
        "created": 1767603840000,
-       "active": 1767604140000,
+       "active": 1767604200000,
        "doing": "writing",
        "ended": null
       }
@@ -317,7 +331,7 @@
        "title": "",
        "model": null,
        "created": 1767603840000,
-       "active": 1767604140000,
+       "active": 1767604200000,
        "doing": "nothing",
        "ended": "done"
       }
@@ -331,7 +345,7 @@
        "id": "message-2",
        "chat": "chat-1",
        "n": 10,
-       "created": 1767604140001,
+       "created": 1767604200001,
        "text": "Hello from Ana's model",
        "from": "model",
        "model": {
@@ -367,7 +381,7 @@
      "id": "message-3",
      "chat": "chat-1",
      "n": 11,
-     "created": 1767604200000,
+     "created": 1767604260000,
      "text": "say And again",
      "from": "person"
     }
@@ -383,7 +397,7 @@
        "id": "message-3",
        "chat": "chat-1",
        "n": 11,
-       "created": 1767604200000,
+       "created": 1767604260000,
        "text": "say And again",
        "from": "person"
       }
@@ -401,7 +415,7 @@
        "title": "",
        "model": null,
        "created": 1767603840000,
-       "active": 1767604200000,
+       "active": 1767604260000,
        "doing": "thinking",
        "ended": null
       }
@@ -415,7 +429,7 @@
        "id": "message-4",
        "chat": "chat-1",
        "n": 14,
-       "created": 1767604200001,
+       "created": 1767604260001,
        "text": "",
        "from": "model",
        "model": {
@@ -438,7 +452,7 @@
        "title": "",
        "model": null,
        "created": 1767603840000,
-       "active": 1767604200000,
+       "active": 1767604260000,
        "doing": "nothing",
        "ended": "failed"
       }
@@ -452,7 +466,7 @@
        "id": "message-4",
        "chat": "chat-1",
        "n": 16,
-       "created": 1767604200001,
+       "created": 1767604260001,
        "text": "",
        "from": "model",
        "model": {
@@ -534,7 +548,7 @@
      "id": "message-5",
      "chat": "chat-1",
      "n": 17,
-     "created": 1767604380000,
+     "created": 1767604440000,
      "text": "say Anyone there?",
      "from": "person"
     }
@@ -550,7 +564,7 @@
        "id": "message-5",
        "chat": "chat-1",
        "n": 17,
-       "created": 1767604380000,
+       "created": 1767604440000,
        "text": "say Anyone there?",
        "from": "person"
       }
@@ -568,7 +582,7 @@
        "title": "",
        "model": null,
        "created": 1767603840000,
-       "active": 1767604380000,
+       "active": 1767604440000,
        "doing": "thinking",
        "ended": null
       }
@@ -582,7 +596,7 @@
        "id": "message-6",
        "chat": "chat-1",
        "n": 20,
-       "created": 1767604380001,
+       "created": 1767604440001,
        "text": "",
        "from": "model",
        "model": {
@@ -605,7 +619,7 @@
        "title": "",
        "model": null,
        "created": 1767603840000,
-       "active": 1767604380000,
+       "active": 1767604440000,
        "doing": "nothing",
        "ended": "failed"
       }
@@ -619,7 +633,7 @@
        "id": "message-6",
        "chat": "chat-1",
        "n": 22,
-       "created": 1767604380001,
+       "created": 1767604440001,
        "text": "",
        "from": "model",
        "model": {

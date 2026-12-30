@@ -190,6 +190,27 @@
   {
    "ask": {
     "method": "GET",
+    "path": "/v1/people"
+   },
+   "status": 200,
+   "answer": {
+    "people": [
+     {
+      "id": "person-1",
+      "name": "Ana",
+      "role": "owner"
+     },
+     {
+      "id": "person-2",
+      "name": "Ben",
+      "role": "member"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
     "path": "/v1/accounts/account-1/uses?zone=UTC"
    },
    "status": 200,

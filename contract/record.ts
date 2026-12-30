@@ -472,6 +472,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ben.ask("PATCH", `/v1/bots/${bot.id}`, { model: { account: id, model: "small" } })
     await say(ben, `/v1/chats/${bot.chat}`, "say The tomatoes need water")
     await ben.updates(done)
+    await ana.ask("GET", "/v1/people")
     await ana.ask("GET", `${at}/uses?zone=UTC`)
     await ana.ask("PUT", `${at}/share`, { on: true, limits: [{ person: his, tokens: 20, days: 7 }] })
     await ana.updates(changed("models"))
@@ -487,6 +488,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     const { name: _, ...who } = by("Ben"), { person } = await ben.ask("POST", "/v1/join", { ...who, code: h.people.invite(session.person, "Ben", "member").code })
     await ana.ask("PUT", `${at}/share`, { on: true, limits: [{ person, tokens: 20, days: 7 }] })
     const [bot] = await opened(ben) as [Bot], c = `/v1/chats/${bot.chat}`
+    await ben.ask("GET", "/v1/me")
     await ben.ask("GET", "/v1/models")
     await ben.ask("PATCH", `/v1/bots/${bot.id}`, { model: { account: id, model: "small" } })
     await ben.updates(kind("bot"))

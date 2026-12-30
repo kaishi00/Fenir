@@ -41,6 +41,10 @@
 .lines .link.unfolds { gap: 20px; padding: 8px 0 14px; max-width: none; }
 .link.unfolds > * { max-width: 420px; }
 .state { margin-left: 10px; font-weight: 600; color: var(--turn-text); }
+.share, .limits { display: grid; gap: 12px; min-width: 0; }
+.link.unfolds > .share { max-width: 62ch; }
+.limits li { min-height: 0; padding: 4px 0; }
+.limits .unfolds { flex-basis: 100%; padding: 8px 0; }
 .adds { display: grid; gap: 12px; }
 .adds .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .offers { display: grid; gap: 2px; margin: 0 -10px; }

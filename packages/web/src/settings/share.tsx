@@ -1,0 +1,120 @@
+// The owner lets everyone here use an account of theirs, up to a limit for whoever they like, and sees how much each took.
+import { object, parseAccount, parseUses, type Account, type Limit, type Use } from "@fenir/protocol"
+import { useEffect, useRef, useState } from "react"
+import { line } from "../chats/connection.ts"
+import { dayOf } from "../chats/when.ts"
+import { Field, Submit } from "../gate/fields.tsx"
+import { getting, me } from "../me.ts"
+import { ask, NoAnswer, Refused } from "../server.ts"
+import { store, useStore } from "../store.ts"
+import { unfolds } from "./adder.tsx"
+import { longest, useList, type Person } from "./lists.ts"
+import { Choice, Said } from "./settings.tsx"
+import { both, counted, estimated, number, together, unknown } from "./totals.ts"
+
+/** What was read last, by account, so that it is there at once the next time. */
+const uses = store<Record<string, Use[]>>({})
+let whose = me()?.person
+getting.on(() => { if (me()?.person !== whose) { whose = me()?.person; uses.set({}) } })
+function useUses(account: string): { all: Use[] | undefined; lost: boolean } {
+  const on = useStore(line, (l) => l.on), all = useStore(uses, (u) => u[account]), [lost, setLost] = useState(false)
+  useEffect(() => {
+    let over = false, again: ReturnType<typeof setTimeout>
+    const load = () => ask("GET", `/v1/accounts/${account}/uses?zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`).then(parseUses).then((now) => {
+      if (over) return
+      setLost(false)
+      uses.set({ ...uses.get(), [account]: now })
+    }).catch((e) => {
+      if (over) return
+      setLost(true)
+      if (!(e instanceof Refused) || e.status >= 500) again = setTimeout(load, 10_000)
+    })
+    void load()
+    return () => { over = true; clearTimeout(again) }
+  }, [account, on])
+  return { all, lost }
+}
+
+export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => void }) {
+  const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? a.share !== null
+  async function turn() {
+    if (asked !== undefined) return
+    setAsked(!on)
+    setProblem("")
+    try { onDone(await share(a, { on: !on })) } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
+  }
+  return <div className="share">
+    <div className="turn"><div><b id={`share-${a.id}`}>Let everyone here use it</b>
+      <p className="small muted">You see how much each person uses. Fenir doesn’t show you what they write{a.kind === "address" ? ", but whoever runs the address gets it" : ""}. Turning this off ends answers that others are getting from it.</p></div>
+      <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={`share-${a.id}`} onClick={() => void turn()} /></div>
+    <p className="problem" role="alert">{problem}</p>
+    {a.share && on && <Others of={a} limits={a.share.limits} onDone={onDone} />}
+  </div>
+}
+const share = async (a: Account, body: { on: boolean; limits?: Limit[] }) => parseAccount(object(await ask("PUT", `/v1/accounts/${a.id}/share`, body), "answer").account)
+
+function Others({ of: a, limits, onDone }: { of: Account; limits: Limit[]; onDone: (a: Account) => void }) {
+  const people = useList("people"), others = people?.filter((p) => p.id !== me()?.person), { all, lost } = useUses(a.id), [said, setSaid] = useState("")
+  if (!others) return <p className="small muted" role="status">Loading who is here</p>
+  if (!others.length) return <p className="small muted">Nobody else is here yet. Whoever joins can use it at once.</p>
+  /** The server takes all limits at once, and knows only those of people who are here. */
+  async function set(p: Person, limit: Omit<Limit, "person"> | undefined) {
+    onDone(await share(a, { on: true, limits: [...limits.filter((l) => l.person !== p.id && others!.some((o) => o.id === l.person)), ...(limit ? [{ person: p.id, ...limit }] : [])] }))
+    setSaid(limit ? `The limit for ${p.name} is saved.` : `${p.name} has no limit now.`)
+  }
+  const days = [...new Set(all?.map((u) => u.day))].sort().reverse()
+  return <>
+    <ul className="limits">{others.map((p) => <One key={p.id} person={p} limit={limits.find((l) => l.person === p.id)} uses={all?.filter((u) => u.person === p.id)} lost={lost} onSet={(l) => set(p, l)} />)}</ul>
+    <Said>{said}</Said>
+    {days.length > 0 && <details><summary>Every day as a table</summary><div className="wide" tabIndex={0} role="region" aria-label={`Every day with ${a.name}`}><table>
+      <thead><tr><th scope="col">Day</th><th scope="col">Who</th><th scope="col">Counted</th><th scope="col">Estimated</th><th scope="col">Not known</th></tr></thead>
+      <tbody>{days.flatMap((day) => all!.filter((u) => u.day === day).map((u) => <tr key={`${day} ${u.person}`}><th scope="row">{dayOf(noon(day), true)}</th><td>{u.name}</td><td>{counted(u.totals)}</td><td>{estimated(u.totals)}</td><td>{unknown(u.totals)}</td></tr>))}</tbody>
+    </table></div></details>}
+    <p className="small muted">Estimated and unknown requests count towards a limit too, by what Fenir thinks they took. The answer that goes over a limit is still finished.</p>
+  </>
+}
+const noon = (day: string) => new Date(`${day}T12:00:00`).getTime()
+
+function took(uses: Use[] | undefined, lost: boolean): string {
+  if (!uses) return lost ? "What they used didn’t come. Fenir tries again." : "Loading what they used"
+  if (!uses.length) return `Nothing in the last ${longest} days`
+  const t = together(uses)
+  return `${[both(t.final) && `${counted(t)} tokens counted`, both(t.estimated) && `${estimated(t).toLowerCase()} estimated`, t.unknown.requests && `${unknown(t)}, not known`].filter(Boolean).join("; ") || "No tokens"} in the last ${longest} days`
+}
+
+const spans = [["1", "24 hours"], ["7", "7 days"], ["30", "30 days"]] as const
+const within = (days: number) => spans.find(([d]) => d === String(days))?.[1] ?? `${days} days`
+/** "50000", "50,000" and "50 000". Undefined for anything else, so that "1.5" never turns into 15. */
+const amount = (typed: string) => { const t = typed.trim(), n = /^(\d+|\d{1,3}([., ]\d{3})+)$/.test(t) ? Number(t.replace(/\D/g, "")) : 0; return Number.isSafeInteger(n) && n > 0 ? n : undefined }
+function One({ person: p, limit, uses, lost, onSet }: { person: Person; limit: Limit | undefined; uses: Use[] | undefined; lost: boolean; onSet: (limit: Omit<Limit, "person"> | undefined) => Promise<void> }) {
+  const [open, setOpen] = useState(false), opener = useRef<HTMLButtonElement>(null)
+  const close = () => { setOpen(false); requestAnimationFrame(() => opener.current?.focus()) }
+  return <li><span className="person" data-letter={[...p.name][0]} />
+    <div><b>{p.name}</b><p className="small muted">{took(uses, lost)}</p><p className="small">{limit ? `At most ${number(limit.tokens)} tokens in ${within(limit.days)}` : "No limit"}</p></div>
+    {open ? <Edit person={p} limit={limit} onSet={async (l) => { await onSet(l); close() }} onClose={close} />
+      : <button type="button" className="text-button" ref={opener} aria-label={`${limit ? "Change the limit" : "Set a limit"} for ${p.name}`} onClick={() => setOpen(true)}>{limit ? "Change the limit" : "Set a limit"}</button>}
+  </li>
+}
+function Edit({ person: p, limit, onSet, onClose }: { person: Person; limit: Limit | undefined; onSet: (limit: Omit<Limit, "person"> | undefined) => Promise<void>; onClose: () => void }) {
+  const [tokens, setTokens] = useState(limit ? number(limit.tokens) : ""), [days, setDays] = useState(String(limit?.days ?? 30)), [busy, setBusy] = useState(""), [problem, setProblem] = useState(""), input = useRef<HTMLInputElement>(null)
+  const all: (readonly [string, string])[] = spans.some(([d]) => d === String(limit?.days ?? 30)) ? [...spans] : [...spans, [String(limit!.days), within(limit!.days)]]
+  async function send(what: "save" | "none") {
+    if (busy) return
+    const n = amount(tokens)
+    if (what === "save" && !n) { setProblem("Type a whole number of tokens, such as 50,000."); input.current?.focus(); return }
+    setBusy(what)
+    setProblem("")
+    try { await onSet(what === "save" ? { tokens: n!, days: Number(days) } : undefined) } catch (e) {
+      setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it was saved isn’t known yet." : "The limit stays as it was."}`)
+      setBusy("")
+    }
+  }
+  return <form className="unfolds" ref={unfolds} aria-label={`A limit for ${p.name}`} onSubmit={(e) => { e.preventDefault(); void send("save") }}>
+    <Field label="At most this many tokens" ref={input} value={tokens} onChange={setTokens} inputMode="numeric" autoComplete="off" placeholder="50,000" />
+    <div className="option"><span className="small muted">In any</span><Choice label="In any" all={all} chosen={days} onChoose={setDays} /></div>
+    <p className="problem" role="alert">{problem}</p>
+    <Submit busy={busy === "save" ? "Saving" : undefined} beside={busy === "save" ? null : <>
+      {limit && <button type="button" className="text-button" aria-disabled={!!busy} onClick={() => void send("none")}>{busy === "none" ? "Taking it away" : "No limit"}</button>}
+      {!busy && <button type="button" className="text-button" onClick={onClose}>Cancel</button>}</>}>Save the limit</Submit>
+  </form>
+}
