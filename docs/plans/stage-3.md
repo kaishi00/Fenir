@@ -364,6 +364,8 @@ The cases run against our store and against a made-up second one in the tests:
 
 - `correct`, `history`, `undo` and `notice` aren't in the type yet. A memory without `history` deletes a fact's earlier versions with it. Without `undo` none is done, and the person is told to correct or forget instead.
 - Forgotten IDs of another memory are kept, and whatever it gives is checked against them. So a forget holds here even if the memory never deletes it.
+- A text that is too long isn't cut. That memory is left out as a whole.
+- A bot's memory is emptied before the bot is deleted. If the server stops in between, the bot is still there without it, and can be deleted again. Stage 6 keeps that it was asked for.
 - A forget also looks for others that say the same. If that search fails, the person is told.
 - Taking a forget back saves in the other memory first, and only then shows it here, so that it can be asked again.
 - The other memory is asked once the message is saved, so one that is too long never leaves Fenir. Stopping ends the wait at once.

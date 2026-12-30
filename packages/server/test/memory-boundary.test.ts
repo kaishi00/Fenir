@@ -341,6 +341,13 @@ describe("another memory in place of Fenir's own", () => {
     assert.equal(asked, 1)
   })
 
+  test("a list whose next page is always the same one ends", async (t) => {
+    const h = await home(t), { list } = h.theirs.memory
+    await h.add("Has a canoe")
+    h.theirs.memory.list = async (...x) => ({ ...await list(...x), next: "again" })
+    assert.match(JSON.stringify(await h.a.ok(h.ana, "GET", "/v1/memory/download")), /canoe/)
+  })
+
   test("nothing outside memory/ uses the store or reads its tables", () => {
     const src = path.join(import.meta.dirname, "..", "src"), files = fs.readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.startsWith(`memory${path.sep}`) && f !== "tables.ts")
     assert.ok(files.length > 30)

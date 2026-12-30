@@ -128,7 +128,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       chats.bot(a, bot)
       if (how.words !== undefined) return { memories: some(of, await ask(answersMs, (signal) => o.find(nameOf(of), how.words!, signal))).map(shown), next: null }
       const { memories, next } = await ask(answersMs, (signal) => o.list(nameOf(of), how.before, signal))
-      return { memories: some(of, memories).map(shown), next }
+      return { memories: some(of, memories).map(shown), next: next === how.before ? null : next } // or whoever asks for all of them would never end
     },
     async one(a: Access, bot: string, id: string): Promise<Remembered> {
       const o = other(a)
