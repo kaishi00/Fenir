@@ -122,8 +122,8 @@ export async function showPreview(preview: boolean): Promise<void> {
       if (!still(t)) return
       await bind(now)
       for (const n of await r.getNotifications()) if (n.data?.plain && n.body !== n.data.plain) {
-        n.close()
-        await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: n.data, icon: n.icon, silent: true })
+        // The new one first: closing the one before can take a moment, and would take away one with the same tag. Its words go in any case.
+        try { await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: n.data, icon: n.icon, silent: true }) } finally { for (const o of await r.getNotifications({ tag: n.tag })) if (o.body !== n.data.plain) o.close() }
       }
     })
     if (!still(t)) return

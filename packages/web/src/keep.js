@@ -40,10 +40,10 @@ self.addEventListener("push", (e) => {
     if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
     const { chat, at } = told, again = ids.includes(told.id), tag = chat ?? "test"
     if (chat && (at <= (read[chat] ?? 0) || at < (shown[chat] ?? 0))) return // it was read by now, or a newer one overtook it
-    // An iPhone doesn't know that one with the same tag takes the place of the one before.
-    for (const n of await self.registration.getNotifications()) if (n.tag === tag) n.close()
-    const plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : "There’s no whole answer. Open the chat to go on."
-    await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { chat, at, plain }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
+    const key = crypto.randomUUID(), plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : "There’s no whole answer. Open the chat to go on."
+    await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { chat, at, plain, key }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
+    // An iPhone doesn't know that one with the same tag takes the place of the one before. Not earlier, or a slow close could take the new one too.
+    for (const n of await self.registration.getNotifications()) if (n.tag === tag && n.data?.key !== key) n.close()
     await shelf("readwrite", (s) => {
       if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [chat]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")
       return s.put([...ids.filter((x) => x !== told.id), told.id].slice(-100), "ids")
