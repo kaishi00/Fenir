@@ -16,13 +16,14 @@ async function start(t: Parameters<typeof house>[0]) {
   await ana.ok("PATCH", `/v1/bots/${fenir!.id}`, { model: { account, model: "small" } })
   return { p, h, ana, phone, chat: fenir!.chat }
 }
-const long = "slow One word after another, and it goes on for a good while so that something can happen."
+const long = `slow ${"One word after another, and it goes on for a good while so that something can happen. ".repeat(3)}The end.`
 
-test("a server killed while an answer is written shows it as cut off on both devices, asks nobody again by itself, and answers when asked", { tags: ["chat.recover"] }, async (t) => {
+for (const how of ["killed", "stopped"] as const) test(`a server ${how} while an answer is written shows it as cut off on both devices, asks nobody again by itself, and answers when asked`, { tags: ["chat.recover"], skip: how === "stopped" && process.platform === "win32" && "Windows ends a program without telling it to stop" }, async (t) => {
   const { p, h, ana, phone, chat } = await start(t)
   await ana.say(chat, long)
   await until("some of it", () => { const m = phone.state.messages[chat]?.at(-1); return m?.from === "model" && m.text.length > 10 })
-  await h.kill()
+  if (how === "killed") await h.kill()
+  else assert.equal(await h.stop(), 0)
   await h.start()
   const [hers, other] = [await ana.answered(chat), await phone.answered(chat)]
   assert.deepEqual([hers.state, hers.count?.kind, other], ["interrupted", "estimated", hers])

@@ -2,6 +2,7 @@
 // in a browser of its own for each person, and clients that know nothing but packages/protocol.
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
 import type { TestContext } from "node:test"
@@ -53,6 +54,8 @@ export async function house(t: TestContext, ...more: string[]) {
       return page
     },
     kill: async () => { if (p && p.exitCode === null && p.signalCode === null) await kill(p) },
+    /** As a computer that shuts down does. Gives how it ended. */
+    async stop(): Promise<number | null> { const ended = once(p!, "exit"); p!.kill("SIGTERM"); return (await ended)[0] },
     /** What no app can do, done with the server's own code while the server is off. */
     async inside(f: (server: Server) => void): Promise<void> {
       await h.kill()
