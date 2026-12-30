@@ -36,6 +36,7 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 - **No model is asked** when a reminder comes. The bot reads of it when the person writes next.
 - **What was missed comes once or not at all,** as `missed` says: by default once, and not at all if it repeats more often than daily. Later than two minutes counts as missed. Only the latest time counts, and the card says how many there were before it.
 - **A change, a pause and a cancel drop what was pending,** with a notice that no device has yet. What a phone already shows can't be taken back from afar.
+- **Putting one off is a new wish.** A paused reminder that the person puts off on its card comes that once, at the time they chose, and stays paused. Pausing it again drops that too.
 - **What happens once keeps its moment** wherever the person goes. What repeats goes by their own time zone, or by a place they named. A device somewhere else changes nothing: `here` in `GET /v1/schedules` is there for a client to ask about it once.
 - **A bot's change counts at once only with the person's own words for it,** in what they wrote since the last answer, in an answer that they began. If something from outside is in the chat, those words also have to name what it is about. Otherwise it is `proposed`, or waits in `wants`, and nothing comes of it before they agree. A bot's change can be taken back once.
 - **Forgetting** doesn't stop a reminder. It still comes to the person with its words, and no model reads them.

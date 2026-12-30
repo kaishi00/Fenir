@@ -39,7 +39,7 @@ export const cases: Cases = {
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "POST", "/v1/schedules", { id: randomUUID(), bot: h.people.ana.bot, ...one })).status, 401)
     assert.equal(await seen(h), before)
     // All of them have one at the same moment, with the same ID. Each gets their own, and nobody's device hears of another's.
-    const id = randomUUID(), at = new Date(Math.ceil((Date.now() + 15_000) / 60_000) * 60_000).toISOString().slice(0, 16), words = new Map<string, string>()
+    const id = randomUUID(), at = new Date(Math.ceil((Date.now() + 30_000) / 60_000) * 60_000).toISOString().slice(0, 16), words = new Map<string, string>()
     for (const p of own(h)) {
       await h.ok(p.key, "PUT", "/v1/notices/device", { id: randomUUID(), transport: "test", address: `to:${p.name}`, preview: true })
       words.set(p.name, h.mark(p.name, "reminder that comes"))

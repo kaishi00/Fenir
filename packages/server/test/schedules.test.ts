@@ -225,6 +225,23 @@ test("a question that wasn't answered can be asked again after a reminder came, 
   assert.ok(a.ai.asked.at(-1)!.messages.some((m) => m.from === "person" && m.text === "hang"))
 })
 
+test("a paused reminder that the person puts off comes that once and stays paused, and pausing it again drops that", { tags: ["remind.change"] }, async (t) => {
+  const { a, ana, ask, to, came, list } = await setup(t), s = did(await ask("Remind me every day at 11: pills", { do: "set", text: "Pills", at: "2027-01-04T11:00", repeat: { unit: "day", every: 1 }, quote: "Remind me every day at 11" }))
+  const at = `/v1/schedules/${s.id}`, off = (iso: string) => a.ok(ana, "POST", `${at}/put-off`, { at: Date.parse(iso) }), state = async () => { const [x] = (await list()).schedules; return [x!.state, x!.next] }
+  await to("2027-01-04T16:00:00Z")
+  await a.ok(ana, "POST", `${at}/turn`, { what: "pause" })
+  await off("2027-01-04T16:10:00Z")
+  await to("2027-01-04T16:10:00Z")
+  assert.deepEqual([(await came()).length, await state()], [2, ["paused", null]])
+  await off("2027-01-04T16:20:00Z")
+  await a.ok(ana, "POST", `${at}/turn`, { what: "pause" })
+  await to("2027-01-05T17:00:00Z")
+  assert.deepEqual([(await came()).length, await state()], [2, ["paused", null]])
+  await off("2027-01-05T17:30:00Z")
+  await a.ok(ana, "POST", `${at}/turn`, { what: "resume" })
+  assert.deepEqual(await state(), ["on", Date.parse("2027-01-05T17:30:00Z")])
+})
+
 test("asked again minutes after an answer broke off, there is still one reminder, and a new wish for the same makes a second", async (t) => {
   const { a, ana, chat, clock, ask, list } = await setup(t)
   for (const [n, repeat] of [undefined, { unit: "minute", every: 30 }].entries()) {

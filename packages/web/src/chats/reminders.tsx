@@ -194,7 +194,7 @@ function Form({ of: s, bots, own, onClose, onSaved }: { of?: Schedule; bots: Bot
   </form>
 }
 
-const zoned = async (body: object) => { const { zone } = object(await askMine("PUT", "/v1/zone", body), "answer"), z = object(zone, "zone"); put("schedules", (all) => ({ ...all, zone: { own: z.own as string, here: z.here as string | null } })); refresh("schedules") }
+const zoned = async (body: object) => { const { zone } = object(await askMine("PUT", "/v1/zone", body), "answer"), z = object(zone, "zone"); put("schedules", (all) => ({ ...all, zone: { own: z.own as string | null, here: z.here as string | null } })); refresh("schedules") }
 /** Nothing moves because a device is somewhere else. It is asked once. */
 function Moved({ own, here }: { own: string; here: string }) {
   const { doing, problem, run } = useDoing()

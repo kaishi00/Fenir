@@ -87,7 +87,7 @@ export function openSchedules(server: Server, chats: Chats, o: { tell?: (person:
     if (what === "cancel") { if (r.state !== "canceled") put(db, r.id, valuesOf(r), "canceled", { next: null, last: r.last }, wasOf(r, byBot)); return }
     if (r.state !== "on" && r.state !== "paused") throw new Refused("This reminder doesn't come any more.")
     if ((what === "pause") === (r.state === "paused") && (what === "resume" || r.again === null)) return
-    put(db, r.id, valuesOf(r), what === "pause" ? "paused" : "on", { next: what === "pause" ? null : check(db, valuesOf(r), r.last).next, last: r.last }, wasOf(r, byBot))
+    put(db, r.id, valuesOf(r), what === "pause" ? "paused" : "on", { next: what === "pause" ? null : check(db, valuesOf(r), r.last).next, last: r.last, again: what === "pause" ? null : r.again }, wasOf(r, byBot))
   }
   function sameVersion(r: Row, version: number | undefined): void { if (version !== undefined && version !== r.version) throw new Refused("This reminder was changed in the meantime. Look at it again.") }
   /** Saves something about one, and gives it as it is then. `version`: what it was when the person looked at it. */
@@ -244,7 +244,7 @@ export function openSchedules(server: Server, chats: Chats, o: { tell?: (person:
       }
       again(db, c.message as string | null)
     }),
-    /** It comes once more, at `at`. Nothing else about it changes. */
+    /** It comes once more, at `at`. Nothing else about it changes: a paused one comes this once, since the person asked for that after they paused it, and stays paused. */
     putOff: (a: Access, id: string, at: number): Schedule => edit(a, id, (db, r) => {
       if (r.state === "canceled" || !db.prepare("SELECT 1 FROM comings WHERE schedule = ? AND state = 'came'").get(id)) throw new Refused("This reminder can't be put off.")
       if (at <= now() || at > now() + 366 * 86_400_000) throw new Refused("Choose a time from now on, within a year.")
