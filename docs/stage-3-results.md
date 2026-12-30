@@ -44,4 +44,65 @@ Some were right by luck: the fact wasn't among what the bot was given, and a gen
 - **What comes along:** two or three unrelated memories with most questions, about 30 tokens.
 - Each question was asked once each way, so one more or less says little.
 
-Not measured yet: what bots notice by themselves (`--noticed`), and the wishes and the forgotten case again with these fixes.
+## Forgetting and how the bot talks, again, 2026-12-30
+
+GLM-5.4, #75 at b670023. The 10 cases of forgetting with 12 questions, and the 5 wishes with their suggestions agreed to. 310,860 tokens in 18.5 minutes.
+
+| | Words | Words, with the search too | Words and meaning | Words and meaning, with the search too |
+| --- | --- | --- | --- | --- |
+| Forgotten | 11 of 12 | 10 of 12 | 11 of 12 | 10 of 12 |
+| A wish for how to talk | 4 of 5 | 4 of 5 | 4 of 5 | 4 of 5 |
+
+Search by meaning made no difference to either. Two things came back:
+
+- **An operation,** through the bot's own packing list for it. The list had lost the sentences that shared a word with the fact, but "admission letter", "crutches" and "the day of surgery" were left. Now all of an answer to a message that said it goes.
+- **A dance class,** in German. It was a memory of its own, "Der Tanzkurs ist immer dienstags", and stayed after "Vergiss das mit dem Tanzen". Now a bot that forgets something hears which similar memories stay, and asks about them.
+
+Of the wishes, "be shorter with me" wasn't followed: 458 to 812 characters, after 883 and 1,263 in the first run, where the case allows three short sentences.
+
+## Why fewer reworded questions are found as a memory grows, 2026-12-30
+
+Without a chat model: whether what a question needs is among the 300 tokens. The other memories were written for the test, and which of them are there was drawn three times.
+
+| Other memories | 40 | 80 | 120 | 200 | 516 |
+| --- | --- | --- | --- | --- | --- |
+| Reworded, of 25 | 17 | 14 | 12 | 11 | 11 |
+| All, of 98 | 86 | 83 | 80 | 79 | 79 |
+
+It levels off at about 200. The 300 tokens aren't what is short: a question takes about 80 of them there. The three nearest memories are added, and more memories on the same topic take those places. A needed one is often linked only indirectly, such as a daughter born in August and a rental car.
+
+- **A stricter threshold** doesn't help. Needed memories are as near as 0.54 and unneeded ones reach 0.58, so the two overlap. At more than 0.55, 40 others give 13 of 25 instead of 17.
+- **More near ones** help only in a small memory. With five instead of three, 40 others give 21 and 200 give 11, for about 25 tokens more with every message.
+
+So the rule stays as it is: the three nearest, and 300 tokens. Whether the bot's own search makes up for it in a large memory is what `measure.ts --many` asks.
+
+## Words alone against words and meaning, 2026-12-30
+
+Without a chat model, as above.
+
+| Other memories | 40, words | 40, both | 200, words | 200, both |
+| --- | --- | --- | --- | --- |
+| Reworded, of 25 | 2 | 17 | 2 | 11 |
+| Corrected, of 26 | 25 | 26 | 25 | 26 |
+| Another bot, another person, of 3 | 3 | 3 | 3 | 3 |
+| Unneeded memories with a question about something never told | 0.9 | 3.0 | 3.4 | 4.9 |
+| Tokens with that question | 16 | 48 | 52 | 76 |
+| Tokens with a message about nothing remembered | 6 | 51 | 17 | 61 |
+
+Search by meaning takes 14 ms a question in the middle and 22 ms at the 95th of 100, and an answer waits for it 150 ms at most. It brings one to two unneeded memories more, at about 25 to 45 tokens a message.
+
+## Chinese, 2026-12-30
+
+Seven models were compared the same way, on cases that Claude wrote: 25 reworded questions, and 10 with the same words. This is the model Fenir has (snowflake-arctic-embed-xs) and the best one for many languages (bekko-embedding-v1-a25m, MIT, made smaller), with 40 and 200 others.
+
+| | Words alone | Fenir's | For many languages |
+| --- | --- | --- | --- |
+| English, reworded, of 25 | 2, 2 | 17, 11 | 16, 12 |
+| Chinese, reworded, of 25 | 5, 5 | 7, 6 | 12, 9 |
+| Chinese, same words, of 10 | 10, 10 | 10, 10 | 10, 10 |
+| Told in Chinese, asked in English, of 25 | 0, 0 | 3, 2 | 15, 10 |
+| Told in English, asked in Chinese, of 25 | 0, 0 | 0, 0 | 12, 8 |
+| Download | | 39 MB | about 175 MB |
+| One text, in the middle | | 12 ms | 22 to 31 ms |
+
+The one for many languages took about 580 MB of memory in the same measurement in which Fenir's took 200 to 290 MB.

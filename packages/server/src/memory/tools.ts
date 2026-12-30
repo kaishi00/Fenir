@@ -8,7 +8,7 @@ import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
 import { sentFrom } from "../reader/summaries.ts"
-import { changedSince } from "./given.ts"
+import { alike, changedSince } from "./given.ts"
 import { quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
@@ -17,6 +17,8 @@ import type { Boundary } from "./boundary.ts"
 /** Tokens that one search gives at most, and how many of them its memories take if there are messages too. */
 const most = 800, mostMemories = 400
 const beside = 3, besideLetters = 600
+/** How many memories it is told of that are like one it forgot. */
+const mostAlike = 3
 
 const text = (description: string) => ({ type: "string", description })
 const described = {
@@ -31,7 +33,7 @@ const described = {
       type: "object", properties: {
         text: text("One short fact: Prefers tea in the evening"), applies: text("When it holds, if not always"), quote: text("The person's exact words for it"),
         replaces: { type: "array", items: { type: "string" }, description: "Codes of memories, such as m-1a2b3c4d" }, change: text("With replaces: their exact words that say it changed"),
-        forget: { type: "array", items: { type: "string" }, description: "If they ask: codes of what to forget, and text says it" },
+        forget: { type: "array", items: { type: "string" }, description: "If they ask: codes of all about it, and text says it" },
       },
     },
   },
@@ -118,7 +120,11 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
         // What comes from outside could be written to be remembered.
         if (now && db.prepare("SELECT DISTINCT name FROM parts WHERE message = ? AND call IS NOT NULL").all(now.id).some((p) => outside(p.name as string))) throw new Refused("Not saved: this answer read something from outside Fenir. Tell the person what you would remember or forget. If they want that, you can do it in your next answer.")
         if (gone !== undefined) {
-          const done = await memory.forget(a, bot, named(gone as string[]), { text: fact, asked: chat })
+          const ids = named(gone as string[]), about = [...await Promise.all(ids.map(async (id) => (await memory.one(a, bot, id).catch(() => undefined))?.text ?? [])).then((all) => all.flat()), ...(fact === undefined ? [] : [fact])]
+          const done = await memory.forget(a, bot, ids, { text: fact, asked: chat })
+          // One that says it in other words stays, and the person decides. It is forgotten already, so nothing here may fail.
+          const forgot = memory.forgot(a, bot), { memories } = await memory.search(a, bot, [...new Set(about)].join(". ")).catch(() => ({ memories: [] }))
+          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, memories.slice(0, mostAlike))
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), message = said ?? changed

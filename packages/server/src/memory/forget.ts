@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto"
 import { showAgain, touch } from "../chats.ts"
 import type { Db } from "../storage.ts"
-import { about, couldBe, factOf, placeOf, placesIn, sentencesOf, type Fact, type Place } from "./places.ts"
+import { about, couldBe, factOf, placeOf, placesIn, type Fact, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import type { MemoryRow } from "./rank.ts"
 
@@ -70,34 +70,26 @@ export function lookFor(db: Db, { bot, memories: ids, text, elsewhere: rows = []
   if (more.length) memories = withHistory(db, bot, [...ids, ...more.map((m) => m.id)])
   const all = once([...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)))
   const messages = new Map(could<{ id: string; text: string }>(db, `SELECT m.id, m.text ${inBot} AND m.state IS NOT 'writing'`, "m.text", facts, bot).map((m) => [m.id, m]))
-  const origins = [...withHistory(db, bot, [...ids, ...same.map((m) => m.id)]), ...elsewhere].map((m) => ({ fact: factOf(m.text), places: sourcesOf(db, m) }))
-  const said = placesIn(db, facts, [...messages.values()]), replies = answersTo(db, facts, origins, said)
+  const origins = [...withHistory(db, bot, [...ids, ...same.map((m) => m.id)]), ...elsewhere].flatMap((m) => sourcesOf(db, m))
+  const said = placesIn(db, facts, [...messages.values()]), replies = answersTo(db, [...origins, ...said])
   const others = once([...said.filter((p) => !replies.some((r) => within(p, r))), ...replies]).filter((p) => !all.some((s) => within(p, s))) // what is in those words goes with them
   const order = new Map(db.prepare("SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY chat, created").all(JSON.stringify(others.map((p) => p.message))).map((r, i) => [r.id as string, i]))
   return { memories, facts, sources: all, others: others.sort((a, b) => order.get(a.message)! - order.get(b.message)! || a.start - b.start) }
 }
 
-/** What each fact was saved from. */
-type From = { fact: Fact; places: Place[] }
 type Said = { id: string; text: string }
-const covers = (places: Place[], all: Said[]) => all.length > 0 && all.every((m) => sentencesOf(m.text).every((s) => places.some((p) => within({ message: m.id, ...s }, p))))
 /** What the person said since the bot's last answer before then, which the next one is about. */
-const askedBefore = (db: Db, chat: string, created: number): Said[] => db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2 AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < ?2 AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)").all({ 1: chat, 2: created }) as Said[]
-/** Where the bot's answers to what said it are about it. One word is enough there. If the person said nothing else, all of the answer is, whatever its words are. */
-function answersTo(db: Db, facts: Fact[], from: From[], said: Place[]): Place[] {
-  const places = [...from.flatMap((f) => f.places), ...said], done = new Set<string>(), found: Place[] = []
-  const where = db.prepare("SELECT chat, created FROM messages WHERE id = ? AND sender = 'person'"), after = db.prepare("WITH next (at) AS (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > ?2) SELECT id, text, created FROM messages, next WHERE chat = ?1 AND sender = 'model' AND state IS NOT 'writing' AND created >= next.at AND created < coalesce((SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created > next.at), ?3)")
-  for (const message of new Set(places.map((p) => p.message))) {
-    const m = where.get(message) as { chat: string; created: number } | undefined, answers = m ? (after.all({ 1: m.chat, 2: m.created, 3: Number.MAX_SAFE_INTEGER }) as (Said & { created: number })[]).filter((a) => a.text && !done.has(a.id)) : []
-    if (!answers.length) continue
-    for (const a of answers) done.add(a.id)
-    const asked = askedBefore(db, m!.chat, answers[0]!.created), is = new Set(asked.map((x) => x.id))
-    if (covers(places, asked)) { found.push(...answers.map((a) => ({ message: a.id, start: 0, length: a.text.length }))); continue }
-    // Only what was said there, and not all that goes with it.
-    const these = new Set([...from.filter((f) => f.places.some((p) => is.has(p.message))).map((f) => f.fact), ...facts.filter((f) => placesIn(db, [f], asked).length)])
-    found.push(...placesIn(db, [...these], answers, 1))
-  }
-  return found
+const askedBefore = (db: Db, chat: string, created: number): string[] => db.prepare("SELECT id FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2 AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < ?2 AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)").all({ 1: chat, 2: created }).map((r) => r.id as string)
+/**
+ * The bot's answers to what said it, all of each. A packing list for an operation gives it away without one of its
+ * words, and no rule knows which sentence does. What else such an answer says is lost to models with it.
+ */
+function answersTo(db: Db, places: Place[]): Place[] {
+  const where = db.prepare("SELECT chat, created FROM messages WHERE id = ? AND sender = 'person'"), after = db.prepare("WITH next (at) AS (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > ?2) SELECT id, text FROM messages, next WHERE chat = ?1 AND sender = 'model' AND state IS NOT 'writing' AND created >= next.at AND created < coalesce((SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created > next.at), ?3)")
+  return once([...new Set(places.map((p) => p.message))].flatMap((message) => {
+    const m = where.get(message) as { chat: string; created: number } | undefined
+    return m ? (after.all({ 1: m.chat, 2: m.created, 3: Number.MAX_SAFE_INTEGER }) as Said[]).filter((a) => a.text).map((a) => ({ message: a.id, start: 0, length: a.text.length })) : []
+  }))
 }
 
 /** Deletes what Fenir's own memory has. */
@@ -165,9 +157,9 @@ export function ended(db: Db, message: string, forgets: (id: string) => Forgotte
     const f = forgets(forget as string), m = db.prepare("SELECT id, text, chat, created FROM messages WHERE id = ?").get(message) as Said & { chat: string; created: number } | undefined
     if (!f || !m) continue
     db.prepare("DELETE FROM hidden WHERE message = ? AND forget = ?").run(message, f.id)
-    // It was about this, so one word is enough. As in answersTo, all of it is if nothing else was asked, but for the reply to the request itself.
-    const only = m.chat !== f.asked && m.text !== "" && covers(db.prepare("SELECT message, start, length FROM hidden WHERE forget = ?").all(f.id) as Place[], askedBefore(db, m.chat, m.created))
-    hide(db, f.id, only ? [{ message, start: 0, length: m.text.length }] : placesIn(db, f.facts, [m], 1))
+    // It was about this, so one word is enough. As in answersTo, all of it goes if it answers what said it, but for the reply to the request itself.
+    const said = new Set(db.prepare("SELECT message FROM hidden WHERE forget = ?").all(f.id).map((r) => r.message)), answers = m.chat !== f.asked && m.text !== "" && askedBefore(db, m.chat, m.created).some((id) => said.has(id))
+    hide(db, f.id, answers ? [{ message, start: 0, length: m.text.length }] : placesIn(db, f.facts, [m], 1))
     showAgain(db, f.id) // it says how many places are hidden
   }
 }

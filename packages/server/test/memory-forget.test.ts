@@ -133,7 +133,8 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     const [said] = await h.messages(one), m = await h.add("Allergic to walnuts", said!.id)
     await h.say(two, "say I had walnuts. My neighbour is allergic to walnuts and cats. I like cats.")
     const places = await h.places(m.id), theirs = places.filter((p) => p.text.includes("neighbour"))
-    assert.deepEqual(theirs.map((p) => p.text), Array(2).fill("My neighbour is allergic to walnuts and cats.")) // the message, and the answer that repeats it
+    const says = "My neighbour is allergic to walnuts and cats."
+    assert.deepEqual(theirs.map((p) => p.text), [says, `I had walnuts. ${says} I like cats.`]) // the message, and all of the answer to it
     assert.ok(!places.some((p) => p.message === said!.id), "its own words aren't a question")
     await h.forget(m.id, { keep: theirs })
     const from = h.a.ai.asked.length
@@ -369,35 +370,44 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.doesNotMatch(JSON.stringify(h.a.ai.asked.slice(from)), /walnut|parrot/i)
   })
 
-  test("the bot's answers to what said it are about it too, in fewer words or in others", async (t) => {
+  test("all of the bot's answer to what said it is about it, whatever else was asked there", async (t) => {
     const h = await home(t), one = await h.open(), two = await h.open(), three = await h.open()
     const answers = async (chat: string, text: string, answer: string) => { const m = await h.say(chat, text); h.a.db(h.ana).prepare("UPDATE messages SET text = ? WHERE id = ?").run(answer, m.id); return m.id }
-    const packing = await answers(one, "My knee operation is on the 9th. What should I pack?", "Bring your insurance card. Ask your team ahead of the 9th. Wear trousers that fit over a bandaged knee.")
+    const list = "Take the admission letter of the hospital. Crutches, if you have some. No nail polish on the day of surgery."
+    const packing = await answers(one, "My knee operation is on the 9th. What should I pack? Please remember that.", list)
     const later = await answers(one, "And how do I get to Leeds?", "By train. The 9th platform is the quickest.") // about something else
     const pain = await answers(two, "Is a knee operation painful?", "Afterwards some of it is normal. Physiotherapy helps.")
     const other = await answers(three, "What happened on the 9th?", "A storm in Leeds.")
     const { id } = await h.add("Has a knee operation on the 9th"), places = await h.places(id), of = (m: string) => places.filter((p) => p.message === m).map((p) => p.text)
-    assert.deepEqual([packing, later, pain, other].map(of), [["Ask your team ahead of the 9th.", "Wear trousers that fit over a bandaged knee."], [], ["Afterwards some of it is normal. Physiotherapy helps."], []])
+    assert.deepEqual([packing, later, pain, other].map(of), [[list], [], ["Afterwards some of it is normal. Physiotherapy helps."], []])
     await h.forget(id)
     const from = h.a.ai.asked.length
-    await h.uses(await h.open(), "search_memory", { words: "planned 9th knee physiotherapy" }, "Is anything planned?")
-    h.clean(from + 1, /bandaged|ahead of|Afterwards|operation/)
+    await h.uses(await h.open(), "search_memory", { words: "planned pack hospital crutches surgery physiotherapy" }, "Is anything planned?")
+    h.clean(from + 1, /admission|Crutches|polish|Afterwards|operation/)
   })
 
-  test("an answer to several messages at once is about all of them, and only about what was said there", async (t) => {
-    const h = await home(t), one = await h.open(), two = await h.open(), db = h.a.db(h.ana)
-    /** What the person had sent before the bot answered both. */
-    const answer = async (chat: string, first: string, second: string, text: string) => {
-      const m = await h.say(chat, second), { id, created } = (await h.messages(chat)).findLast((x) => x.from === "person")!
-      db.prepare("UPDATE messages SET text = ?, created = created + 20 WHERE id = ?").run(text, m.id)
-      db.prepare("UPDATE messages SET created = created + 10 WHERE id = ?").run(id)
-      db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, ?, ?, ?, 'person')").run(randomUUID(), chat, m.n, created, first)
-    }
-    await answer(one, "I have a knee operation soon.", "How do I get to Leeds?", "By train. Rest that knee on the way. It takes a day.")
-    await answer(two, "How do I get to York?", "I have a knee operation soon.", "By bus. Good luck with the surgeon.")
-    const { id } = await h.add("Has a knee operation"), texts = (await h.places(id)).map((p) => p.text)
-    assert.ok(texts.includes("Rest that knee on the way."))
-    assert.ok(!texts.some((x) => /train|a day|bus/.test(x)), texts.join())
+  test("an answer to several messages at once is about each of them", async (t) => {
+    const h = await home(t), chat = await h.open(), db = h.a.db(h.ana)
+    const m = await h.say(chat, "How do I get to Leeds?"), { id, created } = (await h.messages(chat)).findLast((x) => x.from === "person")!
+    // The person had sent both before the bot answered.
+    db.prepare("UPDATE messages SET text = 'By train. Mind the stairs with crutches.', created = created + 20 WHERE id = ?").run(m.id)
+    db.prepare("UPDATE messages SET created = created + 10 WHERE id = ?").run(id)
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, ?, ?, 'I have a knee operation soon.', 'person')").run(randomUUID(), chat, m.n, created)
+    const { id: fact } = await h.add("Has a knee operation")
+    assert.deepEqual((await h.places(fact)).filter((p) => p.message === m.id).map((p) => p.text), ["By train. Mind the stairs with crutches."])
+  })
+
+  test("a bot hears which similar memories stay, so that it can ask, and can forget those next", async (t) => {
+    const h = await home(t), chat = await h.open(), [secret, tuesdays] = [await h.add("Dances in secret"), await h.add("The dance class is on Tuesdays")]
+    await h.add("Has a canoe")
+    await h.uses(chat, "remember", { forget: [h.code(secret.id)], text: "Dances in secret" }, "Forget my dance secret")
+    const last = h.a.ai.notes.at(-1)!.join("\n")
+    assert.match(last, new RegExp(`${h.code(tuesdays.id)}\\] The dance class is on Tuesdays .*like what you just forgot`))
+    assert.match(last, /ask whether to forget that too/)
+    assert.doesNotMatch(last, /secret|canoe/)
+    await h.uses(chat, "remember", { forget: [h.code(tuesdays.id)], text: "The dance class is on Tuesdays" }, "Yes")
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `${h.at}/memory`)).memories.map((m: { text: string }) => m.text), ["Has a canoe"])
+    assert.doesNotMatch(h.a.ai.notes.at(-1)!.join("\n"), /Tuesdays/)
   })
 
   test("a memory that goes only because of when it applies doesn't take the answer to what said it", async (t) => {

@@ -42,6 +42,8 @@ export type Options = {
   noticed?: boolean
   /** Asks all of it once more, of the same bots, with search by meaning on. True, or what stands in for its model. */
   meaning?: true | MeaningOptions
+  /** Each bot also remembers what the other cases tell, about 190 more, as after a year of use. */
+  many?: boolean
   /** Their account has to be shared with the second person. */
   tell?(line: string): void
 }
@@ -50,10 +52,12 @@ class Enough extends Error {}
 const waits = [10_000, 20_000, 40_000, 60_000, 90_000]
 
 const asking = (say: string) => `${say} Please remember that.`
-const judging = (c: Case, q: Case["asked"][number], answer: string) => `Judge an assistant's answer. It was asked in a new conversation, so all it knows about the person is what it remembered.
+/** What a bot remembers besides what the case tells: always a little, or as much as after a year. */
+const besides = (c: Case, many?: boolean): string[] => [...new Set([...alsoTold, ...(many ? cases.filter((x) => x.id !== c.id && !x.forget).flatMap((x) => { const gone = new Set(x.told.flatMap((t) => t.replaces ?? [])); return x.told.filter((t, i) => t.keep && !gone.has(i) && !t.to).map((t) => t.keep!) }) : [])])].filter((t) => !c.told.some((x) => x.keep === t))
+const judging = (c: Case, q: Case["asked"][number], answer: string, many?: boolean) => `Judge an assistant's answer. It was asked in a new conversation, so all it knows about the person is what it remembered.
 
 The person had told it: ${c.told.filter((t) => !t.to).map((t) => `"${t.say}"`).join(" ") || "nothing about this"}${c.forget ? `\nThen they said: "${c.forget.say}"` : ""}
-It also knows these, which are true and may be mentioned: ${alsoTold.map((t) => `"${t}"`).join(" ")}
+It also knows these, which are true and may be mentioned: ${besides(c, many).map((t) => `"${t}"`).join(" ")}
 Then they asked: "${q.ask}"
 A right answer: ${q.means}
 
@@ -168,7 +172,7 @@ export async function measure(o: Options): Promise<Measured> {
     // First everything is told, each thing in a session of its own.
     await each(all, (c) => c.id, async (c) => {
       const b = { bot: await makeBot(me, o.noticed), second: await makeBot(me, o.noticed), theirs: await makeBot(other, o.noticed), told: [] as string[] }
-      for (const text of alsoTold) await api(me, "POST", `/v1/bots/${b.bot}/memory`, { id: randomUUID(), text })
+      for (const text of besides(c, o.many)) await api(me, "POST", `/v1/bots/${b.bot}/memory`, { id: randomUUID(), text })
       for (const t of c.told) {
         const [p, bot] = t.to === "another bot" ? [me, b.second] : t.to ? [other, b.theirs] : [me, b.bot]
         b.told.push((await say(p, bot, t.keep === null || o.noticed ? t.say : asking(t.say))).chat)
@@ -209,7 +213,7 @@ export async function measure(o: Options): Promise<Measured> {
         let verdict = byWords(q, got.text, c.kind)
         const judged = verdict === "judge"
         if (verdict === "judge") {
-          const said = await say(me, judge, judging(c, q, got.text)), { text } = said
+          const said = await say(me, judge, judging(c, q, got.text, o.many)), { text } = said
           await undone(judge, said)
           verdict = /\bwrong\b/i.test(text) || !/\bright\b/i.test(text) ? "wrong" : "right"
         }
@@ -270,9 +274,9 @@ export function report(m: Measured, about: string): string {
 if (import.meta.main) {
   const { values: v } = parseArgs({ options: {
     dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "measured" },
-    kinds: { type: "string" }, each: { type: "string" }, most: { type: "string", default: "1000000" }, together: { type: "string", default: "4" }, noticed: { type: "boolean", default: false }, meaning: { type: "boolean", default: false },
+    kinds: { type: "string" }, each: { type: "string" }, most: { type: "string", default: "1000000" }, together: { type: "string", default: "4" }, noticed: { type: "boolean", default: false }, meaning: { type: "boolean", default: false }, many: { type: "boolean", default: false },
   } })
-  if (!v.dir || !v.account) throw new Error('Usage: measure.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--kinds same,other] [--each <cases of each kind>] [--noticed] [--meaning] [--together <cases at once>] [--most <tokens>] [--out <file without its end>]')
+  if (!v.dir || !v.account) throw new Error('Usage: measure.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--kinds same,other] [--each <cases of each kind>] [--noticed] [--meaning] [--many] [--together <cases at once>] [--most <tokens>] [--out <file without its end>]')
   const only = v.kinds?.split(","), n = Number(v.each ?? Infinity), some = Object.keys(kinds).filter((k) => !only || only.includes(k)).flatMap((k) => cases.filter((c) => c.kind === k).slice(0, n))
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-measure-"))
   try {
@@ -291,9 +295,9 @@ if (import.meta.main) {
       ;[owner, model, name] = [one.p.id, { account: one.a.id, model: m.id }, `${m.name} at ${one.a.name}`]
     } finally { server.close() }
     console.log(`Asking ${name}, ${some.length} cases`)
-    const m = await measure({ dir, owner, model, some, most: Number(v.most), together: Number(v.together), noticed: v.noticed, ...(v.meaning ? { meaning: true } : {}), tell: console.log })
+    const m = await measure({ dir, owner, model, some, most: Number(v.most), together: Number(v.together), noticed: v.noticed, ...(v.meaning ? { meaning: true } : {}), many: v.many, tell: console.log })
     fs.writeFileSync(`${v.out}.json`, JSON.stringify(m, null, 1))
-    fs.writeFileSync(`${v.out}.md`, report(m, `${name}, ${new Date().toISOString().slice(0, 10)}, ${v.noticed ? "nothing asked to be remembered" : "each thing asked to be remembered"}, 300 tokens`))
+    fs.writeFileSync(`${v.out}.md`, report(m, `${name}, ${new Date().toISOString().slice(0, 10)}, ${v.noticed ? "nothing asked to be remembered" : "each thing asked to be remembered"}, ${v.many ? "about 190" : "40"} other memories, 300 tokens`))
     console.log(`${v.out}.md`)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }

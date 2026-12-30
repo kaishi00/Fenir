@@ -278,8 +278,9 @@ ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;   -- goes up with
 - **The limit, said in the dialog:** a mention in completely different words can be missed. Deleting the chat removes that too.
 - For stage 5: putting back a backup from before a forget brings the fact back. That plan has to deal with it.
 - **Built** in `memory/{forget,places,readable}.ts`, with a few lines in `reader/`. What differs from the above:
-  - A sentence has to share two telling words. Words that memories are only phrased with, such as "likes", "lives" and "prefers", don't count. In the message that asked for it, in an answer that was being written, and in the bot's answers to a message that said it, one is enough. If that message said nothing else, all of its answer goes.
-  - Another memory goes too if it is from the same words, or has all of the telling words. One that is only similar stays, also if it is from the same message.
+  - A sentence has to share two telling words. Words that memories are only phrased with, such as "likes", "lives" and "prefers", don't count. In the message that asked for it, and in an answer that was being written, one is enough.
+  - Another memory goes too if it is from the same words, or has all of the telling words. One that is only similar stays, also if it is from the same message. A bot that forgets something hears of up to three that stay and are like it, and asks whether those should go too.
+  - All of the bot's answer to a message that said it goes, whatever else that message asked. With a real model, a packing list for an operation gave the operation away without one of its words. The person still sees the answer, and can keep it in the dialog.
   - From the first message on that has the fact or was given it, every answer of that chat loses its `kept` and its `parts`, since a model's hidden thoughts can hold the fact without a word of it on screen.
   - The bot can also forget what no memory has: `forget` is an empty list then, and `text` says what. A call that a model asked for before a forget isn't run after it. The model is asked anew.
   - A chat's title stays, as the message does. Only the person sees it, and no model gets it.
