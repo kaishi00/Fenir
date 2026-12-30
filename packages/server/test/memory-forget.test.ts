@@ -88,7 +88,7 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     await h.say(await h.open(), "say Walnuts?")
     assert.match(h.a.ai.notes.at(now)!.join(), /Allergic to walnuts/)
     const after = (await h.messages(chat)).find((x) => x.id === m.id) as Answer
-    assert.deepEqual(after.did!.filter((d) => d.kind === "forgot"), [{ kind: "forgot", forget: did.forget, count: 0, until: null }])
+    assert.deepEqual(after.did!.filter((d) => d.kind === "forgot"), [{ kind: "forgot", forget: did.forget, count: 0, until: null, undone: true }])
   })
 
   test("apps get the answer again that shows what was saved, once that is forgotten or taken back", async (t) => {
@@ -113,6 +113,18 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.equal(did[0]!.kind, "forgot")
     h.clean(await h.everything([chat, other]))
     assert.ok(from)
+  })
+
+  test("the page says which texts of the person's say it too, and forgetting leaves those", async (t) => {
+    const h = await home(t), m = await h.add("Allergic to walnuts"), texts = async () => (await h.a.ok(h.ana, "GET", `${h.at}/memory/${m.id}/places`)).texts
+    assert.deepEqual(await texts(), [])
+    await h.a.ok(h.ana, "PUT", "/v1/profile", { text: `- Call me Ana.\n- ${fact}.` })
+    await h.a.ok(h.ana, "PATCH", h.at, { instructions: "Plan meals. My allergic reaction to walnuts is bad.", personality: "You like walnuts." })
+    assert.deepEqual(await texts(), ["profile", "instructions"])
+    await h.a.ok(h.ana, "PUT", "/v1/profile", { text: "I am allergic to:\n- pollen\n- walnuts" }) // the heading and its line say it together
+    assert.deepEqual(await texts(), ["profile", "instructions"])
+    await h.forget(m.id)
+    assert.match((await h.a.ok(h.ana, "GET", "/v1/profile")).text, /walnuts/)
   })
 
   test("the page shows where else it is, and the person can keep some of that", async (t) => {
@@ -239,6 +251,21 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     h.clean(from + 1)
   })
 
+  test("a call that doesn't say what to forget is refused, also while another chat is getting an answer", async (t) => {
+    const h = await home(t), [one, two] = [await h.open(), await h.open()], go = Promise.withResolvers<void>(), ask = h.a.ai.ask
+    let held = false
+    h.a.ai.ask = async (r) => { if (!held) { held = true; await go.promise } return ask(r) }
+    await h.a.send(h.ana, one, "Hello")
+    await until("the first answer to be on its way", () => held)
+    for (const input of [{ forget: [] }, { forget: [], text: "?" }]) {
+      const m = await h.uses(two, "remember", input)
+      assert.match(m.text, /nothing about this/i)
+      assert.ok(!m.did?.length)
+    }
+    go.resolve()
+    await h.a.answered(h.ana, one)
+  })
+
   test("it is only in an answer that another chat is getting just now", async (t) => {
     const h = await home(t), [one, two] = [await h.open(), await h.open()], go = Promise.withResolvers<void>(), ask = h.a.ai.ask
     let held = false
@@ -340,6 +367,30 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     const from = h.a.ai.asked.length
     await h.say(chat, "Go on")
     assert.doesNotMatch(JSON.stringify(h.a.ai.asked.slice(from)), /walnut|parrot/i)
+  })
+
+  test("a sentence inside the words it was saved from isn't a question, since it goes with them", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, "Allergic to walnuts. Walnuts, I am allergic to those. Bye.")
+    const [said] = await h.messages(chat), id = (await h.a.ok(h.ana, "POST", `${h.at}/memory`, { id: randomUUID(), text: "Allergic to walnuts", message: said!.id })).memory.id
+    h.a.db(h.ana).prepare("UPDATE memories SET quote = ? WHERE id = ?").run("Allergic to walnuts. Walnuts, I am allergic to those.", id)
+    assert.ok(!(await h.places(id)).some((p) => p.message === said!.id))
+  })
+
+  test("what it says about how much is hidden is right again once an answer that was being written has ended", async (t) => {
+    const go = Promise.withResolvers<void>(), h = await home(t, { between: () => go.promise } as object), one = await h.open(), two = await h.open()
+    await h.add("Allergic to walnuts")
+    await h.say(one, `say ${fact}`)
+    await h.a.send(h.ana, two, "slow You can't have pesto. Try basil.")
+    await until("some of it", async () => { const last = (await h.messages(two)).at(-1)!; return last.from === "model" && last.text.length > 0 })
+    const forgot = async () => { const x = (await h.messages(one)).at(-1) as Answer, d = x.did!.find((d) => d.kind === "forgot")!; assert.ok(d.kind === "forgot"); return { n: x.n, count: d.count } }
+    await h.uses(one, "remember", { forget: [], text: "Allergic to walnuts" })
+    const before = await forgot()
+    go.resolve()
+    await h.a.answered(h.ana, two)
+    const after = await forgot()
+    assert.equal(after.count, before.count - 1)
+    assert.ok(after.n > before.n, "apps get it again")
   })
 
   test("while an answer that uses it is being written", async (t) => {

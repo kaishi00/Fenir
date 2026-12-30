@@ -115,6 +115,11 @@ describe("what a bot suggests", { tags: ["bot.personality", "profile.everywhere"
     await a.ok(ana, "PUT", "/v1/profile", { text: "" })
     assert.equal((await answer(card!.id, { add: true })).text, "I like tea.")
     for (const wish of [{ to: "profile", line: "The password: letmein1" }, { to: "elsewhere", line: "Hi" }, { to: "profile", line: " - " }, { to: "profile", line: "x".repeat(301) }]) assert.equal((await suggest(fenir.chat, wish)).card, undefined)
+    // Nor does one that the person writes into the card.
+    const short = (await suggest(fenir.chat, { to: "personality", line: "Keep it short." })).card!
+    assert.equal((await a.call(ana, "POST", `/v1/suggestions/${short.id}`, { add: true, line: "The password: letmein1" })).status, 409)
+    assert.doesNotMatch((await a.bots(ana)).find((b) => b.id === fenir.id)!.personality, /letmein/)
+    assert.equal((await answer(short.id, { add: true })).suggestion.answer, "added")
   })
 })
 

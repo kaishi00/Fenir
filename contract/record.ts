@@ -450,6 +450,37 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `${at}/${better}/undo`)
     await told()
   },
+  // One that was said in more places, one that was said in none, one that the bot forgets in a chat, and those of a chat that is deleted.
+  "forget": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), at = `/v1/bots/${fenir.id}/memory`, told = async () => { await ana.updates(changed("memory")); await ana.ask("GET", at) }
+    const does = async (text: string, where = one) => { await say(ana, where, text); await ana.updates(done); return (await ana.ask("GET", `${where}/messages`)).messages }
+    const has = async (text: string, message?: string) => { const { memory } = await ana.ask("POST", at, { id: randomUUID(), text, ...(message === undefined ? {} : { message }) }); await told(); return memory.id as string }
+    const [said] = await does("say Noted. / I’m allergic to walnuts")
+    await does("say So no walnuts, since you’re allergic to them. // What can I bake?")
+    await does("say I can’t know that. // Are my neighbours allergic to walnuts too?")
+    const walnuts = await has("I’m allergic to walnuts", said.id), chess = await has("Plays chess on Sundays")
+    await ana.ask("PUT", "/v1/profile", { text: "- Call me Ana.\n- I’m allergic to walnuts." })
+    await ana.updates(changed("profile"))
+    await ana.ask("GET", "/v1/profile")
+    const { places } = await ana.ask("GET", `${at}/${walnuts}/places`), keep = places.filter((p: { text: string }) => p.text.includes("neighbours")).map(({ message, start, length }: { message: string; start: number; length: number }) => ({ message, start, length }))
+    const { forget } = await ana.ask("DELETE", `${at}/${walnuts}`, { keep })
+    await told()
+    await ana.ask("POST", `/v1/bots/${fenir.id}/forgets/${forget}/undo`)
+    await told()
+    await ana.ask("GET", `${at}/${chess}/places`)
+    await ana.ask("DELETE", `${at}/${chess}`)
+    await told()
+    await does("I lived in Boston for a year")
+    const all = await does(`use remember 1 ${JSON.stringify({ text: "Lived in Boston", forget: [] })} / Forget that I lived in Boston. // say It’s forgotten.`)
+    await ana.ask("POST", `/v1/bots/${fenir.id}/forgets/${all.at(-1).did[0].forget}/undo`)
+    await told()
+    const two = await chat(ana, fenir)
+    await does(`use remember 1 ${JSON.stringify({ text: "Teaches maths", quote: "I teach maths" })} / I teach maths. // say Good to know.`, two)
+    await ana.ask("GET", at)
+    await ana.ask("GET", two)
+    await ana.ask("DELETE", `${two}?forget=true`)
+    await told()
+  },
   // Stopped after a few pieces, with a question waiting behind it, and then asked again.
   "stop": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
@@ -688,7 +719,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */
