@@ -35,6 +35,14 @@ test("a bot searches, opens what it found, and the person sees both", { tags: ["
   assert.deepEqual([(await h.get(h.ana)).today, (await h.get(h.ben)).today], [1, 0])
 })
 
+test("a skill that searches the web is ready while the owner lets bots search", async (t) => {
+  const h = await home(t), fits = async () => (await h.a.ok(h.ben, "GET", "/v1/skills")).skills[0].fits
+  await h.a.ok(h.ben, "POST", "/v1/skills", { id: randomUUID(), bots: [], text: "---\nname: news\ndescription: Look for news\nallowed-tools: WebSearch\n---\nLook" })
+  assert.deepEqual(await fits(), { how: "partly", missing: ["search_web"] })
+  await h.set({ on: true })
+  assert.deepEqual(await fits(), { how: "ready", missing: [] })
+})
+
 test("many long results fit, each with its beginning", async (t) => {
   const h = await home(t), chat = await h.a.chat(h.ana)
   await h.set({ on: true })

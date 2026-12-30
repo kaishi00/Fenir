@@ -37,6 +37,7 @@ import * as models from "./cases/models.ts"
 import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
 import * as runners from "./cases/runners.ts"
+import * as skills from "./cases/skills.ts"
 import * as tokens from "./cases/tokens.ts"
 import * as web from "./cases/web.ts"
 
@@ -58,6 +59,8 @@ export type Person = {
   ask: string
   /** Something that bot remembers. */
   memory: string
+  /** Something that bot knows how to do, in two versions. */
+  skill: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -65,7 +68,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, bots, memory, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, bots, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -227,6 +230,10 @@ export async function household(t: TestContext) {
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
     p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
+    p.skill = randomUUID()
+    const skill = () => [["SKILL.md", `---\nname: ${named}\ndescription: ${mark(p.name, "skill's description")}\n---\n${mark(p.name, "skill's text")}`], ["notes.md", mark(p.name, "skill's file")]].map(([path, text]) => ({ path, data: Buffer.from(text!).toString("base64") })), named = mark(p.name, "skill's name")
+    await ok(p.key, "POST", "/v1/skills", { id: p.skill, bots: [p.bot], files: skill() })
+    await ok(p.key, "PUT", `/v1/skills/${p.skill}`, { was: 1, files: skill() })
     for (const chat of [p.botChat, p.chat]) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await answered(p.key, chat)

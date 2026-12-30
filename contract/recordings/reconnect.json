@@ -397,6 +397,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "skills"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "web"
      }
     },
@@ -615,6 +621,12 @@
      "update": {
       "kind": "changed",
       "what": "memory"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "skills"
      }
     },
     {

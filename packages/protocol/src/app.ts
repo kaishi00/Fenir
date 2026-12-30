@@ -119,7 +119,7 @@ export const writtenFor = ["profile", "personality", "instructions"] as const
 const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const, wants = ["remember", "correct", "forget"] as const, askAnswers = ["open", "done", "declined"] as const
 export type State = (typeof states)[number]
 const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile", "web"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "skills", "web"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
