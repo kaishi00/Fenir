@@ -1,0 +1,219 @@
+// Reminders: what a bot set or would like to, one that came, and all that are still to come.
+import { longestReminder, object, parseSchedule, type Bot, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { Icon } from "../icon.tsx"
+import { rise, useGlide } from "../motion.ts"
+import { linkTo } from "../places.ts"
+import { NoAnswer } from "../server.ts"
+import { put, refresh, useList } from "../settings/lists.ts"
+import { useStore } from "../store.ts"
+import { line } from "./connection.ts"
+import { useBots } from "./lists.tsx"
+import { askMine, Over } from "./state.ts"
+import { comingDay, momentIn, timeIn, timeOf, zoneHere, zoneName } from "./when.ts"
+
+const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], places = ["first", "second", "third", "fourth"], longest = 24 * 3_600_000
+/** "2027-01-08T15:00" as a clock shows it, whatever the time zone. */
+const read = (at: string) => momentIn(Date.parse(`${at}Z`), "UTC")
+const and = (all: string[]) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`)
+function often(r: Repeat): string {
+  const one = r.days?.length === 5 && r.days.every((d, i) => d === i + 1) && r.every === 1 ? "Every weekday" : r.every === 1 ? `Every ${r.unit}` : r.unit === "minute" && r.every % 60 === 0 ? (r.every === 60 ? "Every hour" : `Every ${r.every / 60} hours`) : `Every ${r.every} ${r.unit}s`
+  const on = r.nth !== undefined ? ` on the ${r.nth < 0 ? "last" : places[r.nth - 1]} ${weekdays[r.days![0]! - 1]}` : r.days && one !== "Every weekday" ? ` on ${and(r.days.map((d) => weekdays[d - 1]!))}` : ""
+  return `${one}${on}${r.until ? `, until ${new Date(`${r.until}T12:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}` : ""}`
+}
+const missed = { once: "If Fenir is off then, it comes once when it’s back.", skip: "If Fenir is off then, it’s left out." }
+/** All that was saved: the day, the time and the time zone, how often, and what happens if Fenir is off. */
+const When = ({ of: s, zone, next }: { of: Omit<Planned, "zone">; zone: string; next?: number | null }) =>
+  <p className="small muted">{next ? momentIn(next, zone) : read(s.at)}, {zoneName(zone)}. {s.repeat && `${often(s.repeat)}. `}{missed[s.missed]}</p>
+
+const still = (s: Schedule) => s.state === "on" || s.state === "paused" || s.state === "proposed"
+/** Puts it where it belongs on this device too, before the server's list comes again. */
+function known(s: Schedule): Schedule {
+  put("schedules", (all) => ({ ...all, schedules: [...all.schedules.filter((x) => x.id !== s.id), ...(still(s) ? [s] : [])].sort((x, y) => (x.next ?? Infinity) - (y.next ?? Infinity)) }))
+  return s
+}
+const schedule = async (method: "POST" | "PATCH", path: string, body?: unknown) => known(parseSchedule(object(await askMine(method, `/v1/schedules${path}`, body), "answer").schedule))
+/** One thing at a time that needs the server. Nothing claims to be done before it is. */
+function useDoing() {
+  const [doing, setDoing] = useState<string>(), [problem, setProblem] = useState("")
+  async function run(name: string, f: () => Promise<unknown>): Promise<boolean> {
+    if (doing) return false
+    setDoing(name)
+    setProblem("")
+    try { await f(); return true } catch (e) {
+      if (!(e instanceof Over)) setProblem(e instanceof NoAnswer ? `${e.message} Try again when it’s back.` : (e as Error).message)
+      return false
+    } finally { setDoing(undefined) }
+  }
+  return { doing, problem, run }
+}
+
+const would = { change: ["would change this reminder", "Change it", "Changing"], cancel: ["would cancel this reminder", "Cancel it", "Canceling"], pause: ["would pause this reminder", "Pause it", "Pausing"], resume: ["would turn this reminder on again", "Turn it on", "Turning it on"] } as const
+/** What a bot would like to do. Nothing of it counts before the person agrees. */
+function Asks({ of: s, name, onSaid }: { of: Schedule; name: string; onSaid: (s: Schedule) => void }) {
+  const { doing, problem, run } = useDoing(), w = s.wants, [does, yes, busy] = w ? would[w.what] : ["would set this reminder", "Set it", "Setting"]
+  const say = (answer: "done" | "declined") => void run(answer, async () => onSaid(await schedule("POST", `/${s.id}/answer`, { answer })))
+  return <div className="suggested" role="group" aria-label={`${name} ${does}: ${s.words}`}>
+    <p className="small muted">{name} {does}:</p>
+    {w?.set ? <><div><span className="small muted">Now</span><p>{s.words}</p><When of={s} zone={s.zone} next={s.next} /></div><div><span className="small muted">Then</span><p><b>{w.set.words}</b></p><When of={w.set} zone={w.set.zone ?? s.zone} /></div></>
+      : <div><p><b>{s.words}</b></p><When of={s} zone={s.zone} next={s.next} /></div>}
+    <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing} onClick={() => say("done")}>{doing === "done" ? busy : yes}</button>
+      <button type="button" className="button" aria-disabled={!!doing} onClick={() => say("declined")}>{doing === "declined" ? "Saying no" : "No"}</button></div>
+    <p className="problem small" role="alert">{problem}</p>
+  </div>
+}
+
+/** Under an answer: what the bot did with a reminder, as it is now. */
+export function SetBy({ of: given, bot }: { of: Schedule; bot: Bot | undefined }) {
+  // What was just answered shows at once, also before the message itself comes again.
+  const [here, setHere] = useState<{ after: Schedule; now: Schedule }>(), s = here?.after === given ? here.now : given, { doing, problem, run } = useDoing(), end = useRef<HTMLDivElement>(null), name = bot?.name ?? "Fenir"
+  const said = (x: Schedule) => { setHere({ after: given, now: x }); requestAnimationFrame(() => { rise(end.current); if (document.activeElement === document.body) end.current?.querySelector("p")?.focus({ preventScroll: true }) }) }
+  if (s.state === "proposed" || s.wants) return <Asks of={s} name={name} onSaid={said} />
+  const title = { on: "Reminder", proposed: "", paused: "Reminder, paused", over: "Reminder, over", canceled: "Reminder canceled", declined: "Reminder not set" }[s.state]
+  return <div className="reminder" ref={end}>
+    <p tabIndex={-1}><span className="small muted">{title}</span></p>
+    <p>{s.state === "canceled" || s.state === "declined" ? <del className="muted">{s.words}</del> : <b>{s.words}</b>}</p>
+    {still(s) && <When of={s} zone={s.zone} next={s.next} />}
+    {(still(s) || s.undo) && <div className="buttons">{s.undo && <button type="button" className="text-button" aria-label={`Undo: ${s.words}`} aria-disabled={!!doing} onClick={() => void run("undo", async () => said(await schedule("POST", `/${s.id}/undo`)))}>{doing ? "Undoing" : "Undo"}</button>}
+      {still(s) && <a className="text-button" {...linkTo({ id: "soon" })}>See all that’s coming up</a>}</div>}
+    <p className="problem small" role="alert">{problem}</p>
+  </div>
+}
+
+/** A reminder that came. */
+export function Came({ of: c, text, at }: { of: Reminded; text: string; at: number }) {
+  const { doing, problem, run } = useDoing(), [here, setHere] = useState<"done" | number>(), end = useRef<HTMLParagraphElement>(null), id = c.schedule, done = c.done !== null || here === "done", late = !c.again && at - c.due > 120_000
+  useLayoutEffect(() => { if (here !== undefined) { rise(end.current); if (document.activeElement === document.body) end.current?.focus({ preventScroll: true }) } }, [here])
+  const off = (name: string, when: () => number) => <button type="button" className="button" aria-disabled={!!doing} onClick={() => { const to = when(); void run(name, () => schedule("POST", `/${id}/put-off`, { at: to })).then((ok) => { if (ok) setHere(to) }) }}>{doing === name ? "Putting it off" : name}</button>
+  const minute = (t: number) => Math.ceil(t / 60_000) * 60_000
+  return <article className="reply" aria-label={`Reminder: ${text}`}>
+    <p className="reply-name"><b>Reminder</b><time className="small muted" dateTime={new Date(at).toISOString()}>{timeOf(at)}</time></p>
+    <p className="came" data-done={done ? "" : undefined}>{text}</p>
+    {late && <p className="small muted">It was meant for {momentIn(c.due, c.zone)}, {zoneName(c.zone)}, but Fenir was off.{c.more > 0 && ` ${c.more === 1 ? "One time" : `${c.more} times`} before it ${c.more === 1 ? "was" : "were"} left out.`}</p>}
+    {done ? <p className="small muted" ref={end} tabIndex={-1}>Done</p> : typeof here === "number" ? <p className="small muted" ref={end} tabIndex={-1}>It comes again {comingDay(here, zoneHere()).replace(/^To/, "to")} at {timeOf(here)}.</p>
+      : id !== null && <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing} onClick={() => void run("done", () => schedule("POST", `/${id}/done`, { due: c.due })).then((ok) => { if (ok) setHere("done") })}>{doing === "done" ? "Saving" : "Done"}</button>
+        {Date.now() - at < longest && <>{off("In 10 minutes", () => minute(Date.now() + 600_000))}{off("In an hour", () => minute(Date.now() + 3_600_000))}{off("Tomorrow", () => { const d = new Date(minute(Date.now())); return d.setDate(d.getDate() + 1) })}</>}</div>}
+    <p className="problem small" role="alert">{problem}</p>
+  </article>
+}
+
+/** By the day it comes, in the order it comes. */
+function byDay(all: Schedule[]): [string, Schedule[]][] {
+  const days = new Map<string, Schedule[]>()
+  for (const s of all) if (s.next !== null) { const day = comingDay(s.next, s.zone); days.set(day, [...days.get(day) ?? [], s]) }
+  return [...days]
+}
+/** On Home: the next few. */
+export function Soon() {
+  const all = useList("schedules")
+  if (!all) return null
+  const { schedules, zone } = all, next = schedules.filter((s) => s.next !== null).slice(0, 5), asks = schedules.filter((s) => s.state === "proposed" || s.wants).length
+  return <section className="soon"><h2 className="label">Coming up</h2>
+    {next.length ? <ul className="soon-days">{byDay(next).map(([day, all]) => <li key={day}><p className="small muted day-of">{day}</p><ul className="soon-times">{all.map((s) => <li key={s.id}><time className="muted" dateTime={new Date(s.next!).toISOString()}>{timeIn(s.next!, s.zone)}</time><span>{s.words}</span></li>)}</ul></li>)}</ul>
+      : <p className="small muted">Nothing yet. Ask a bot to remind you of something.</p>}
+    {asks > 0 && <p className="small">{asks === 1 ? "One waits for your yes." : `${asks} wait for your yes.`}</p>}
+    {zone.here && <p className="small">You seem to be somewhere else. Which time should count?</p>}
+    <a className="text-button" {...linkTo({ id: "soon" })}>{schedules.length ? "See all" : "Add one"}</a>
+  </section>
+}
+
+/** The page with all of them. */
+export function ComingUp() {
+  const all = useList("schedules"), told = useStore(line, (l) => l.told), bots = useBots(), [adds, setAdds] = useState(false), [said, setSaid] = useState(""), adder = useRef<HTMLButtonElement>(null), list = useRef<HTMLDivElement>(null)
+  useGlide(list)
+  const shut = () => { setAdds(false); requestAnimationFrame(() => adder.current?.focus()) }
+  if (!all) return <p className="muted" role="status">{told ? "This hasn’t been loaded on this device yet. It comes when the connection is back." : "Loading"}</p>
+  const { schedules, zone } = all, asks = schedules.filter((s) => s.state === "proposed" || s.wants), others = schedules.filter((s) => s.next === null && !asks.includes(s)), nameOf = (s: Schedule) => bots.find((b) => b.id === s.bot)?.name ?? "Fenir"
+  const row = (s: Schedule) => <One key={s.id} of={s} own={zone.own} name={bots.length > 1 ? nameOf(s) : undefined} onSaid={setSaid} />
+  return <div className="coming" ref={list}>
+    <p className="muted">Fenir tells you at the time you set. Ask a bot, or add one here.</p>
+    {zone.here && zone.own && <Moved own={zone.own} here={zone.here} />}
+    <div>{adds ? <Form bots={bots} own={zone.own} onClose={shut} onSaved={(s) => { setSaid(`Set: ${s.words}`); shut() }} /> : <button type="button" className="button first" ref={adder} onClick={() => { setSaid(""); setAdds(true) }}><Icon name="plus" size={16} />Add a reminder</button>}</div>
+    <p className="small muted copied" role="status">{said}</p>
+    {asks.length > 0 && <section data-glide="asks"><h2 className="label">Waiting for your yes</h2><ul>{asks.map((s) => <li key={s.id}><Asks of={s} name={nameOf(s)} onSaid={(x) => setSaid(x.state === "declined" ? "Not set." : "Saved.")} /></li>)}</ul></section>}
+    {byDay(schedules.filter((s) => !asks.includes(s))).map(([day, some]) => <section key={day} data-glide={day}><h2 className="label">{day}</h2><ul>{some.map(row)}</ul></section>)}
+    {others.length > 0 && <section data-glide="paused"><h2 className="label">Paused</h2><ul>{others.map(row)}</ul></section>}
+    {!schedules.length && !adds && <p className="muted">Nothing is coming up.</p>}
+    {zone.own && <Own zone={zone.own} />}
+  </div>
+}
+
+function One({ of: s, own, name, onSaid }: { of: Schedule; own: string | null; name: string | undefined; onSaid: (what: string) => void }) {
+  const { doing, problem, run } = useDoing(), [how, setHow] = useState<"writes" | "cancels">(), row = useRef<HTMLLIElement>(null)
+  const back = () => { setHow(undefined); requestAnimationFrame(() => row.current?.querySelector("button")?.focus()) }
+  const turn = (what: "pause" | "resume" | "cancel", done: string) => void run(what, () => schedule("POST", `/${s.id}/turn`, { what, version: s.version })).then((ok) => { if (ok) onSaid(`${done}: ${s.words}`); else refresh("schedules") })
+  const button = (what: string, on: () => void) => <button type="button" className="text-button" aria-label={`${what}: ${s.words}`} aria-disabled={!!doing} onClick={on}>{what}</button>
+  if (how === "writes") return <li ref={row}><Form of={s} bots={[]} own={own} onClose={back} onSaved={() => { onSaid(`Changed: ${s.words}`); back() }} /></li>
+  return <li className="reminder" ref={row} data-glide={s.id}>
+    <p><b>{s.words}</b></p>
+    <When of={s} zone={s.zone} next={s.next} />
+    {name && <p className="small muted">From {name}</p>}
+    {how === "cancels" ? <div className="buttons"><button type="button" className="button first" ref={(e) => { e?.focus() }} aria-label={`Cancel this reminder: ${s.words}`} aria-disabled={!!doing} onClick={() => turn("cancel", "Canceled")}>{doing ? "Canceling" : "Cancel this reminder"}</button><button type="button" className="button" onClick={back}>Keep it</button></div>
+      : <div className="buttons">{button("Change", () => setHow("writes"))}{s.state === "paused" ? button(doing ? "Turning it on" : "Turn on again", () => turn("resume", "On again")) : s.repeat && button(doing ? "Pausing" : "Pause", () => turn("pause", "Paused"))}{button("Cancel", () => setHow("cancels"))}</div>}
+    <p className="problem small" role="alert">{problem}</p>
+  </li>
+}
+
+const repeats: { id: string; name: string; repeat: Repeat | null }[] = [
+  { id: "none", name: "Once", repeat: null }, { id: "day", name: "Every day", repeat: { unit: "day", every: 1 } }, { id: "weekdays", name: "Every weekday", repeat: { unit: "week", every: 1, days: [1, 2, 3, 4, 5] } }, { id: "week", name: "Every week", repeat: { unit: "week", every: 1 } },
+  { id: "weeks", name: "Every 2 weeks", repeat: { unit: "week", every: 2 } }, { id: "month", name: "Every month", repeat: { unit: "month", every: 1 } }, { id: "year", name: "Every year", repeat: { unit: "year", every: 1 } },
+]
+const Field = ({ name, children }: { name: string; children: (id: string) => ReactNode }) => { const id = useId(); return <div className="field"><label htmlFor={id}>{name}</label>{children(id)}</div> }
+/** A clock here in an hour, on the hour. */
+const soon = () => { const d = new Date(Date.now() + 3_600_000 - new Date().getTimezoneOffset() * 60_000); return `${d.toISOString().slice(0, 13)}:00` }
+/** To set one, or to change one. */
+function Form({ of: s, bots, own, onClose, onSaved }: { of?: Schedule; bots: Bot[]; own: string | null; onClose: () => void; onSaved: (s: Schedule) => void }) {
+  const same = repeats.find((r) => JSON.stringify(r.repeat) === JSON.stringify(s?.repeat ?? null)), choices = same ? repeats : [...repeats, { id: "kept", name: often(s!.repeat!), repeat: s!.repeat }]
+  const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [bot, setBot] = useState(bots[0]?.id)
+  const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement>(null), made = useRef(crypto.randomUUID()), repeat = choices.find((r) => r.id === how)!.repeat
+  // What happens once is meant for where the person is now. What repeats goes by their own time zone.
+  const zone = s?.zone ?? (repeat ? own ?? zoneHere() : zoneHere())
+  useLayoutEffect(() => { rise(box.current); first.current?.focus() }, [])
+  function save(e?: FormEvent) {
+    e?.preventDefault()
+    if (!words.trim()) { setLacks("Write what it is about."); first.current?.focus(); return }
+    if (!at) { setLacks("Choose a day and a time."); return }
+    setLacks("")
+    void run("save", async () => {
+      if (s) return onSaved(await schedule("PATCH", `/${s.id}`, { words, at, repeat, missed: off, version: s.version }))
+      if (repeat && !own) await askMine("PUT", "/v1/zone", { zone })
+      onSaved(await schedule("POST", "", { id: made.current, bot, words, at, zone: repeat ? null : zone, repeat, missed: off }))
+    })
+  }
+  return <form className="fact reminds" ref={box} onSubmit={save} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose() } }}>
+    <Field name="What to remind you of">{(id) => <textarea id={id} ref={first} className="input" rows={1} maxLength={longestReminder} value={words} onChange={(e) => setWords(e.target.value.replace(/\n/g, " "))} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} />}</Field>
+    <div className="pair">
+      <Field name={repeat ? "First time" : "When"}>{(id) => <input id={id} className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value.slice(0, 16))} />}</Field>
+      <Field name="How often">{(id) => <select id={id} className="input" value={how} onChange={(e) => setHow(e.target.value)}>{choices.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}</Field>
+      <Field name="If Fenir is off then">{(id) => <select id={id} className="input" value={off} onChange={(e) => setOff(e.target.value as Planned["missed"])}><option value="once">Remind me once it’s back</option><option value="skip">Leave it out</option></select>}</Field>
+      {bots.length > 1 && <Field name="In the Bot Chat with">{(id) => <select id={id} className="input" value={bot} onChange={(e) => setBot(e.target.value)}>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>}
+    </div>
+    <p className="small muted">{at && <>{read(at)}, {zoneName(zone)}.</>}</p>
+    <div className="buttons"><button className="button first" aria-disabled={!!doing}>{doing ? "Saving" : s ? "Save" : "Set it"}</button><button type="button" className="button quiet-button" onClick={onClose}>{s ? "Leave it as it was" : "Cancel"}</button></div>
+    <p className="problem small" role="alert">{lacks || problem}</p>
+  </form>
+}
+
+const zoned = async (body: object) => { const { zone } = object(await askMine("PUT", "/v1/zone", body), "answer"), z = object(zone, "zone"); put("schedules", (all) => ({ ...all, zone: { own: z.own as string, here: z.here as string | null } })); refresh("schedules") }
+/** Nothing moves because a device is somewhere else. It is asked once. */
+function Moved({ own, here }: { own: string; here: string }) {
+  const { doing, problem, run } = useDoing()
+  return <div className="suggested" role="group" aria-label="Your time zone">
+    <p><b>Your device is on {zoneName(here)} now.</b></p>
+    <p className="small muted">Should reminders that repeat go by it too? They go by {zoneName(own)}. What comes once keeps its moment either way.</p>
+    <div className="buttons"><button type="button" className="button first" aria-disabled={!!doing} onClick={() => void run("move", () => zoned({ zone: here }))}>{doing === "move" ? "Changing" : `Use ${zoneName(here)}`}</button>
+      <button type="button" className="button" aria-disabled={!!doing} onClick={() => void run("keep", () => zoned({}))}>{doing === "keep" ? "Keeping" : `Keep ${zoneName(own)}`}</button></div>
+    <p className="problem small" role="alert">{problem}</p>
+  </div>
+}
+function Own({ zone }: { zone: string }) {
+  const { doing, problem, run } = useDoing(), [open, setOpen] = useState(false), [to, setTo] = useState(zone), opener = useRef<HTMLButtonElement>(null), id = useId(), all = [...new Set([zone, zoneHere(), ...Intl.supportedValuesOf("timeZone")])].sort()
+  const shut = () => { setOpen(false); requestAnimationFrame(() => opener.current?.focus()) }
+  return <section data-glide="zone"><h2 className="label">Your time zone</h2>
+    {open ? <form className="fact reminds" onSubmit={(e) => { e.preventDefault(); void run("save", () => zoned({ zone: to })).then((ok) => { if (ok) shut() }) }}>
+      <div className="field"><label htmlFor={id}>Reminders that repeat go by</label><select id={id} className="input" value={to} ref={(e) => { if (e && document.activeElement === document.body) e.focus() }} onChange={(e) => setTo(e.target.value)}>{all.map((z) => <option key={z} value={z}>{z.replaceAll("_", " ")}</option>)}</select></div>
+      <div className="buttons"><button className="button first" aria-disabled={!!doing}>{doing ? "Saving" : "Save"}</button><button type="button" className="button quiet-button" onClick={shut}>Leave it as it was</button></div>
+      <p className="problem small" role="alert">{problem}</p>
+    </form> : <div className="reminder"><p>Reminders that repeat go by {zoneName(zone)}, also when you travel.</p><div className="buttons"><button type="button" className="text-button" ref={opener} onClick={() => { setTo(zone); setOpen(true) }}>Change your time zone</button></div></div>}
+  </section>
+}

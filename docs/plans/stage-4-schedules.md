@@ -11,7 +11,7 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 | Part | Starts | State |
 | --- | --- | --- |
 | 1. Reminders on the server | After tasks on the server | Built, see below |
-| 2. Reminders on screen: the card with its buttons, "Coming up", the question about a new time zone | After 1 | |
+| 2. Reminders on screen: the card with its buttons, "Coming up", the question about a new time zone | After 1 | Built, see below |
 | 3. Scheduled tasks: runs, where they go, a bot that acts on a result | After 1, and once a bot has tools for tasks | |
 | 4. Their screens, and Inbox | After 3 | |
 | 5. Scheduled coding tasks | After coding in [stage-4-tasks.md](stage-4-tasks.md) | |
@@ -60,10 +60,19 @@ Eric approved the plan on 2026-12-30, with changes that are in it. Runs with rea
 | `POST …/done`, `…/put-off` | For one that came |
 | `PUT /v1/zone` | `zone`, or without one to keep the old and not be asked again |
 
-### What part 2 has to know
+### For every client
 
-- The web app shows a reminder's words so far, without its buttons, and nothing for one that waits for a yes. So until part 2, `remind.consent` can only be answered through the route.
-- An update `changed` with `schedules` says that the list has to be read again. A changed card comes as its message.
+An update `changed` with `schedules` says that the list has to be read again. A changed card comes as its message.
+
+## 2. Reminders on screen
+
+`packages/web/src/chats/reminders.tsx` has all of it.
+
+- **Under a bot's answer** stands what it did with a reminder, as it is now: the day, the time, the time zone, how often, and what happens if Fenir is off. What waits for a yes has two buttons. A bot's change has Undo.
+- **One that came** has Done, and for a day the buttons that put it off. One that is late says when it was meant for and how many before it were left out.
+- **Coming up** on Home has the next five. It leads to `/coming-up`, which isn't on the menu, where all of them can be changed, paused and canceled, and new ones added. A repeat that the form can't offer stays as it is unless another is chosen.
+- **A device in another time zone** is asked about there. Both answers go to `PUT /v1/zone`, so no device asks again.
+- Nothing is shown as done before the server says so. Without a connection the list stays readable from the saved copy.
 
 ## 3. Scheduled tasks
 
