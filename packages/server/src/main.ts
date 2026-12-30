@@ -55,7 +55,7 @@ if (action === "reset-password") {
   try {
     const p = whoIn(openPeople(server), who)
     if (p && !claude.on()) {
-      console.log("The owner hasn't turned on Claude plans.")
+      console.error("The owner hasn't turned on Claude plans.")
       process.exitCode = 1
     } else if (p) {
       console.log(`${claudeNote}\n\nThis signs ${p.name} in. ${p.name} has to do it with their own Claude plan.\n`)
@@ -65,7 +65,7 @@ if (action === "reset-password") {
     }
   } catch (e) {
     if (!(e instanceof EngineError)) throw e
-    console.log(e.message)
+    console.error(e.message)
     process.exitCode = 1
   } finally { claude.close(); server.close() }
 } else if (action === "serve") {
