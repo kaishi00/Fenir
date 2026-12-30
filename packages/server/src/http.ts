@@ -11,6 +11,7 @@ import { openClaude, type Claude } from "./claude.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
+import { Gap, openKept, type Kept } from "./kept/store.ts"
 import { openLong, type Long } from "./long/store.ts"
 import { openAsks, type AsksOpen } from "./memory/asks.ts"
 import { openBoundary, type Boundary, type OtherMemory } from "./memory/boundary.ts"
@@ -44,7 +45,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; meaning: Meaning; notices: Notices; push: WebPush
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; kept: Kept; meaning: Meaning; notices: Notices; push: WebPush
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -60,12 +61,12 @@ export type Context = {
   /** Throws unless the browser says that one of Fenir's own pages sent this. */
   ownSite(): void
 }
-export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number }
+export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number; as: "json" | "bytes" }
 export const routes: Route[] = []
 
-/** `largest`: how many bytes a request may bring. */
-export function route(name: string, method: string, path: string, handler: Route["handler"], largest = 1 << 20): void {
-  routes.push({ name, method, path, handler, largest })
+/** `largest`: how many bytes a request may bring. `as`: what its body is. Bytes come as a Buffer. */
+export function route(name: string, method: string, path: string, handler: Route["handler"], largest = 1 << 20, as: Route["as"] = "json"): void {
+  routes.push({ name, method, path, handler, largest, as })
 }
 
 function match(pattern: string, path: string): Record<string, string> | undefined {
@@ -83,7 +84,7 @@ function none(): never {
   throw new NotSignedIn("not signed in")
 }
 
-async function read(req: http.IncomingMessage, largest: number): Promise<unknown> {
+async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<unknown> {
   const all = await new Promise<Buffer>((resolve, reject) => {
     const parts: Buffer[] = []
     let size = 0
@@ -95,12 +96,13 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
     req.on("end", () => (size <= largest ? resolve(Buffer.concat(parts)) : reject(new BadRequest("too large"))))
     req.on("error", reject)
   })
+  if (as === "bytes") return all
   if (all.length === 0) return undefined
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
 /** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; readEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined } = {}): http.Server {
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
@@ -113,11 +115,12 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
   const remembers = (person: string) => updates.tell("memory", person), meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now)
-  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool], tools: Tool[] = o.tools?.(own, long) ?? own
+  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool], tools: Tool[] = o.tools?.(own, long) ?? own
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools), o)
-  const answers = openAnswers(chats, models, updates, reader, o.now, tools, memory)
+  const kept = openKept(server, chats, long, { now: o.now, look: (a, chat) => answers.look(a, chat), changed: (person) => updates.tell("files", person), sweepEveryMs: o.sweepEveryMs })
+  const answers: Answers = openAnswers(chats, models, updates, reader, o.now, tools, memory, kept)
   const pins = openPins(server, updates.say)
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const app = o.web === undefined ? undefined : files(o.web)
@@ -148,7 +151,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, kept, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -157,7 +160,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
             headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${https ? "; Secure" : ""}`
           },
         }
-        return [200, (await r.handler({ ...c, body: await read(req, r.largest) })) ?? {}, headers]
+        return [200, (await r.handler({ ...c, body: await read(req, r) })) ?? {}, headers]
       }
       return [404, { error: "not found" }]
     } catch (e) {
@@ -165,8 +168,8 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
       const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode || e instanceof WrongPassword || e instanceof OtherSite ? 403 : e instanceof TooSoon ? 429
         : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
-      if (status === 500) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
-      return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
+      if (status === 500 && !req.errored) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
+      return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message, ...(e instanceof Gap ? { has: e.has } : {}) }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
     } finally { working.delete(gone) }
   }
 
@@ -183,7 +186,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     res.end(said.data)
   })
   const lookUps = openLookUps(server, chats, models, o)
-  web.on("listening", () => { void notices.start(); void reader.start() })
-  web.on("close", () => { notices.close(); lookUps.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("listening", () => { void notices.start(); void reader.start(); void kept.start() })
+  web.on("close", () => { notices.close(); lookUps.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

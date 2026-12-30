@@ -30,6 +30,7 @@ import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
 import * as commands from "./cases/commands.ts"
+import * as files from "./cases/files.ts"
 import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
 import * as notices from "./cases/notices.ts"
@@ -55,6 +56,8 @@ export type Person = {
   ask: string
   /** Something that bot remembers. */
   memory: string
+  /** A file that is in their session, and one that is still on its way. */
+  file: string; arriving: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -62,7 +65,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, bots, memory, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, files, bots, memory, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -94,15 +97,15 @@ export async function household(t: TestContext) {
   /** Every answer the server gave, and whose key, secret or code asked for it. */
   const answers: Captured[] = []
   const who = new Map<string, string>()
-  async function call(as: string | undefined, method: string, at: string, body?: unknown, signal?: AbortSignal): Promise<Reply> {
+  async function call(as: string | undefined, method: string, at: string, body?: unknown, signal?: AbortSignal): Promise<Reply> { // bytes go as they are
     const res = await fetch(base + at, {
-      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: body instanceof Buffer ? body.toString("utf8") : JSON.stringify(body) }),
     })
     const text = await res.text()
     // A pairing code stands for the person it was made for.
     const person = who.get(as ?? "") ?? who.get((body as { code?: string } | undefined)?.code ?? "") ?? "nobody"
     answers.push({ person, from: at, text: `${JSON.stringify([...res.headers])} ${text}` })
-    return { status: res.status, body: JSON.parse(text) }
+    return { status: res.status, body: res.headers.get("content-type") === "application/json" ? JSON.parse(text) : text } // a file comes as it is
   }
   async function ok(as: string | undefined, method: string, at: string, body?: unknown): Promise<any> {
     const r = await call(as, method, at, body)
@@ -223,6 +226,19 @@ export async function household(t: TestContext) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await answered(p.key, chat)
     }
+  }
+
+  // A file in each session, with a marker in its name and in its text, and one of which only the beginning came.
+  for (const p of Object.values(people)) {
+    Object.assign(p, { file: randomUUID(), arriving: randomUUID() })
+    const content = Buffer.from(`The file says ${mark(p.name, "file's text")}`)
+    for (const [id, more] of [[p.file, 0], [p.arriving, 1]] as const) {
+      await ok(p.key, "POST", "/v1/files", { id, name: `${mark(p.name, "file's name")}.txt`, size: content.length + more })
+      await ok(p.key, "PUT", `/v1/files/${id}/bytes?at=0`, content)
+    }
+    await until("the file", async () => (await ok(p.key, "GET", `/v1/files/${p.file}`)).file.state === "ready")
+    await ok(p.key, "POST", `/v1/chats/${p.chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message with a file")}`, files: [p.file] })
+    await answered(p.key, p.chat)
   }
 
   // An older part of each session that is only a summary now, with a marker.

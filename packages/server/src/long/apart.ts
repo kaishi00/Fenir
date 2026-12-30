@@ -6,6 +6,7 @@
 // These permissions hold against a reader that is led astray, not against
 // someone who gets to run machine code in it. Node says so itself.
 import { spawn } from "node:child_process"
+import fs from "node:fs"
 import { fileURLToPath } from "node:url"
 import { Refused } from "../commands.ts"
 
@@ -23,20 +24,66 @@ const inside = new URL("./inside.ts", import.meta.url)
 const tooMuch = 3
 export const html = new URL("./html.ts", import.meta.url)
 
+/** Without its texts, and how many there are. */
+type Head = Omit<Read, "texts"> & { texts: number }
+
 /** `reader`: the file that has `read`. It can load no other. Stopping it ends the process. */
-export function readApart(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, { ms, megabytes, output }: Limits = limits): Promise<Read> {
-  const { promise, resolve, reject } = Promise.withResolvers<Read>()
+export async function readApart(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Read> {
+  const all: Buffer[] = []
+  await run(reader, bytes, about, signal, o, (c) => { all.push(c) })
+  const [head, ...texts] = Buffer.concat(all).toString().split("\n")
+  return { ...JSON.parse(head!) as Head, texts: texts.map((t) => JSON.parse(t) as Read["texts"][number]) }
+}
+/** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. */
+export async function readInto(file: string, reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
+  const to = fs.createWriteStream(file, { mode: 0o600 }), saved = new Promise<void>((resolve, reject) => { to.on("close", resolve); to.on("error", reject) })
+  let goOn = () => {}
+  to.on("drain", () => goOn())
+  saved.catch(() => {}).finally(() => goOn()) // it is waited for below
+  try { await run(reader, bytes, about, signal, o, (c) => to.write(c) || new Promise<void>((r) => { goOn = r })) } finally { to.end(); await saved }
+  const lines = jsonLines(file)
+  try { return lines.next().value as Head } finally { lines.return(undefined) }
+}
+/** The texts in a file from `readInto`, one after the other as they are asked for. */
+export function* linesOf(file: string): Generator<Read["texts"][number]> {
+  const lines = jsonLines(file)
+  try {
+    lines.next()
+    yield* lines as Generator<Read["texts"][number]>
+  } finally { lines.return(undefined) }
+}
+function* jsonLines(file: string): Generator<unknown, void, undefined> {
+  const from = fs.openSync(file, "r"), some = Buffer.alloc(1 << 16)
+  try {
+    let line: Buffer[] = []
+    for (let n; (n = fs.readSync(from, some));) {
+      let at = 0
+      for (let end; (end = some.subarray(0, n).indexOf(10, at)) >= 0; at = end + 1) {
+        yield JSON.parse(Buffer.concat([...line, some.subarray(at, end)]).toString())
+        line = []
+      }
+      line.push(Buffer.from(some.subarray(at, n)))
+    }
+    if (line.some((l) => l.length)) yield JSON.parse(Buffer.concat(line).toString())
+  } finally { fs.closeSync(from) }
+}
+
+/** `take`: gets what it gives, a line of JSON for its `Head` and one for each text. */
+function run(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, { ms, megabytes, output }: Limits, take: (c: Buffer) => unknown): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>()
   if (signal.aborted) return Promise.reject(signal.reason)
   const code = fileURLToPath(inside)
   const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader)].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
-  const all: Buffer[] = []
   let size = 0, why: Error | undefined
   const end = (e: Error) => { why ??= e; child.kill("SIGKILL") }
   const stop = () => end(signal.reason), late = setTimeout(() => end(new Refused("It couldn't be read: it takes too long.")), ms)
   signal.addEventListener("abort", stop, { once: true })
   child.stdout.on("data", (c: Buffer) => {
     if ((size += c.length) > output) end(new Refused("It couldn't be read: there is too much text in it."))
-    else all.push(c)
+    else {
+      const taken = take(c)
+      if (taken instanceof Promise) { child.stdout.pause(); void taken.then(() => child.stdout.resume()) }
+    }
   })
   child.on("error", (e) => { why ??= e })
   child.on("close", (status) => {
@@ -45,7 +92,7 @@ export function readApart(reader: URL, bytes: Uint8Array, about: About, signal: 
     if (why) return reject(why)
     if (status === tooMuch) return reject(new Refused("It couldn't be read: it takes too much memory."))
     if (status !== 0) return reject(new Refused("It couldn't be read. It may be damaged."))
-    resolve(JSON.parse(Buffer.concat(all).toString()) as Read)
+    resolve()
   })
   child.stdin.on("error", () => {}) // it ended before it had everything, and `close` says why
   child.stdin.write(`${JSON.stringify({ reader: reader.href, about, megabytes })}\n`)

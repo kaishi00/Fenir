@@ -116,7 +116,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.send(ana, chat, "say Hello")
   await a.answered(ana, chat)
   const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
-  assert.equal(sent.length, 3)
+  assert.equal(sent.length, 4)
   assert.ok(all < 1500, `${all} tokens`)
 })
 
