@@ -160,9 +160,11 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     const plot = last(page).getByRole("slider")
     await plot.press("End")
     await expect(plot).toHaveAttribute("aria-valuenow", "3")
+    await expect(last(page).locator(".tip")).toBeVisible()
     drawn.says(server, of(["Mon", "Tue"]))
     await expect(plot).toHaveAttribute("aria-valuemax", "2")
     await expect(plot).toHaveAttribute("aria-valuenow", "1")
+    await expect(last(page).locator(".tip")).toHaveCount(0)
   })
 
   test("a formula that couldn't be drawn is drawn once a later one can be", async ({ page, open }) => {
