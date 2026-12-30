@@ -188,7 +188,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     res.writeHead(status, { ...headers, ...said.headers, "content-type": "application/json", "cache-control": "no-store" })
     res.end(said.data)
   })
-  const lookUps = openLookUps(server, chats, models, o)
+  const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
   web.on("listening", () => { void notices.start(); void tasks.resume(); void reader.start() })
   web.on("close", () => { notices.close(); lookUps.close(); tasks.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web

@@ -90,10 +90,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   }
 
   // What ran when the server stopped goes on, and the request that was cut off is asked once more. Not a second time: perhaps that is what stops it.
+  // The same goes for a tool that was cut off, if the model then calls it again in the same way.
   function takeUpAgain(db: Db): void {
     for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'running'").all() as { chat: string }[]) transaction(db, () => {
-      const last = db.prepare("SELECT problem, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps FROM messages m WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 2").all(chat) as { problem: string | null; steps: number }[]
-      const twice = !owed(db, chat) && last.length === 2 && last.every((m) => m.problem === cutOff) && !last[0]!.steps
+      const last = db.prepare("SELECT problem, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps, (SELECT json_array(name, input) FROM parts WHERE message = m.id AND call IS NOT NULL AND result IS NULL ORDER BY nr LIMIT 1) AS at FROM messages m WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 2").all(chat) as { problem: string | null; steps: number; at: string | null }[]
+      const twice = !owed(db, chat) && last.length === 2 && last.every((m) => m.problem === cutOff) && !last[0]!.steps && last[0]!.at === last[1]!.at
       if (!owed(db, chat)) goOn(db, chat)
       if (twice) waits(db, chat, "stopped-twice")
       else put(db, chat, "queued")
@@ -116,6 +117,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     transaction(db, () => {
       allEnded(db)
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND until <= ?").all(now())) put(db, chat as string, "queued")
+      // It may use more now, or a provider said later that it had used less.
+      for (const { chat, most } of db.prepare("SELECT chat, most FROM tasks WHERE state = 'waiting' AND why = 'limit'").all() as { chat: string; most: number }[]) if (usedIn(db, chat) < most) put(db, chat, "queued")
       const free = atOnce - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' ORDER BY nr LIMIT ?").all(Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
     })
@@ -213,12 +216,13 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       else if (!said) put(db, chat, "partly", "unsaid")
       else if (said.how === "person") put(db, chat, "waiting", "person")
       else put(db, chat, said.how)
-      let last = lastWords(db, message, end.text)
-      if (!last) { const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat, t.began); if (m) last = lastWords(db, m.id as string, m.text as string) }
-      // What was forgotten while it wrote is hidden in its answer by now, and its report is as models may read that.
-      const clean = readable(db)(message, end.text)
-      if (clean !== end.text) last = clean
-      else if (good && said?.left) last = `${last}\n\nStill missing: ${said.left}`
+      // What was forgotten meanwhile is hidden in its answers by now, and its report is as models may read those.
+      const read = readable(db)
+      let hidden = false
+      const words = (id: string, text: string) => { const clean = read(id, text); hidden ||= clean !== text; return clean === text ? lastWords(db, id, text) : clean }
+      let last = words(message, end.text)
+      if (!last) { const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat, t.began); if (m) last = words(m.id as string, m.text as string) }
+      if (good && said?.left && !hidden) last = `${last}\n\nStill missing: ${said.left}`
       report(db, chat, good ? last : [end.problem, last].filter(Boolean).join("\n\n"))
       return true
     },
@@ -269,9 +273,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const db = chats.open(a)
       transaction(db, () => {
         db.prepare("UPDATE tasks SET most = ? WHERE chat = ?").run(most, chat)
-        const t = rowOf(db, chat)!
-        if (t.state === "waiting" && t.why === "limit" && usedIn(db, chat) < most) put(db, chat, "queued")
-        else touch(db, chat)
+        touch(db, chat)
       })
       chats.saved(a.space)
       next(a)

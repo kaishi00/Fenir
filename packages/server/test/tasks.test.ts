@@ -315,6 +315,23 @@ test("what is forgotten doesn't come back through a task's report or its title",
   assert.doesNotMatch(all, /walnut/i)
 })
 
+test("a task that ends without words reports its last ones without what was forgotten of them", { tags: ["task.run", "memory.forget"] }, async (t) => {
+  const g = gate(), { a, ana, start, is, reports } = await setup(t), at = `/v1/bots/${(await a.bots(ana))[0]!.id}/memory`, memory = randomUUID(), ask = a.ai.ask
+  let held = false
+  a.ai.ask = async (r) => { if (!held && JSON.stringify(r.messages).includes("Otherwise call end_task")) { held = true; await g.go() } return ask(held ? r : { ...r, system: r.system.replace("Which cake?", "Ana is allergic to walnuts") }) }
+  const task = await start("forgets Which cake?") // its first answer says more than it was asked
+  await until("it to be asked how it came out", () => g.waiting === 1)
+  await a.ok(ana, "POST", at, { id: memory, text: "Allergic to walnuts" })
+  await a.ok(ana, "DELETE", `${at}/${memory}`)
+  await g.next()
+  await is(task, "done")
+  assert.equal((await a.messages(ana, task)).at(-1)!.text, "")
+  const [, state, said] = (await reports()).at(-1)!
+  assert.equal(state, "done")
+  assert.match(said as string, /removed by the person/)
+  assert.doesNotMatch(said as string, /walnut/i)
+})
+
 test("one that can't begin leaves its place to the next, and a notification says what is wrong", { tags: ["task.run", "task.wait"] }, async (t) => {
   const c = carrier(), g = gate(), { a, ana, chat, start, is, calls } = await setup(t, { go: g.go, transports: [c], settleMs: 0 }), device = randomUUID()
   await a.ok(ana, "PUT", "/v1/notices/device", { id: device, transport: "test", address: `to:${device}`, preview: true })
@@ -344,6 +361,14 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     await a.ok(ana, "PATCH", `/v1/tasks/${task}`, { most: 1_000_000 })
     await is(task, "done")
     assert.deepEqual([calls.length, new Set(calls).size, (await reports()).map((r) => r[1])], [60, 60, ["waiting", "done"]])
+  })
+
+  test("at its limit it goes on by itself when a provider says later that it had used less", async (t) => {
+    const clock = { ahead: 0 }, { a, ana, start, is } = await setup(t, { uncounted: true, now: () => Date.now() + clock.ahead, lookUpEveryMs: 10, lookUp: async () => ({ input: 5, output: 1, cached: 0 }) })
+    const task = await start("use note 12 step %n // say Done", { most: 1000 }), c = await is(task, "waiting")
+    assert.equal(c.task.why, "limit")
+    for (let n = 1; (await get(a, ana, task)).task.state !== "done" && n < 40; n++) { clock.ahead = n * 120_000; await new Promise((r) => setTimeout(r, 50)) }
+    assert.equal((await is(task, "done")).task.most, 1000)
   })
 
   test("for a model at its limit it waits until that is over, and nothing is asked before", async (t) => {
@@ -435,6 +460,20 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     assert.deepEqual(told.sort(), [["one", "done", "one is ready"], ["three", "done", "three is ready"]])
     const heard = parseMessages(await ok("GET", `/v1/chats/${one}/messages`))
     assert.ok(heard.some((m) => m.from === "model" && m.text === "I heard you") && heard.some((m) => m.from === "fenir" && m.card?.kind === "check"))
+  })
+
+  test("another step that is cut off is another matter, and the same call twice waits for the person", async (t) => {
+    const g = gate(), { a, start, is, calls } = await setup(t, { go: g.go }), other = await start("use note 3 %n // say Done"), same = await start("use note 3 the same // say Done")
+    const again = async (n: number) => { await until("both steps", () => calls.length === n); await a.stop(); await a.start() }
+    await again(2)
+    await until("the next steps", () => calls.length === 4)
+    // A call that was cut off counts as made for the stand-in, so the one task is at its second and the other calls again as before.
+    assert.deepEqual(calls.toSorted(), ["1", "2", "the same", "the same"])
+    await a.stop(); await a.start()
+    assert.equal((await is(same, "waiting")).task.why, "stopped-twice")
+    await until("the third", () => calls.length === 5)
+    assert.equal(calls.at(-1), "3")
+    assert.equal((await is(other, "running")).task.state, "running")
   })
 
   test("the request that was cut off is asked once more and counted, and not a third time by itself", async (t) => {

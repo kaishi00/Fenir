@@ -83,8 +83,8 @@ export function spent(db: Db, since: number, zone: string): Spent[] {
   return [...all.values()]
 }
 
-/** Asks providers for counts that never came, each with its own person's account. It never sends a request again. */
-export function openLookUps(server: Server, chats: Chats, models: Models, o: { now?: () => number; lookUpEveryMs?: number } = {}) {
+/** Asks providers for counts that never came, each with its own person's account. It never sends a request again. `counted`: what to do once one came. */
+export function openLookUps(server: Server, chats: Chats, models: Models, o: { now?: () => number; lookUpEveryMs?: number; counted?: (a: Access) => void } = {}) {
   const { now = Date.now, lookUpEveryMs = 30_000 } = o
   const stop = new AbortController()
   let timer: NodeJS.Timeout | undefined
@@ -113,6 +113,7 @@ export function openLookUps(server: Server, chats: Chats, models: Models, o: { n
       return r.message === null ? 0 : db.prepare("UPDATE messages SET count = ?, n = ? WHERE id = ? AND state <> 'writing'").run(JSON.stringify(sumOf(db, r.message)), nextN(db), r.message).changes
     })
     if (changed) chats.saved(a.space)
+    o.counted?.(a)
   }
 
   async function lookAll(): Promise<void> {
