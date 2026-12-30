@@ -86,6 +86,16 @@
     }
   },
   {
+    "system": "Phone",
+    "check": "Older notifications go away on an iPhone",
+    "date": "2026-12-30",
+    "commit": "f8a5e4f",
+    "saw": "two answers of one chat 15 seconds apart: once Fenir had been open a while, only the newer one was left. A minute apart, the older one went when the newer one came. Signed out within 30 seconds of a notification, it went once Fenir had stayed open",
+    "shows": {
+      "notify.answer": "passed"
+    }
+  },
+  {
     "system": "Server",
     "check": "A ChatGPT plan",
     "date": "2026-12-30",

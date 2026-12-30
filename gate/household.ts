@@ -124,6 +124,15 @@ export async function household(t: TestContext) {
     return id
   }
   const open = new Map<string, Report[]>()
+  /** Waits for the answer to be done. One that ended any other way says how, and one that doesn't come says where it is. */
+  async function answered(as: string, chat: string): Promise<void> {
+    let last: any
+    await until("the answer", async () => {
+      last = (await ok(as, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1)
+      return last.from === "model" && last.state !== "writing"
+    }).catch((e) => { throw new Error(`${e.message}. Last seen: ${JSON.stringify(last)}`) })
+    if (last.state !== "done") throw new Error(`The answer is ${last.state}: ${last.problem}`)
+  }
 
   /** Signs a person in on another device, which they use from then on. */
   function again(p: Person): void {
@@ -202,7 +211,7 @@ export async function household(t: TestContext) {
     p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
     for (const chat of [p.botChat, p.chat]) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
-      await until("the answer", async () => (await ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).state === "done")
+      await answered(p.key, chat)
     }
   }
 
@@ -217,7 +226,7 @@ export async function household(t: TestContext) {
     const chat = randomUUID()
     await ok(p.key, "POST", "/v1/chats", { id: chat, bot: p.bot, title: mark(p.name, "title of a chat with a shared model"), model: { account: family, model: "small" } })
     await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message to a shared model")}` })
-    await until("the answer", async () => (await ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).state === "done")
+    await answered(p.key, chat)
   }
 
   /** A refused try has to look just like one for something that doesn't exist. */
