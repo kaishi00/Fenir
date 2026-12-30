@@ -79,11 +79,14 @@ export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = 
   db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, ${chosen} WHERE id = ?`)
     .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), ...cells(o.model ?? choiceOf(row)), bot)
 }
+/** Throws if this one can't be deleted, or not by this name. */
+export function mayDelete(db: Db, bot: string, name: string): void {
+  if (nameOf(name) !== findBot(db, bot).name) throw new Refused("That isn't this bot's name. Nothing was deleted.")
+  if (allBots(db).length === 1) throw new Refused("This is your only bot. Make another one first.")
+}
 /** With its chats and all else that is its own. Gives the chats there were. What its requests cost stays, without what was said. */
 export function deleteBot(db: Db, bot: string, name: string): string[] {
-  const row = findBot(db, bot)
-  if (nameOf(name) !== row.name) throw new Refused("That isn't this bot's name. Nothing was deleted.")
-  if (allBots(db).length === 1) throw new Refused("This is your only bot. Make another one first.")
+  mayDelete(db, bot, name)
   const chats = db.prepare("DELETE FROM chats WHERE bot = ? RETURNING id").all(bot).map((c) => c.id as string)
   db.prepare("DELETE FROM bots WHERE id = ?").run(bot) // the rest goes with it
   db.prepare("INSERT INTO gone_bots (bot, n) VALUES (?, ?)").run(bot, nextN(db))

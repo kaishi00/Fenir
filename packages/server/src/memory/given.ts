@@ -27,16 +27,19 @@ export function changedSince(db: Db, bot: string, message: string): MemoryRow | 
   return old && nowOf(db, bot, old.id as string)
 }
 
-/** Memories that went to a model in a chat, from `start` on: with a message, or as what a tool gave. By their codes. */
-export function shown(db: Db, bot: string, chat: string, start: number): Map<string, string> {
-  const ids = new Map<string, string>()
-  const put = (id: string) => ids.set(id.slice(0, 8), id)
-  for (const r of db.prepare("SELECT DISTINCT g.memory FROM given g JOIN messages m ON m.id = g.message JOIN memories x ON x.id = g.memory WHERE m.chat = ? AND m.created >= ? AND x.bot = ?").all(chat, start, bot)) put(r.memory as string)
-  const codes = new Set<string>()
+/** Memories that went to a model in a chat, from `start` on: with a message, by their codes, or as what a tool gave, which has only the codes. */
+export function sentIn(db: Db, chat: string, start: number): { ids: Map<string, string>; codes: Set<string> } {
+  const ids = new Map<string, string>(), codes = new Set<string>()
+  for (const r of db.prepare("SELECT DISTINCT g.memory FROM given g JOIN messages m ON m.id = g.message WHERE m.chat = ? AND m.created >= ? AND g.memory IS NOT NULL").all(chat, start)) ids.set((r.memory as string).slice(0, 8), r.memory as string)
   for (const r of db.prepare("SELECT p.result FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.name IN ('remember', 'search_memory') AND p.result IS NOT NULL").all(chat, start)) {
     for (const [, code] of (r.result as string).matchAll(/\[m-([A-Za-z0-9-]{1,8})\]/g)) codes.add(code!)
   }
-  if (codes.size) for (const r of db.prepare("SELECT id FROM memories WHERE bot = ? AND substr(id, 1, 8) IN (SELECT value FROM json_each(?))").all(bot, JSON.stringify([...codes]))) put(r.id as string)
+  return { ids, codes }
+}
+/** The same of Fenir's own memory, by their codes. */
+export function shown(db: Db, bot: string, chat: string, start: number): Map<string, string> {
+  const { ids, codes } = sentIn(db, chat, start)
+  if (codes.size) for (const r of db.prepare("SELECT id FROM memories WHERE bot = ? AND substr(id, 1, 8) IN (SELECT value FROM json_each(?))").all(bot, JSON.stringify([...codes]))) ids.set((r.id as string).slice(0, 8), r.id as string)
   return ids
 }
 
@@ -65,14 +68,15 @@ function lately(db: Db, { bot, chat, text, start }: Asked): OldMessage[] {
   } finally { db.exec("INSERT INTO temp.lately (lately) VALUES ('delete-all')") }
 }
 
-type Asked = { bot: string; chat: string; message: string; text: string; start: number }
+/** `found`: what a memory found already, the best first. `elsewhere`: that is another one than Fenir's own, which then says nothing. */
+type Asked = { bot: string; chat: string; message: string; text: string; start: number; found?: MemoryRow[] | undefined; elsewhere?: boolean }
 /** Finds it and saves it, in place of what was found for this message before. */
 export function give(db: Db, asked: Asked): void {
-  const { bot, chat, message, text, start } = asked
+  const { bot, chat, message, text, start, elsewhere = false, found = elsewhere ? [] : ranked(db, bot, text) } = asked
   db.prepare("DELETE FROM given WHERE message = ?").run(message)
   // Also what the chat's own messages said, since those are sent too.
-  const has = new Set(shown(db, bot, chat, start).values())
-  for (const r of db.prepare("SELECT x.id FROM messages m JOIN memories x ON x.message = m.id WHERE m.chat = ? AND m.created >= ? AND x.bot = ?").all(chat, start, bot)) has.add(r.id as string)
+  const sentThere = elsewhere ? sentIn(db, chat, start) : undefined, has = new Set((sentThere?.ids ?? shown(db, bot, chat, start)).values())
+  if (!elsewhere) for (const r of db.prepare("SELECT x.id FROM messages m JOIN memories x ON x.message = m.id WHERE m.chat = ? AND m.created >= ? AND x.bot = ?").all(chat, start, bot)) has.add(r.id as string)
 
   const lines: { memory: string | null; passage: string | null; text: string }[] = []
   function add(line: typeof lines[number]): boolean {
@@ -81,14 +85,15 @@ export function give(db: Db, asked: Asked): void {
     if (line.memory !== null) has.add(line.memory)
     return true
   }
-  const old = has.size ? db.prepare("SELECT id, text FROM memories WHERE replaced_by IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY replaced DESC, nr DESC").all(JSON.stringify([...has])) as { id: string; text: string }[] : []
+  const old = has.size && !elsewhere ? db.prepare("SELECT id, text FROM memories WHERE replaced_by IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY replaced DESC, nr DESC").all(JSON.stringify([...has])) as { id: string; text: string }[] : []
   const changes = Map.groupBy(old.flatMap((o) => { const m = nowOf(db, bot, o.id); return m && !has.has(m.id) ? [{ o, m }] : [] }), (x) => x.m.id)
   for (const [id, all] of changes) add({ memory: id, passage: null, text: memoryLine(all[0]!.m, all.map((x) => x.o)) })
-  for (const m of ranked(db, bot, text)) if (!has.has(m.id)) add({ memory: m.id, passage: null, text: memoryLine(m) })
+  const sent = db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ? AND created >= ?"), from = new Set<string>()
+  for (const m of found) if (!has.has(m.id) && !sentThere?.codes.has(m.id.slice(0, 8)) && !(m.message !== null && sent.get(m.message, chat, start)) && add({ memory: m.id, passage: null, text: memoryLine(m) }) && m.message !== null) from.add(m.message)
   const source = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ?")
   for (const p of lately(db, asked)) {
-    if (source.all(p.message, bot).some((m) => has.has(m.id as string))) continue // it is there in fewer words
-    const now = changedSince(db, bot, p.message)
+    if (from.has(p.message) || (!elsewhere && source.all(p.message, bot).some((m) => has.has(m.id as string)))) continue // it is there in fewer words
+    const now = elsewhere ? undefined : changedSince(db, bot, p.message)
     add({ memory: null, passage: p.message, text: passageLine(now ? { ...p, now } : p) })
   }
   const save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?, ?, ?, ?, ?)")
