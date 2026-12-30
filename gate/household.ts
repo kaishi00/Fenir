@@ -75,7 +75,7 @@ export async function household(t: TestContext) {
 
   const markers: Marker[] = []
   const mark = (owner: string, where: string) => {
-    const text = `mark/+${randomBytes(9).toString("hex")}`
+    const text = `mark/+${randomBytes(9).toString("hex").replace(/\d/g, (d) => "ghijklmnop"[Number(d)]!)}` // without digits, since some of those would be a card number, which no bot remembers
     markers.push({ owner, where, text })
     return text
   }

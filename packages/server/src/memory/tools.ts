@@ -45,7 +45,7 @@ function given(input: Record<string, unknown>, name: string): string | undefined
 const writing = (db: Db, chat: string) => db.prepare(`
   SELECT m.id, coalesce((SELECT created FROM messages WHERE id = m.since), 0) AS start FROM messages m WHERE m.chat = ? AND m.state = 'writing'`).get(chat) as { id: string; start: number } | undefined
 
-/** The last message of the person in this chat that has these words. */
+/** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
 function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {
   if (words === undefined) return undefined
   for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (quoted(m.text as string, words)) return m.id as string
