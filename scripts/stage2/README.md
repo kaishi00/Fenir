@@ -40,12 +40,16 @@ On the computer the server runs on:
     node scripts/stage2/run-all.ts together --dir ~/fenir-stage2 --log ~/fenir-stage2.log
     node scripts/stage2/run-all.ts reconnect
     node scripts/stage2/run-all.ts mobile
+    node scripts/stage2/run-all.ts notified
     node scripts/stage2/run-all.ts claude --dir ~/fenir-stage2
 
 `--model <part of a name>` picks another model than the first of each account,
 such as a cheaper one.
 
-`reconnect` and `mobile` say what to do on the phone, and ask what it showed.
+`reconnect`, `mobile` and `notified` say what to do on the phone, and ask what it
+showed. For `notified`, the phone has to use the `https://` address, and the
+server needs a way out to the phone maker's service for notifications. An iPhone
+tells only of an app on its Home Screen: in Safari, Share, "Add to Home Screen".
 
 For `claude`, Claude Code has to be installed on that computer. The owner turns
 Claude plans on under Settings, Models. Each of the two then signs in on their

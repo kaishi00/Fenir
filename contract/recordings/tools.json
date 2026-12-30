@@ -777,7 +777,7 @@
         "tokens": {
          "input": 56,
          "output": 9,
-         "cached": 0
+         "cached": null
         }
        },
        "did": [
@@ -1040,7 +1040,7 @@
        "tokens": {
         "input": 56,
         "output": 9,
-        "cached": 0
+        "cached": null
        }
       },
       "did": [

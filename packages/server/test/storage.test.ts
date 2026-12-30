@@ -84,3 +84,12 @@ test("requests made before an answer could take several are all still there, in 
   t.after(() => after.close())
   assert.deepEqual([was.map((r) => r.id), all(after), names(file, indexes)], [["a", "k"], was, had])
 })
+
+test("a setting that is there is only read: nothing is made for it, and nobody who is saving holds it up", (t) => {
+  const dir = folder(t), server = openServer(dir), other = new DatabaseSync(path.join(dir, "server.db"))
+  t.after(() => { other.close(); server.close() })
+  assert.equal(server.setting("mine", () => "first"), "first")
+  other.exec("BEGIN IMMEDIATE")
+  assert.equal(server.setting("mine", () => assert.fail("made again")), "first")
+  other.exec("ROLLBACK")
+})

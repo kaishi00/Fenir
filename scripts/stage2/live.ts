@@ -3,7 +3,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { parseAccount, parseAccounts, parseAsked, parseBots, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef } from "@fenir/protocol"
+import { parseAccount, parseAccounts, parseAsked, parseBots, parseChat, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef } from "@fenir/protocol"
 import { look, type Db } from "../../packages/server/src/storage.ts"
 import { Answered, must, needs, pause, until, type Api } from "../checks.ts"
 
@@ -234,6 +234,51 @@ export async function mobile(l: Live): Promise<string> {
   must((await messages(s, chat)).filter((m) => m.from === "person" && m.text.toLowerCase().includes(mine)).length === 1 && sent.length === 1, "The message was saved more than once")
   must(await yes(l, "Was your message in the chat the moment you sent it?"), "The message didn't show at once")
   return "on mobile data the saved chats showed at once, then what was new, and a sent message was there at once and saved once"
+}
+
+/** Answers that come while the phone is locked, on their way to it through the maker's own service. */
+export async function notified(l: Live): Promise<string> {
+  const s = l.owner, [{ ref } = { ref: undefined }] = parseModels(await s.api("GET", "/v1/models")).models.filter((m) => wanted(l, m)), first = await botOf(s)
+  needs(ref, `${s.name} has no model${l.model ? ` called ${l.model}` : ""}`)
+  const wait = "Give it a minute."
+  const answer = async (chat: string): Promise<{ mark: string; id: string }> => {
+    const mark = word()
+    await say(s, chat, `Answer with this one word and nothing else: ${mark}`)
+    const m = await reply(l, s, chat)
+    whole(m, "the model")
+    needs(m.text.includes(mark), "The model answered something else")
+    return { mark, id: m.id }
+  }
+  const chatOf = async (chat: string) => parseChat((await s.api("GET", `/v1/chats/${chat}`)).chat)
+  const unread = async (chat: string): Promise<boolean> => { const c = await chatOf(chat); return (c.answered ?? 0) > c.read }
+  await l.ask(`On the phone, sign in to Fenir as ${s.name}. On an iPhone, Fenir has to be on the Home Screen and opened from there. Under Settings, Account, turn on "Tell me on this device" and leave "Show the beginning of the answer" on. Then press Enter here.`)
+  must(await yes(l, `Press "Send a test" there. Did a notification from Fenir come? ${wait}`), "The test notification didn't come")
+  return session(s, ref, async (chat) => {
+    await l.ask("Lock the phone and leave it locked. Close Fenir in every other browser of yours, or go to another chat there. Then press Enter here.")
+    const one = await answer(chat)
+    needs(await unread(chat), "The answer was read somewhere before the phone could be told")
+    must(await yes(l, `Does the locked phone show a notification from ${first.name} with "${one.mark}"? ${wait}`), "The answer didn't reach the locked phone")
+    const two = await answer(chat)
+    must(await yes(l, `Does it show "${two.mark}" now, and "${one.mark}" no more? ${wait}`), "A second answer didn't take the place of the first")
+    must(await yes(l, `Tap it. Did the chat called "A check" open at once, with "${two.mark}" in it?`), "A tap didn't open the chat")
+    await until(l, 2, "the phone to say that the answer was read", async () => !(await unread(chat))).catch((e) => must(false, `The chat was open on the phone and didn't count as read. ${e.message}`))
+
+    await l.ask(`On the phone, turn off "Show the beginning of the answer". Then turn Tailscale off there, so that it can't reach Fenir, and lock it. Then press Enter here.`)
+    const three = await answer(chat)
+    must(await yes(l, `Does the locked phone show "New answer" from ${first.name}? ${wait}`), "The answer didn't reach a phone that can't reach Fenir")
+    must(!(await yes(l, `Does the phone show "${three.mark}" anywhere?`)), "The hidden beginning of an answer was on the phone")
+
+    await l.ask("Turn Tailscale on again, open Fenir, go to Home, and lock the phone. Then press Enter here.")
+    const four = await answer(chat)
+    await s.api("PUT", `/v1/chats/${chat}/read`, { message: four.id }) // as another device does where someone reads it
+    must(!(await yes(l, `This answer was read on another device at once. Did the phone show a new notification for it? ${wait}`)), "An answer that was read elsewhere came to the phone")
+
+    await l.ask("On the phone, sign out of Fenir. If there is a second person, sign in as them. Then lock it and press Enter here.")
+    await answer(chat)
+    must(!(await yes(l, `Did the phone show anything of ${s.name}'s, or that there is something? ${wait}`)), "Something of the first person's came to a phone they had left")
+    l.tell(`That was all. Sign in as ${s.name} on the phone again to go on using it, and turn notifications on once more if you want them.`)
+    return "came to the locked phone, also without a way to Fenir, a second one took the first one's place, and a tap opened the chat and counted as read. Hidden, read elsewhere and signed out were kept to"
+  })
 }
 
 /** `whose`: the account Claude Code says each person is signed in with. */

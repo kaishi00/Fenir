@@ -1,6 +1,7 @@
 // Who is signed in here. What is saved shows at once, and the server says whether it still holds.
 import { object, text } from "@fenir/protocol"
 import { wear } from "./look/look.ts"
+import { quiet, telling } from "./notices.ts"
 import { go } from "./places.ts"
 import { ask, entered, NoAnswer, Refused, signedOut } from "./server.ts"
 import { kept, store } from "./store.ts"
@@ -34,7 +35,7 @@ function forget(): void {
 }
 export function enter(m: Me): void {
   if (me()?.session !== m.session) entered.times++
-  if (me() && me()!.person !== m.person) forget()
+  if (me() && me()!.person !== m.person) { forget(); void quiet() }
   kept.set("fenir.me", JSON.stringify(m))
   kept.set("fenir.names", JSON.stringify([m.name, ...names().filter((n) => n !== m.name)].slice(0, 6)))
   wear(m.person)
@@ -43,6 +44,7 @@ export function enter(m: Me): void {
 function leave(ended: boolean): void {
   entered.times++
   forget()
+  void quiet()
   // The next person starts at home, not where this one was. An invitation that is open stays.
   if (location.pathname !== "/join") go({ id: "home" })
   getting.set({ at: "out", setUp: true, ended })
@@ -58,10 +60,13 @@ function here(setUp: boolean): void {
 /** The server is the only one that ends a session. A lost connection doesn't. */
 signedOut.tell = () => { if (me()) leave(true) }
 export async function signOut(): Promise<void> {
+  // First of all, and without a connection too: from here on nothing of theirs comes up on this device.
+  const told = telling.get() !== undefined
+  await Promise.race([quiet(), new Promise((go) => setTimeout(go, 3000))])
   try { await ask("DELETE", "/v1/sign-in") } catch (e) {
     // The server may have done it, and only its answer was lost. If so, asking who is here signs out.
     if (me() && e instanceof NoAnswer) await ask("GET", "/v1/me").catch(() => {})
-    if (me()) throw e
+    if (me()) { if (told) (e as Error).message += " Notifications are off here already."; throw e }
   }
   if (me()) leave(false)
 }

@@ -57,6 +57,7 @@
 .steps .field { width: 100%; }
 .turn { display: flex; align-items: start; justify-content: space-between; gap: 20px; }
 .turn > div { max-width: 62ch; }
+.telling { display: grid; gap: 16px; }
 .switch { position: relative; flex: none; width: 46px; height: 28px; border-radius: 14px; background: var(--edge); transition: background-color 0.2s; }
 .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); transition: transform 0.24s cubic-bezier(0.25, 1.25, 0.4, 1), background-color 0.2s; }
 .switch[aria-checked="true"] { background: var(--turn); }

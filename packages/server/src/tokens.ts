@@ -107,7 +107,7 @@ export function openLookUps(server: Server, chats: Chats, models: Models, o: { n
     const found = tokens, changed = transaction(db, () => {
       db.prepare("UPDATE requests SET counted = 'final', input = ?, output = ?, cached = ?, looks = looks + 1, look_at = NULL WHERE id = ?").run(found.input, found.output, found.cached, r.id)
       // An answer that goes on adds them up when it ends.
-      return db.prepare("UPDATE messages SET count = ?, n = ? WHERE id = ? AND state <> 'writing'").run(r.message === null ? null : JSON.stringify(sumOf(db, r.message)), nextN(db), r.message).changes
+      return r.message === null ? 0 : db.prepare("UPDATE messages SET count = ?, n = ? WHERE id = ? AND state <> 'writing'").run(JSON.stringify(sumOf(db, r.message)), nextN(db), r.message).changes
     })
     if (changed) chats.saved(a.space)
   }

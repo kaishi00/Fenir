@@ -18,6 +18,7 @@ export { expect, type Page }
 export async function house(t: TestContext, ...more: string[]) {
   const dir = folder(t)
   let p: ChildProcess | undefined, port = 0, code = "", log = "", browser: Promise<Browser> | undefined
+  let whole: Promise<Browser> | undefined
   const packages = path.join(import.meta.dirname, "..", "packages")
   const h = {
     dir,
@@ -35,9 +36,10 @@ export async function house(t: TestContext, ...more: string[]) {
     },
     setUpCode: () => code,
     /** A browser that shares nothing with the others. */
-    async browser(kind: "computer" | "phone" = "computer"): Promise<Page> {
-      browser ??= chromium.launch() // one for all, also when several ask at once
-      const context = await (await browser).newContext(kind === "phone" ? devices["Pixel 7"] : { viewport: { width: 1280, height: 800 } })
+    async browser(kind: "computer" | "phone" = "computer", o: { notifications?: boolean } = {}): Promise<Page> {
+      // One for all, also when several ask at once. The small one that tests use otherwise shows no notifications.
+      const one = o.notifications ? whole ??= chromium.launch({ channel: "chromium" }) : browser ??= chromium.launch()
+      const context = await (await one).newContext(kind === "phone" ? devices["Pixel 7"] : { viewport: { width: 1280, height: 800 } })
       context.setDefaultTimeout(10_000)
       return context.newPage()
     },
@@ -81,7 +83,7 @@ export async function house(t: TestContext, ...more: string[]) {
       return c
     },
   }
-  t.after(async () => { await (await browser?.catch(() => undefined))?.close(); await h.kill() })
+  t.after(async () => { for (const b of [browser, whole]) await (await b?.catch(() => undefined))?.close(); await h.kill() })
   await h.start()
   return h
 }
