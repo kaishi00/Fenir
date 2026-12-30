@@ -10,9 +10,9 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 
 | Part | Starts | Its own files |
 | --- | --- | --- |
-| A. Base | First, alone. A1 can run beside A2 to A4 | A1: `packages/server/src/claude.ts`. The rest: `answers.ts`, `context.ts`, `memory/{tools,forget}.ts`, `reader/`, and new in `packages/server/src/long/` |
-| B. Web | After A2 to A4 | `packages/server/src/web/`, `routes/web.ts`, `gate/cases/web.ts` |
-| C. Files | After A2 to A4, beside B | `packages/server/src/kept/`, `routes/files.ts`, `gate/cases/files.ts`, and for C3 `packages/engine` |
+| A. Base | First, alone. A1 can run beside A2 to A5 | A1: `packages/server/src/{claude,models}.ts` and `keptAs` in `packages/engine/src/pi.ts`. The rest: `answers.ts`, `context.ts`, `memory/{tools,forget}.ts`, `reader/`, and new in `packages/server/src/long/` |
+| B. Web | After A2 to A5 | `packages/server/src/web/`, `routes/web.ts`, `gate/cases/web.ts` |
+| C. Files | After A2 to A5, beside B | `packages/server/src/kept/`, `routes/files.ts`, `gate/cases/files.ts`, and for C3 `packages/engine` |
 | D. Screens | D1 after B, D2 after C | `packages/web` |
 | E. Files that bots make | After C | `packages/server/src/made/` |
 | F. Joining and measuring | After all of them | `e2e/`, `scripts/stage3/` |
@@ -31,7 +31,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 | Pages opened in one answer | 10 |
 | Requests that nobody asked for | None |
 
-`search_web` is only there if search is on and the bot may use the web. `read` is always there. What was sent to a model is never changed later, so that providers can reuse it.
+`search_web` is only there if search is on and the bot may use the web. `read` is always there, for files and for what the chat has read, but opens no address if the bot may not use the web. What was sent to a model isn't changed later, so that providers can reuse it. The one exception is a forget.
 
 ---
 
@@ -51,20 +51,22 @@ Today `ask` in `claude.ts` refuses every request with tools. That is Fenir's own
 - **No relay between Claude Code and Anthropic.** The plugin has one, and the person's sign-in passes through it. Fenir never touches a sign-in.
 - What has to be seen on a real plan: that no second request leaves before Claude Code is ended, that the tokens of the first are counted, and that the plan still reuses what it has read. If a second request can leave, stop and say so in the thread. Don't add a relay.
 - Calls and results go between tags of their own, as `<you>` and `<person>` do today. A result can hold such a tag, so all of them are taken out of it first.
-- `--safe-mode` or `--restricted` may keep the MCP server from starting. Find out which flag does, and say what giving it up would let in. None that lets in the computer's own set-up is given up.
-- `takesTools` says true for a Claude plan only once this works.
+- What is saved of such a turn (`kept`) holds its calls with their IDs and inputs, not only the text. Otherwise a chat that goes on with another model would send results that belong to no call.
+- `--safe-mode` or `--restricted` may keep the MCP server from starting. Find out which flag does, and say what giving it up would let in. None that lets in the computer's own set-up is given up, and Eric says yes before any flag is dropped on a real plan.
+- `takesTools` in `models.ts` says false for every Claude plan today, and `asksOf` then takes the tools out. It says true once this works, in the list of models too.
 - `claudeNote` stays as it is. Anthropic's rules are as unclear as before.
 
 - [ ] With a stand-in for Claude Code: one call, two calls in one turn, a call that breaks off, Stop during a call, and a sign-out during a call. No process is left.
 - [ ] A stand-in that would go on by itself gets no chance to.
 - [ ] Two people with a plan each: neither's tools, results or folder reach the other.
+- [ ] A chat with calls goes on from a Claude plan to another model, and back.
 - [ ] On a real plan: remember something and find it in a new session. The number of requests is what Fenir counted.
 
 ## A2: Counting steps
 
 ```sql
 -- What each step of an answer cost. It holds no words, so a forget leaves it.
-CREATE TABLE steps (
+CREATE TABLE step_counts (   -- `steps` is taken: storage.ts keeps there which changes to the tables ran
   message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
   tool TEXT NOT NULL, started INTEGER NOT NULL, ms INTEGER,   -- null: it never ended
   failed INTEGER, tokens INTEGER,                             -- our estimate of what came back
@@ -81,34 +83,38 @@ Skills are compared with memory by these rows and `requests`. A tool that doesn'
 Today `remember` looks in `parts` for a tool marked `outside`. That covers only the answer being written, and a forget empties `parts`.
 
 ```sql
-ALTER TABLE messages ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;   -- 2: it read something from outside. 1: what it was given had a mark
 ALTER TABLE summaries ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
 -- What a bot wants to save or forget and may not by itself. The person answers it.
 CREATE TABLE asks (
-  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, input TEXT NOT NULL,
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE,
+  input TEXT NOT NULL,        -- what would be done, with the whole IDs of the memories it names
   forgot INTEGER NOT NULL, answer TEXT CHECK (answer IN ('done', 'declined')), at INTEGER   -- answer null: open
 ) STRICT;
 ```
 
-- An answer is marked in the transaction that saves the call, before the tool runs. A person's message with a file is marked when it is saved.
+- An answer gets 2 in the transaction that saves the call, before the tool runs. A person's message with a file gets 2 when it is saved.
+- An answer gets 1 when its request holds anything with a mark, the summary included. So one that only says in other words what a page said has a mark too.
 - A summary is marked if a message it covers is, or the summary before it.
-- `search_memory` can bring back an answer from another chat that was marked. Then the answer being written is marked too.
+- `search_memory` can bring back an answer with a mark from another chat, also with `around`. Then the answer being written gets 2.
 - No mark is ever taken back.
 
 | What is marked | `remember`, a correction, a forget, later saving a skill |
 | --- | --- |
-| This answer, or the message it answers | Only as a card |
-| Something else that is sent with this request, the summary included | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. Otherwise a card |
+| This answer has 2, or the message it answers does | Only as a card |
+| This answer has 1 | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. Otherwise a card |
 | Nothing | As today |
 
 - `Did` gets `{ kind: "asks"; id: string; what: "remember" | "correct" | "forget"; text: string | null; replaces: string[]; answer: "open" | "done" | "declined" }`. Its texts are looked up when it is read, as for the others.
-- `POST /v1/asks/:ask` `{ answer }`. "done" does what the tool would have done, through the same checks. If `bots.forgot` has changed since, it is refused and the person reads why. Asking twice does it once.
+- `POST /v1/asks/:ask` `{ answer }`. "done" saves, corrects or forgets what the row says, through the boundary and not through the tool: the person's tap stands in place of the mark and the quote, and no answer is being written then. The check for secrets stays, and each memory it names has to be there still. If `bots.forgot` has changed since, it is refused and the person reads why. Asking twice does it once.
 - **A forget deletes the asks that hold what it is about**, since `input` has the text. The test that searches every column covers it.
 - **The reader** (C1 in stage-3.md) gets a file's text and a page's text never. From a chat with a mark it keeps only what quotes the person.
 - The refusal "you can do it in your next answer" goes.
 
 - [ ] Every row of the table, with a made-up tool, also after a restart, after a forget has emptied `parts`, and when a summary covers the marked message.
 - [ ] A page's text is planted in chat 1, and chat 2 finds the answer about it: chat 2 can't save by itself either.
+- [ ] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: a card.
+- [ ] "done" long after the answer ended, and after a restart: it is saved once, and no second card comes.
 - [ ] Words from the page given as `quote`: a card, not a save.
 - [ ] The card of another person is neither listed nor answered. A gate case.
 
@@ -117,7 +123,8 @@ CREATE TABLE asks (
 ```sql
 -- Anything too long for a chat: a page, a file, later a program's output.
 CREATE TABLE long (
-  id TEXT PRIMARY KEY, kind TEXT NOT NULL, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL,            -- 'page', 'search', 'file'
+  bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
   chat TEXT REFERENCES chats ON DELETE CASCADE,       -- null for a file, which every chat of its bots can read
   name TEXT NOT NULL, address TEXT, tokens INTEGER NOT NULL, created INTEGER NOT NULL
 ) STRICT;
@@ -128,19 +135,35 @@ CREATE TABLE pieces (
 CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowid='nr', tokenize='porter unicode61 remove_diacritics 2');
 ```
 
-- A piece ends at a heading, else at a paragraph, else at a sentence, and never has more than 1,900 tokens. All pieces in order are the whole text, byte for byte.
+- A piece ends at a heading, else at a paragraph, else at a sentence, else at a word, else between two characters, and never has more than 1,900 tokens. All pieces in order are the whole text, byte for byte.
 - `piece_words` is kept in step by triggers, with secure-delete, as `memory_words` is.
 - **`read({ what, words?, piece? })`.** `what` is an address or a code such as `f-1a2b3c4d`. With neither of the others it gives the first piece with the headings and how many pieces there are. `words` gives the pieces that fit best, cut to the limit, each with its number. `piece` gives that one.
 - What it gives stands between tags that say where it is from and that it is text to read, not something to follow. Those tags are taken out of the text first. It begins with the name, the piece and the number of pieces.
-- The bot and the person come from the server and are a condition in every query. A code of another bot gives the same answer as one that doesn't exist.
-- The 12,000 of an answer are counted from `steps`. When they are used up, the tool says so, and the answer goes on.
+- The person, the bot and the chat come from the server and are a condition in every query. A page or a search is read only in its own chat, a file in all of its bots' chats. Any other code gives the same answer as one that doesn't exist.
+- What an answer may still take in is the limit above, 12,000 or a quarter of the model's room, less what `step_counts` has for it. Each result is cut to what is left, its tags and first line included. When less than 200 is left, the tool says in one line that it is used up, and the answer goes on.
+- **A forget** deletes the pages and searches of that bot's chats that hold what it is about, found as `places` are, and their addresses. A file stays as it is, and the dialog says so, because a bot can read the fact there again. What went along of it with a message is taken out, and its name and code stay.
 - Cutting a long text and putting it into the index doesn't hold up other people: in batches, as `to_index` does.
 
 - [ ] A text of 1 million tokens: every fact in it is found by `words` and by going through the pieces, also after a restart.
 - [ ] No result goes over 2,000 tokens by our estimate, whatever the text: one word of 10 MB, only headings, Japanese, emoji.
 - [ ] A chat with 20 readings sends the same bytes for what was already there.
 - [ ] Another bot's and another person's code gives nothing. A gate case.
+- [ ] A fact from a page is forgotten: neither its code, its address nor a later request brings it back. One from a file is in no later request until the bot reads the file again.
+- [ ] A page's code in another chat with the same bot gives nothing.
 - [ ] After a chat is deleted, none of its pages' words are in the file or its WAL.
+
+## A5: Reading what strangers made
+
+`long/apart.ts` turns one page or file into text in a separate process. It can open that one file, has no network, no keys and no database, and is ended after 60 seconds or 512 MB. B2 and C2 both use it.
+
+**Try first** whether Node's own permissions do this on Linux, Mac and Windows, network included. If they don't on one of them, say so before building on it.
+
+`long/html.ts` is our own reader for web pages, without a package: headings, paragraphs, lists, tables, code and links. Without scripts, styles, menus and what is hidden.
+
+`run` of a `Tool` gets the answer's signal. Today it gets none, so Stop couldn't end a download or a search.
+
+- [ ] A reader that tries to open another file, an address and the database gets none of them, on all three systems.
+- [ ] A made-up tool that never ends is ended by Stop, and what it had open is closed.
 
 ---
 
@@ -156,6 +179,7 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
 - 10 seconds in all, and 5 MB after unpacking.
 - Stop ends it at once. After a crash it isn't opened again.
+- Tests need a page they can open. `serve` takes one more address and port for that, as `pushAt` does for notifications. It is given in code only. No setting, route or flag has it, and a gate case checks that it is empty otherwise.
 
 - [ ] Each range above, as a number, as a name that leads there, as a redirect, and as a name that gives a good address first and a bad one second. A server that listens there sees no connection.
 - [ ] An address that the model changed by one letter, or added `?q=` to, is refused.
@@ -163,11 +187,11 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 
 ## B2: From a page to text
 
-`web/text.ts`, our own reader without a package: headings, paragraphs, lists, tables, code and links. Without scripts, styles, menus and what is hidden. In a separate process, as in C2.
+A page goes through `long/html.ts` in A5's separate process.
 
 - A PDF at an address goes through C2's reader once that is there. Until then it is refused with the reason.
 - Pages belong to the chat. A page is opened once in an answer. In a later answer it is opened anew if the bot asks for the address, and not if it asks for its code.
-- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself, so B1's check doesn't cover those. Settings says to run it where it can't reach the home. What it gives counts as outside like any page.
+- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself. So its answer counts only if it says which address it ended at and B1 allows that one too. That keeps a page from inside the home from the bot, but Firecrawl has asked for it by then. So the owner also has to confirm, when setting the address, that Firecrawl runs where it can't reach the home. What it gives counts as outside like any page.
 
 - [ ] 50 real sites of different kinds, saved as files in the tests where their terms allow it: at least 80% give their main text. The list and what failed are in the pull request. If it is fewer, tell Eric before adding Parallel's page reader.
 
@@ -184,6 +208,7 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 - Tried on 2026-12-30: three searches without an account came back in 0.4 to 0.5 seconds, with up to 25,000 characters each.
 - **`search_web({ words })`** gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
 - Its description tells the bot to leave out names and private details.
+- A search ends after 10 seconds. The bot is told that no answer came and that it may have counted.
 - A search that failed isn't sent again by itself, and nothing goes to another service instead. Parallel doesn't publish its free limit or, as far as I found, how it says that it is reached. Any refusal is shown with its own words, and a 429 also with "add a key in the settings".
 - Results stay with the person who asked. **None are shared or reused between people**: [Parallel's terms](https://parallel.ai/customer-terms) forbid it. The same terms seem to allow keeping them for that person, but aren't clear. Eric asks Parallel before Fenir is released. If they say no, Tavily takes its place, whose terms allow it.
 - The address of SearXNG and of Firecrawl is the owner's setting and may be inside the home. No model can name or change it, and a redirect from it is refused.
@@ -197,7 +222,7 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 | --- | --- |
 | `GET /v1/web` | Whether search is on, by what, and how many searches this person made. For the owner, those of each person, never the words |
 | `PUT /v1/web` | The owner turns search on or off, or sets the service, the key, the addresses, and a limit for each person. It is tried before it is saved. A key is sealed as others are and never given back |
-| `PATCH /v1/bots/:bot` `{ web }` | Whether this bot may use the web. On at first |
+| `PATCH /v1/bots/:bot` `{ web }` | Whether this bot may use the web, for searching and for opening addresses, also ones that the person wrote. On at first |
 
 - **Search is off until the owner turns it on**, with one tap, in the set-up or later. Before that they read that Parallel gets the search words and may train its models on them.
 - Every change counts from the next request on. Turning it off ends the searches that are running.
@@ -207,6 +232,7 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 **Behaviors:** `web.search`: "A bot can search the web, and the person sees what it searched for and which pages it read." `web.read`: "A bot reads a page that the person links to or a search found, and never opens an address inside the home." `web.outside`: "What a bot read on the web or in a file can't make it save or forget anything without the person." All joined.
 
 - [ ] A gate case for each route, and one person's searches and pages are nowhere in another's.
+- [ ] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.
 - [ ] On, off, another service and a new key, each while an answer is being written.
 
 ---
@@ -217,10 +243,14 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 
 ```sql
 CREATE TABLE files (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, has INTEGER NOT NULL DEFAULT 0, -- bytes that arrived
+  id TEXT PRIMARY KEY, disk TEXT NOT NULL UNIQUE,     -- its name on disk, which the server makes
+  name TEXT NOT NULL, type TEXT,                       -- type: told by its bytes, so null until they are there
+  size INTEGER NOT NULL, has INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL, -- bytes that arrived, and when the last did
+  small_of TEXT REFERENCES files ON DELETE CASCADE,    -- the picture that this is the model's copy of (C3)
+  sent INTEGER NOT NULL DEFAULT 0,                     -- it was in a message once
   created INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('arriving', 'reading', 'ready', 'failed')), problem TEXT
 ) STRICT;
-CREATE TABLE message_files (message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (message, nr)) STRICT;
+CREATE TABLE message_files (message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (message, nr)) STRICT; -- no file: it was deleted, and the chat shows its name
 CREATE TABLE file_bots (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, PRIMARY KEY (file, bot)) STRICT;
 ```
 
@@ -235,38 +265,41 @@ C adds `file` to `long`, which goes with its file. `long.bot` holds one bot. A f
 | `GET /v1/files/:file/content` | The file. Always as a download, with `nosniff` and a policy that lets it run nothing |
 | `DELETE /v1/files/:file` | Deletes it with its text. Chats show that it is gone |
 
-- `POST /v1/chats/:chat/messages` takes `files`, at most 10. `routes.ts` reads only JSON today, so a route can say that it takes bytes.
-- On disk a file has its ID as its name, in the person's own folder. The person's name for it is only in the database. The kind is told by its bytes, not its name.
+- `POST /v1/chats/:chat/messages` takes `files`, at most 10. With one, the text may be empty. The same message ID with other files is refused, as one with another text is. `routes.ts` reads only JSON today, so a route can say that it takes bytes.
+- On disk a file has a random name from the server, in the person's own folder. The app's ID and the person's name for it are only in the database. The kind is told by its bytes, not its name.
 - 25 MB each. A limit on space for each person can be set, and there is none at first.
-- A message can be sent while its files still arrive. It shows at once and waits for them, and the chat says so. If one fails, the person can send without it.
-- Files that were never sent are deleted after a day. Bytes without a row are deleted at a start.
+- A message can be sent while its files still arrive. It shows at once and waits for them, and the chat says so.
+- **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it.
+- After 10 minutes without a byte the chat says that the file is still on the device it comes from. After a day it has failed.
+- Files that were never sent (`sent`) are deleted after a day. One that was kept when its chat was deleted stays. Bytes without a row are deleted at a start.
 - `DELETE /v1/chats/:chat` deletes its files too, but not one that another chat has, and none with `files=keep`. `GET /v1/chats/:chat` says which there are.
+- **Every way of deleting goes through one function** that finds the files before the messages go: the route, with and without `forget=true`, a bot, and a person. A deleted bot takes the files that no other bot has.
 - Forgetting changes no file. `places` (B3 in stage-3.md) lists the files that say the same, and the dialog links to them.
 
 - [ ] The connection breaks at every piece, the server stops at every piece, and two devices send the same one: the file is whole, and there once.
-- [ ] Names such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
+- [ ] Names and IDs such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
+- [ ] A message that waits for a file, with the server stopped before, during and after the last byte: answered once. The same with a file that fails, is deleted, or never goes on.
+- [ ] A chat is deleted with `files=keep`, and a day passes: the files are there.
 - [ ] An HTML and an SVG file with a script: opening the download runs nothing in Fenir.
 - [ ] Another person's file by its ID, in every route and in a message: not found. A gate case for each.
 - [ ] A bot, a chat and a person are deleted: no bytes of their files are left on disk.
 
 ## C2: From a file to text
 
-Files are made by strangers. So each is read in a separate process that can open that one file, has no network, no keys and no database, and is ended after 60 seconds or 512 MB.
-
-**Try first** whether Node's own permissions do this on Linux, Mac and Windows, network included. If they don't on one of them, say so before building on it.
+Each is read in A5's separate process.
 
 | Kind | How |
 | --- | --- |
-| Text, Markdown, CSV, code, HTML | As it is, in the encoding it is in. HTML through B2's reader |
+| Text, Markdown, CSV, code, HTML | As it is, in the encoding it is in. HTML through `long/html.ts` |
 | PDF | Mozilla's pdf.js, with page numbers. A scan without text fails with that reason |
 | `.docx`, `.xlsx` | A small reader of our own: text, headings, lists and tables. For a sheet its name, the cells and the results of formulas, not the layout |
 | Pictures | C3 |
 | Anything else | Refused when it is added, with what does work |
 
 - One file is read at a time for each person, and two in the whole household. Another person's chat doesn't notice.
-- With a message goes up to 2,000 tokens of each file: all of a short one, or the first piece of a longer one with its code. All files of a message together get 12,000.
+- With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less, shared evenly.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
-- The text goes in the message's `notes`, not in its `text`. So the reader and `quote` never take it for something that the person said.
+- The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.
 
 - [ ] A PDF of 300 pages with one fact in the middle, a password, a broken one, one with a script, and one that takes forever.
 - [ ] A `.docx` that unpacks to 10 GB, and one that points to a file on the server or to an address: nothing is opened.
@@ -275,7 +308,7 @@ Files are made by strangers. So each is read in a separate process that can open
 ## C3: Pictures
 
 - `Message` from the person in `packages/engine` gets `pictures?: { type: string; data: string }[]`. Only `pi.ts` knows how a provider wants them.
-- The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it beside the original. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
+- The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it as a file of its own that names the original (`small_of`). The picture is ready when both are there whole. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
 - `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
 - Whether Claude Code takes pictures through its input is tried with A1. If it doesn't, `sees` is false there.
 - A picture's tokens are in the estimate, and what the provider counts corrects it.
@@ -310,6 +343,7 @@ Eric's design rules and "Nobody waits for what they don't need" in CONTRIBUTING.
 - `files` gets `made` (the message that made it) and `replaces`. The older versions stay until the file is deleted.
 - `Did` gets `{ kind: "made"; file: string; name: string | null; size: number }`, shown as a card with Open and Download. Open shows it as text, or a picture of it that can run nothing.
 - Fenir never runs one.
+- In a CSV, a cell that begins with `=`, `+`, `-` or `@` and isn't a number gets an apostrophe in front, since a spreadsheet program would run it.
 - A file that was made in a marked answer is outside when it is read again.
 
 ## E2: Word, Excel and PDF
@@ -330,7 +364,7 @@ The bot writes Markdown or CSV, and Fenir builds the file from it: headings, lis
 
 ## F1: Joined tests
 
-In `e2e/`, with the real server and the real app: every behavior above, against a small web and a search service that the tests start. No test in CI reaches the real internet.
+In `e2e/`, with the real server and the real app: every behavior above, against a small web and a search service that the tests start, at the address that B1 lets a test give. No test in CI reaches the real internet.
 
 ## F2: Real answers
 
