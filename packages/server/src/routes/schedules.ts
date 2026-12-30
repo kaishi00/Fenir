@@ -1,0 +1,37 @@
+// Reminders, and the person's time zone. What is asked here is the person's own doing, so it counts at once.
+import { bad, id, integer, object, oneOf, parseAt, parseRepeat, text, type Planned } from "@fenir/protocol"
+import { route, type Context } from "../http.ts"
+
+/** All of it is the asking person's own. */
+const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
+const zone = (x: unknown): string => { const z = text(x, "zone"); try { new Intl.DateTimeFormat("en", { timeZone: z }) } catch { return bad("zone") } return z }
+function given(b: ReturnType<typeof object>): Partial<Planned> {
+  return {
+    ...(b.words === undefined ? {} : { words: text(b.words, "words") }), ...(b.at === undefined ? {} : { at: parseAt(b.at) }), ...(b.zone === undefined ? {} : { zone: b.zone === null ? null : zone(b.zone) }),
+    ...(b.repeat === undefined ? {} : { repeat: parseRepeat(b.repeat) }), ...(b.missed === undefined ? {} : { missed: oneOf(b.missed, "missed", ["once", "skip"]) }),
+  }
+}
+const version = (b: ReturnType<typeof object>) => (b.version === undefined ? {} : { version: integer(b.version, "version") })
+
+/** `all`: also those that are over. */
+route("schedules", "GET", "/v1/schedules", (c) => { const a = account(c); return { schedules: c.schedules.list(a, c.query.get("all") === "true"), zone: c.schedules.zones(a) } })
+/** The app makes its ID. Asked again, there is still one. Without a `chat` it comes in the Bot Chat. `zone`: null for the person's own. */
+route("schedule-set", "POST", "/v1/schedules", (c) => {
+  const a = account(c), b = object(c.body, "body"), p = given(b)
+  return { schedule: c.schedules.set(a, id(b.id), { words: p.words ?? bad("words"), at: p.at ?? bad("at"), zone: p.zone ?? null, repeat: p.repeat ?? null, missed: p.missed ?? (p.repeat?.unit === "minute" ? "skip" : "once"), bot: id(b.bot, "bot"), ...(b.chat === undefined ? {} : { chat: id(b.chat, "chat") }) }) }
+})
+/** One, and the times that it came. */
+route("schedule", "GET", "/v1/schedules/:schedule", (c) => { const a = account(c), s = c.params.schedule!; return { schedule: c.schedules.get(a, s), comings: c.schedules.comings(a, s) } })
+/** `version`: what it was when the person looked at it. If it is another by now, nothing changes. */
+route("schedule-change", "PATCH", "/v1/schedules/:schedule", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.change(account(c), c.params.schedule!, given(b), version(b)) } })
+route("schedule-turn", "POST", "/v1/schedules/:schedule/turn", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.turn(account(c), c.params.schedule!, oneOf(b.what, "what", ["cancel", "pause", "resume"]), version(b)) } })
+/** To what a bot would like to do. */
+route("schedule-answer", "POST", "/v1/schedules/:schedule/answer", (c) => { const b = object(c.body, "body"); return { schedule: c.schedules.answer(account(c), c.params.schedule!, oneOf(b.answer, "answer", ["done", "declined"]) === "done", version(b).version) } })
+/** Takes back what a bot changed. */
+route("schedule-undo", "POST", "/v1/schedules/:schedule/undo", (c) => ({ schedule: c.schedules.undo(account(c), c.params.schedule!) }))
+/** `due`: which time it was. */
+route("schedule-done", "POST", "/v1/schedules/:schedule/done", (c) => ({ schedule: c.schedules.done(account(c), c.params.schedule!, integer(object(c.body, "body").due, "due")) }))
+/** `at`: when it comes once more. */
+route("schedule-put-off", "POST", "/v1/schedules/:schedule/put-off", (c) => ({ schedule: c.schedules.putOff(account(c), c.params.schedule!, integer(object(c.body, "body").at, "at")) }))
+/** The person's own time zone. Without one theirs stays, though their device is in another now. */
+route("zone", "PUT", "/v1/zone", (c) => { const a = account(c), b = object(c.body, "body"); return { zone: b.zone === undefined ? c.schedules.keepZone(a) : c.schedules.setZone(a, zone(b.zone)) } })
