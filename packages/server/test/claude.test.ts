@@ -64,7 +64,7 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
   test("a model says its version, as far as Claude Code says it", () => {
     const names: [said: string, is: string | undefined, shown: string][] = [
       ["Opus", "claude-opus-5-6", "Opus 5.6"], ["Default (recommended)", "claude-opus-5-6", "Default (Opus 5.6)"], ["Opus (1M context)", "claude-opus-5-6[1m]", "Opus 5.6 (1M context)"],
-      ["Haiku", "claude-haiku-4-5-20251001", "Haiku 4.5"], ["Sonnet", "claude-sonnet-4-20250514", "Sonnet 4"], ["Sonnet 5.6", "claude-sonnet-5-6", "Sonnet 5.6"], ["Opus", undefined, "Opus"], ["Opus", "something-else", "Opus"],
+      ["Haiku", "claude-haiku-4-5-20251001", "Haiku 4.5"], ["Sonnet", "claude-sonnet-4-20250514", "Sonnet 4"], ["Sonnet 5.6", "claude-sonnet-5-6", "Sonnet 5.6"], ["Sonnet 4.5", "claude-sonnet-5-6", "Sonnet 4.5"], ["Opus", undefined, "Opus"], ["Opus", "something-else", "Opus"],
     ]
     for (const [said, is, shown] of names) assert.equal(nameOf(said, is), shown)
   })
