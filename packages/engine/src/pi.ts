@@ -236,9 +236,9 @@ function withKey(to: Endpoint, provider: Provider): { models: Models; find(id: s
   }
 }
 
-/** An address of someone's own, or a provider with a key. `knows`: what can be chosen for models of an address, as far as the library says. Nobody is asked for that. */
+/** An address of someone's own, or a provider with a key. `knows`: what can be chosen for models of an address and how much fits into them, as far as the library says. Nobody is asked for that. */
 export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: number } = {}): Asker & { knows(all: Model[]): Promise<Model[]> } {
-  const knows = (all: Model[]) => Promise.all(all.map(async (m) => { const known = await knownAt(to, m.id); return known ? { ...m, efforts: choicesAt(to, known) } : m }))
+  const knows = (all: Model[]) => Promise.all(all.map(async (m) => { const known = await knownAt(to, m.id); return known ? { ...m, context: Math.min(m.context ?? Infinity, known.contextWindow), ...cacheOf(known), efforts: choicesAt(to, known) } : m }))
   return {
     knows,
     async models(signal) {
