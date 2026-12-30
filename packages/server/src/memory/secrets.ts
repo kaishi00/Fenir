@@ -20,6 +20,9 @@ function card(digits: string): boolean {
   return sum % 10 === 0
 }
 
+/** In the groups that cards have, each looked at by itself, since other numbers can come just before or after. */
+const cards = ["\\d{4}(?:[\\s-]?\\d{4}){3}", "\\d{4}(?:[\\s-]?\\d{4}){3}[\\s-]?\\d{3}", "\\d{4}[\\s-]?\\d{6}[\\s-]?\\d{5}", "\\d{13,19}"].map((n) => new RegExp(`(?<!\\d)(?=(${n})(?!\\d))`, "g"))
+
 /** What a search may give of a message: its lines without the secrets, or nothing if they can't be told apart. */
 export function withoutSecrets(text: string): string {
   if (!looksSecret(text)) return text
@@ -30,5 +33,6 @@ export function withoutSecrets(text: string): string {
 export const looksSecret = (text: string): boolean =>
   patterns.some((p) => p.test(text))
   || (text.match(/(?<!\d)\d(?:[\s-]?\d){12,18}(?!\d)/g) ?? []).some((n) => card(n.replace(/\D/g, "")))
+  || cards.some((shape) => text.matchAll(shape).some(([, n]) => card(n!.replace(/\D/g, ""))))
   // Long, with capitals, small letters and digits mixed. A name or an address isn't.
   || (text.match(/[A-Za-z0-9_+=-]{24,}/g) ?? []).some((w) => /[A-Z]/.test(w) && /[a-z]/.test(w) && (w.match(/\d/g)?.length ?? 0) > 2)
