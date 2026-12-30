@@ -2,6 +2,8 @@
 // computer while a command runs on it, and this watches what the server says.
 import { randomUUID } from "node:crypto"
 
+/** One that never gets an answer has to give up, or a check would wait for ever. */
+export const answerWithin = 30_000
 export type Api = (method: string, at: string, body?: unknown) => Promise<any>
 export type Live = {
   api: Api
@@ -21,19 +23,15 @@ export type Live = {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** An answer that never comes counts as none, or the wait would never end. */
-const answerWithin = 30_000
-
 async function until<T>(l: Live, minutes: number, what: string, look: () => Promise<T | undefined | false>): Promise<T> {
   const most = Math.min(minutes, l.patience ?? Infinity)
   let last = "nothing was asked yet"
   for (const end = Date.now() + most * 60_000; Date.now() < end; await pause(1000)) {
-    let late: NodeJS.Timeout | undefined
     try {
-      const found = await Promise.race([look(), new Promise<never>((_, no) => { late = setTimeout(() => no(new Error("no answer came")), answerWithin) })])
+      const found = await look()
       if (found) return found
       last = "the server answered, and it hadn't happened"
-    } catch (e) { last = (e as Error).message } finally { clearTimeout(late) } // the way to the server can be what is being cut
+    } catch (e) { last = (e as Error).message } // the way to the server can be what is being cut
   }
   throw new Error(`Gave up waiting ${most} minutes for ${what}. At the last look: ${last}`)
 }

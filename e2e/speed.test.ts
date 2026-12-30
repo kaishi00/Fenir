@@ -13,8 +13,9 @@ type Someone = { person: string; bot: Bot }
 const words = "The tomatoes need water, and someone has to look after the fence behind the shed before the wind comes back. "
 
 test(`with ${sessions} chats, one of ${long} messages and ${writing} answers being written, the server still answers at once`, async (t) => {
-  const p = await provider({ slowMs: 50 }), h = await house(t)
+  const p = await provider({ slowMs: 50 })
   t.after(() => p.close())
+  const h = await house(t)
   const ana = await h.owner("Ana"), ben = await h.join(ana, "Ben"), account = randomUUID()
   await ana.ok("POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Home server", address: p.address })
   await ana.ok("PUT", `/v1/accounts/${account}/share`, { on: true, limits: [] })
@@ -42,12 +43,14 @@ test(`with ${sessions} chats, one of ${long} messages and ${writing} answers bei
   })
 
   await ana.listen(t)
-  const start = async (c: Client, bot: string): Promise<void> => {
+  const start = async (c: Client, bot: string): Promise<() => Promise<boolean>> => {
     const id = randomUUID()
     await c.ok("POST", "/v1/chats", { id, bot })
     await c.ok("POST", `/v1/chats/${id}/messages`, { id: randomUUID(), text: `slow ${words.repeat(40)}` })
+    return async () => (await c.ok("GET", `/v1/chats/${id}`)).chat.doing === "writing"
   }
-  for (let i = 0; i < writing; i++) await start(i % 2 ? ben : ana, (i % 2 ? his : her).bot.id)
+  const all: (() => Promise<boolean>)[] = []
+  for (let i = 0; i < writing; i++) all.push(await start(i % 2 ? ben : ana, (i % 2 ? his : her).bot.id))
   await until("the answers to begin", () => p.writing === writing)
 
   const took: Record<string, number[]> = {}
@@ -63,11 +66,11 @@ test(`with ${sessions} chats, one of ${long} messages and ${writing} answers bei
     await time("an older page", "GET", `/v1/chats/${her.bot.chat}/messages?before=${page.next}`)
     await time("a sent message", "POST", `/v1/chats/${her.bot.chat}/messages`, { id: randomUUID(), text: "say Yes" })
   }
-  assert.ok(p.writing >= writing, "the answers were still being written")
+  assert.deepEqual(await Promise.all(all.map((still) => still())), Array(writing).fill(true))
   // One of the 20 may be slow, because the computer that runs this does other things too.
-  for (const [what, all] of Object.entries(took)) {
-    const worst = all.sort((a, b) => a - b).at(-2)!
-    t.diagnostic(`${what}: ${all[10]!.toFixed()} ms, at worst ${all.at(-1)!.toFixed()} ms`)
+  for (const [what, times] of Object.entries(took)) {
+    const worst = times.sort((a, b) => a - b).at(-2)!
+    t.diagnostic(`${what}: ${times[10]!.toFixed()} ms, at worst ${times.at(-1)!.toFixed()} ms`)
     assert.ok(worst < 100, `${what} took ${worst.toFixed()} ms`)
   }
 })
