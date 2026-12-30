@@ -19,16 +19,20 @@ export function split(text: string): string[] {
   if (now.length) parts.push(open === undefined ? now.join("\n").trimEnd() : now.join("\n"))
   return parts
 }
-/** The same for a text that grows. Only its last part is read again. */
+/** What may still become an item of the list before it. */
+const begun = /^\s*([-*+]|\d{1,9}[.)]?)\s*$/
+/** The same for a text that grows. Only its last part is read again, or the last two while the last has only begun. */
 export function splitter(): (text: string) => string[] {
-  let had = "", parts: string[] = [], from = 0
+  let had = "", parts: string[] = [], from = 0, again = 1
   return (text) => {
     if (text === had) return parts
-    if (!text.startsWith(had) || !parts.length) { parts = []; from = 0 }
+    if (!text.startsWith(had) || !parts.length) { parts = []; from = 0; again = 1 }
     const fresh = split(text.slice(from))
-    parts = [...parts.slice(0, -1), ...fresh]
+    parts = [...parts.slice(0, -again), ...fresh]
     if (!parts.length) { had = ""; return parts }
     from = text.lastIndexOf(parts.at(-1)!)
+    again = parts.length > 1 && begun.test(parts.at(-1)!) ? 2 : 1
+    if (again === 2) from = text.lastIndexOf(parts.at(-2)!, from - 1)
     had = text
     return parts
   }

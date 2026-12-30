@@ -25,3 +25,10 @@ test("one that grows gives the same parts as the whole, wherever it was cut, and
   grow("one\n\ntwo")
   assert.deepEqual(grow("something else"), ["something else"]) // it was replaced and not added to
 })
+
+test("a list whose next item has only begun stays one list", () => {
+  for (const list of ["- one\n\n- two\n\n- three", "1. one\n\n2. two\n\n10. ten", "Before.\n\n* one\n\n* two\n\n**After**"]) for (const step of [1, 2, 3]) {
+    const grow = splitter()
+    for (let at = step; at < list.length + step; at += step) assert.deepEqual(grow(list.slice(0, at)), split(list.slice(0, at)), JSON.stringify(list.slice(0, at)))
+  }
+})
