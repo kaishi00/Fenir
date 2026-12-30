@@ -12,7 +12,7 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 
 | Part | Starts | Its own files |
 | --- | --- | --- |
-| A. Base | When PRs 46 and 47 are merged, alone | `packages/server/src/{answers,context,tables}.ts`, `routes/chats.ts` (the `zone`, and the bot routes move to `routes/bots.ts`, so that B and D don't share a file), `packages/protocol`, `packages/engine/src/{loop,pi}.ts` |
+| A. Base | When PRs 46 and 47 are merged, alone | `packages/server/src/{answers,context,tables}.ts`, `routes/chats.ts` (the `zone`, and the bot routes move to `routes/bots.ts`, listed in `routes.ts` in the same PR, so that B and D don't share a file), `packages/protocol`, `packages/engine/src/{loop,pi}.ts` |
 | B. Memory | B1 and the cases of B4 at once. B2, B3, B5 and running B4 after A. B4's noticed cases after C1, its forgotten ones after B5 and C2 | `packages/server/src/memory/`, `routes/{memory,chats}.ts`, `answers.ts` from A on, `gate/cases/memory.ts`, `scripts/stage3/` |
 | C. Long chats | After A. C2's cases about forgetting after B5 | `packages/server/src/reader/`, and from A on `context.ts`, `tokens.ts` and `shares.ts` with its call in `models.ts` |
 | D. Bots and screens | D1 after A. D2 to D4 after stage 2's F4 too | `packages/server/src/{bots,profile}.ts`, their routes and gate cases, `packages/web`. |
@@ -175,7 +175,7 @@ export interface Memory {                                  // every function tak
   To replace, `replaces` names memories that were shown to the model in that request, and `change` quotes the person's words that say so, which have to be in one of their messages. Each old memory shows on screen as replaced, with undo.
 - **The source is checked:** `quote` has to be in a message of the person in this chat. If it isn't, the memory is `noticed`.
 - An answer that read something from outside Fenir can't save by itself. It becomes a card that asks. Nothing reads from outside yet, so this is one check in `remember` with a test.
-- **An answer never waits for the reader.** Sending a message waits for nothing but what is saved on this server. If the reader hasn't got to a chat yet, `find` also looks at that bot's unread messages from the person themselves, by the same word search, and gives the passage within the same 300 tokens. So the first answer in a new chat can use what was said a minute ago in another.
+- **An answer never waits for the reader.** Sending a message waits for nothing but what is saved on this server. If the reader hasn't got to a chat yet, `find` also looks at that bot's unread messages from the person themselves, by the same word search, and gives the passage within the same 300 tokens. An unread message that still waits in `to_index` goes into the index first, before the older ones: the few of that bot are moved right there, and the rest of the queue holds nothing up. So the first answer in a new chat can use what was said a minute ago in another.
 - **What was asked to be remembered counts from the next request on,** in every chat of that bot. `remember` and the button return only after the memory is saved and can be found. The reader plays no part in it.
 - When a person's message is saved, `find` runs on it, and up to 300 tokens of memories are saved with it and sent after its text. One that is already in the messages being sent isn't added twice.
 - **A correction reaches chats that already have the old fact.** What went with earlier messages stays as it was sent. But if a memory in what is being sent, or the message it came from, has been corrected since, the next message brings the new fact, marked as replacing the old one. `find` and `search` give an old message whose fact was corrected only together with that correction.
@@ -188,6 +188,7 @@ export interface Memory {                                  // every function tak
 - [ ] Every row of the table above, through the tool and through the reader, with canned answers from the model. A made-up `replaces`, one of another bot, and a `change` that nobody said are each refused.
 - [ ] A fact is found in chat 1 and corrected in chat 2. Chat 1 goes on and uses the new one, and searching old chats says that it changed.
 - [ ] The reader's request hangs for a minute. A new chat with the same bot is opened, and its first answer starts as fast as without a reader, and uses what was said in the other chat.
+- [ ] The same right after a restart, and while 100,000 old messages wait for the index.
 - [ ] Remember something, and use it in another chat with the reader switched off and with it hanging.
 
 ## B3: The routes
