@@ -79,7 +79,7 @@ export type Options = TrialOptions & { owner: string; model: ModelRef; ways?: st
 
 export async function measure(o: Options): Promise<Measured> {
   const all = o.work ?? work, others = o.others ?? ordinary.filter((_, i) => i % Math.ceil(ordinary.length / 16) === 0), today = new Date().toISOString().slice(0, 10), names = new Map<string, string>(), ids = new Map<string, string>()
-  const missed = (a: Ask, text: string) => Object.entries(a.checks).filter(([, ok]) => !ok({ text, seen: "", today })).map(([k]) => k), every = work.concat(o.work ?? []).flatMap((w) => w.asks)
+  const missed = (a: Ask, text: string) => Object.entries(a.checks).filter(([, ok]) => !ok({ text, seen: "", today })).map(([k]) => k), every = (o.work ?? []).concat(work).flatMap((w) => w.asks)
   const runs = (o.after?.runs ?? []).map((r): Run => { const a = every.find((x) => x.say === r.ask); return a ? { ...r, missed: missed(a, r.answer) } : r }), talk: Talk[] = [...o.after?.talk ?? []]
   let me!: Person
   const trial = openTrial(o, () => [me]), { api, db, say } = trial
