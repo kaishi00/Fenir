@@ -14,7 +14,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import { estimate, settle, type How } from "../tokens.ts"
 import { askAfter, askWith, draftOf, parse, transcript, type Beside, type Draft, type Mark } from "./ask.ts"
 import { limitsOf } from "./next.ts"
-import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type Talk, type Upto } from "./notice.ts"
+import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type Unread as Part, type Talk, type Upto } from "./notice.ts"
 import { add, exchanges, inUse, older, sizeOf, waiting, type Exchange, type Summary } from "./summaries.ts"
 import { againAfter, dueAt, type Limits } from "./when.ts"
 
@@ -231,27 +231,34 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     return true
   }
 
+  /**
+   * Picks out what is worth remembering in some messages and hands it to the memory. `done` marks them as read, and is
+   * only called together with what was saved. Whether it was. Something else could do this in its place: which messages
+   * are due and which were read isn't decided here.
+   */
+  async function remember(a: Access, bot: string, { db, ref }: Unread, { messages, last }: Part, signal: AbortSignal, done: () => void): Promise<boolean> {
+    const { ids, lines } = known(memory, a, bot, messages.map((m) => m.text), limitsOf(db, ref, models.known(a, ref)).room), forgot = memory.forgot(a, bot)
+    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", text: noticeText(messages, lines, talk.now(a, bot)) }] }, signal)
+    if (!got) return false
+    const saved = transaction(chats.open(a), () => {
+      const found = noticedIn(got.text)
+      got.end(found ? "done" : "failed")
+      // If something was forgotten meanwhile, what was read doesn't count, and is read again without that.
+      if (!found || !notices(db, bot) || !save({ memory, talk }, a, db, bot, { shown: ids, given: found, last, forgot }, now())) return false
+      done()
+      return true
+    })
+    chats.saved(a.space) // an answer can have a suggestion now
+    return saved
+  }
   /** Reads what one request holds, or one message that is too long for that in pieces. The rest is looked at again right after. */
-  async function notice(a: Access, bot: string, { db, ref, chats: all }: Unread, signal: AbortSignal): Promise<void> {
-    const { room } = limitsOf(db, ref, models.known(a, ref)), talks = talk.now(a, bot), most = Math.floor(room / 2), bare = estimate(noticeSystem, noticeText("", "", talks))
+  async function notice(a: Access, bot: string, news: Unread, signal: AbortSignal): Promise<void> {
+    const { db, ref } = news, { room } = limitsOf(db, ref, models.known(a, ref)), rest = estimate(noticeSystem, noticeText([], "", talk.now(a, bot))) + Math.min(1000, Math.floor(room / 16))
     for (let at: number | undefined = 0; at !== undefined;) {
-      const part = unread(db, all, Math.max(100, most - bare - Math.min(1000, Math.floor(room / 16))), at)
+      const part = unread(db, news.chats, Math.max(100, Math.floor(room / 2) - rest), at)
       if (!part.last.size) return
-      if (part.text) {
-        const { ids, lines } = known(memory, a, bot, part.texts, room), forgot = memory.forgot(a, bot)
-        const got = await ask(a, { chat: part.last.size === 1 ? [...part.last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", text: noticeText(part.text, lines, talks) }] }, signal)
-        if (!got) return
-        const good = transaction(chats.open(a), () => {
-          const found = noticedIn(got.text)
-          got.end(found ? "done" : "failed")
-          // If something was forgotten meanwhile, what was read doesn't count, and is read again without that.
-          if (!found || !notices(db, bot) || !save({ memory, talk }, a, db, bot, { shown: ids, given: found, last: part.last, forgot }, now())) return false
-          read(db, part.upto)
-          return true
-        })
-        chats.saved(a.space) // an answer can have a suggestion now
-        if (!good) return
-      } else read(db, part.upto) // there is nothing in them that may be sent
+      if (!part.messages.length) read(db, part.upto) // there is nothing in them that may be sent
+      else if (!await remember(a, bot, news, part, signal, () => read(db, part.upto))) return
       at = part.more
     }
   }
