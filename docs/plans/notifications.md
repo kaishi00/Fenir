@@ -17,22 +17,22 @@ Part F of [stage 2](stage-2.md), whose rules for every part hold here too. The [
 
 Today each device keeps `unread` for itself (`chats/state.ts`), because the server has nothing to go by.
 
-**Files:** `packages/protocol/src/app.ts`, `packages/server/src/{chats,tables}.ts`, `packages/server/src/routes/chats.ts`, `gate/cases/chats.ts`, `packages/web/src/chats/{state.ts,chat.tsx}`, the recordings.
+**Files:** `packages/protocol/src/app.ts`, `packages/server/src/{answers,chats,tables}.ts`, `packages/server/src/routes/chats.ts`, `gate/cases/chats.ts`, `packages/web/src/chats/{read,state,saves}.ts`, `packages/web/src/chats/chat.tsx`, the recordings.
 
-- `Chat` gets `read: number` and `answered: number | null`: the `created` of the last message that was read, and of the last answer that ended. A chat is unread when `answered > read`. Two numbers, not one flag, so an app can show a chat as read at once and an older copy can't undo it.
+- `Chat` gets `read: number` and `answered: number | null`: the `created` of the last message that was read, and of the last answer that ended. A chat is unread when `answered > read`. Two numbers, not one flag, so an app can show a chat as read at once and an older copy can't undo it. Only answers that ended can be read: a read while one is still being written says nothing about its end.
 - `PUT /v1/chats/:chat/read` with `{ message }`. `read` only ever goes up. A read that changes something takes the next `n` and is an update like any other. One that doesn't changes nothing.
-- The step that adds the column sets `read` to the last message of each chat, so nobody's old chats turn unread.
+- The step that adds the column sets `read` to the last message of each chat that isn't still being written, so nobody's old chats turn unread.
 - Writing a message in a chat, asking again and stopping an answer read everything before them.
-- **When an app says that a chat was read:** it is the open chat, the page is visible and has the focus, some of the answer is on the screen, and there was input (pointer, scroll, key, touch) within the last 60 seconds or since the answer ended. It asks once per answer. Without a connection it keeps the read and sends it later.
+- **When an app says that a chat was read:** it is the open chat, the page is visible and has the focus, some of the answer is on the screen, and there was input (pointer, scroll, key, touch) within the last 60 seconds. Opening the page and coming back to it count as input. It tells the server once per answer, and again only until the server has said that it knows. Without a connection it keeps the read and sends it later.
 - An app at rest still asks for nothing.
 
 **Behavior:** `chat.read`, joined: "A chat that was read on one device is read on all of the person's devices."
 
-- [ ] Two devices: read on one, the other's sign goes. The same after it was offline.
-- [ ] A late read of an older answer doesn't mark a newer one.
-- [ ] A visible window without focus, another open chat, and a focused window without input for a minute each leave it unread. The next input in it reads it.
-- [ ] A stage 2 folder from before opens with every chat read.
-- [ ] Gate: nobody reads or marks another person's chat.
+- [x] Two devices: read on one, the other's sign goes. The same after it was offline.
+- [x] A late read of an older answer doesn't mark a newer one.
+- [x] A visible window without focus, another open chat, and a focused window without input for a minute each leave it unread. The next input in it reads it.
+- [x] A stage 2 folder from before opens with every chat read.
+- [x] Gate: nobody reads or marks another person's chat.
 
 ## F2: What is worth a notification
 

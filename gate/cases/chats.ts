@@ -106,6 +106,17 @@ export const cases: Cases = {
       await h.same(me.key, "GET", `${at}${first.id}`, `${at}${h.madeUp}`)
     })
   },
+  "chat-read": async (h) => {
+    const before = await all(h)
+    await others(h, async (me, them) => {
+      const last = (await h.ok(them.key, "GET", `/v1/chats/${them.chat}/messages`)).messages.at(-1).id
+      for (const chat of [them.botChat, them.chat]) await h.same(me.key, "PUT", `/v1/chats/${chat}/read`, `/v1/chats/${h.madeUp}/read`, { message: last })
+      // Theirs through a chat of one's own reads like a message that doesn't exist.
+      for (const message of [last, h.madeUp]) assert.deepEqual(await h.call(me.key, "PUT", `/v1/chats/${me.chat}/read`, { message }), { status: 404, body: { error: "not found" } })
+    })
+    await closed(h, "PUT", "/read", { message: h.madeUp })
+    assert.equal(await all(h), before)
+  },
   "chat-stop": async (h) => {
     const { ana, ben } = h.people
     await h.ok(ana.key, "PATCH", `/v1/chats/${ana.chat}`, { model: { account: "stand-in", model: "stand-in" } })

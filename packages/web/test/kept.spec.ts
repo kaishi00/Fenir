@@ -8,7 +8,7 @@ const without = async (page: Page) => expect(page.getByText("No connection to Fe
 /** Someone who touches a key has the connection tried at once. */
 const back = async (page: Page) => { await page.keyboard.press("Shift"); await expect(page.getByText("No connection to Fenir.")).toHaveCount(0, { timeout: 12_000 }) }
 const said = (n: number, chat = "chat-2", text = `Line ${n}`) => ({ kind: "message", message: { id: `more-${n}`, chat, n: 1000 + n, created: 1767700000000 + n * 1000, text, from: "person" } }) as const
-const session = (id: string, o: object = {}) => ({ kind: "chat", chat: { id, bot: "bot-1", kind: "session", n: 900, title: `Titled ${id}`, model: null, created: 1767603960000, active: 1767604020000, doing: "nothing", ended: null, ...o } }) as const
+const session = (id: string, o: object = {}) => ({ kind: "chat", chat: { id, bot: "bot-1", kind: "session", n: 900, title: `Titled ${id}`, model: null, created: 1767603960000, active: 1767604020000, doing: "nothing", ended: null, read: 0, answered: null, ...o } }) as const
 
 test("a message that was taken back stays back when the connection does come", { tag: "@app.slow-connection" }, async ({ page, open }) => {
   const server = await open("first-chat", inChat)

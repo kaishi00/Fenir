@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { EngineError, runTurn, type Answer, type Turn, type Wait } from "@fenir/engine"
 import type { Count, Message, ModelRef, State } from "@fenir/protocol"
-import { nextN, titleOf, touch, type Chats } from "./chats.ts"
+import { nextN, readTo, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { contextOf, fits, type Fit } from "./context.ts"
 import type { Models } from "./models.ts"
@@ -98,7 +98,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
 
   /** Saves how an answer ended. */
   function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Omit<Parameters<typeof close>[2], "count">): void {
-    transaction(db, () => { touch(db, chat); close(db, b.message, { ...end, count: counted(b.id, settle(db, b.id, end.text, how)) }) }) // the finished answer is the last an app hears
+    transaction(db, () => { touch(db, chat); close(db, b.message, { ...end, count: counted(b.id, settle(db, b.id, end.text, how)) }); if (how.state === "stopped") readTo(db, chat) }) // the finished answer is the last an app hears
     chats.live.delete(b.message)
     chats.saved(a.space)
   }
@@ -195,6 +195,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
         const n = nextN(db), created = nextTime(db, chat)
         db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, ?, ?, ?, 'person')").run(id, chat, n, created, text)
         db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text) : "", chat)
+        readTo(db, chat) // whoever goes on has read what was there
         if (!running.has(at)) first = begin(db, a, chat)
         else fitting(db, a, chat, chats.modelOf(a, chat)!) // what is still being written isn't in it yet
         return { n, created }
@@ -230,6 +231,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
       if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
       const first = transaction(db, () => {
         db.prepare("UPDATE chats SET active = ? WHERE id = ?").run(now(), chat) // it moves up in the list, as when they write
+        readTo(db, chat)
         return begin(db, a, chat)
       })
       void answerAll(db, a, chat, first)

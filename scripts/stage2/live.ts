@@ -174,6 +174,7 @@ export async function together(l: Live, o: { dir?: string | undefined; log?: str
     looked.resolve()
     await Promise.allSettled(each) // so that their chats are gone, also when one failed
     if (changed) await api("PUT", `/v1/accounts/${shared.ref.account}/share`, { on: true, limits: share?.limits ?? [] })
+      .catch((e) => console.log(`The limit of 10 million tokens for ${l.other.name} at ${shared.accountName} may still be there. ${(e as Error).message}`))
   }
   return `four answers, ${most} of them at once, from ${new Set(sides.flatMap((x) => x.refs.map((r) => `${r.account} ${r.model}`))).size} models. None stopped when the shared model's settings changed, and nobody's words were with the other${o.dir ? ", on the disk either" : ""}${o.log ? " or in the log" : ""}`
 }

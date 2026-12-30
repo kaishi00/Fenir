@@ -4,7 +4,7 @@ import { apply, emptyState, loaded, type AppState, type Bot, type Chat, type Mes
 import { ask } from "../server.ts"
 import { store } from "../store.ts"
 import * as saves from "./saves.ts"
-import type { Head, Unsent } from "./saves.ts"
+import type { Head, Read, Unsent } from "./saves.ts"
 
 export type App = {
   person: string
@@ -18,10 +18,10 @@ export type App = {
   older: Record<string, string | null>
   models: Models | undefined
   unsent: Unsent[]
-  /** Chats with an answer that nobody has seen. */
-  unread: string[]
+  /** For each chat, the last answer that was read here and that the server doesn't know of yet. */
+  reads: Record<string, Read>
 }
-const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], unread: [] }
+const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], reads: {} }
 export const app = store<App>(nothing)
 /** The chat on the screen. */
 export const shown = { chat: undefined as string | undefined }
@@ -100,30 +100,29 @@ export function change(f: (a: App) => App): void {
   save()
 }
 
-/** Whether an answer ended that nobody saw here. The server doesn't know who looked, so each device keeps that itself. */
-function isNews(was: Chat | undefined, c: Chat): boolean {
-  if (!c.ended || c.doing !== "nothing" || (was && was.n >= c.n)) return false
-  return !(shown.chat === c.id && document.visibilityState === "visible") && (!was || was.doing !== "nothing" || was.active !== c.active)
-}
+/** Up to when a chat was read, on any device, or on this one a moment ago. */
+export const readUpTo = (a: App, c: Chat): number => Math.max(c.read ?? 0, a.reads[c.id]?.created ?? 0) // a copy that was saved before this was kept has none
+/** Whether its last answer was read nowhere yet. */
+export const isUnread = (a: App, c: Chat): boolean => (c.answered ?? 0) > readUpTo(a, c)
+const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
 
 /** What came over the connection, in order. Several at once are one drawing. */
 export function take(updates: { place?: string; update: Update }[]): void {
   change((a) => {
-    let { data, place, unread, unsent, listed, older } = a
+    let { data, place, reads, unsent, listed, older } = a
     for (const { place: at, update: u } of updates) {
-      if (u.kind === "chat" && isNews(data.chats[u.chat.id], u.chat)) unread = [...unread.filter((c) => c !== u.chat.id), u.chat.id]
       data = apply(data, u)
       place = at ?? place
       if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") listed = false
       if (u.kind === "start") begins = true
-      if (u.kind === "start-over") { older = {}; unread = [] }
+      if (u.kind === "start-over") older = {}
       if (u.kind === "message") {
         const { id } = u.message
         if (unsent.some((x) => x.id === id)) unsent = unsent.filter((x) => x.id !== id)
       }
-      if (u.kind === "gone") unread = unread.filter((c) => c !== u.chat)
+      if (u.kind === "gone" && Object.hasOwn(reads, u.chat)) reads = without(reads, u.chat)
     }
-    return { ...a, data, place, unread, unsent, listed, older }
+    return { ...a, data, place, reads, unsent, listed, older }
   })
 }
 export const putBots = (bots: Bot[]): void => change((a) => ({ ...a, data: bots.reduce((s, bot) => apply(s, { kind: "bot", bot }), a.data) }))
@@ -150,11 +149,9 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     }
     // All at once: one by one, each would copy the whole list.
     const some = chats.filter((c) => !data.gone.includes(c.id) && !((data.chats[c.id]?.n ?? -1) >= c.n))
-    // One that this device never heard of was no news before either, or a new device would mark them all.
-    const news = some.filter((c) => a.data.chats[c.id] && isNews(a.data.chats[c.id], c)).map((c) => c.id)
     if (some.length) data = { ...data, chats: { ...data.chats, ...Object.fromEntries(some.map((c) => [c.id, c])) } }
     if (first && begins) { begins = false; data = wentOn(data, chats) }
-    return { ...a, data, next, listed: first ? true : a.listed, unread: news.length ? [...new Set([...a.unread, ...news])] : a.unread }
+    return { ...a, data, next, listed: first ? true : a.listed }
   })
 }
 export function putMessages(chat: string, messages: Message[], next: string | null, page: "latest" | "older"): void {
@@ -166,7 +163,13 @@ export function putMessages(chat: string, messages: Message[], next: string | nu
     return { ...a, data: Object.hasOwn(data.messages, chat) || data.gone.includes(chat) ? data : { ...data, messages: { ...data.messages, [chat]: [] } }, older: { ...a.older, [chat]: page === "latest" && known ? a.older[chat]! : next } }
   })
 }
-export const seen = (chat: string): void => change((a) => (a.unread.includes(chat) ? { ...a, unread: a.unread.filter((c) => c !== chat) } : a))
+/** Someone has read this answer here. */
+export const putRead = (chat: string, read: Read): void => change((a) => ({ ...a, reads: { ...a.reads, [chat]: read } }))
+/** The server knows of it by now, or never will. What was read stays read, also when an older copy of the chat is still on its way. */
+export const told = (chat: string, read: Read, known: boolean): void => change((a) => {
+  const c = a.data.chats[chat], reads = a.reads[chat]?.message === read.message ? without(a.reads, chat) : a.reads
+  return { ...a, reads, data: known && c && (c.read ?? 0) < read.created ? { ...a.data, chats: { ...a.data.chats, [chat]: { ...c, read: read.created } } } : a.data }
+})
 
 /** A chat, also one that is only here so far. */
 export function chatIn(a: App, id: string): Chat | undefined {
@@ -176,7 +179,7 @@ export function chatIn(a: App, id: string): Chat | undefined {
   if (!first) return undefined
   // The same one each time, or it would look like a change.
   let c = begun.get(id)
-  if (!c) begun.set(id, c = { id, bot: first.make!.bot, kind: "session", n: -1, title: lineOf(first.text), model: first.make!.model ?? null, created: first.created, active: first.created, doing: "nothing", ended: null })
+  if (!c) begun.set(id, c = { id, bot: first.make!.bot, kind: "session", n: -1, title: lineOf(first.text), model: first.make!.model ?? null, created: first.created, active: first.created, doing: "nothing", ended: null, read: 0, answered: null })
   return c
 }
 const begun = new Map<string, Chat>()
