@@ -40,8 +40,11 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
     move(p, [{ transform: "scale(.84)" }, { transform: "none" }], 200)
     ;(p.querySelector<HTMLElement>("[data-first]") ?? (kind === "menu" ? p.querySelector<HTMLElement>("button") : null) ?? p).focus() // so that the keyboard also closes one with nothing to choose
   }, [open, side, kind, most])
-  // What had the keyboard can go by itself, such as a pin that was taken away on another device.
-  useLayoutEffect(() => { if (open && held.current?.isConnected === false && document.activeElement === document.body) pop.current?.focus() })
+  // What had the keyboard can go by itself, such as a pin that was taken away on another device. And where one types can come only later, with the first models.
+  useLayoutEffect(() => {
+    const p = pop.current, lost = held.current?.isConnected === false && document.activeElement === document.body
+    if (open && p && (lost || document.activeElement === p)) (p.querySelector<HTMLElement>("[data-first]") ?? p).focus()
+  })
   useEffect(() => {
     if (!open) return
     const outside = (e: PointerEvent) => { if (!pop.current?.contains(e.target as Node) && !from.current?.contains(e.target as Node)) close(false) }

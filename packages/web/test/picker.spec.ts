@@ -68,7 +68,7 @@ test("pinned models come first, each with what was used last, also after a reloa
   await expect(problem(page)).toContainText('{"model":null}') // the same as its bot's, so the chat follows it again
 })
 
-test("the first models can come while the picker is open, and then they are there to press", { tag: "@models.effort" }, async ({ page, open }) => {
+test("the first models can come while the picker is open, and then they are there to press", { tag: "@models.effort" }, async ({ page, open, isMobile }) => {
   let there = false
   await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], pins: [], loading: there ? [] : ["plan"], models: there ? [one("plan", "Sonnet", { from: "Claude plan" }), one("plan", "Haiku", { from: "Claude plan" })] : [] } }))
   const server = await open("effort", inChat), { picker, model } = await models(page)
@@ -76,11 +76,26 @@ test("the first models can come while the picker is open, and then they are ther
   there = true
   server.tell({ kind: "changed", what: "models" })
   await expect(model("Sonnet")).toBeVisible()
+  if (!isMobile) await expect(page.getByLabel("Find a model")).toBeFocused()
   // It stays as one leaves it.
   await picker.getByRole("button", { name: /^Claude plan/ }).click()
   await expect(model("Sonnet")).toBeHidden()
   server.tell({ kind: "changed", what: "models" })
   await expect(model("Sonnet")).toBeHidden()
+})
+
+test("without a model, the picker says how to get one", async ({ page, open }) => {
+  await have(page, [])
+  const server = await open("effort", inChat), picker = page.getByRole("dialog", { name: "Model" })
+  await button(page, "No model yet, model").click()
+  await expect(picker).toHaveText("Fenir can’t answer before it has a model.Add a model")
+  // One that can't be reached isn't missing.
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [{ account: "account-1", why: "It doesn't answer." }], loading: [], pins: [], models: [] } }))
+  server.tell({ kind: "changed", what: "models" })
+  await expect(picker).toHaveText("None of the models can be used right now.It doesn't answer.Go to Settings")
+  await picker.getByRole("link").click()
+  await expect(page.getByRole("heading", { name: "Models" }).first()).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe("/settings/models")
 })
 
 test("a pin from another device is there at once, and one that can't be saved goes back", { tag: "@models.pins" }, async ({ page, open }) => {
@@ -263,11 +278,11 @@ test("the picker works by keyboard alone", async ({ page, open }) => {
   await expect(page.getByRole("dialog", { name: "Model" })).toHaveCount(0)
 })
 
-test("the keyboard stays in the picker when another device takes a pin away", { tag: "@models.pins" }, async ({ page, open }) => {
+test("the keyboard stays in the picker when another device takes a pin away", { tag: "@models.pins" }, async ({ page, open, isMobile }) => {
   const server = await open("effort", { ...inChat, after: "PATCH /v1/bots/bot-1 #3" }), { picker, model } = await models(page)
   await model(/^GPT-6\.3 Astra/).first().focus()
   server.tell({ kind: "pins", pins: [] })
-  await expect(picker).toBeFocused()
+  await expect(isMobile ? picker : page.getByLabel("Find a model")).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(picker).toHaveCount(0)
 })
