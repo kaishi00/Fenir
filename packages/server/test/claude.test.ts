@@ -5,7 +5,7 @@ import { describe, test, type TestContext } from "node:test"
 import { EngineError, type AskRequest, type Message, type Reason } from "@fenir/engine"
 import { parseModels } from "@fenir/protocol"
 import { folder, until } from "../../runner/test/helpers.ts"
-import { openClaude } from "../src/claude.ts"
+import { nameOf, openClaude } from "../src/claude.ts"
 import { openServer, type Access } from "../src/storage.ts"
 import { app, type App, type Device } from "./app.ts"
 
@@ -61,6 +61,14 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     assert.equal((await claude.ask(ana, asks("who"))).text, all[0]!.said.text)
   })
 
+  test("a model says its version, as far as Claude Code says it", () => {
+    const names: [said: string, is: string | undefined, shown: string][] = [
+      ["Opus", "claude-opus-5-6", "Opus 5.6"], ["Default (recommended)", "claude-opus-5-6", "Default (Opus 5.6)"], ["Opus (1M context)", "claude-opus-5-6[1m]", "Opus 5.6 (1M context)"],
+      ["Haiku", "claude-haiku-4-5-20251001", "Haiku 4.5"], ["Sonnet", "claude-sonnet-4-20250514", "Sonnet 4"], ["Sonnet 5.6", "claude-sonnet-5-6", "Sonnet 5.6"], ["Opus", undefined, "Opus"], ["Opus", "something-else", "Opus"],
+    ]
+    for (const [said, is, shown] of names) assert.equal(nameOf(said, is), shown)
+  })
+
   test("an answer comes in pieces with its count, and another model can go on from it", async (t) => {
     const { claude, ana, asked, dir } = setup(t), pieces: string[] = [], heard: unknown[] = []
     process.env.ANTHROPIC_API_KEY = "the server's own"
@@ -68,7 +76,7 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     claude.allow(ana, true)
     await claude.signIn(ana)
     assert.deepEqual(await claude.models(ana, AbortSignal.timeout(20_000)), [
-      { id: "sonnet", name: "Sonnet", context: 200_000, efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "opus", name: "Opus", context: 200_000, efforts: ["low", "high"], fast: { costs: "credits" } },
+      { id: "sonnet", name: "Sonnet 5.6", context: 200_000, efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "opus", name: "Opus 5.6", context: 200_000, efforts: ["low", "high"], fast: { costs: "credits" } },
     ])
     const first = await claude.ask(ana, asks("say Hello", { write: (x) => pieces.push(x), heard: (h) => heard.push(h) }))
     assert.deepEqual([first.text, first.tokens, first.cut, pieces], ["Hello", { input: 17, output: 5, cached: 3 }, false, ["He", "llo"]])

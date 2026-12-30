@@ -126,8 +126,11 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
     m.text = clean(m.id, m.text)
     if (m.sender === "model") {
       if (!last && (m.count !== null || m.id === answering)) {
-        last = m
-        goesOn = isSame(ref, m) && (db.prepare("SELECT summary FROM requests WHERE message = ? ORDER BY started DESC, rowid DESC LIMIT 1").get(m.id)?.summary ?? null) === (summary?.id ?? null)
+        const sent = db.prepare("SELECT summary FROM requests WHERE message = ? ORDER BY started DESC, rowid DESC LIMIT 1").get(m.id)
+        if (sent || m.count !== null) { // one that is about to be written says nothing yet about what goes on
+          last = m
+          goesOn = isSame(ref, m) && (sent?.summary ?? null) === (summary?.id ?? null)
+        }
       }
       answers.push(m)
       continue

@@ -4,7 +4,7 @@
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
 import type { Bot, Chat, Choice, Did, Message, Update, Version } from "@fenir/protocol"
-import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, findBot, first, insertBot, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
+import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, mayDelete, findBot, first, insertBot, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { inUse } from "./reader/summaries.ts"
 import { requestsOf } from "./tokens.ts"
@@ -138,6 +138,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return this.bot(a, bot)
     },
     /** With all that is its own. Gives the chats there were, whose answers have to be ended. */
+    mayRemoveBot(a: Access, bot: string, name: string): void { mayDelete(open(a), bot, name) },
     removeBot(a: Access, bot: string, name: string): string[] {
       const db = open(a), chats = transaction(db, () => deleteBot(db, bot, name))
       emptyLog(db)

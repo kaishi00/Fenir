@@ -132,7 +132,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   let canned: Model[] | undefined
   void o.standin?.models(closing.signal).then((all) => { canned = all })
 
-  /** A list of a provider or a plan always says. One that doesn't was saved before that. */
+  /** What nobody says of a model at an address may only be unknown. The lists of a key or a plan leave it out where there is nothing to choose. */
   const guessed = (s: Pick<Source, "typed">, m: Model) => !!s.typed && !m.efforts
   const offered = (s: Pick<Source, "account" | "name" | "from" | "slow" | "typed"> & { at?: Access }, m: Model): Offered => ({
     ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: guessed(s, m) ? [...efforts] : m.efforts ?? [], guessed: guessed(s, m), effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id),

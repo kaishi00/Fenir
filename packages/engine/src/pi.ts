@@ -183,7 +183,8 @@ let sold: Promise<Map<string | undefined, PiModel<Api>[]>> | undefined
 /** What the library knows of a model at an address of someone's own, which can be one that it knows, such as Z.ai's. */
 async function knownAt(to: Endpoint, id: string): Promise<PiModel<Api> | undefined> {
   sold ??= import("@earendil-works/pi-ai/providers/all").then(({ builtinProviders }) => Map.groupBy(builtinProviders().flatMap((p) => p.getModels()), (m) => URL.parse(m.baseUrl)?.host))
-    .catch((e) => { sold = undefined; throw e }) // or it would never be tried again
+    // Then nobody says what a model there can do, and the next time it is tried again.
+    .catch((e: Error) => { sold = undefined; console.error(`The library's list of models can't be read: ${e.name}`); return new Map<string | undefined, PiModel<Api>[]>() })
   const all = (await sold).get(new URL(to.address).host)?.filter((m) => m.id === id), api = apiOf(to)
   return all?.find((m) => m.api === api) ?? all?.[0]
 }
