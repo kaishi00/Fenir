@@ -37,17 +37,18 @@ const kept = () => shelf("readonly", (s) => { const all = ["device", "preview", 
  */
 async function tidy() {
   const [device, preview, , read = {}, , newest = {}] = await kept()
-  const gone = (await self.registration.getNotifications()).filter(({ tag, body, data: d }) => !device || d?.device !== device || (d.at && d.at <= (read[tag] ?? 0)) || (newest[tag] ?? d.key) !== d.key || (preview === false && body !== d.plain))
+  const gone = (await self.registration.getNotifications()).filter(({ tag, body, data: d }) => !device || d?.device !== device || (d.at && d.at <= (read[tag] ?? 0)) || (newest[tag] && newest[tag].key !== d.key && (d.at ?? 0) <= newest[tag].at) || (preview === false && body !== d.plain))
   for (const n of gone) n.close()
   return gone.length
 }
 
 self.addEventListener("push", (e) => {
   e.waitUntil(inTurn(async () => {
-    await show(e)
-    // Not earlier, or a slow close could take the new one too. An iPhone refuses in the first 30 seconds, and doesn't say so. The push
-    // doesn't wait for the second try, so the one after it isn't held up. If the worker has ended by then, the next push or the app does it.
-    if (await tidy() && await tidy()) setTimeout(() => void inTurn(tidy).catch(() => {}), 31_000)
+    try { await show(e) } finally {
+      // Not earlier, or a slow close could take the new one too. An iPhone refuses in the first 30 seconds, and doesn't say so. The push
+      // doesn't wait for the second try, so the one after it isn't held up. If the worker has ended by then, the next push or the app does it.
+      if (await tidy() && await tidy()) setTimeout(() => void inTurn(tidy).catch(() => {}), 31_000)
+    }
   }))
 })
 async function show(e) {
@@ -64,7 +65,7 @@ async function show(e) {
   await shelf("readwrite", (s) => {
     if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [chat]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")
     delete newest[tag]
-    s.put(Object.fromEntries([...Object.entries(newest), [tag, key]].slice(-200)), "newest")
+    s.put(Object.fromEntries([...Object.entries(newest), [tag, { key, at: at ?? 0 }]].slice(-200)), "newest")
     return s.put([...ids.filter((x) => x !== told.id), told.id].slice(-100), "ids")
   })
 }

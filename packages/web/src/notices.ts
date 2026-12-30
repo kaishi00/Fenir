@@ -53,7 +53,7 @@ async function onScreen() {
   const [device, preview, read, newest] = kept.map((r) => r.result)
   return all.map((n) => ({
     n, words: preview === false && n.body !== n.data?.plain,
-    over: !device || n.data?.device !== device || (typeof n.data.at === "number" && n.data.at <= (read?.[n.tag] ?? 0)) || (newest?.[n.tag] ?? n.data.key) !== n.data.key,
+    over: !device || n.data?.device !== device || (typeof n.data.at === "number" && n.data.at <= (read?.[n.tag] ?? 0)) || (newest?.[n.tag] && newest[n.tag].key !== n.data.key && (n.data.at ?? 0) <= newest[n.tag].at),
   }))
 }
 /** Takes away what shouldn't be there any more. An iPhone does that only 30 seconds after it came up, and doesn't say so. What is left is tried again then, or when Fenir is opened the next time. */
@@ -146,7 +146,7 @@ export async function showPreview(preview: boolean): Promise<void> {
       try {
         for (const { n, over, words } of await onScreen()) if (words && !over) {
           const key = crypto.randomUUID()
-          await shelf((s) => { const q = s.get("newest"); q.onsuccess = () => s.put({ ...q.result, [n.tag]: key }, "newest") })
+          await shelf((s) => { const q = s.get("newest"); q.onsuccess = () => s.put({ ...q.result, [n.tag]: { key, at: n.data.at ?? 0 } }, "newest") })
           await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: { ...n.data, key }, icon: n.icon, silent: true })
         }
       } finally { await tidy() }
