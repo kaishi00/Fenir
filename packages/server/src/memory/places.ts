@@ -101,3 +101,12 @@ export function placeOf(message: string, text: string, quote: string): Place | u
   while (!has(from, to)) from--
   return { message, start: all[from]!.start, length: whole(from, to).length }
 }
+
+/** What many memories have that share nothing else. */
+const common = new Set("called their plays play has have goes go every new".split(" "))
+/** Which of these texts name the same thing as one of the facts. A longer word can begin with it, as German "Tanzkurs" does with "Tanzen". */
+export function naming(db: Db, facts: Fact[], texts: string[]): boolean[] {
+  const names = [...new Set(facts.flat())].filter((w) => !common.has(w) && !/^\d/.test(w)), is = about(db, names.map((w) => [w]), texts, 1)
+  const alike = (a: string, b: string) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n >= 4 && n * 2 >= Math.max(a.length, b.length) }
+  return texts.map((t, i) => is[i]! || wordsOf(t).some((w) => !common.has(w) && !phrasing.has(w) && names.some((n) => alike(n, w))))
+}

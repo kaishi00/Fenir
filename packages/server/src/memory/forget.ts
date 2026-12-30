@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto"
 import { showAgain, touch } from "../chats.ts"
 import type { Db } from "../storage.ts"
 import { about, couldBe, factOf, placeOf, placesIn, type Fact, type Place } from "./places.ts"
+import { notAlike } from "./given.ts"
 import { quoted } from "./quotes.ts"
 import type { MemoryRow } from "./rank.ts"
 
@@ -205,6 +206,7 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
   for (const [m, l] of others.gone) db.prepare("UPDATE forgotten SET forget = ? WHERE id = ?").run(l.id, m.id)
   for (const x of suggestions) if (there.get(x.chat)) db.prepare("INSERT INTO suggestions (id, bot, chat, field, line, replaces, answer) VALUES (?, ?, ?, ?, ?, ?, ?)").run(x.id, x.bot, x.chat, x.field, x.line, x.replaces, x.answer)
   db.prepare("UPDATE forgets SET undone = 1 WHERE id = ?").run(f.id)
+  notAlike(db, bot)
   showAgain(db, f.id, ...f.memories.map((m) => m.id), ...f.suggestions.map((x) => x.id as string))
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
   return () => {

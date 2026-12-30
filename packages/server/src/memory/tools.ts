@@ -9,6 +9,7 @@ import { estimate } from "../tokens.ts"
 import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
 import { sentFrom } from "../reader/summaries.ts"
 import { alike, changedSince } from "./given.ts"
+import { factOf, naming } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
@@ -124,7 +125,9 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
           const done = await memory.forget(a, bot, ids, { text: fact, asked: chat })
           // One that says it in other words stays, and the person decides. It is forgotten already, so nothing here may fail.
           const forgot = memory.forgot(a, bot), { memories } = await memory.search(a, bot, [...new Set(about)].join(". ")).catch(() => ({ memories: [] }))
-          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, memories.slice(0, mostAlike))
+          // The search gives the nearest however far they are, so one also has to name the same thing.
+          const names = naming(db, about.map(factOf), memories.map((m) => m.text))
+          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, memories.filter((_, i) => names[i]).slice(0, mostAlike))
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), message = said ?? changed

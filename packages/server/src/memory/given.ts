@@ -100,10 +100,13 @@ export function give(db: Db, asked: Asked): void {
   for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text)
 }
 
+const likeIt = ", like what you just forgot"
 /** Memories that are like one the bot forgot while it writes this answer. They go along with what it answers, so that it can ask about them. */
 export function alike(db: Db, answer: string, memories: MemoryRow[]): void {
   const asked = db.prepare("SELECT m.id FROM messages m JOIN messages a ON a.chat = m.chat WHERE a.id = ? AND m.sender = 'person' AND m.created < a.created ORDER BY m.created DESC LIMIT 1").get(answer)?.id as string | undefined
   if (asked === undefined) return
   const gone = db.prepare("DELETE FROM given WHERE message = ? AND memory = ?"), save = db.prepare("INSERT INTO given (message, nr, memory, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3)")
-  for (const m of memories) { gone.run(asked, m.id); save.run(asked, m.id, `${memoryLine(m)}, like what you just forgot`) }
+  for (const m of memories) { gone.run(asked, m.id); save.run(asked, m.id, `${memoryLine(m)}${likeIt}`) }
 }
+/** Once that forget is taken back, they are like any other. */
+export const notAlike = (db: Db, bot: string): void => { db.prepare("UPDATE given SET text = substr(text, 1, length(text) - length(?1)) WHERE substr(text, -length(?1)) = ?1 AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?2)").run({ 1: likeIt, 2: bot }) }

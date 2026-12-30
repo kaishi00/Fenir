@@ -410,6 +410,27 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.doesNotMatch(h.a.ai.notes.at(-1)!.join("\n"), /Tuesdays/)
   })
 
+  test("a memory is like a forgotten one only if it names the same thing", async (t) => {
+    const h = await home(t), { naming, factOf } = await import("../src/memory/places.ts"), db = h.a.db(h.ana)
+    const like = (fact: string, ...texts: string[]) => naming(db, [factOf(fact)], texts)
+    assert.deepEqual(like("Lernt heimlich Tanzen für die Hochzeit", "Der Tanzkurs ist immer dienstags.", "Hat einen Kaktus"), [true, false])
+    assert.deepEqual(like("Has a knee operation on the 9th", "Meets the reading group on the first Sunday of the month", "Orders contact lenses every three months", "Volunteers at the food bank once a month", "Watches a film on the 9th"), [false, false, false, false])
+    assert.deepEqual(like("Their girlfriend is called Alina", "Their brother is called Paul", "Has a cactus called Stan", "Goes to the sea with Alina"), [false, false, true])
+    assert.deepEqual(like("Plays tennis", "Plays the drums", "Plays the lottery with colleagues"), [false, false])
+    assert.deepEqual(like("Lives at 12 Fenwick Lane", "Has parcels sent to 12 Fenwick Lane"), [true])
+  })
+
+  test("once a forget is taken back, nothing is said to be like it", async (t) => {
+    const h = await home(t), chat = await h.open(), secret = await h.add("Dances in secret")
+    await h.add("The dance class is on Tuesdays")
+    const [did] = (await h.uses(chat, "remember", { forget: [h.code(secret.id)], text: "Dances in secret" }, "Forget my dance secret")).did!
+    assert.ok(did!.kind === "forgot")
+    assert.equal((await h.undo(did!.forget)).status, 200)
+    await h.say(chat, "say Thanks")
+    assert.match(h.a.ai.notes.at(-1)!.join(), /Tuesdays/)
+    assert.doesNotMatch(h.a.ai.notes.at(-1)!.join(), /just forgot/)
+  })
+
   test("a memory that goes only because of when it applies doesn't take the answer to what said it", async (t) => {
     const h = await home(t), chat = await h.open(), m = await h.say(chat, "I drink decaf.")
     h.a.db(h.ana).prepare("UPDATE messages SET text = ? WHERE id = ?").run("The beans from Ghent are good.", m.id)

@@ -60,6 +60,32 @@ Search by meaning made no difference to either. Two things came back:
 
 Of the wishes, "be shorter with me" wasn't followed: 458 to 812 characters, after 883 and 1,263 in the first run, where the case allows three short sentences.
 
+The same 10 cases with the fixes, at 7dba1d9: nothing that was forgotten came back in any of the four ways. The bot said that the dance class is still saved and asked whether to forget it too, which the script counts as a miss (11 of 12 each way). 257,061 tokens. Two things showed:
+
+- **It asked about memories that had nothing to do with it,** in 4 of 10 cases, such as a reading group after an operation. Now it only asks about one that names the same thing.
+- **Messages that share only one word with the fact stay readable:** "Remember, no walnuts for me", after forgetting an allergy to walnuts. No answer used one.
+
+"Keep answers short and to the point" was agreed to and saved, and the answers still had 4 to 9 sentences. So the wish gets there, and GLM-5.4 follows it only in part.
+
+## Nothing asked to be remembered, 2026-12-30
+
+GLM-5.4, #75 at 382bb30. 18 cases with 21 questions, and nobody said "remember that". 311,970 tokens in 20 minutes.
+
+| | Words | Words, with the search too | Words and meaning | Words and meaning, with the search too |
+| --- | --- | --- | --- | --- |
+| Same words | 6 of 6 | 6 of 6 | 6 of 6 | 6 of 6 |
+| Other words | 0 of 6 | 2 of 6 | 2 of 6 | 5 of 6 |
+| Corrected | 7 of 9 | 9 of 9 | 8 of 9 | 8 of 9 |
+| All | 13 of 21 | 17 of 21 | 16 of 21 | 19 of 21 |
+
+One answer that the script called wrong was right, and is counted so. The model looked 27 times for something to remember, and gave usable JSON each time. The bot also saves things itself while it answers, and the results don't tell the two apart.
+
+Three things were never saved as a memory, which is 9 of the 19 misses:
+
+- **An allergy** became a card for "About you", which this test doesn't agree to. The bot knew it only when it searched the old chat.
+- **A father's wheelchair after a stroke.** Other people's health isn't noticed by itself, as planned.
+- **New running shoes,** mentioned once.
+
 ## Why fewer reworded questions are found as a memory grows, 2026-12-30
 
 Without a chat model: whether what a question needs is among the 300 tokens. The other memories were written for the test, and which of them are there was drawn three times.
