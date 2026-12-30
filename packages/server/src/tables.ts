@@ -54,6 +54,11 @@ CREATE INDEX targets_session ON targets (session);
   { name: "fast", sql: `
 ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
+  // `kind`: local is the server's own computer, of which there is one, and remote one that was paired.
+  { name: "runner-kinds", sql: `
+ALTER TABLE runners ADD COLUMN kind TEXT NOT NULL DEFAULT 'remote';
+CREATE UNIQUE INDEX runners_local ON runners (kind) WHERE kind = 'local';
+` },
   // How often each person's bots searched the web on a day, and nothing of what for.
   { name: "web", sql: `
 CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (person, day)) STRICT, WITHOUT ROWID;

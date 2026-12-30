@@ -15,6 +15,7 @@ import { openAsks } from "../packages/server/src/memory/asks.ts"
 import { openBoundary } from "../packages/server/src/memory/boundary.ts"
 import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
+import { openPairing } from "../packages/server/src/pairing.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { add } from "../packages/server/src/reader/summaries.ts"
@@ -167,6 +168,7 @@ export async function household(t: TestContext) {
     p.done = await run(p, p, p.space, p.name, true)
     p.running = await run(p, p, p.space, p.name, false)
   }
+  const { runner: local } = openPairing(server).local(people.ana.id, mark("ana", "Fenir's own computer"), "linux")
   // Ana lets others use ChatGPT plans of their own. She and Ben are signed in to theirs, and Gia
   // isn't. The tokens end far in the future, so nothing asks to renew them.
   await ok(people.ana.key, "PUT", "/v1/chatgpt/others", { on: true })
@@ -253,7 +255,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    web: searching, server, house, told, mark, again, ai, canned, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    web: searching, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */
