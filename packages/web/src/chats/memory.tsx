@@ -65,7 +65,7 @@ function useFound(bot: string, words: string, all: Memory[] | undefined, gone: s
     let mine = true
     const t = setTimeout(() => void search(bot, words).then((all) => { if (mine) setFound({ words, all }) }, () => {}), 150) // without a connection, what is here is looked through
     return () => { mine = false; clearTimeout(t) }
-  }, [bot, words, all, on])
+  }, [bot, words, all, on, gone])
   useEffect(() => { if (gone) setFound((f) => f && { ...f, all: f.all.filter((m) => !gone.split(" ").includes(m.id)) }) }, [gone])
   return found?.words === words ? found.all : undefined
 }
@@ -153,7 +153,7 @@ function Forgetting({ of: m, bot, words, asks, onClose }: { of: Memory; bot: Bot
       {found.texts.length > 0 && <p className="small">You also wrote it in {found.texts.map((t, i) => <span key={t}>{i > 0 && (i === found.texts.length - 1 ? " and in " : ", in ")}<Written bot={bot} in={t} before={leave} /></span>)}. Forgetting leaves that as it is, so {bot.name} still reads it there until you change it.</p>}
     </div>}
     <p className="problem small" role="alert">{problem}</p>
-    {(found || problem) && <div className="buttons"><button type="button" className="button first" aria-disabled={busy} onClick={() => { if (!busy) void (sent ? go(sent) : found ? go(found.places.filter((p) => off.includes(keyOf(p)))) : look()) }}>{busy ? "Forgetting" : found && !sent ? "Forget it" : "Try again"}</button><button type="button" className="button quiet-button" aria-disabled={busy} onClick={() => { if (!busy) onClose() }}>{sent ? "Close" : "Keep it"}</button></div>}
+    {!busy || found || problem ? <div className="buttons">{(found || problem) && <button type="button" className="button first" aria-disabled={busy} onClick={() => { if (!busy) void (sent ? go(sent) : found ? go(found.places.filter((p) => off.includes(keyOf(p)))) : look()) }}>{busy ? "Forgetting" : found && !sent ? "Forget it" : "Try again"}</button>}<button type="button" className="button quiet-button" aria-disabled={busy} onClick={() => { if (!busy) onClose() }}>{sent ? "Close" : "Keep it"}</button></div> : null}
   </div>
 }
 const seen = (chat: string, message: string, before: () => void) => first(linkToMessage(chat, message), before)
