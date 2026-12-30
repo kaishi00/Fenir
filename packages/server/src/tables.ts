@@ -361,4 +361,8 @@ END;
 ALTER TABLE requests ADD COLUMN bot TEXT;
 CREATE TABLE reader (account TEXT NOT NULL, model TEXT NOT NULL) STRICT;
 ` },
+  // What a memory means, as numbers, if the owner turned that on. `model`: whose numbers they are. They go with the memory.
+  { name: "meanings", sql: `
+CREATE TABLE meanings (nr INTEGER PRIMARY KEY REFERENCES memories (nr) ON DELETE CASCADE, model TEXT NOT NULL, vector BLOB NOT NULL) STRICT;
+` },
 ]

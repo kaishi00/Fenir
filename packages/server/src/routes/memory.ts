@@ -1,7 +1,7 @@
 // What a person's bots remember: the memory page, and the button on a message.
 import { id, integer, list, object, oneOf, text, type Memory } from "@fenir/protocol"
 import { dayIn, parseZone } from "../days.ts"
-import { route, type Context } from "../http.ts"
+import { BadRequest, route, type Context } from "../http.ts"
 import { NotFound } from "../storage.ts"
 
 /** All of it is the asking person's own. */
@@ -48,4 +48,13 @@ route("memory-download", "GET", "/v1/memory/download", async (c) => {
   if (as === "json") return { bots }
   const line = (m: { text: string; created: number }) => `${m.text} (${dayIn(zone, m.created)})`
   return { markdown: `# What Fenir's bots remember\n${bots.map((b) => `\n## ${b.name}\n\n${b.memories.map((m) => `- ${line(m)}\n${m.applies === null ? "" : `  - Only for: ${m.applies}\n`}${m.history.map((h) => `  - Before: ${line(h)}\n`).join("")}`).join("") || "Nothing yet.\n"}`).join("")}` }
+})
+
+/** Whether Fenir also finds what says the same in other words, and how far its download is. */
+route("meaning", "GET", "/v1/meaning", (c) => { c.person(); return c.meaning.state() })
+route("meaning-allow", "PUT", "/v1/meaning", async (c) => {
+  const person = c.person(), { on } = object(c.body, "body")
+  if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
+  await c.meaning.allow(person, on)
+  return c.meaning.state()
 })

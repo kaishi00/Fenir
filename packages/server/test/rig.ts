@@ -49,7 +49,7 @@ export async function rig(t: TestContext) {
     dir, address,
     tally: path.join(dir, "tally"),
     log: () => log,
-    startServer: () => start("server", ["serve", "--dir", serverDir, "--port", String(port), "--gone-after", "4"], process.env),
+    startServer: () => start("server", ["serve", "--dir", serverDir, "--port", String(port), "--no-downloads", "--gone-after", "4"], process.env),
     startRunner: (point?: Point) => start("runner", ["run", "--dir", runnerDir], pausing(point)),
     killServer: () => kill(live.server!),
     killRunner: () => kill(live.runner!),

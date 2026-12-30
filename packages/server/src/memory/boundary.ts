@@ -117,7 +117,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
      */
     before(a: Access, chat: string, text: string): (() => Promise<MemoryRow[]>) | undefined {
       const o = other(a), of = { a, bot: chats.get(a, chat).bot }
-      return o && (() => ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => some(of, all)).catch(() => []))
+      return o ? () => ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => some(of, all)).catch(() => []) : own.before(a, chat, text)
     },
     /** Saves with a message what is remembered about it. `found`: from `before`. In the caller's transaction. */
     give: (a: Access, chat: string, message: string, text: string, start: number, found?: MemoryRow[]): void => own.give(a, chat, message, text, start, { found, elsewhere: other(a) !== undefined }),

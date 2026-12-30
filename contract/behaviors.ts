@@ -182,4 +182,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "What one bot remembers never reaches another.",
     joined: true,
   },
+  "memory.meaning": {
+    promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
+  },
 }

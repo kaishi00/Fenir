@@ -99,3 +99,11 @@ export function give(db: Db, asked: Asked): void {
   const save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?, ?, ?, ?, ?)")
   for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text)
 }
+
+/** Memories that are like one the bot forgot while it writes this answer. They go along with what it answers, so that it can ask about them. */
+export function alike(db: Db, answer: string, memories: MemoryRow[]): void {
+  const asked = db.prepare("SELECT m.id FROM messages m JOIN messages a ON a.chat = m.chat WHERE a.id = ? AND m.sender = 'person' AND m.created < a.created ORDER BY m.created DESC LIMIT 1").get(answer)?.id as string | undefined
+  if (asked === undefined) return
+  const gone = db.prepare("DELETE FROM given WHERE message = ? AND memory = ?"), save = db.prepare("INSERT INTO given (message, nr, memory, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3)")
+  for (const m of memories) { gone.run(asked, m.id); save.run(asked, m.id, `${memoryLine(m)}, like what you just forgot`) }
+}

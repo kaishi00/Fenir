@@ -32,6 +32,8 @@ const { values, positionals: [action, ...rest] } = parseArgs({
     settle: { type: "string", default: "10" },
     // Where Claude Code is, if the server doesn't find it by its name.
     claude: { type: "string", default: "claude" },
+    // Fetches nothing by itself, such as the small model that finds memories by meaning. The owner can still turn that on.
+    "no-downloads": { type: "boolean", default: false },
   },
 })
 
@@ -82,7 +84,7 @@ if (action === "reset-password") {
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   const server = openServer(values.dir), people = openPeople(server)
-  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)
