@@ -81,4 +81,6 @@ if (action === "reset-password") {
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)
     console.log(`Listening on http://${values.host}:${(web.address() as AddressInfo).port}`)
   })
+  // Ends what it started, such as Claude Code while it waits for someone to sign in, and tidies up after it. The process ends by itself then, or soon.
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { web.close(); web.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref() })
 } else throw new Error("Usage: serve | reset-password <name or id> | claude-sign-in <name or id>")
