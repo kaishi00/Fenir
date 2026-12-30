@@ -85,14 +85,14 @@ export interface Transport {
 **Files:** `packages/server/src/notices/{seal,webpush}.ts`, `e2e/push.ts`, a stand-in for the browsers' services.
 
 - Only `node:crypto`. `seal.ts` is RFC 8291 (`aes128gcm`), checked against the example in the RFC, and stays apart from `webpush.ts` because the relay can carry the same sealed text. The server's own key pair (RFC 8292) is made once and sealed in `settings`. Its contact is this repository's address, never the household's or a person's.
-- Addresses may only be `https` at `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`. Otherwise a member could point the server into the home network. No redirect is followed. Tests name their stand-in with an option of `serve`.
+- Addresses may only be `https` at `fcm.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`. Otherwise a member could point the server into the home network. No redirect is followed. Tests name their stand-in with an option of `serve`, and of the server's command (`--push-at`).
 - `201` is handed over, which isn't delivered. `404` and `410` are gone. `429` and `5xx` are tried again, with `Retry-After`. Any other `4xx` is refused. A connection that was refused outright is tried again. One that broke after sending is unknown.
 - `TTL` is what is left of `lastsMs`, `Urgency` is `high`, and `Topic` is a hash of the chat's ID, so that a service holding one for a sleeping phone replaces it. At most 2 KB of text.
 - Nothing is logged but the service's name and its status.
 
-- [ ] The stand-in opens what it gets with the browser's keys, and with another browser's keys it can't.
-- [ ] Every status above, a socket closed before and after the request, and a service that never answers.
-- [ ] An address in the home network, on another host, with a login in it or without `https` is refused.
+- [x] The stand-in opens what it gets with the browser's keys, and with another browser's keys it can't.
+- [x] Every status above, a socket closed before and after the request, and a service that never answers.
+- [x] An address in the home network, on another host, with a login in it or without `https` is refused.
 
 ## F4: The web app
 

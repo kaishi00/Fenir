@@ -2,6 +2,8 @@
 import { id, object, text } from "@fenir/protocol"
 import { BadRequest, route } from "../http.ts"
 
+/** What a browser subscribes with, so that only this server can send there. */
+route("notice-key", "GET", "/v1/notices/key", (c) => { c.session(); return { key: c.push.key() } })
 route("notice-device", "PUT", "/v1/notices/device", (c) => {
   const s = c.session(), b = object(c.body, "body")
   if (typeof b.preview !== "boolean") throw new BadRequest("Not a valid message: preview")

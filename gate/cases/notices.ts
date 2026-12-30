@@ -4,7 +4,7 @@ import { until } from "../../packages/runner/test/helpers.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (_: Household): string[] => []
+export const reads = (_: Household): string[] => ["/v1/notices/key"]
 
 const device = (id: string, name: string) => ({ id, transport: "test", address: `to:${name}`, preview: true })
 const needsSession = async (h: Household, method: string, at: string, body?: unknown) => {
@@ -12,6 +12,13 @@ const needsSession = async (h: Household, method: string, at: string, body?: unk
 }
 
 export const cases: Cases = {
+  // It is the server's own, and the same for everyone.
+  "notice-key": async (h) => {
+    await needsSession(h, "GET", "/v1/notices/key")
+    const keys = await Promise.all(Object.values(h.people).map((p) => h.ok(p.key, "GET", "/v1/notices/key")))
+    assert.equal(new Set(keys.map((k) => JSON.stringify(k))).size, 1)
+    assert.deepEqual(Object.keys(keys[0]), ["key"])
+  },
   // Everyone's device has the same ID, which each app makes for itself, and each is told only of its own person's answers.
   "notice-device": async (h) => {
     const id = randomUUID(), before = h.told.length
