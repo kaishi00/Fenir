@@ -11,7 +11,11 @@ household environment, its filter and its limits are parts S0 to S3.
   commands must not be able to write there.
 - `wayOut`: the socket of the filter for that person. It speaks HTTP with CONNECT and looks up names itself. The box
   has no other way out, and without the socket no browser starts.
-- `check`: why people can't be kept apart here. It is asked before every start, and any answer means no browser.
+- `check`: why people can't be kept apart here. It is asked before every start, and any answer means no browser. The answer comes from outside the person's limits.
+
+`src/main.ts` is that process: `node main.ts <folder> <socket>`. Whoever starts it gives its input and output to
+`joinBrowsers`, and gets the same calls as `openBrowsers` has. It ends when its input does. If it ends by itself,
+what a bot was doing is told as unknown, and a new one has to be started.
 
 ## Rules
 
