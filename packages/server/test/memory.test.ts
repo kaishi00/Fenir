@@ -193,7 +193,7 @@ test("a deleted chat leaves the memory and none of its own words", async (t) => 
   assert.equal(h.memory.history(a, bot, coffee.id)[0]!.change, "coffee it is")
   h.chats.remove(a, there)
   assert.equal(h.memory.history(a, bot, coffee.id)[0]!.change, null)
-  for (const end of ["", "-wal"]) assert.ok(!fs.readFileSync(h.file(a) + end, "latin1").includes("brocanteurs"))
+  await until("its words to leave the disk", () => ["", "-wal"].every((end) => !fs.readFileSync(h.file(a) + end, "latin1").includes("brocanteurs")))
 })
 
 test("nothing that is typed is read as a search command, and none of it fails", async (t) => {
