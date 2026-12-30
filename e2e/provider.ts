@@ -11,6 +11,7 @@
 //   fail, busy, refuse   answers 500, 429 or 401, and says the key back
 //   go away          closes the socket before it answers
 //   use <tool> <text>  calls the tool with the text, and answers with what it gave
+//   odd tools        refuses it for another reason, though it can use tools
 //   no tools <text>  refuses a request that offers tools, as models without them do
 import { once } from "node:events"
 import http from "node:http"
@@ -68,6 +69,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     const uses = /^use (\S+) ([^]*)$/.exec(text)
     if (uses) return tool(uses[1]!, uses[2]!, turns.slice(at))
     if (text.startsWith("no tools") && body.tools?.length) return no(400, `${body.model} does not support tools`)
+    if (text.startsWith("odd tools")) return no(400, "Unsupported parameter: tools[0].strict")
     const [, how = "say", given] = /^(?:(no tools|say|slow|hang|end early|stop early|no count|fail|busy|refuse|go away)\b ?)?([^]*)$/.exec(text)!
     if (how === "fail") return no(500, `Something broke for ${key}`)
     if (how === "busy") return no(429, "Too many requests")

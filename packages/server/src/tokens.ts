@@ -33,13 +33,13 @@ export function settle(db: Db, id: string, text: string, { state, ended, tokens,
   return count
 }
 
-/** What all of an answer's requests took. The least certain of them says how sure the sum is, and one that nobody knows doesn't make it smaller. */
+/** What all of an answer's requests took. The least certain of them says how sure the sum is, and one that nobody knows doesn't make it smaller. What was cached is known only if all of them said so. */
 export function sumOf(db: Db, message: string): Count | undefined {
   const all = db.prepare("SELECT counted, estimate, input, output, cached FROM requests WHERE message = ? AND ended IS NOT NULL AND counted <> 'none'").all(message) as Pick<Row, "counted" | "estimate" | "input" | "output" | "cached">[]
   const has = (kind: Count["kind"]) => all.some((r) => r.counted === kind), sum = (n: (r: typeof all[number]) => number) => all.reduce((x, r) => x + n(r), 0)
   if (!all.length) return undefined
   if (has("unknown")) return { kind: "unknown", input: sum((r) => (r.counted === "unknown" ? r.estimate : r.input!)) }
-  return { kind: has("estimated") ? "estimated" : "final", tokens: { input: sum((r) => r.input!), output: sum((r) => r.output!), cached: all.some((r) => r.cached !== null) ? sum((r) => r.cached ?? 0) : null } }
+  return { kind: has("estimated") ? "estimated" : "final", tokens: { input: sum((r) => r.input!), output: sum((r) => r.output!), cached: all.every((r) => r.cached !== null) ? sum((r) => r.cached!) : null } }
 }
 
 type Row = { id: string; message: string | null; account: string; model: string; purpose: string; counted: Count["kind"] | "none"; estimate: number; input: number | null; output: number | null; cached: number | null; started: number; ended: number | null }

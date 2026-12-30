@@ -209,7 +209,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
         if (calls.length) { called(db, b, said, calls); return "more" }
         // A provider refuses a chat with a call that nobody answered. So a call that doesn't run isn't kept, only what was said beside it.
         const stray = said.calls.length > 0, how: How = { state: "done", ended: now(), tokens: said.tokens }, text = joined([b.before, said.text])
-        if (stray && !said.text) finish(db, a, chat, b, { ...how, state: "failed" }, { text, state: text ? "interrupted" : "failed", problem: b.request.tools.length ? "The model went on using tools instead of answering." : "The model tried to use a tool instead of answering, and there are none here." })
+        if (stray && !said.text && !said.cut) finish(db, a, chat, b, { ...how, state: "failed" }, { text, state: text ? "interrupted" : "failed", problem: b.request.tools.length ? "The model went on using tools instead of answering." : "The model tried to use a tool instead of answering, and there are none here." })
         else finish(db, a, chat, b, how, { text, state: said.cut ? "too-long" : "done", ...(stray ? {} : { kept: said.kept }) })
         r.writing = undefined
         return waiting(db, chat) ? "more" : "done"

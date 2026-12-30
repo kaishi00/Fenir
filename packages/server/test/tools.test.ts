@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import type { Answer as Answered, AskRequest, Message as Said } from "@fenir/engine"
-import type { Count, Did, Message, ModelRef } from "@fenir/protocol"
+import type { Count, Did, Message, ModelRef, Update } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
@@ -85,10 +85,14 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     await a.send(ana, chat, "use note 1 this / Let me")
     const m = await a.answered(ana, chat)
     assert.deepEqual([m.state, m.text, calls.length, parts(a, ana)], ["too-long", "Let me", 0, []])
+    // Also when there was nothing but the call. That isn't the model's doing.
+    await a.send(ana, chat, "use note 1 this")
+    const none = await a.answered(ana, chat)
+    assert.deepEqual([none.state, none.text, none.problem, calls.length], ["too-long", "", undefined, 0])
     a.ai.ask = ask
     await a.send(ana, chat, "say Go on")
     await a.answered(ana, chat)
-    assert.deepEqual(short(a.ai.asked[1]!.messages)[1], "model: Let me")
+    assert.deepEqual(short(a.ai.asked[2]!.messages)[1], "model: Let me")
   })
 
   test("a tool that fails tells the model, and the log says only what kind of thing went wrong", async (t) => {
@@ -240,10 +244,17 @@ describe("tools and other models", { tags: ["chat.switch-model"] }, () => {
   test("a model that refuses tools says so once, isn't asked again by itself, and then answers without them", async (t) => {
     const p = await provider(), { a, ana, chat } = await setup(t), account = randomUUID()
     t.after(() => p.close())
-    await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Home", address: p.address })
+    await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Tools", address: p.address })
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } })
+    // A refusal for another reason says nothing about the model, whatever words are in it.
+    for (const text of ["odd tools", "busy"]) { await a.send(ana, chat, text); assert.ok(!(await a.answered(ana, chat)).problem!.includes("without them"), text) }
+    p.asked.length = 0
+    const told: Update[] = [], f = a.follow(ana, { seen: (u) => told.push(u) })
+    await f.has("start")
+    told.length = 0
     await a.send(ana, chat, "no tools Hello")
     const m = await a.answered(ana, chat)
+    await until("the new list", async () => told.some((u) => u.kind === "changed" && u.what === "models"))
     assert.deepEqual([m.state, m.problem, m.count, p.asked.length], ["failed", "This model can't use Fenir's tools, so it didn't answer. Ask again, and it answers without them.", undefined, 1])
     const able = async () => (await a.ok(ana, "GET", "/v1/models")).models.filter((x: { ref: ModelRef }) => x.ref.account === account).map((x: { tools: boolean }) => x.tools)
     assert.deepEqual(await able(), [false, true])
@@ -293,7 +304,7 @@ describe("what an answer with tools took", { tags: ["tokens.every-request"] }, (
         db.prepare("UPDATE requests SET look_at = 1, looks = 0 WHERE provider_id = ? AND counted = 'estimated'").run(r)
         await until("the count", async () => (await count())!.kind === (i ? "final" : "estimated") && db.prepare("SELECT counted FROM requests WHERE provider_id = ?").get(r)!.counted === "final")
       }
-      assert.deepEqual(await count(), final(100 + 200 + 40, 7 + 8 + 5, 50 + 20))
+      assert.deepEqual(await count(), final(100 + 200 + 40, 7 + 8 + 5, null))
       assert.equal((await last(a, ana, chat)).id, id)
     })
 
