@@ -16,6 +16,14 @@ export const cases: Cases = {
       assert.deepEqual(theirs, { status: 404, body: { error: "not found" } }, `${me.name} used ${them.name}'s computer`)
       assert.deepEqual(await h.call(me.key, "POST", at, h.command(h.madeUp, "echo x")), theirs)
     })
+    // Fenir's own computer works for Ana alone, named or not.
+    const { runner: _, ...unnamed } = h.command("", "echo x")
+    for (const who of [h.people.ben, h.people.gia]) {
+      const at = `/v1/spaces/${who.space}/commands`
+      assert.equal((await h.call(who.key, "POST", at, unnamed)).status, 409)
+      assert.deepEqual(await h.call(who.key, "POST", at, h.command(h.local, "echo x")), { status: 404, body: { error: "not found" } })
+    }
+    assert.equal((await h.call(h.people.ben.key, "POST", `/v1/spaces/${h.project}/commands`, unnamed)).status, 409)
     // In the project Ben may use Ana's computer, but only contained.
     const { ben, ana } = h.people
     for (const level of ["ask", "trusted"])

@@ -46,6 +46,11 @@ export const behaviors: Record<string, Behavior> = {
   "work.stop": {
     promise: "A person can stop a command and all it started.",
   },
+  "work.local": {
+    promise: "Fenir runs its owner's commands on the computer it is installed on without pairing anything, and a device that signs in never becomes one that runs commands.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "Not seen on a freshly set up computer yet.",
+  },
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
   },

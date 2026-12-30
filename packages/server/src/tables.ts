@@ -54,6 +54,11 @@ CREATE INDEX targets_session ON targets (session);
   { name: "fast", sql: `
 ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
+  // `kind`: local is the server's own computer, of which there is one, and remote one that was paired.
+  { name: "runner-kinds", sql: `
+ALTER TABLE runners ADD COLUMN kind TEXT NOT NULL DEFAULT 'remote';
+CREATE UNIQUE INDEX runners_local ON runners (kind) WHERE kind = 'local';
+` },
   // How much a person's files may take. Without a row, as much as there is.
   { name: "file-limits", sql: `
 CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
