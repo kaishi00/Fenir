@@ -1,0 +1,25 @@
+// What a bot must not remember, as far as it can be recognized: passwords,
+// keys, card numbers and recovery codes.
+
+const patterns = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY/,
+  /\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[a-z]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bxox[a-z]-[\w-]{10,}|\bA(?:KIA|SIA)[A-Z0-9]{16}\b|\bAIza[\w-]{30,}/,
+  /\beyJ[\w-]{8,}\.[\w-]{8,}\./,
+  // "password: letmein" always, and "the password is" only before something that looks like one.
+  /(?:pass(?:word|code|phrase|wort)|kennwort|mot de passe|contraseña|senha|wachtwoord|\bpin(?: code)?|パスワード|密码)[^.:=\n]{0,20}[:=：]\s*\S/iu,
+  /(?:pass(?:word|code|phrase|wort)|kennwort|mot de passe|contraseña|senha|wachtwoord|\bpin(?: code)?)\b[^.\n]{0,20}\s(?:is|was|ist|est|es|é|è)\s+["'“„]?(?=\S*[\d!@#$%^&*])\S{4,}/iu,
+  /(?:recovery|backup|wiederherstellungs|rettungs)[- ]?(?:codes?|key|phrase)[^.\n]{0,20}?(?:[:=]|\bis\b|\bare\b)\s*\S/iu,
+  /\bseed phrase\b[^.\n]{0,10}(?:[:=]|\bis\b)/i,
+]
+
+/** As cards have it: the last digit follows from the others. */
+function card(digits: string): boolean {
+  const sum = [...digits].reverse().reduce((n, d, i) => n + (i % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][Number(d)]! : Number(d)), 0)
+  return sum % 10 === 0
+}
+
+export const looksSecret = (text: string): boolean =>
+  patterns.some((p) => p.test(text))
+  || (text.match(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g) ?? []).some((n) => card(n.replace(/\D/g, "")))
+  // Long, with capitals, small letters and digits mixed. A name or an address isn't.
+  || (text.match(/[A-Za-z0-9_+=-]{24,}/g) ?? []).some((w) => /[A-Z]/.test(w) && /[a-z]/.test(w) && (w.match(/\d/g)?.length ?? 0) > 2)
