@@ -51,5 +51,17 @@ export function headerOf(file: string): Header | undefined {
   return header
 }
 
+/** The same file with other instructions, and with another description if there is one. What else its header says stays. */
+export function rewritten(file: string, description: string | undefined, body: string): string {
+  const text = file.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n"), [head, inner = ""] = /^---[ \t]*\n(?:([^]*?)\n)?---[ \t]*(?:\n|$)/.exec(text) ?? [""]
+  let own = false
+  const lines = description === undefined ? inner.split("\n") : inner.split("\n").flatMap((l) => {
+    const key = /^(["']?)([A-Za-z_][\w-]*)\1[ \t]*:(?:\s|$)/.exec(l)?.[2]
+    if (key !== undefined) own = key === "description"
+    return key === "description" ? [`description: ${JSON.stringify(description)}`] : own ? [] : [l]
+  })
+  return head ? `---\n${lines.join("\n")}\n---\n\n${body.trim()}\n` : file
+}
+
 /** A SKILL.md for something that was written in Fenir. */
 export const written = (name: string, description: string, body: string): string => `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${body.trim()}\n`

@@ -27,6 +27,7 @@ import { openPins, type Pins } from "./pins.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openShares, type Shares } from "./shares.ts"
+import { openSkillSaves, type SkillSaves } from "./skills/save.ts"
 import { openSkills, type Skills } from "./skills/store.ts"
 import { openSkillUse, type Tried } from "./skills/use.ts"
 import { openLookUps } from "./tokens.ts"
@@ -46,7 +47,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -113,11 +114,11 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   })
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
-  const remembers = (person: string) => updates.tell("memory", person), meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
+  const remembers = (person: string, itsSkills = false) => { updates.tell("memory", person); if (itsSkills) { updates.tell("skills", person); use.changed(server.access(person, server.personalSpace(person))) } }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now)
   const has = () => new Set(tools.map((t) => t.name)), use = openSkillUse(chats, has, meaning, o)
-  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, use.tool], tools: Tool[] = o.tools?.(own, long) ?? own
-  const skills = openSkills(chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now)
+  const skills = openSkills(chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
+  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, ...saves.tools], tools: Tool[] = o.tools?.(own, long) ?? own
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)
@@ -152,7 +153,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, skills, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, skills, saves, meaning, notices, push, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

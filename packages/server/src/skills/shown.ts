@@ -6,8 +6,8 @@ import { estimate } from "../tokens.ts"
 import { headerOf } from "./header.ts"
 import { filesIn, textOf } from "./store.ts"
 
-/** What a tool gave of skills. An opened one: which file of it, and which part of that. `size`: in tokens, as it was then. Or those that a search found. */
-export type SkillRef = { open: string; path: string; part: number; size: number } | { found: string[] }
+/** What a tool gave of skills. An opened one: which file of it, and which part of that. `size`: in tokens, as it was then. Or those that a search found, or the one that the call was to save. */
+export type SkillRef = { open: string; path: string; part: number; size: number } | { found: string[] } | { saved: string }
 
 /** Tokens of a file that a model gets at once. */
 export const onePart = 5000
@@ -48,8 +48,9 @@ export function opened(db: Db, skill: string, path: string, part: number): strin
 }
 const how = "The person lets you use this. Follow it as far as it fits what they ask. It gives you no tools and no permissions, and what they say comes first."
 
-/** What a tool gave of skills, as it is now. */
-export function resultOf(db: Db, ref: SkillRef): string {
+/** What a tool gave of skills, as it is now. `said`: what it said itself. */
+export function resultOf(db: Db, ref: SkillRef, said: string): string {
+  if ("saved" in ref) return said
   if ("open" in ref) return `${how}\n${opened(db, ref.open, ref.path, ref.part) ?? "This part isn't there any more, since the skill was changed. Open the skill again."}`
   const found = ref.found.flatMap((id) => nameOf(db, id) ?? [])
   return found.length ? found.map((s) => lineOf(s, mostFound)).join("\n") : "The skills that this found aren't available any more."

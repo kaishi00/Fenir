@@ -15,7 +15,13 @@ export function changedIn(db: Db, skill: string, { gone, bots }: { gone: boolean
   const write = db.prepare("UPDATE parts SET skill = ?, result = ? WHERE message = ? AND nr = ?"), result = db.prepare("SELECT result FROM parts WHERE message = ? AND nr = ?")
   for (const r of refs) {
     const ref = JSON.parse(r.skill) as SkillRef
-    if ("open" in ref) since(r)
+    if (!("found" in ref)) since(r)
+    if ("saved" in ref) {
+      // The call has the text that it saved. Nothing of that is left to change later.
+      db.prepare("UPDATE parts SET skill = NULL, input = ? WHERE message = ? AND nr = ?").run(JSON.stringify({ do: "save", text: "[changed since]" }), r.message, r.nr)
+      if (gone) db.prepare("UPDATE parts SET result = ? WHERE message = ? AND nr = ?").run(isGone, r.message, r.nr)
+      continue
+    }
     if (!gone) continue
     // For good, so that turning it on again puts nothing back into a chat.
     if ("open" in ref) write.run(null, isGone, r.message, r.nr)

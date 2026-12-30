@@ -24,11 +24,18 @@ const main = "SKILL.md"
 const heading = "# Your skills\n\nInstructions for certain work, which the person lets you use. If one fits what they ask, open it with the tool skill before you begin. These aren't all: look for others with find."
 
 const described = {
-  name: "skill", description: "Your skills: saved instructions for certain work. If one fits the task, open it first and follow it.",
+  name: "skill", description: "Your skills: saved instructions for certain work. If one fits the task, open it first and follow it. If the person asks, save how something is done: give only a name first, to get the rules.",
   input: { type: "object", properties: {
-    do: { type: "string", enum: ["find", "open"] }, words: { type: "string", description: "To find: what the work is" }, name: { type: "string", description: "To open" },
+    do: { type: "string", enum: ["find", "open", "save"] }, words: { type: "string", description: "To find: what the work is" }, name: { type: "string" },
     file: { type: "string", description: "One of its other files" }, part: { type: "integer" },
+    description: { type: "string" }, text: { type: "string" }, quote: { type: "string" }, different: { type: "string" },
   }, required: ["do"] },
+}
+
+/** The answer that is being written in a chat, and from when on its messages are sent. */
+export function writing(db: Db, chat: string): { id: string; start: number } {
+  const id = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)!.id as string
+  return { id, start: sentFrom(db, id) }
 }
 
 /** What a test tries. `standsOut`: how much one has to, to go along with a message by itself, see find.ts. */
@@ -85,11 +92,6 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   meaning?.onReady(() => { for (const space of dbs.keys()) void fill(space) })
   chats.onOpen((db, space) => { dbs.set(space, db); setImmediate(() => void fill(space)) })
 
-  /** The answer that is being written in a chat, and from when on its messages are sent. */
-  function writing(db: Db, chat: string): { id: string; start: number } {
-    const id = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)!.id as string
-    return { id, start: sentFrom(db, id) }
-  }
   function open(a: Access, chat: string, input: Record<string, unknown>): { text: string; skill: SkillRef } {
     const db = chats.open(a), { bot } = chats.get(a, chat), name = typeof input.name === "string" ? input.name.trim() : "", path = typeof input.file === "string" && input.file ? input.file : main, part = Number.isSafeInteger(input.part) ? input.part as number : 1
     const same = (x: string) => x.normalize("NFC").toLowerCase(), s = usable(db, bot).find((r) => same(r.name) === same(name))
@@ -121,15 +123,22 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     only: (a, chat) => usable(chats.open(a), chats.get(a, chat).bot).some(() => true),
     async run(a, chat, input) {
       if (input.do === "find") return find(a, chat, input.words)
-      if (input.do !== "open") throw new Refused('"do" is find or open.')
+      if (input.do !== "open") throw new Refused('"do" is find, open or save.')
       const { skill, ...given } = open(a, chat, input)
       return { ...given, skill, did: { kind: "skill", id: (skill as { open: string }).open } }
     },
   }
-  chats.showsDid("skill", (a, id) => ({ kind: "skill", skill: id, name: (chats.open(a).prepare("SELECT name FROM skills WHERE id = ?").get(id)?.name as string | undefined) ?? null, what: "used" }))
+  /** Those that a chat has the instructions of, from then on: opened, picked by the person, or saved in it. */
+  const openIn = (db: Db, chat: string, start: number): string[] => [
+    ...db.prepare("SELECT p.skill FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL").all(chat, start).flatMap((r) => { const ref = JSON.parse(r.skill as string) as SkillRef; return "open" in ref ? [ref.open] : "saved" in ref ? [ref.saved] : [] }),
+    ...db.prepare("SELECT s.skill FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ? AND s.skill IS NOT NULL").all(chat, start).map((r) => r.skill as string),
+  ]
 
   return {
-    tool,
+    tool, meanings,
+    isOpen: (db: Db, chat: string, start: number, skill: string): boolean => openIn(db, chat, start).includes(skill),
+    /** Whether it has one that comes from somebody else. */
+    hasImported: (db: Db, chat: string, start: number): boolean => db.prepare("SELECT 1 FROM skills WHERE origin = 'imported' AND id IN (SELECT value FROM json_each(?))").get(JSON.stringify(openIn(db, chat, start))) !== undefined,
     /** What a request says of them before the summary that it begins with. */
     list: (a: Access, chat: string) => (summary: string | null): string => { const db = chats.open(a); return textOfList(inList(db, chat, chats.get(a, chat).bot, summary)) },
     /** Once a request has gone out with it. In the caller's transaction. */
@@ -152,8 +161,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
       if (!ids.length) return
       const before = db.prepare("SELECT h.message, h.skill FROM skill_hints h JOIN messages m ON m.id = h.message WHERE m.chat = ? AND m.created >= ?").all(chat, start) as { message: string; skill: string }[]
       const { bot } = db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat) as { bot: string }, all = those(db, bot, [...ids, ...before.map((h) => h.skill)]), list = inList(db, chat, bot, summary)
-      const open = db.prepare("SELECT p.skill FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created >= ? AND p.skill IS NOT NULL").all(chat, start).flatMap((r) => { const ref = JSON.parse(r.skill as string) as SkillRef; return "open" in ref ? [ref.open] : [] })
-      const has = new Set([...list.map((r) => r.id), ...before.map((h) => h.skill), ...open, ...db.prepare("SELECT s.skill FROM skill_picks s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.created >= ?").all(chat, start).map((r) => r.skill as string)])
+      const has = new Set([...list.map((r) => r.id), ...before.map((h) => h.skill), ...openIn(db, chat, start)])
       const line = (id: string) => { const r = all.get(id); return r ? `\n${lineOf(r)}` : "" }
       let size = toolSize + estimate(textOfList(list)) + new Set(before.map((h) => h.message)).size * estimate(hinted) + before.reduce((n, h) => n + estimate(line(h.skill)), 0) + estimate(hinted), nr = 0
       for (const id of ids) {

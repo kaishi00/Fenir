@@ -13,6 +13,7 @@ import { notAlike } from "./given.ts"
 import type { OldMessage } from "./lines.ts"
 import { quoted } from "./quotes.ts"
 import type { MemoryRow } from "./rank.ts"
+import { forgetCards, forgetIn, restore, type Before } from "../skills/forget.ts"
 import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
 
@@ -22,8 +23,8 @@ const whole = 2 ** 40
 const together = 50
 
 type Full = MemoryRow & { nr: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
-/** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. `elsewhere`: what another memory than Fenir's own had. `asked`: the chat it was asked for in. */
-export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[]; elsewhere: MemoryRow[]; asked?: string | undefined }
+/** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. `elsewhere`: what another memory than Fenir's own had. `skills`: what the bot saved, as it was. `asked`: the chat it was asked for in. */
+export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[]; elsewhere: MemoryRow[]; skills: Before[]; asked?: string | undefined }
 type Suggestion = Record<"id" | "bot" | "chat" | "field" | "line" | "answer", string> & { replaces: string | null }
 /** `memories`: with their history. `messages`: old ones, all of each. `text`: a fact that no memory has. `elsewhere`: what another memory has, which deletes that itself. */
 export type Named = { bot: string; memories: string[]; messages?: string[] | undefined; text?: string | undefined; elsewhere?: MemoryRow[] | undefined }
@@ -138,7 +139,8 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const last = o.asked === undefined ? [] : placesIn(db, facts, db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[], 1)
   // Nobody knows yet what these will say.
   const writing = db.prepare(`SELECT m.id, m.chat ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string }[]
-  if (![memories, elsewhere, sources, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true)) return undefined
+  const skills = forgetIn(db, bot, facts), saves = forgetCards(db, bot, facts)
+  if (![skills, saves, memories, elsewhere, sources, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true)) return undefined
   const id = randomUUID(), gone = JSON.stringify([...memories, ...elsewhere].map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
 
   // From the first message on that has it or was given it, an answer can have it in thoughts that nobody sees, and in what its tools were given.
@@ -178,8 +180,8 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
-  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards) // apps have the text of these
-  return { id, facts, memories, suggestions, elsewhere, asked: o.asked }
+  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...saves) // apps have the text of these
+  return { id, facts, memories, suggestions, elsewhere, skills, asked: o.asked }
 }
 
 function hide(db: Db, forget: string, places: Place[]): void {
@@ -240,6 +242,8 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
   for (const m of others.back) db.prepare("DELETE FROM forgotten WHERE id = ? AND forget = ?").run(m.id, f.id)
   for (const [m, l] of others.gone) db.prepare("UPDATE forgotten SET forget = ? WHERE id = ?").run(l.id, m.id)
   for (const x of suggestions) if (there.get(x.chat)) db.prepare("INSERT INTO suggestions (id, bot, chat, field, line, replaces, answer) VALUES (?, ?, ?, ?, ?, ?, ?)").run(x.id, x.bot, x.chat, x.field, x.line, x.replaces, x.answer)
+  restore(db, f.skills)
+  for (const l of later) l.skills.push(...forgetIn(db, bot, l.facts)) // it comes back with that one
   db.prepare("UPDATE forgets SET undone = 1 WHERE id = ?").run(f.id)
   notAlike(db, bot)
   showAgain(db, f.id, ...f.memories.map((m) => m.id), ...f.suggestions.map((x) => x.id as string))

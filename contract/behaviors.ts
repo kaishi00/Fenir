@@ -199,6 +199,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot follows a skill that fits, or the one the person picked, and the person sees which.",
     joined: true,
   },
+  "skill.save": {
+    promise: "A person asks a bot to save how something is done, sees what was saved and can take it back.",
+    joined: true,
+  },
   "skill.change": {
     promise: "Once a skill is changed, turned off or deleted, no request holds the old text any more, and the chat still shows what was said.",
     joined: true,

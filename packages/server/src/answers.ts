@@ -320,7 +320,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         // What a stopped one still gives is dropped: the model hears that nobody knows how it ended.
         try {
           const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal)])
-          if (given.did?.kind === "forgot") b.forgot = changesIn(db, chat) // it did that itself, so what else it asked for still goes
+          if (given.did?.kind === "forgot" || (given.skill && "saved" in given.skill)) b.forgot = changesIn(db, chat) // it did that itself, so what else it asked for still goes
           return given
         } finally { signal.removeEventListener("abort", stop) }
       },

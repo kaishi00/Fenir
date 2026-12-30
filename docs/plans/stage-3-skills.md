@@ -159,19 +159,21 @@ So it is 0.3 until E1 has compared none, 0.3 and 0.225 with a real model. Findin
 
 # Part C: Saving when asked
 
-- `save` with only a name gives back the rules for a good skill and the bot's similar ones. So nobody else pays for the rules. With `text` it saves.
+`skills/save.ts` and `skills/forget.ts`.
+
+- `save` with only a name gives back the rules for a good skill and the bot's similar ones. So nobody else pays for the rules. With `text` it saves. A bot without skills has a smaller tool under the same name that can only save.
 - `quote` has to be words of the person in this chat that ask for it. Without that nothing is saved, until part F.
-- **Updating first:** a new one that is much like one the bot has is refused with that one's name, unless `different` says what is different.
-- What it may do by itself: change one that it made. For one that the person wrote, changed or imported it makes a card.
+- **Updating first:** a new one that is much like one the bot has is refused with that one's name, unless `different` says what is different. **Tried** with `scripts/stage3/skills-same.ts`: 19 of 20 skills for the same work are at 0.55 or nearer, 3 of 1,560 others at 0.5. So the limit is 0.5.
+- What it may do by itself: change one that it made, once it has read that in this chat. For one that the person wrote, changed or imported it makes a card. The rest of such a file's header stays.
 - In a chat with a mark (A3 of web search and files), or while an imported skill is open, always a card.
-- `Did` gets `{ kind: "skill"; skill; name; what: "made" | "changed" | "used"; version; undone }` and `{ kind: "skill-card"; id; skill; name; text; answer }`. `POST /v1/skill-cards/:card` answers one. `POST /v1/skills/:skill/undo` `{ version }` takes a save back.
-- **Forgetting:** from skills that the bot made, sentences about it go, in all versions, and B3 runs for each. In others `places` names them, as it does for instructions, and the person decides. Cards that hold it go.
+- `skill_saves` has a row for each save and each card. What a card holds goes once it is answered. `Did` gets `{ kind: "skill"; skill; name; what: "made" | "changed" | "used"; version; undone }` and `{ kind: "skill-card"; id; what; skill; name; description; text; answer; version; undone }`. `POST /v1/skill-cards/:card` `{ answer }` answers one. `POST /v1/skills/:skill/undo` `{ version }` takes a save back, as long as nothing happened to the skill since.
+- **Forgetting:** from skills that the bot made, sentences about it go, in all versions, and B3 runs for each. One whose name or description is about it, or that has nothing left, goes whole. Taking the forget back brings them back, unless somebody changed them since. In others `places` names them (`skills`), as it does for instructions, and the person decides. Cards that hold it go.
 
 **Behaviors:** `skill.save`: "A person asks a bot to save how something is done, sees what was saved and can take it back." Joined.
 
-- [ ] A quote that nobody said, one from a page, and one from another chat: nothing is saved.
-- [ ] Undo of the first save, and of a change, also after a restart. Undo after the person changed it: refused.
-- [ ] Something forgotten is in no version, no request and nowhere in the file.
+- [x] A quote that nobody said, one from a page, and one from another chat: nothing is saved.
+- [x] Undo of the first save, and of a change, also after a restart. Undo after the person changed it: refused.
+- [x] Something forgotten is in no version, no request and nowhere in the file.
 
 ---
 

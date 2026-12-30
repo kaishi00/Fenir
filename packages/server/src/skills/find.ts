@@ -2,6 +2,7 @@
 // and by their words.
 import { likeness, together } from "../memory/near.ts"
 import { best } from "../memory/rank.ts"
+import { wordsOf } from "../memory/words.ts"
 import type { Db } from "../storage.ts"
 
 export type Findable = { id: string; name: string; description: string; vector?: Float32Array | undefined }
@@ -21,6 +22,21 @@ const more = 10, usual = 0.07
 export function fitting(all: { id: string; vector: Float32Array }[], vector: Float32Array, limit = standsOut): string[] {
   const near = all.map((s) => ({ id: s.id, like: likeness(vector, s.vector) })), average = (near.reduce((n, x) => n + x.like, 0) + more * usual) / (near.length + more)
   return near.filter((x) => x.like - average > limit).sort((a, b) => b.like - a.like).slice(0, mostNamed).map((x) => x.id)
+}
+
+/**
+ * From how near on two skills are for the same work. Tried with scripts/stage3/skills-same.ts: 19 of 20 that were for the same
+ * are at 0.55 or nearer, and 3 of 1,560 others at 0.5. Without what they mean, by how many of the words of one are in the other.
+ */
+const sameFrom = 0.5, sameWords = 0.6
+/** The one of these that does much the same as what a text describes. */
+export function sameWork(all: Findable[], text: string, vector?: Float32Array): Findable | undefined {
+  const words = wordsOf(text), like = (s: Findable) => {
+    if (vector && s.vector) return likeness(vector, s.vector) - sameFrom
+    const theirs = new Set(wordsOf(`${s.name.replaceAll("-", " ")} ${s.description}`)), least = Math.min(words.length, theirs.size)
+    return least ? words.filter((w) => theirs.has(w)).length / least - sameWords : -1
+  }
+  return all.map((s) => ({ s, like: like(s) })).filter((x) => x.like >= 0).sort((a, b) => b.like - a.like)[0]?.s
 }
 
 const nearFrom = 0.18, mostNear = 5

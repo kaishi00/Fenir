@@ -1329,7 +1329,8 @@
     ],
     "texts": [
      "profile"
-    ]
+    ],
+    "skills": []
    }
   },
   {
@@ -1450,7 +1451,8 @@
    "status": 200,
    "answer": {
     "places": [],
-    "texts": []
+    "texts": [],
+    "skills": []
    }
   },
   {

@@ -45,7 +45,8 @@ const described = {
   },
 }
 
-function given(input: Record<string, unknown>, name: string): string | undefined {
+/** A text that a tool was given, if it was. */
+export function given(input: Record<string, unknown>, name: string): string | undefined {
   const v = input[name]
   if (v === undefined || v === null || v === "") return undefined
   if (typeof v !== "string") throw new Refused(`"${name}" has to be a text.`)
@@ -67,7 +68,7 @@ function passageOf(db: Db, bot: string, code: string): { id: string; chat: strin
 }
 
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
-function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {
+export function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {
   if (words === undefined) return undefined
   const read = readable(db)
   for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (quoted(read(m.id as string, m.text as string), words)) return m.id as string

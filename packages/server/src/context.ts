@@ -114,7 +114,7 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
     answers = []
     const shown = open ? undefined : inOrder.findLast((m) => m.text || (m.steps && tools.length)) ?? inOrder.find((m) => m.kept !== null)
     for (const m of inOrder) {
-      const all = (m.steps && tools.length ? parts.all(m.id) as PartRow[] : []).map((p) => (p.skill === null || p.result === null ? p : { ...p, result: resultOf(db, JSON.parse(p.skill) as SkillRef) }))
+      const all = (m.steps && tools.length ? parts.all(m.id) as PartRow[] : []).map((p) => (p.skill === null || p.result === null ? p : { ...p, result: resultOf(db, JSON.parse(p.skill) as SkillRef, p.result) }))
       const bare = all.findLastIndex((p) => p.call === null && p.kept === null), whole = all.findIndex((p, i) => i > bare && p.call === null), from = bare < 0 ? 0 : whole < 0 ? all.length : whole, steps = all.slice(from)
       before.push(...all.slice(0, from))
       let spoke: Item | undefined

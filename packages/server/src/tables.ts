@@ -464,4 +464,14 @@ CREATE TABLE skill_meanings (
   skill TEXT PRIMARY KEY REFERENCES skills ON DELETE CASCADE, version INTEGER NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL
 ) STRICT;
 ` },
+  // What a bot saved in an answer, or wants to and has a card for. `version`: the one it made, null until then. `wanted`: what the
+  // card would save, as JSON, which goes once it is answered. A skill that a card is for may not be there yet.
+  { name: "skills-saved", sql: `
+CREATE TABLE skill_saves (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, skill TEXT NOT NULL, made INTEGER NOT NULL, version INTEGER,
+  wanted TEXT, answer TEXT CHECK (answer IN ('done', 'declined')), undone INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX skill_saves_skill ON skill_saves (skill);
+CREATE INDEX skill_saves_message ON skill_saves (message);
+` },
 ]

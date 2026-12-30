@@ -1,5 +1,5 @@
 // A person's skills: the page, importing and exporting, and which bots have them.
-import { bad, id, integer, list, object, text, type Fields } from "@fenir/protocol"
+import { bad, id, integer, list, object, oneOf, text, type Fields } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
 import { filesOf, most, unpacked } from "../skills/store.ts"
 import type { File } from "../zip.ts"
@@ -47,5 +47,9 @@ route("skill-set", "PATCH", "/v1/skills/:skill", (c) => {
 /** `was`: as above. */
 route("skill-back", "POST", "/v1/skills/:skill/back", (c) => { const b = object(c.body, "body"); return { skill: c.skills.back(account(c), c.params.skill!, integer(b.version, "version", 1), integer(b.was, "was", 1)) } })
 route("skill-remove", "DELETE", "/v1/skills/:skill", (c) => { c.skills.remove(account(c), c.params.skill!) })
+/** Takes back what a bot saved as this version. `skill`: null if it is gone with that. */
+route("skill-undo", "POST", "/v1/skills/:skill/undo", (c) => ({ skill: c.saves.undo(account(c), c.params.skill!, integer(object(c.body, "body").version, "version", 1)) }))
+/** The person's answer to what a bot may not save by itself. */
+route("skill-card", "POST", "/v1/skill-cards/:card", (c) => ({ card: c.saves.answer(account(c), c.params.card!, oneOf(object(c.body, "body").answer, "answer", ["done", "declined"])) }))
 /** `zip`: in base64. */
 route("skill-export", "GET", "/v1/skills/:skill/export", (c) => { const { name, zip } = c.skills.export(account(c), c.params.skill!); return { name, zip: zip.toString("base64") } })

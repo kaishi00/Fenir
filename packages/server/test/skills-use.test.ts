@@ -37,15 +37,16 @@ const given = (r: AskRequest) => r.messages.flatMap((m) => (m.from === "tool" ? 
 const listOf = (r: AskRequest) => /# Your skills\n\n[^\n]*\n\n((?:- [^\n]*\n?)*)/.exec(r.system)?.[1]?.trim().split("\n") ?? []
 
 describe("a skill in a chat", { tags: ["skill.use"] }, () => {
-  test("a bot that has some gets a list and a tool, and another one nothing", async (t) => {
+  test("a bot that has some gets a list and the whole tool, and another one can only save", async (t) => {
     const h = await home(t), chat = await h.open(), other = await h.a.chat(h.ana, h.moss.id)
     await h.say(chat, "Hello")
-    assert.ok(!last(h.a).tools.some((x) => x.name === "skill"))
+    const tool = () => (last(h.a).tools.find((x) => x.name === "skill")!.input as { properties: unknown }).properties as { do: { enum: string[] } }
+    assert.deepEqual(tool().do.enum, ["save"])
     const before = JSON.stringify(last(h.a).tools), system = last(h.a).system
     await h.add("trip-plan")
     await h.say(chat, "Hello again")
     assert.deepEqual(listOf(last(h.a)), ["- trip-plan: For trip-plan"])
-    assert.ok(last(h.a).tools.some((x) => x.name === "skill"))
+    assert.deepEqual(tool().do.enum, ["find", "open", "save"])
     await h.say(other, "Hello")
     assert.equal(JSON.stringify(last(h.a).tools), before)
     assert.equal(last(h.a).system.replace("Moss", "Fern"), system)
@@ -54,7 +55,7 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
   test("it opens one, and the person sees which", async (t) => {
     const h = await home(t), s = await h.add("trip-plan", "First ask for the dates."), chat = await h.open(), m = await h.opens(chat, "Trip-Plan")
     assert.match(given(last(h.a))[0]!, /<skill name="trip-plan">\nFirst ask for the dates\.\n<\/skill>/)
-    assert.deepEqual(m.did, [{ kind: "skill", skill: s.id, name: "trip-plan", what: "used" }])
+    assert.deepEqual(m.did, [{ kind: "skill", skill: s.id, name: "trip-plan", what: "used", version: null, undone: false }])
     const { skill } = await h.a.ok(h.ana, "GET", `/v1/skills/${s.id}`)
     assert.equal(skill.used.times, 1)
     assert.deepEqual(h.db.prepare("SELECT result FROM parts WHERE skill IS NOT NULL").all().map((r) => r.result), ["Opened trip-plan."], "the chat has no copy")
@@ -62,7 +63,7 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     await h.say(chat, "And again")
     assert.match(given(last(h.a)).at(-1)!, /open in this chat already/)
     await h.a.ok(h.ana, "DELETE", `/v1/skills/${s.id}`)
-    assert.deepEqual((await h.a.messages(h.ana, chat)).flatMap((x) => (x.from === "model" ? x.did ?? [] : [])), [{ kind: "skill", skill: s.id, name: null, what: "used" }])
+    assert.deepEqual((await h.a.messages(h.ana, chat)).flatMap((x) => (x.from === "model" ? x.did ?? [] : [])), [{ kind: "skill", skill: s.id, name: null, what: "used", version: null, undone: false }])
   })
 
   test("other files, long ones in parts, and what isn't a text", async (t) => {

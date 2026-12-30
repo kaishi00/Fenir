@@ -99,15 +99,15 @@ function find(db: Db, skill: string): Row {
 /** The bots of these that have another one of this name. A name that differs only in its case is the same to a person. */
 const taken = (db: Db, name: string, bots: string[], but: string | null): string[] => {
   const has = db.prepare("SELECT s.name FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE b.bot = ? AND s.id IS NOT ?")
-  return bots.filter((bot) => has.all(bot, but).some((r) => samePath(r.name as string) === samePath(name)))
+  return bots.filter((bot) => has.all(bot, but).some((r) => sameName(r.name as string, name)))
 }
 function free(db: Db, name: string, bots: string[], but: string | null): void {
   const [bot] = taken(db, name, bots, but)
   if (bot !== undefined) throw new Refused(`${findBot(db, bot).name} already has a skill called ${name}. Change that one, or give this another name.`)
 }
 
-/** `by`: who did it. `anyway`: also with something that looks like a password. */
-export type Change = { by: SkillVersion["by"]; anyway?: boolean | undefined }
+/** `by`: who did it. `anyway`: also with something that looks like a password. `also`: what else is saved with it, if it changes anything. */
+export type Change = { by: SkillVersion["by"]; anyway?: boolean | undefined; also?: ((saved: Skill) => void) | undefined }
 
 /** Saves its files as the next version, and what they say. Only what changed is saved again. */
 function save(db: Db, skill: string, files: File[], r: Read, by: Change["by"], now: number): void {
@@ -127,6 +127,8 @@ function save(db: Db, skill: string, files: File[], r: Read, by: Change["by"], n
   db.prepare("DELETE FROM skill_versions WHERE skill = ?1 AND version <= ?2 AND NOT (version = 1 AND ?3)").run({ 1: skill, 2: version - mostVersions, 3: Number(origin === "imported") })
   db.prepare("DELETE FROM skill_files AS f WHERE skill = ? AND NOT EXISTS (SELECT 1 FROM skill_versions v WHERE v.skill = f.skill AND v.version >= f.since AND (f.until IS NULL OR v.version < f.until))").run(skill)
 }
+/** Whether two names are one to a person. */
+export const sameName = (a: string, b: string): boolean => samePath(a) === samePath(b)
 const same = (a: File[], b: File[]) => { const by = new Map(b.map((f) => [f.path, f.data])); return a.length === b.length && a.every((f) => by.get(f.path)?.equals(f.data)) }
 
 /** One that is written in Fenir has a name as the standard wants it. An imported one keeps its own. */
@@ -197,7 +199,9 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         db.prepare("INSERT INTO skills (id, name, description, origin, bot, version, created, changed, needs, tokens) VALUES (?, '', '', ?, ?, 0, ?, ?, '', 0)").run(id, o.origin, o.made ?? null, now(), now())
         save(db, id, files, { ...r, needs: says }, o.by, now())
         for (const bot of bots) db.prepare("INSERT INTO skill_bots (skill, bot) VALUES (?, ?)").run(id, bot)
-        return one(db, id)
+        const saved = one(db, id)
+        o.also?.(saved)
+        return saved
       })
     },
     /** A new version. `was`: the one it was made from. If there is a newer one, nothing is overwritten. `given` takes the place of all files, or with `only` of those with these paths. */
@@ -212,7 +216,9 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         free(db, r.name, db.prepare("SELECT bot FROM skill_bots WHERE skill = ?").all(skill).map((b) => b.bot as string), skill)
         save(db, skill, files, { ...r, needs: current.origin === "imported" ? r.needs : { ...r.needs, said: true } }, o.by, now())
         changedIn(db, skill, { gone: false })
-        return one(db, skill)
+        const saved = one(db, skill)
+        o.also?.(saved)
+        return saved
       })
     },
     /** Makes an older version the newest. `was`: the one that was the newest then, so that asking again undoes nothing that came after. */
@@ -221,6 +227,12 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
       find(db, skill)
       if (!db.prepare("SELECT 1 FROM skill_versions WHERE skill = ? AND version = ?").get(skill, version)) throw new NotFound()
       return this.update(a, skill, filesIn(db, skill, version), { by, was, anyway: true })
+    },
+    /** Back to what it was before this version, which is its last. That is as it was then, also in who wrote it. */
+    takeBack(a: Access, skill: string, version: number, also: () => void): Skill {
+      const db = chats.open(a), old = db.prepare("SELECT version, by FROM skill_versions WHERE skill = ? AND version < ? ORDER BY version DESC LIMIT 1").get(skill, version) as Pick<SkillVersion, "version" | "by"> | undefined
+      if (!old) throw new NotFound()
+      return this.update(a, skill, filesIn(db, skill, old.version), { by: find(db, skill).origin === "bot" ? "bot" : old.by, was: version, anyway: true, also })
     },
     /** `bots`: all that are to have it. */
     set(a: Access, skill: string, o: { bots?: string[]; off?: boolean; pinned?: boolean }): Skill {
@@ -239,8 +251,8 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         return one(db, skill)
       })
     },
-    remove(a: Access, skill: string): void {
-      change(a, (db) => { find(db, skill); changedIn(db, skill, { gone: true }); db.prepare("DELETE FROM skills WHERE id = ?").run(skill) })
+    remove(a: Access, skill: string, also?: () => void): void {
+      change(a, (db) => { find(db, skill); changedIn(db, skill, { gone: true }); db.prepare("DELETE FROM skills WHERE id = ?").run(skill); also?.() })
       emptyLog(chats.open(a))
     },
     /** As a folder in a zip file, with each file as it came. */
