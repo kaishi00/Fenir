@@ -151,16 +151,12 @@ export async function measure(o: Options): Promise<Measured> {
       await each(all.filter((c) => bots.has(c.id)), (c) => c.id, async (c) => { for (const q of c.asked) { // one after the other, or they could find each other's questions
         const b = bots.get(c.id)!, got = await say(me, b.bot, q.ask)
         // The next one that asks finds what was told, and nothing of this.
-        for (const d of got.did.toReversed()) {
-          if (d.kind === "remembered") await api(me, "POST", `/v1/bots/${b.bot}/memory/${d.memory}/undo`)
-          if (d.kind === "forgot") await api(me, "POST", `/v1/bots/${b.bot}/forgets/${d.forget}/undo`)
-        }
-        await api(me, "DELETE", `/v1/chats/${got.chat}`)
+        await undone(b.bot, got)
         let verdict = byWords(q, got.text, c.kind)
         const judged = verdict === "judge"
         if (verdict === "judge") {
-          const { text, chat } = await say(me, judge, judging(c, q, got.text))
-          await api(me, "DELETE", `/v1/chats/${chat}`)
+          const said = await say(me, judge, judging(c, q, got.text)), { text } = said
+          await undone(judge, said)
           verdict = /\bwrong\b/i.test(text) || !/\bright\b/i.test(text) ? "wrong" : "right"
         }
         const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given) : undefined
@@ -169,6 +165,14 @@ export async function measure(o: Options): Promise<Measured> {
       tell(`${way}: ${results.filter((r) => r.way === way && r.verdict === "right").length} of ${results.filter((r) => r.way === way).length} right`)
     }
 
+    /** Takes back what an answer saved and forgot, and deletes its chat. */
+    async function undone(bot: string, { chat, did }: { chat: string; did: Did[] }): Promise<void> {
+      for (const d of did.toReversed()) {
+        if (d.kind === "remembered") await api(me, "POST", `/v1/bots/${bot}/memory/${d.memory}/undo`)
+        if (d.kind === "forgot") await api(me, "POST", `/v1/bots/${bot}/forgets/${d.forget}/undo`)
+      }
+      await api(me, "DELETE", `/v1/chats/${chat}`)
+    }
     /** The first place where something that the answer needs went missing. */
     function lostAt(c: Case, q: Case["asked"][number], b: { bot: string; told: string[] }, given: string): Lost {
       if (q.right.length && q.right.every((some) => some.some((w) => has(given, w)))) return "not used" // an old message can have it too

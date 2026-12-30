@@ -79,16 +79,12 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const lines = could<{ message: string; nr: number; text: string }>(db, "SELECT g.message, g.nr, g.text FROM given g JOIN messages m ON m.id = g.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "g.text", facts, bot), says = about(db, facts, lines.map((l) => l.text), Infinity)
   // Whatever a tool was given or gave goes as a whole, so its lines don't have to say it one by one.
   const used = could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, '') AS text FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND NOT (m.state = 'writing' AND p.result IS NULL)", "(p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, ''))", facts, bot), holds = about(db, facts, used.map((u) => u.text))
-  if (!memories.length && !others.length && !says.includes(true) && !holds.includes(true)) return undefined
-  const id = randomUUID(), gone = JSON.stringify(memories.map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p)))]
-  if (o.asked !== undefined) {
-    // The message that asked for it can name it in fewer words.
-    const last = db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[]
-    places.push(...placesIn(db, facts, last, 1))
-  }
+  // The message that asked for it can name it in fewer words.
+  const last = o.asked === undefined ? [] : placesIn(db, facts, db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[], 1)
   // Nobody knows yet what these will say.
-  const writing = db.prepare(`SELECT m.id, m.chat, m.created ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string; created: number }[]
-  places.push(...writing.map((m) => ({ message: m.id, start: 0, length: whole })))
+  const writing = db.prepare(`SELECT m.id, m.chat ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string }[]
+  if (![memories, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true)) return undefined
+  const id = randomUUID(), gone = JSON.stringify(memories.map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
 
   // From the first message on that has it or was given it, an answer can have it in thoughts that nobody sees, and in what its tools were given.
   const first = new Map<string, number>(), since = (m: { chat: string; created: number }) => { if (m.created < (first.get(m.chat) ?? Infinity)) first.set(m.chat, m.created) }

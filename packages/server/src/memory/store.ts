@@ -220,7 +220,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     forget(a: Access, bot: string, ids: string[], o: Asked = {}): { forget: string; until: number | null } {
       const db = open(a, bot), all = [...new Set(ids.map((id) => meant(db, id)))], there = all.filter((id) => get(db, bot, id))
       if (!there.length && all.length) {
-        const done = db.prepare("SELECT f.id FROM forgotten x JOIN forgets f ON f.id = x.forget WHERE x.id = ? AND f.bot = ?").get(all[0]!, bot)
+        const done = db.prepare("SELECT f.id FROM forgotten x JOIN forgets f ON f.id = x.forget WHERE x.id IN (SELECT value FROM json_each(?)) AND f.bot = ? ORDER BY f.at DESC LIMIT 1").get(JSON.stringify(all), bot)
         if (!done) throw new NotFound()
         return { forget: done.id as string, until: until(a.space, done.id as string) }
       }

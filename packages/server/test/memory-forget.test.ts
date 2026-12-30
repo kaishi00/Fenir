@@ -231,6 +231,28 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.match((await h.uses(three, "remember", { forget: [], text: "Owns a zeppelin" })).text, /nothing about this/i)
   })
 
+  test("it is left only in the request itself, in fewer words", async (t) => {
+    const h = await home(t), chat = await h.open(), from = h.a.ai.asked.length
+    const did = (await h.uses(chat, "remember", { forget: [], text: "Allergic to walnuts" }, "Forget the thing with walnuts")).did!
+    assert.equal(did[0]!.kind, "forgot")
+    await h.say(chat, "Go on")
+    h.clean(from + 1)
+  })
+
+  test("it is only in an answer that another chat is getting just now", async (t) => {
+    const h = await home(t), [one, two] = [await h.open(), await h.open()], go = Promise.withResolvers<void>(), ask = h.a.ai.ask
+    let held = false
+    h.a.ai.ask = async (r) => { if (!held) { held = true; const got = await ask({ ...r, messages: [{ from: "person", text: `say ${fact}` }] }); await go.promise; return got } return ask(r) }
+    await h.a.send(h.ana, one, "Hello")
+    await until("the first answer to be on its way", () => held)
+    assert.equal((await h.uses(two, "remember", { forget: [], text: "Allergic to walnuts" })).did![0]!.kind, "forgot")
+    go.resolve()
+    assert.match((await h.a.answered(h.ana, one)).text, /walnuts/)
+    const from = h.a.ai.asked.length
+    await h.say(one, "Go on")
+    h.clean(from)
+  })
+
   test("taking back the first of two forgets doesn't undo the second", async (t) => {
     const h = await home(t), chat = await h.open(), m = await h.add("Allergic to walnuts")
     const first = await h.forget(m.id)
