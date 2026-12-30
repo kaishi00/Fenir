@@ -66,6 +66,21 @@ test("pinned models come first, each with what was used last, also after a reloa
   await expect(problem(page)).toContainText('{"model":null}') // the same as its bot's, so the chat follows it again
 })
 
+test("the first models can come while the picker is open, and then they are there to press", { tag: "@models.effort" }, async ({ page, open }) => {
+  let there = false
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], pins: [], loading: there ? [] : ["plan"], models: there ? [one("plan", "Sonnet", { from: "Claude plan" }), one("plan", "Haiku", { from: "Claude plan" })] : [] } }))
+  const server = await open("effort", inChat), { picker, model } = await models(page)
+  await expect(picker.getByText("The models are on their way")).toBeVisible()
+  there = true
+  server.tell({ kind: "changed", what: "models" })
+  await expect(model("Sonnet")).toBeVisible()
+  // It stays as one leaves it.
+  await picker.getByRole("button", { name: /^Claude plan/ }).click()
+  await expect(model("Sonnet")).toBeHidden()
+  server.tell({ kind: "changed", what: "models" })
+  await expect(model("Sonnet")).toBeHidden()
+})
+
 test("a pin from another device is there at once, and one that can't be saved goes back", { tag: "@models.pins" }, async ({ page, open }) => {
   const server = await open("effort", { ...inChat, after: "PATCH /v1/bots/bot-1" }), pinned = page.getByRole("group", { name: "Pinned" }).getByRole("listitem")
   const { picker } = await models(page)

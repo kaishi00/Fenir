@@ -30,8 +30,10 @@ function Picker({ all, pins, more, now, chosen, bot, goes, onChoose, onProblem }
   const [find, setFind] = useState(""), pinned = useRef<HTMLDivElement>(null)
   const accounts = useMemo(() => Map.groupBy(all, (m) => m.ref.account), [all])
   const mine = pins.flatMap((p) => { const m = all.find((m) => same(m.ref, p)); return m ? [{ m, p }] : [] })
-  // With nothing at hand yet, the drop down of the one in use is open, or one would have to look for what to press.
-  const [open, setOpen] = useState<Open>(() => { const a = accounts.size === 1 || !mine.length ? chosen?.ref.account ?? all[0]?.ref.account : undefined; return { account: a, maker: chosen && a === chosen.ref.account ? madeBy(chosen).maker : undefined } })
+  // With nothing at hand yet, the drop down of the one in use is open, or one would have to look for what to press. It waits for the first models.
+  const start = (): Open => { const a = accounts.size === 1 || !mine.length ? chosen?.ref.account ?? all[0]!.ref.account : undefined; return { account: a, maker: chosen && a === chosen.ref.account ? madeBy(chosen).maker : undefined } }
+  const [opened, setOpen] = useState<Open>(), open = opened ?? (all.length ? start() : {})
+  if (!opened && all.length) setOpen(open)
   useGlide(pinned)
   const found = useMemo(() => {
     const words = find.trim().toLowerCase(), starts = (m: Offered) => Number(madeBy(m).name.toLowerCase().startsWith(words))
