@@ -131,7 +131,7 @@ export type Update =
   /** Ask for it again. */
   | { kind: "changed"; what: (typeof asked)[number] }
 
-function parseModel(x: unknown): ModelRef {
+export function parseModel(x: unknown): ModelRef {
   const m = object(x, "model")
   return { account: id(m.account, "account"), model: text(m.model, "model") }
 }

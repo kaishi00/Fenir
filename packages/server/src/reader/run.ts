@@ -1,44 +1,60 @@
-// Reads chats beside everything else, and writes down their older part in short
-// before it is needed. No message ever waits for it. What it has to do follows from
+// Reads chats beside everything else: it writes down their older part in short
+// before it is needed, and notices what is worth remembering. No message ever waits for it. What it has to do follows from
 // what is saved, so a restart loses nothing, and no request is sent again as it was.
 import { randomUUID } from "node:crypto"
 import { EngineError, type Answer, type Request, type Wait } from "@fenir/engine"
-import type { Choice } from "@fenir/protocol"
+import type { Choice, ModelRef } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { contextOf, type For } from "../context.ts"
 import { forgotIn, readable } from "../memory/readable.ts"
+import { withoutSecrets } from "../memory/secrets.ts"
+import type { Memory } from "../memory/store.ts"
 import type { Models } from "../models.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate, settle, type How } from "../tokens.ts"
-import { askAfter, askWith, draftOf, parse, transcript, type Draft, type Mark } from "./ask.ts"
+import { askAfter, askWith, bytesOf, draftOf, parse, transcript, type Beside, type Draft, type Mark } from "./ask.ts"
 import { limitsOf } from "./next.ts"
+import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type From, type Unread as Part, type Talk } from "./notice.ts"
 import { add, exchanges, inUse, older, sizeOf, waiting, type Exchange, type Summary } from "./summaries.ts"
 import { againAfter, dueAt, type Limits } from "./when.ts"
 
 const day = 24 * 3600_000
 /** How often a chat is summarized for a smaller model that is to take over. After that it does as it is. */
 const mostTries = 3
+/** What a model that was chosen to read has room for at least, to be asked for a summary: the last one, all rules and some of the chat. */
+const leastRoom = 10_000
 
 export interface Reader {
-  /** Something changed in this chat. It is looked at right after, never at once. */
+  /** Something changed in this chat, or it is new. It and what else its bot has to read are looked at right after, never at once. */
   look(a: Access, chat: string): void
   /** The chat is gone. What is being asked about it ends, and saves nothing. */
   drop(a: Access, chat: string): void
   /** Looks at what was left open when the server stopped. */
   start(): Promise<void>
+  /** The model that reads this person's chats. Null: that of each chat. */
+  model(a: Access): ModelRef | null
+  choose(a: Access, model: ModelRef | null): void
+  /** Its account is gone. */
+  forget(a: Access, account: string): void
   close(): void
 }
 /** What there is to do in a chat. `l`: the numbers of the model that the summary is for. `cover`: what it is to cover, the newest first. */
 type Job = { db: Db; ref: Choice; l: Limits; cover: Exchange[]; base: Summary | undefined; at: number }
+/** What there is to notice in a bot's chats that can go to one model. */
+type Unread = { db: Db; ref: Choice; chats: string[]; at: number }
+/** What to look at: a chat for its summary, or a bot for what its chats have that wasn't read. */
+type Work = { a: Access; kind: "chat" | "bot"; id: string }
+type Sent = Omit<Request, "model"> & { began?: string; summary?: string | null }
+type Got = { id: string; text: string; end(how: "done" | "failed"): void }
 
-export function openReader(server: Server, chats: Chats, models: Models, by: (a: Access, chat: string, ref: Choice) => For, o: { now?: () => number; readEveryMs?: number } = {}): Reader {
+export function openReader(server: Server, chats: Chats, models: Models, memory: Pick<Memory, "find" | "notice" | "forgot">, talk: Talk, by: (a: Access, chat: string, ref: Choice) => For, o: { now?: () => number; readEveryMs?: number } = {}): Reader {
   const { now = Date.now, readEveryMs = 15_000 } = o, stop = new AbortController()
-  const key = (a: Access, chat: string) => `${a.space}/${chat}`
-  /** Chats to look at, and when. */
-  const due = new Map<string, { a: Access; chat: string; at: number }>()
-  /** By space, since each person has one at a time. */
-  const running = new Map<string, { chat: string; stop: AbortController }>()
+  const key = (a: Access, id: string, kind: Work["kind"] = "chat") => `${a.space}/${kind}/${id}`
+  /** What to look at, and when. */
+  const due = new Map<string, Work & { at: number }>()
+  /** By space, since each person has one at a time. `chats`: those that it reads. */
+  const running = new Map<string, { chats: string[]; stop: AbortController }>()
   /** How often a chat was summarized for the model that waits. */
   const tries = new Map<string, { next: string; n: number }>()
 
@@ -53,6 +69,12 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     const { next, model } = chats.get(a, chat), ref = waitsFor(a, chat)
     tries.delete(key(a, chat))
     if (next) chats.change(a, chat, { model: ref && models.find(a, ref) && !contextOf(chats.open(a), chat, by(a, chat, ref), { all: true }).full ? next.model : model })
+  }
+  const chosen = (a: Access): ModelRef | null => (chats.open(a).prepare("SELECT account, model FROM reader").get() as ModelRef | undefined) ?? null
+  /** What reads for them: the model that they chose for that, as long as it is there, or else this one. */
+  function readerOr(a: Access, ref: Choice): Choice {
+    const own = chosen(a)
+    return own && models.find(a, own) ? own : ref
   }
   const lacks = (a: Access, db: Db, chat: string, ref: Choice, l: Limits) => contextOf(db, chat, by(a, chat, ref), { all: true, summary: waiting(db, chat) ?? inUse(db, chat) }).needs > l.room
 
@@ -88,10 +110,40 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     return (r!.ended ?? r!.started) + (r!.counted === "none" || goneOn ? againAfter(n) : day)
   }
 
-  /** One request, from its row to its end. The text of the answer, or undefined if there is none that can be used. */
-  async function ask(a: Access, chat: string, ref: Choice, request: Omit<Request, "model"> & { began?: string; summary?: string | null }, signal: AbortSignal): Promise<{ id: string; text: string; end(how: "done" | "failed"): void } | undefined> {
+  /** What a bot's quiet chats have that wasn't read, for the model that can begin first. */
+  function unreadIn(a: Access, bot: string): Unread | undefined {
+    const db = chats.open(a)
+    if (!notices(db, bot)) return undefined
+    const by = new Map<string, Unread & { all: { chat: string; at: number }[] }>()
+    for (const c of unreadChats(db, bot)) {
+      const own = chats.modelOf(a, c.chat), ref = own && readerOr(a, own)
+      if (!ref) continue
+      const k = JSON.stringify([ref.account, ref.model]), group = by.get(k) ?? { db, ref, chats: [], at: 0, all: [] }
+      group.all.push(c)
+      by.set(k, group)
+    }
+    let first: Unread | undefined
+    for (const { ref, all } of by.values()) {
+      const at = Math.max(Math.min(...all.map((c) => c.at)), noticeAfter(db, bot, ref, all.map((c) => c.chat)))
+      if (at < (first?.at ?? Infinity)) first = { db, ref, at, chats: all.filter((c) => c.at <= Math.max(at, now())).map((c) => c.chat) }
+    }
+    return first
+  }
+  /** As for a summary. But what may have reached the model twice without an answer waits until the person says something more. */
+  function noticeAfter(db: Db, bot: string, ref: Choice, chats: string[]): number {
+    const last = db.prepare("SELECT state, counted, started, ended FROM requests WHERE bot = ? AND account = ? AND model = ? AND purpose = 'notice' ORDER BY started DESC, rowid DESC LIMIT 5").all(bot, ref.account, ref.model) as { state: string; counted: string; started: number; ended: number | null }[]
+    const failed = last.findIndex((r) => r.state === "done"), n = failed < 0 ? last.length : failed, [r] = last
+    if (!n) return 0
+    const goneOn = db.prepare("SELECT 1 FROM messages WHERE chat IN (SELECT value FROM json_each(?)) AND sender = 'person' AND created > ? LIMIT 1").get(JSON.stringify(chats), r!.started)
+    if (r!.state === "lost" && goneOn) return 0
+    if (r!.counted === "none" || goneOn) return (r!.ended ?? r!.started) + againAfter(n)
+    return n > 1 && last[1]!.counted !== "none" ? Infinity : (r!.ended ?? r!.started) + day
+  }
+
+  /** One request, from its row to its end. The text of the answer, or undefined if there is none that can be used. `chat`: null if it is about several. `bot`: whose chats it reads only to notice something. */
+  async function ask(a: Access, { chat, bot = null }: { chat: string | null; bot?: string | null }, ref: Choice, request: Sent, signal: AbortSignal): Promise<Got | undefined> {
     const db = chats.open(a), id = randomUUID(), { began = null, summary = null, ...sent } = request, size = estimate(sent.system, JSON.stringify(sent.tools), ...sent.messages.map((m) => ("kept" in m ? m.kept : m.text)))
-    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began) VALUES (?, ?, NULL, ?, ?, 'summary', ?, ?, ?, ?)").run(id, chat, ref.account, ref.model, size, now(), summary, began)
+    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, bot) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, chat, ref.account, ref.model, bot === null ? "summary" : "notice", size, now(), summary, began, bot)
     const settled = (text: string, how: How) => models.counted(id, settle(db, id, text, how))
     let text = ""
     try {
@@ -110,14 +162,14 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     } catch (e) {
       if (stop.signal.aborted) return undefined // the next start finds it as it was
       const known = e instanceof EngineError || e instanceof Refused
-      if (!known && !signal.aborted) console.error(`A summary failed: ${(e as Error).name}`)
+      if (!known && !signal.aborted) console.error(`${bot === null ? "A summary" : "Noticing"} failed: ${(e as Error).name}`)
       settled(text, { state: "failed", ended: now(), refused: e instanceof Refused || (e instanceof EngineError && e.reason !== "failed") })
       return undefined
     }
   }
 
   /** The chat's own next request with one thing more to do, while its provider still has the rest. Undefined if that wouldn't hold all, or cost more. */
-  function afterLast(a: Access, chat: string, { db, ref, l, cover }: Job): { request: Parameters<typeof ask>[3]; from: Summary | undefined; tooMany: Draft["places"] } | undefined {
+  function afterLast(a: Access, chat: string, { db, ref, l, cover }: Job, beside: Beside | undefined): { request: Sent; from: Summary | undefined; tooMany: Draft["places"] } | undefined {
     const own = limitsOf(db, ref, models.known(a, ref)), last = db.prepare("SELECT account, model, began, ended FROM requests WHERE chat = ? AND purpose = 'chat' ORDER BY started DESC, rowid DESC LIMIT 1").get(chat)
     if (!last?.ended || last.account !== ref.account || last.model !== ref.model || own.cached >= 1 || now() - (last.ended as number) > own.cacheMs) return undefined
     const from = inUse(db, chat), fit = contextOf(db, chat, by(a, chat, ref), { all: true, summary: from })
@@ -126,34 +178,60 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     if (readable(db)(id, stays) !== stays) return undefined // the model doesn't know how that begins
     // It is told where to end by how that message begins. If an older one begins the same, it could end too soon.
     if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? AND substr(text, 1, 100) = substr(?, 1, 100) LIMIT 1").get(chat, from?.upto ?? -1, cover[0]!.upto, stays)) return undefined
-    const { text, tooMany } = askAfter(db, chat, from, stays, l.most)
+    const { text, tooMany } = askAfter(db, chat, from, stays, l.most, beside)
     if (fit.estimate + estimate(text) > own.room) return undefined
     return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text }], began: fit.began, summary: from?.id ?? null } }
   }
 
+  /** How the bot talks, as much of it as a small model has room for. */
+  const talks = (a: Access, bot: string, room: number) => bytesOf(talk.now(a, bot), Math.floor(room / 8) * 4)
+  /** What a summary's request also asks, if anything that it covers wasn't read for that yet: only what came after the messages that were. Not if some from before `from` weren't, since it doesn't see those. */
+  function besideOf(a: Access, db: Db, chat: string, from: number, end: number, room: number): { beside: Beside; shown: string[] } | undefined {
+    const { bot } = chats.get(a, chat), clean = readable(db)
+    if (!notices(db, bot)) return undefined
+    const all = db.prepare("SELECT m.id, m.text, m.created FROM messages m JOIN chats c ON c.id = m.chat WHERE c.id = ? AND m.sender = 'person' AND m.created > c.noticed AND m.created <= ? ORDER BY m.created").all(chat, end) as { id: string; text: string; created: number }[]
+    if (!all.length || all[0]!.created < from) return undefined
+    const texts = all.map((r) => withoutSecrets(clean(r.id, r.text))), { ids, lines } = known(memory, a, bot, texts, room)
+    const old = db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created >= ? AND created < ? LIMIT 1").get(chat, from, all[0]!.created)
+    return { shown: ids, beside: besideWith(lines, talks(a, bot, room), old && texts[0] ? texts[0].slice(0, 120) : undefined) }
+  }
+
   /** Makes one summary, in as many requests as it takes. Whether it was made. */
   async function summarize(a: Access, chat: string, job: Job, signal: AbortSignal): Promise<boolean> {
-    const { db, ref, l } = job, end = job.cover[0]!.upto, forgot = forgotIn(db, chat)
-    /** Saves it, if all that it was made from is still there, and nothing was forgotten since. */
-    const keep = (got: NonNullable<Awaited<ReturnType<typeof ask>>>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, read: { from: number; to: number }, whole: number | undefined) => transaction(chats.open(a), () => {
-      if (forgotIn(db, chat) !== forgot) { got.end("done"); return undefined }
-      const given = parse(got.text), draft = given && draftOf(db, chat, before, given, tooMany, read, l.most)
-      const good = draft && (whole === undefined || add(db, chat, { id: got.id, upto: whole, ...draft }, from, now()))
-      got.end(good ? "done" : "failed")
-      return good ? draft : undefined
-    })
-    const first = afterLast(a, chat, job)
-    if (first) {
-      const got = await ask(a, chat, ref, first.request, signal)
-      return !!got && !!keep(got, first.from, first.tooMany, first.from, { from: (first.from?.upto ?? -1) + 1, to: end }, end)
+    const { db, ref, l } = job, end = job.cover[0]!.upto, forgot = forgotIn(db, chat), { bot } = chats.get(a, chat)
+    const picked = readerOr(a, ref), reads = limitsOf(db, picked, models.known(a, picked)).room < leastRoom ? ref : picked
+    /** Whether all that was read so far was also read for what is worth remembering. After a gap the rest isn't, so that it is all read later. */
+    let whole = true
+    /** Saves what was noticed beside it, in messages up to `last`, of which those up to `upto` are whole. If the answer says nothing about that, those messages are read by themselves later. */
+    const noticed = (text: string, beside: ReturnType<typeof besideOf>, last: number, upto: number) => {
+      const found = beside && notices(db, bot) ? noticedIn(text) : undefined
+      if (!found || !save({ memory, talk }, a, db, bot, { shown: beside!.shown, given: found, last: new Map([[chat, last]]), forgot }, now())) { whole = !beside; return }
+      read(db, new Map([[chat, upto]]))
     }
-    const own = limitsOf(db, ref, models.known(a, ref))
+    /** Saves it, if all that it was made from is still there, and nothing was forgotten since. */
+    const keep = (got: Got, beside: ReturnType<typeof besideOf>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, read: { from: number; to: number }, covers: number | undefined, upto: number) => {
+      const kept = transaction(chats.open(a), () => {
+        if (forgotIn(db, chat) !== forgot) { got.end("done"); return undefined }
+        const given = parse(got.text), draft = given && draftOf(db, chat, before, given, tooMany, read, l.most)
+        const good = draft && (covers === undefined || add(db, chat, { id: got.id, upto: covers, ...draft }, from, now()))
+        if (good) noticed(got.text, beside, read.to, upto)
+        got.end(good ? "done" : "failed")
+        return good ? draft : undefined
+      })
+      chats.saved(a.space) // an answer can have a suggestion now
+      return kept
+    }
+    const own = limitsOf(db, reads, models.known(a, reads)), begin = (inUse(db, chat)?.upto ?? -1) + 1, also = reads === ref ? besideOf(a, db, chat, begin, end, own.room) : undefined, first = reads === ref ? afterLast(a, chat, job, also?.beside) : undefined
+    if (first) {
+      const got = await ask(a, { chat }, ref, first.request, signal)
+      return !!got && !!keep(got, also, first.from, first.tooMany, first.from, { from: begin, to: end }, end, end)
+    }
     let saved = job.base, draft: Draft | undefined = saved, mark: Mark | undefined = { created: (saved?.upto ?? -1) + 1, at: 0 }
     while (mark) {
-      const bare = askWith(db, chat, draft, "", l.most), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
-      const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most)
-      const got = await ask(a, chat, ref, { system, tools: [], messages: [{ from: "person", text }] }, signal)
-      draft = got && keep(got, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto)
+      const beside = whole ? besideOf(a, db, chat, mark.created, end, own.room) : undefined, bare = askWith(db, chat, draft, "", l.most, beside?.beside), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
+      const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most, beside?.beside)
+      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text }] }, signal)
+      draft = got && keep(got, beside, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto, part.next ? part.next.created - 1 : end)
       if (!draft) return false
       if (part.upto !== undefined) saved = waiting(db, chat)
       mark = part.next
@@ -161,40 +239,81 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     return true
   }
 
-  /** Does what is due in a chat, unless something else of this person's is under way. That then looks again at what waits. */
-  async function run(a: Access, chat: string): Promise<void> {
-    const at = key(a, chat)
+  /**
+   * Picks out what is worth remembering in some messages and hands it to the memory. `done` marks them as read, and is
+   * only called together with what was saved. Whether it was. Something else could do this in its place: which messages
+   * are due and which were read isn't decided here.
+   */
+  async function remember(a: Access, bot: string, { db, ref }: Unread, { messages, last }: Part, signal: AbortSignal, done: () => void): Promise<boolean> {
+    const { ids, lines } = known(memory, a, bot, messages.map((m) => m.text), limitsOf(db, ref, models.known(a, ref)).room), forgot = memory.forgot(a, bot)
+    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", text: noticeText(messages, lines, talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room)) }] }, signal)
+    if (!got) return false
+    const saved = transaction(chats.open(a), () => {
+      const found = noticedIn(got.text)
+      got.end(found ? "done" : "failed")
+      // If something was forgotten meanwhile, what was read doesn't count, and is read again without that.
+      if (!found || !notices(db, bot) || !save({ memory, talk }, a, db, bot, { shown: ids, given: found, last, forgot }, now())) return false
+      done()
+      return true
+    })
+    chats.saved(a.space) // an answer can have a suggestion now
+    return saved
+  }
+  /** Reads what one request holds, or one message that is too long for that in pieces. The rest is looked at again right after. */
+  async function notice(a: Access, bot: string, news: Unread, signal: AbortSignal): Promise<void> {
+    const { db, ref } = news, { room } = limitsOf(db, ref, models.known(a, ref)), rest = estimate(noticeSystem, noticeText([], "", talks(a, bot, room))) + Math.min(1000, Math.floor(room / 16))
+    let from: From | undefined
+    do {
+      const part = unread(db, news.chats, Math.max(100, Math.floor(room / 2) - rest), from)
+      if (!part.last.size) return
+      if (!part.messages.length) read(db, part.upto) // there is nothing in them that may be sent
+      else if (!await remember(a, bot, news, part, signal, () => read(db, part.upto))) return
+      from = part.more
+    } while (from)
+  }
+
+  /** Does what is due in a chat, or for a bot, unless something else of this person's is under way. That then looks again at what waits. */
+  async function run(w: Work): Promise<void> {
+    const { a, kind, id } = w, at = key(a, id, kind)
     due.delete(at)
-    const job = jobIn(a, chat)
-    if (!job) return
-    if (job.at > now() || running.has(a.space)) { due.set(at, { a, chat, at: job.at }); return }
-    const mine = { chat, stop: new AbortController() }
+    // A summary may be needed for the answer that is being written. Noticing never is, so it isn't even looked for.
+    if (kind === "bot" && chats.open(a).prepare("SELECT 1 FROM messages WHERE state = 'writing'").get()) { due.set(at, { ...w, at: now() }); return }
+    const job = kind === "chat" ? jobIn(a, id) : undefined, news = kind === "bot" ? unreadIn(a, id) : undefined, when = job?.at ?? news?.at
+    if (when === undefined || when === Infinity) return
+    if (when > now() || running.has(a.space)) { due.set(at, { ...w, at: when }); return }
+    const mine = { chats: news?.chats ?? [id], stop: new AbortController() }, signal = AbortSignal.any([mine.stop.signal, stop.signal])
     running.set(a.space, mine)
-    const next = waitingFor(a, chat), before = triesOf(a, chat), forgot = forgotIn(job.db, chat)
     try {
-      const made = await summarize(a, chat, job, AbortSignal.any([mine.stop.signal, stop.signal]))
-      if (stop.signal.aborted || mine.stop.signal.aborted) return
-      if (!made && forgotIn(job.db, chat) !== forgot) return // it begins anew, without what was forgotten
-      if (next && waitingFor(a, chat) === next) { // another one that was chosen meanwhile gets a summary of its own
-        tries.set(at, { next, n: before + 1 })
-        if (!made) giveNext(a, chat) // nobody waits for one that didn't come
-      }
+      if (news) await notice(a, id, news, signal)
+      else await summed(a, id, job!, signal)
     } finally {
       running.delete(a.space)
-      if (!stop.signal.aborted) { if (!mine.stop.signal.aborted) look(a, chat); more(a.space) }
+      if (!stop.signal.aborted) { if (news || !mine.stop.signal.aborted) soon(w); more(a.space) }
     }
   }
-  const guarded = (a: Access, chat: string) => void run(a, chat).catch((e: Error) => { if (!stop.signal.aborted && !(e instanceof NotFound)) console.error(`A chat couldn't be read: ${e.name} ${(e as NodeJS.ErrnoException).code ?? ""}`) })
+  async function summed(a: Access, chat: string, job: Job, signal: AbortSignal): Promise<void> {
+    const next = waitingFor(a, chat), before = triesOf(a, chat), forgot = forgotIn(job.db, chat), made = await summarize(a, chat, job, signal)
+    if (signal.aborted || (!made && forgotIn(job.db, chat) !== forgot)) return // it begins anew, without what was forgotten
+    if (!next || waitingFor(a, chat) !== next) return // another one that was chosen meanwhile gets a summary of its own
+    tries.set(key(a, chat), { next, n: before + 1 })
+    if (!made) giveNext(a, chat) // nobody waits for one that didn't come
+  }
+  const guarded = (w: Work) => void run(w).catch((e: Error) => { if (!stop.signal.aborted && !(e instanceof NotFound)) console.error(`A chat couldn't be read: ${e.name} ${(e as NodeJS.ErrnoException).code ?? ""}`) })
   function more(space?: string): void {
-    for (const d of [...due.values()].sort((x, y) => x.at - y.at)) if (d.at <= now() && !running.has(d.a.space) && (space === undefined || d.a.space === space)) guarded(d.a, d.chat)
+    for (const d of [...due.values()].sort((x, y) => x.at - y.at)) if (d.at <= now() && !running.has(d.a.space) && (space === undefined || d.a.space === space)) guarded(d)
   }
 
   const looking = new Set<string>()
-  function look(a: Access, chat: string): void {
-    const at = key(a, chat)
+  function soon(w: Work): void {
+    const at = key(w.a, w.id, w.kind)
     if (stop.signal.aborted || looking.has(at)) return
     looking.add(at)
-    setImmediate(() => { looking.delete(at); if (!stop.signal.aborted) guarded(a, chat) })
+    setImmediate(() => { looking.delete(at); if (!stop.signal.aborted) guarded(w) })
+  }
+  function look(a: Access, chat: string): void {
+    soon({ a, kind: "chat", id: chat })
+    const of = chats.open(a).prepare("SELECT bot FROM chats WHERE id = ?").get(chat) // none if it was deleted
+    if (of) soon({ a, kind: "bot", id: of.bot as string })
   }
   const timer = setInterval(() => more(), readEveryMs)
   timer.unref()
@@ -205,20 +324,31 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
       due.delete(key(a, chat))
       tries.delete(key(a, chat))
       const r = running.get(a.space)
-      if (r?.chat === chat) r.stop.abort()
+      if (r?.chats.every((c) => c === chat)) r.stop.abort() // what else it reads counts, and nothing is saved from this one
     },
     async start() {
       for (const p of server.db.prepare("SELECT id, space FROM people").all()) {
         try {
           const a = server.access(p.id as string, p.space as string)
-          for (const { id } of chats.open(a).prepare("SELECT id FROM chats WHERE active > ? OR next IS NOT NULL").all(now() - day)) {
-            look(a, id as string)
+          const db = chats.open(a), chat = db.prepare("SELECT 'chat' AS kind, id FROM chats WHERE active > ? OR next IS NOT NULL").all(now() - day)
+          for (const { kind, id } of [...chat, ...db.prepare("SELECT 'bot' AS kind, id FROM bots").all()] as Pick<Work, "kind" | "id">[]) {
+            soon({ a, kind, id })
             await new Promise((r) => setImmediate(r)) // so that a person who is already there goes first
             if (stop.signal.aborted) return
           }
         } catch (e) { if (!stop.signal.aborted) console.error(`Chats couldn't be looked through: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
       }
     },
+    model: chosen,
+    choose(a, model) {
+      const db = chats.open(a)
+      transaction(db, () => {
+        db.prepare("DELETE FROM reader").run()
+        if (model) db.prepare("INSERT INTO reader (account, model) VALUES (?, ?)").run(model.account, model.model)
+      })
+      for (const { id } of db.prepare("SELECT id FROM bots").all()) soon({ a, kind: "bot", id: id as string }) // another model has nothing to wait for
+    },
+    forget(a, account) { chats.open(a).prepare("DELETE FROM reader WHERE account = ?").run(account) },
     close() { clearInterval(timer); stop.abort() },
   }
 }
