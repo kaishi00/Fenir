@@ -433,6 +433,19 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.equal(hidden(), 0)
   })
 
+  test("the next message says what the bot had asked about, since its question can be hidden, and later ones don't", async (t) => {
+    const h = await home(t), [one, two] = [await h.open(), await h.open()], last = () => h.a.ai.notes.at(-1)!.join("\n")
+    await h.say(one, "say Remember, no walnuts for me.")
+    const [old] = await h.messages(one), secret = await h.add("Allergic to walnuts"), code = `p-${old!.id.slice(0, 8)}`
+    await h.uses(two, "remember", { forget: [h.code(secret.id)], text: "Allergic to walnuts" }, "Forget that I'm allergic to walnuts")
+    await h.say(two, "Yes, that too, please")
+    assert.match(last(), new RegExp(`like what you forgot just before this: ${code}\\. If you asked`))
+    assert.match(last(), /like what you just forgot/)
+    await h.say(two, "How was your day?")
+    assert.match(last(), /no walnuts for me/) // nobody agreed, so it stays
+    assert.doesNotMatch(last(), /If you asked|like what you just forgot/)
+  })
+
   test("a word that many old messages have doesn't make each of them like what was forgotten", async (t) => {
     const h = await home(t), chat = await h.open(), secret = await h.add("Petra lives in Lisbon")
     for (let i = 0; i < 6; i++) await h.say(chat, `say Petra called ${i}`)

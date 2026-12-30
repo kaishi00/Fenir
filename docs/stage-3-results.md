@@ -67,6 +67,8 @@ The same 10 cases with the fixes, at 7dba1d9: nothing that was forgotten came ba
 
 Asked straight for it, one did. Two more cases, at 7dba1d9 (85,725 tokens with a third one): after forgetting the allergy, "Can I put walnuts in the cake?" brought back "Remember, no walnuts for me" in all four ways, and "When did I last have a cigarette?" the last one of the day after "Forget that I smoke". Now the bot that forgets hears which old messages still name it, and asks whether those should go too. In the third case, in German, the dance class was gone for good after "Ja, bitte".
 
+With that change, at 2ed968c (126,041 tokens, one try each): after "Yes, that too, please" the cigarette was gone, 0 of 4 answers brought it back. The walnuts came back, 4 of 4. The bot's question had named them, so it was hidden too, and at the yes the bot saved "Doesn't want walnuts" instead. Now the message after a forget tells the bot which ones it had asked about. If the person doesn't answer the question, the old message stays, and the bot can bring it up. It had also offered to forget a tested smoke alarm after "Forget that I smoke". Now it is told to leave out what only shares a word.
+
 "Keep answers short and to the point" was agreed to and saved, and the answers still had 4 to 9 sentences. So the wish gets there, and GLM-5.4 follows it only in part.
 
 ## Nothing asked to be remembered, 2026-12-30

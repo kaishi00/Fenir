@@ -6,6 +6,7 @@
 import type { Message as Said, Request, Tool } from "@fenir/engine"
 import type { Choice, Message, ModelRef } from "@fenir/protocol"
 import { inWords } from "./days.ts"
+import { askedAbout, withoutLike } from "./memory/given.ts"
 import { givenWith } from "./memory/lines.ts"
 import { readable } from "./memory/readable.ts"
 import type { Summary } from "./reader/summaries.ts"
@@ -44,7 +45,9 @@ const dateSize = estimate(notesOf("2026-09-30", undefined))
 const unfinished = "This didn't finish. It isn't known whether it took effect."
 
 /** For the answer that did it, since the call and what was asked for are gone with what they named. */
-const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was. If a memory or an old message here is marked as like it, say which one stays and ask whether to forget that too."
+const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was. If a memory or an old message here is marked as like it and is about the same thing, say which one stays and ask whether to forget that too. If it only shares a word, leave it out."
+/** For the message after that one: the question names what is hidden now, so the model can't read it any more. */
+const hadAsked = (codes: string[]) => `These are like what you forgot just before this: ${codes.join(", ")}. If you asked about them and the person agrees now, use remember with "forget" and the codes that they mean, and save nothing about it. If they don't agree, leave them.`
 const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM messages, json_each(did) d WHERE messages.id = ? AND did IS NOT NULL AND d.value ->> 'kind' = 'forgot'").get(message) !== undefined
 
 /** What the person sees of an answer: what the model said in each of its turns. */
@@ -135,7 +138,8 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
       answers.push(m)
       continue
     }
-    const given = [givenTo(m.id), ...(!groups.length && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
+    const found = givenTo(m.id), newest = !groups.length, codes = newest && !all && tools.length ? askedAbout(db, m.id) : []
+    const given = [groups.length > 1 ? withoutLike(found) : found, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
     add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0), day: m.day, given }, ...answered(!all && !groups.length)])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
