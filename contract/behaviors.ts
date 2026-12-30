@@ -108,7 +108,6 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero.",
     real: ["Server"],
     joined: true,
-    open: "Not checked against a real provider yet. Comes with the end of stage 2.",
   },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
@@ -117,13 +116,12 @@ export const behaviors: Record<string, Behavior> = {
     promise: "The owner can use models at an address of their own, in OpenAI's or Anthropic's format, and hears why when one doesn't answer.",
     real: ["Server"],
     joined: true,
-    open: "Not tried with a real model on a real server yet. Comes with the end of stage 2.",
   },
   "models.keys": {
     promise: "A person's own key at a provider is used only once it has worked, and the one before stays in use until then.",
     real: ["Server"],
     joined: true,
-    open: "Not tried with a real key on a real server yet. Comes with the end of stage 2.",
+    open: "Not tried with a real key, because nobody here has one. `scripts/stage2/run-all.ts models` tries each that is added.",
   },
   "models.shared": {
     promise: "The owner can let others use a model, up to a limit if they set one, and sees how much each person used but nothing of what they said.",

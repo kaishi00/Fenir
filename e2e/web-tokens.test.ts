@@ -2,11 +2,9 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
 import { parseBots } from "@fenir/protocol"
-import { expect, home, house, type Page } from "./house.ts"
+import { answers, expect, house, write } from "./house.ts"
 import { provider } from "./provider.ts"
 
-const write = async (page: Page, text: string) => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: "Send", exact: true }).click() }
-const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getByRole("article")
 
 /** Ana in a browser, in her Bot Chat, with a server of her own that has two models. */
 async function ana(t: TestContext) {
@@ -17,12 +15,7 @@ async function ana(t: TestContext) {
   await other.ok("POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Home server", address: p.address })
   const [fenir] = parseBots(await other.ok("GET", "/v1/bots"))
   await other.ok("PATCH", `/v1/bots/${fenir!.id}`, { model: { account, model: "small" } })
-  const page = await h.browser()
-  await page.goto(h.base)
-  await page.getByLabel("Name").fill("Ana")
-  await page.getByLabel("Password", { exact: true }).fill("Ana's own password")
-  await page.getByRole("button", { name: "Sign in", exact: true }).click()
-  await home(page, "Ana")
+  const page = await h.enter("Ana")
   await page.goto(`${h.base}/chat/${fenir!.chat}`)
   return { p, h, page }
 }

@@ -1,0 +1,99 @@
+// The checks for real models, plans and phones, tried here against stand-ins, so that they don't fail for the first time in front of a person.
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { test } from "node:test"
+import { parseBots } from "@fenir/protocol"
+import { openClaude } from "../packages/server/src/claude.ts"
+import { openServer, type Server } from "../packages/server/src/storage.ts"
+import { folder, until } from "../packages/runner/test/helpers.ts"
+import { Answered, Broken, type Api } from "../scripts/checks.ts"
+import { account, accounts, chatgpt, claudePlans, mobile, reconnect, search, together, type Live } from "../scripts/stage2/live.ts"
+import { house, type Client } from "./house.ts"
+import { provider } from "./provider.ts"
+
+const side = (name: string, c: Client) => ({ name, api: (async (method, at, body) => { const r = await c.call(method, at, body); if (r.status !== 200) throw new Answered(r.status, r.body.error); return r.body }) as Api })
+const live = (ana: Client, ben: Client, ask: Live["ask"] = async () => "yes"): Live => ({ owner: side("Ana", ana), other: side("Ben", ben), tell() {}, ask, patience: 1 })
+
+test("the checks of keys, addresses and two people at once pass when all is well, and only then", async (t) => {
+  const p = await provider({ paced: true, slowMs: 200 })
+  t.after(() => p.close())
+  const h = await house(t, "--provider-at", `openai=${p.providers.openai}`), ana = await h.owner("Ana"), ben = await h.join(ana, "Ben"), l = live(ana, ben), home = randomUUID()
+  p.models = [{ id: "gpt-5.4" }]
+  p.key = "sk-the-only-one-that-works"
+  for (const c of [ana, ben]) await c.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider: "openai", key: p.key })
+  await ana.ok("POST", "/v1/accounts", { id: home, kind: "address", name: "Home server", address: p.address, key: p.key })
+  const [key, address] = await accounts(l.owner)
+  assert.match(await account(l, key!), /^gpt-5\.4: a whole answer final, 20 in and \d+ out\. One cut off estimated, .*A wrong key was refused, and it went on$/)
+  assert.match(await account(l, address!), /A wrong address was refused, and it went on$/)
+  await assert.rejects(account({ ...l, model: "nothing like it" }, key!), (e) => !(e instanceof Broken) && /has no model called/.test((e as Error).message))
+
+  await assert.rejects(together(l), /has no model that Ana shares/)
+  await assert.rejects(account(l, chatgpt), /ChatGPT has no model/)
+  await ana.ok("PUT", `/v1/accounts/${home}/share`, { on: true, limits: [] })
+  const log = path.join(folder(t), "log")
+  fs.writeFileSync(log, h.log())
+  assert.match(await together(l, { dir: h.dir, log }), /^four answers, \d of them at once, from 3 models\. .*on the disk either or in the log$/)
+  assert.deepEqual((await accounts(l.owner))[1]!.share, { limits: [] }) // as it was
+  for (const c of [ana, ben]) assert.equal((await c.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
+
+  // Someone with only the shared model, and a model that fails: that is said at once, and no chat stays.
+  await ben.ok("DELETE", `/v1/accounts/${(await accounts(l.other))[0]!.id}`)
+  assert.match(await together(l), /^four answers, \d of them at once, from 2 models/)
+  p.down = true
+  await assert.rejects(together({ ...l, patience: 5 }), (e) => !(e instanceof Broken) && /gave no answer/.test((e as Error).message))
+  p.down = false
+  for (const c of [ana, ben]) assert.equal((await c.ok("GET", "/v1/chats")).chats.length, 1)
+
+  // A provider that takes any key, and one that is down: the first is a fault, the second shows nothing.
+  p.key = undefined
+  await assert.rejects(account(l, key!), (e) => e instanceof Broken && e.message === "A wrong key was taken")
+  p.down = true
+  await assert.rejects(account(l, key!), (e) => !(e instanceof Broken))
+  assert.deepEqual(await accounts(l.owner).then((all) => all.map((a) => a.id)), [key!.id, home]) // no wrong one stays, taken or not
+})
+
+test("the search finds words outside of their own space, and says when it found nothing at all", (t) => {
+  const dir = folder(t)
+  fs.mkdirSync(path.join(dir, "spaces", "a"), { recursive: true })
+  assert.throws(() => search(dir, ["heron1"], "a"), /shows nothing/)
+  fs.writeFileSync(path.join(dir, "spaces", "a", "space.db"), "heron1")
+  search(dir, ["heron1"], "a")
+  fs.writeFileSync(path.join(dir, "server.db"), "a heron1 here")
+  assert.throws(() => search(dir, ["heron1"], "a"), Broken)
+})
+
+test("the checks with a phone take the person's word for what they see, and the server's for what was saved", async (t) => {
+  const p = await provider({ paced: true, slowMs: 150 }), h = await house(t), ana = await h.owner("Ana")
+  t.after(() => p.close())
+  await ana.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", name: "Home server", address: p.address, models: ["small"] })
+  const { models } = await ana.ok("GET", "/v1/models"), [bot] = parseBots(await ana.ok("GET", "/v1/bots"))
+  await ana.ok("PATCH", `/v1/bots/${bot!.id}`, { model: models[0].ref })
+  const asked: string[] = []
+  assert.match(await reconnect(live(ana, ana, async (q) => { asked.push(q); return /anything there twice/.test(q) ? "no" : "yes" })), /once and whole/)
+  assert.ok(asked.some((q) => /to its last line, ".*The end \w{4}"/.test(q)))
+  await assert.rejects(reconnect(live(ana, ana, async (q) => (/once, to its last line/.test(q) ? "no" : "yes"))), Broken)
+  const phone = live(ana, ana)
+  phone.tell = (line) => { const text = /from the phone: (.*)$/.exec(line)?.[1]; if (text) void ana.say(bot!.chat, text) }
+  assert.match(await mobile(phone), /saved once$/)
+  phone.tell = (line) => { const text = /from the phone: (.*)$/.exec(line)?.[1]; if (text) void ana.say(bot!.chat, text).then(() => ana.say(bot!.chat, text)) }
+  await assert.rejects(mobile(phone), (e) => e instanceof Broken && /more than once/.test(e.message))
+})
+
+test("the check of two Claude plans passes when they are apart, and fails when both are the same", { skip: process.platform === "win32" && "the stand-in for Claude Code is started by a shell script" }, async (t) => {
+  const at = folder(t), claude = path.join(at, "claude")
+  fs.writeFileSync(claude, `#!/bin/sh\nexec "${process.execPath}" "${path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts")}" "${path.join(at, "log")}" "$@"\n`, { mode: 0o755 })
+  const h = await house(t, "--claude", claude), ana = await h.owner("Ana"), ben = await h.join(ana, "Ben"), l = live(ana, ben)
+  await ana.ok("PUT", "/v1/claude/plans", { on: true })
+  const inside = async <T>(f: (server: Server, claude: ReturnType<typeof openClaude>) => Promise<T>): Promise<T> => {
+    const server = openServer(h.dir), c = openClaude(server, [claude])
+    try { return await f(server, c) } finally { c.close(); server.close() }
+  }
+  const whose = (person: string) => inside((server, c) => c.whose(server.access(person, server.personalSpace(person))))
+  await assert.rejects(claudePlans(l, whose), /Ana isn't signed in/)
+  for (const c of [ana, ben]) { const { person } = await c.ok("GET", "/v1/me"); assert.ok(await inside((server, x) => x.signIn(server.access(person, server.personalSpace(person))))) }
+  await assert.rejects(claudePlans(l, async () => "ana@example.com"), (e) => e instanceof Broken && /the same Claude account/.test(e.message))
+  await until("the models", async () => (await ana.ok("GET", "/v1/models")).models.length > 0)
+  assert.match(await claudePlans(l, whose), /the other's still answered$/)
+})

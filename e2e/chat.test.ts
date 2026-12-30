@@ -6,7 +6,6 @@ import { until } from "../packages/runner/test/helpers.ts"
 import { house } from "./house.ts"
 import { provider } from "./provider.ts"
 
-// Without their behaviors' ids until a browser takes part.
 async function start(t: Parameters<typeof house>[0]) {
   const p = await provider(), h = await house(t)
   t.after(() => p.close())
@@ -19,7 +18,7 @@ async function start(t: Parameters<typeof house>[0]) {
 }
 const long = "slow One word after another, and it goes on for a good while so that something can happen."
 
-test("a server killed while an answer is written shows it as cut off on both devices, asks nobody again by itself, and answers when asked", async (t) => {
+test("a server killed while an answer is written shows it as cut off on both devices, asks nobody again by itself, and answers when asked", { tags: ["chat.recover"] }, async (t) => {
   const { p, h, ana, phone, chat } = await start(t)
   await ana.say(chat, long)
   await until("some of it", () => { const m = phone.state.messages[chat]?.at(-1); return m?.from === "model" && m.text.length > 10 })
@@ -36,7 +35,7 @@ test("a server killed while an answer is written shows it as cut off on both dev
   assert.equal(p.asked.length, 2)
 })
 
-test("one device stops what the other asked for, and the provider hears of it", async (t) => {
+test("one device stops what the other asked for, and the provider hears of it", { tags: ["chat.reply"] }, async (t) => {
   const { p, ana, phone, chat } = await start(t)
   await ana.say(chat, long)
   await until("some of it", () => { const m = phone.state.messages[chat]?.at(-1); return m?.from === "model" && m.text.length > 10 })

@@ -128,4 +128,7 @@ CREATE INDEX requests_chat ON requests (chat, started);
 ALTER TABLE chats ADD COLUMN read INTEGER NOT NULL DEFAULT 0;
 UPDATE chats SET read = coalesce((SELECT max(created) FROM messages WHERE chat = chats.id AND sender = 'model' AND state <> 'writing'), 0);
 ` },
+  { name: "sessions-by-use", sql: `
+CREATE INDEX chats_active ON chats (active) WHERE kind = 'session'; -- so that a page of them takes as long with years of them
+` },
 ]
