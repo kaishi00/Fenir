@@ -87,7 +87,7 @@ export function contextOf(db: Db, chat: string, bot: { name: string; kind: Chat[
   const room = context === null ? Infinity : context - forAnswer(context)
   if (size.from(0) <= room) return given(0)
   if (bot.kind === "bot-chat" && size.since && size.from(size.since) <= room) return given(size.since)
-  const newest = parts.length - 1
+  const newest = Math.max(0, parts.length - 1) // an empty chat has only the instructions
   if (size.from(newest) > room) return given(0, "message")
   if (bot.kind === "session") return given(0, "chat")
   const start = parts.findIndex((p, i) => p.said.from === "person" && size.from(i) <= refill * room)
