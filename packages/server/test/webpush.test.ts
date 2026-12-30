@@ -68,7 +68,7 @@ test("what each answer of a service means", async (t) => {
   let closed = false
   t.after(() => closed || service.close())
   const push = openWebPush(server, { pushAt: [`${service.origin}/`] }), address = push.check(service.subscriber().subscription)
-  const told: Told = { id: "n", chat: "c", at: 1, bot: "Fenir", why: "answered", preview: "Tea" }
+  const told: Told = { id: "n", slot: null, chat: "c", at: 1, bot: "Fenir", why: "answered", preview: "Tea" }
   const send = (how: typeof service.how, signal = AbortSignal.timeout(5000)): Promise<Result> => { service.how = how; return push.send({ id: "d", address }, told, Date.now() + 1e6, signal) }
   for (const status of [200, 201, 202]) assert.equal(await send({ status }), "handed-over")
   for (const status of [404, 410]) assert.equal(await send({ status }), "gone")

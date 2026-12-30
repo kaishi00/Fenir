@@ -1,7 +1,7 @@
 // What a person is told about, when, and in which words. It knows no database and no transport.
 import type { State } from "@fenir/protocol"
 
-export type Why = "answered" | "needs-you"
+export type Why = "answered" | "needs-you" | "reminder"
 /** By how an answer ended. Whoever stopped it knows. */
 export function worth(ended: State): Why | undefined {
   if (ended === "done" || ended === "too-long") return "answered"
