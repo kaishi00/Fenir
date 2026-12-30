@@ -244,9 +244,9 @@ function writer(base: string | undefined, loose: boolean) {
       else if (c.name === "dd") put(parts(c, inside).join("\n").replace(/^/gm, "  "))
       else if (c.name === "table") { const rows = table(c, inside); if (rows === undefined) all(parts(c, inside)); else put(rows) }
       else if (c.name === "a") {
-        const to = address(c), card = parts(c, inside) // one that leads somewhere
+        const card = parts(c, inside), to = card.length ? address(c) : undefined // one that leads somewhere, and shows it: each link that is kept is in the text
         all(card)
-        if (card.length && to !== undefined) out.push(to)
+        if (to !== undefined) out.push(to)
       } else all(parts(c, inside))
     }
     flush()

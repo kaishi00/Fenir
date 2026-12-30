@@ -52,6 +52,8 @@ test("characters", () => {
 test("the title, the base address and each address it leads to, once", () => {
   assert.deepEqual(read(bytes("<title> A &amp;\n B </title><base href='https://other.example/x/'><p><a href=y>1</a><a href=y>2</a>"), { address: "https://example.org/" }), { title: "A & B", texts: [{ text: "[1](https://other.example/x/y)[2](https://other.example/x/y)" }], links: ["https://other.example/x/y"] })
   assert.deepEqual(read(bytes("<p><a href=y>1</a>"), {}), { texts: [{ text: "1" }], links: [] })
+  // A link that shows nothing isn't kept: each address that is has to be in the text, where a forget looks.
+  assert.deepEqual(read(bytes("<p>Beans</p><a href=y><div><img src=x></div></a><p><a href=z><img src=x></a>"), { address: "https://example.org/" }), { texts: [{ text: "Beans" }], links: [] })
   assert.deepEqual(read(bytes(""), {}), { texts: [], links: [] })
 })
 
