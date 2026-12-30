@@ -4,10 +4,11 @@ import { createCipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto"
 /** What a device gives out: its public key and a secret, in base64url. */
 export type Keys = { p256dh: string; auth: string }
 const derive = (key: Buffer, salt: Buffer, info: Buffer, bytes: number) => Buffer.from(hkdfSync("sha256", key, salt, info, bytes))
-const recordSize = 4096
+const recordSize = 4096, most = recordSize - 17 // the mark that ends it, and what proves it whole
 
-/** `fixed`: only for the example in the RFC. Otherwise both are new each time. Throws if the key isn't one. */
+/** `fixed`: only for the example in the RFC. Otherwise both are new each time. Throws if the key isn't one, or the text is too long for one record. */
 export function seal(text: string, to: Keys, fixed?: { privateKey: string; salt: string }): Buffer {
+  if (Buffer.byteLength(text) > most) throw new RangeError("Too long to seal")
   const ecdh = createECDH("prime256v1"), theirs = Buffer.from(to.p256dh, "base64url")
   if (fixed) ecdh.setPrivateKey(Buffer.from(fixed.privateKey, "base64url"))
   else ecdh.generateKeys()

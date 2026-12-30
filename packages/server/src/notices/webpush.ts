@@ -18,7 +18,10 @@ const never = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUN
 
 export type WebPush = Transport & { key(): string }
 export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => number } = {}): WebPush {
-  const { pushAt = [], now = Date.now } = o
+  const { now = Date.now } = o, pushAt = (o.pushAt ?? []).map((x) => new URL(x).origin)
+  const allowed = (url: URL) => pushAt.includes(url.origin) || (url.protocol === "https:" && !url.port && services.test(url.hostname))
+  /** Seconds or a date. */
+  const wait = (after: string | null) => Math.max(0, (after && !/^\d+$/.test(after) ? Date.parse(after) - now() : Number(after) * 1000) || 0)
   type Pair = { x: string; y: string; d: string }
   const pair = (): Pair => JSON.parse(server.secrets.unseal(server.setting("push-key", () => server.secrets.seal(JSON.stringify(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" })), "push-key")), "push-key"))
   const publicKey = ({ x, y }: Pair) => Buffer.concat([Buffer.from([4]), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]).toString("base64url")
@@ -40,16 +43,18 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
         const a = object(address, "address"), k = object(a.keys, "keys")
         endpoint = text(a.endpoint, "endpoint")
         keys = { p256dh: text(k.p256dh, "p256dh"), auth: text(k.auth, "auth") }
-        if (Buffer.from(keys.auth, "base64url").length !== 16) throw no()
+        const point = Buffer.from(keys.p256dh, "base64url")
+        if (Buffer.from(keys.auth, "base64url").length !== 16 || point.length !== 65 || point[0] !== 4) throw no()
         seal("", keys) // throws if there is no such key
       } catch { throw no() }
       const url = URL.parse(endpoint)
       if (!url || endpoint.length > longest || url.username || url.password) throw no()
-      if (!pushAt.includes(url.origin) && (url.protocol !== "https:" || url.port || !services.test(url.hostname))) throw no()
+      if (!allowed(url)) throw no()
       return JSON.stringify({ endpoint: url.href, keys })
     },
     async send({ id, address }, told: Told, until, signal): Promise<Result> {
-      const { endpoint, keys } = JSON.parse(address) as { endpoint: string; keys: Keys }, { origin, hostname } = new URL(endpoint)
+      const { endpoint, keys } = JSON.parse(address) as { endpoint: string; keys: Keys }, url = new URL(endpoint), { origin, hostname } = url
+      if (!allowed(url)) return "refused" // it was, when it was saved
       const body = seal(JSON.stringify({ device: id, ...told, bot: [...told.bot].slice(0, 100).join("") }), keys)
       let res: Response
       try {
@@ -68,7 +73,7 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
       }
       if (res.ok) return "handed-over"
       if (res.status === 404 || res.status === 410) return "gone"
-      if (res.status === 429 || res.status >= 500) return { again: Math.max(0, Number(res.headers.get("retry-after")) || 0) * 1000 }
+      if (res.status === 429 || res.status >= 500) return { again: wait(res.headers.get("retry-after")) }
       console.error(`${hostname} refused a notification with ${res.status}`)
       return "refused"
     },

@@ -14,7 +14,7 @@ export function note(db: Db, message: string, ended: State, now: number): void {
 }
 
 export type Notice = { id: string; chat: string; bot: string; why: Why; text: string; problem: string | null; created: number }
-export type Delivery = { notice: string; device: string; tries: number; again: number }
+export type Delivery = { notice: string; chat: string; device: string; tries: number; again: number }
 
 /** Takes away what was read by now or is old. */
 const clean = (db: Db, now: number): void => {
@@ -33,7 +33,7 @@ export const share = (db: Db, now: number, settleMs: number, devices: () => stri
 /** Nobody is left to be told. */
 const drop = (db: Db) => db.prepare("DELETE FROM notices WHERE shared = 1 AND NOT EXISTS (SELECT 1 FROM deliveries WHERE notice = notices.id)").run()
 /** The first to go first. */
-export const deliveries = (db: Db): Delivery[] => db.prepare("SELECT d.notice, d.device, d.tries, d.again FROM deliveries d JOIN notices n ON n.id = d.notice ORDER BY d.again, n.created").all() as Delivery[]
+export const deliveries = (db: Db): Delivery[] => db.prepare("SELECT d.notice, n.chat, d.device, d.tries, d.again FROM deliveries d JOIN notices n ON n.id = d.notice ORDER BY d.again, n.created").all() as Delivery[]
 /** When the oldest that nobody was told of yet was made. */
 export const waiting = (db: Db): number | undefined => (db.prepare("SELECT min(created) AS first FROM notices WHERE shared = 0").get()!.first ?? undefined) as number | undefined
 export const notice = (db: Db, id: string): Notice | undefined => db.prepare(`

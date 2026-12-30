@@ -118,8 +118,10 @@ export function openServer(dir: string): Server {
   return {
     dir, db, secrets,
     setting(name, make) {
+      const read = () => db.prepare("SELECT value FROM settings WHERE name = ?").get(name)?.value as string | undefined, there = read()
+      if (there !== undefined) return there
       db.prepare("INSERT INTO settings (name, value) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = ?)").run(name, make(), name)
-      return db.prepare("SELECT value FROM settings WHERE name = ?").get(name)!.value as string
+      return read()!
     },
     changeSetting(name, value) {
       db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(name, value)

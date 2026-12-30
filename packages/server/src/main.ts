@@ -76,6 +76,7 @@ if (action === "reset-password") {
   if (values.web !== undefined && !fs.existsSync(path.join(values.web, "index.html"))) throw new Error(`There is no index.html in ${values.web}`)
   const at = values["provider-at"].map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)] as const)
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
+  if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   const server = openServer(values.dir), people = openPeople(server)
   const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => {

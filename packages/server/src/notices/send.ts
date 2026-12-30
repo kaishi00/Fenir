@@ -34,7 +34,8 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   }
   /** Who is trying a device just now. One at a time is enough, and comes on top of what is on its way. */
   const trying = new Set<string>()
-  const key = (d: Delivery) => `${d.notice} ${d.device}`
+  /** One of a chat at a time for a device, or an older one could arrive last and cover a newer one. */
+  const key = (d: Delivery) => `${d.chat} ${d.device}`
   const failed = (e: unknown) => { if (!stop.signal.aborted) console.error(`Notifications failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
 
   /** Sessions run out without anyone saying so. */

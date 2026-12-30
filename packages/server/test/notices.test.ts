@@ -91,6 +91,21 @@ test("a newer answer takes the place of one that hasn't gone out", async (t) => 
   assert.equal(c.sent.at(-1)!.told.preview, "Two")
 })
 
+test("a newer answer waits for the one before it that is on its way, so that it comes last", async (t) => {
+  const { a, c, ana: d, chat } = await ana(t), held = Promise.withResolvers<"unknown">()
+  c.how = () => (c.sent.length === 1 ? held.promise : "handed-over")
+  await a.send(d, chat, "say Old")
+  await until("the old one to be on its way", () => c.sent.length === 1)
+  await a.send(d, chat, "say New")
+  await a.answered(d, chat)
+  await pause(400)
+  assert.equal(c.sent.length, 1)
+  held.resolve("unknown")
+  await until("the new one", () => c.sent.length === 2)
+  await pause(300)
+  assert.deepEqual(c.sent.map((s) => s.told.preview), ["Old", "New"])
+})
+
 test("every device of the person is told, each as it was set up, and one that is gone isn't asked again", async (t) => {
   const { a, c, ana: d, device, chat } = await ana(t), phone = a.device(d.person), quiet = await listen(a, phone, { preview: false }), old = await listen(a, phone, { to: "to:old" })
   c.how = (s) => (s.to === "to:old" ? "gone" : "handed-over")
