@@ -70,6 +70,7 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
         }
       } catch (e) {
         if (!(e instanceof Refused) || nr === undefined || !db.isOpen) throw e
+        db.prepare("UPDATE web SET done = 2 WHERE nr = ?").run(nr)
         return { text: e.message, failed: true, ...didOnWeb(db, message) } // it was sent, so the person sees that
       }
     },

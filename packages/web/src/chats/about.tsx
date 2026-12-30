@@ -5,6 +5,7 @@ import { Icon } from "../icon.tsx"
 import { go, linkTo, place } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { unfolds } from "../settings/adder.tsx"
+import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
 import { Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
@@ -22,6 +23,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Who key={bot.id} bot={bot} />
     {chat.kind === "session" && <Session key={chat.id} chat={chat} bot={bot} />}
     <Texts key={`texts ${bot.id}`} bot={bot} />
+    <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
     <div><a className="button" {...linkTo({ id: "new", bot: bot.id })}><Icon name="plus" size={16} />New session</a></div>
@@ -53,6 +55,13 @@ function Texts({ bot }: { bot: Bot }) {
     <div className="drop to"><a className="pick" {...linkTo({ id: "memory", bot: bot.id })}><Icon name="down" size={16} /><span className="words">What it remembers</span></a></div>
     <p className="small muted">{costs(tokensIn(what, who))} A change counts from your next message.</p>
   </section>
+}
+/** Whether it may look on the web. Searching also needs the owner to have it on, for everyone. */
+function Web({ bot }: { bot: Bot }) {
+  const web = useEdit(`${bot.id} web`), all = useList("web"), on = web.value === "true", id = useId()
+  return <section className="turn"><div><b id={id}>Use the web</b><p className="small muted" id={`${id}more`}>{bot.name} may search the web and open pages. {all?.on === false && <>Searching is turned off for everyone here, so for now it only opens pages. </>}<a className="text-button" {...linkTo({ id: "settings", tab: "web" })}>What is sent</a></p>
+    {web.edit?.why && <p className="problem small" role="alert">{web.edit.why}</p>}</div>
+    <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} web`, String(!on))} /></section>
 }
 /** Everything that is its own goes with it, so its name has to be typed. */
 function Remove({ bot }: { bot: Bot }) {

@@ -1,11 +1,11 @@
 // Opens a page for a chat, turns it into text and keeps that for the chat. What
 // an answer asked of the web is saved before it is asked, for the person to see.
 import type { Did } from "@fenir/protocol"
-import { type Chats, type DidId } from "../chats.ts"
+import { addDid, type Chats, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { html, readApart, type Read } from "../long/apart.ts"
 import type { NewLong, Saved } from "../long/store.ts"
-import type { Access, Db } from "../storage.ts"
+import { transaction, type Access, type Db } from "../storage.ts"
 import type { Drawn } from "./firecrawl.ts"
 import type { Outside } from "./open.ts"
 
@@ -41,9 +41,11 @@ export const mayUseWeb = (db: Db, chat: string): boolean => db.prepare("SELECT b
 export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?: AbortSignal) => Promise<Saved>, outside: Outside, now: () => number = Date.now, draws: () => ((address: string, signal: AbortSignal) => Promise<Drawn>) | undefined = () => undefined) {
   chats.showsDid("web", (a, message): Did => {
     const all = chats.open(a).prepare("SELECT kind, text, address, done FROM web WHERE message = ? ORDER BY nr").all(message) as { kind: "search" | "page"; text: string | null; address: string | null; done: number }[]
+    const last = all.at(-1), waits = last?.done === 0 && chats.open(a).prepare("SELECT state FROM messages WHERE id = ?").get(message)?.state === "writing"
     return {
       kind: "web", searches: all.filter((w) => w.kind === "search").map((w) => ({ words: w.text })),
-      pages: all.filter((w) => w.kind === "page" && w.done).map((w) => ({ title: w.text ?? w.address!, address: w.address! })),
+      pages: all.filter((w) => w.kind === "page" && w.done === 1).map((w) => ({ title: w.text ?? w.address!, address: w.address! })),
+      ...(waits ? { now: { site: last.kind === "page" ? new URL(last.address!).host : null } } : {}),
     }
   })
 
@@ -71,13 +73,16 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       const old = () => db.prepare("SELECT id FROM long WHERE chat = ? AND address = ? AND kind = 'page' AND whole = 1 ORDER BY created DESC LIMIT 1").get(chat, address)?.id as string | undefined
       if (!mayUseWeb(db, chat)) return old() ?? (() => { throw new Refused("This bot may not use the web, so nothing was opened. The person can change that in the bot's settings.") })()
       if (Number(db.prepare("SELECT count(*) AS n FROM web WHERE message = ? AND kind = 'page'").get(message)!.n) >= mostPages) throw new Refused(`This answer has opened ${mostPages} addresses, which is as many as it may.`)
-      const { nr } = db.prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now()) as { nr: number }
+      const show = () => { addDid(db, message, { kind: "web", id: message }); return db }
+      const nr = transaction(db, () => show().prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now())!.nr as number)
+      chats.saved(a.space) // the person sees at once which site is read
       try {
         const { title, texts, links = [] } = await load(address, signal), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
         const { id } = await save(a, { kind: "page", bot, chat, name, address, texts, links }, signal)
         db.prepare("UPDATE web SET text = ?, long = ?, done = 1 WHERE nr = ?").run(name, id, nr)
         return id
       } catch (e) {
+        if (!signal.aborted && db.isOpen) { transaction(db, () => show().prepare("UPDATE web SET done = 2 WHERE nr = ?").run(nr)); chats.saved(a.space) }
         const before = e instanceof Refused && db.isOpen ? old() : undefined
         if (before) throw new Refused(`${(e as Error).message} What was there before is f-${before.slice(0, 8)}.`)
         throw e

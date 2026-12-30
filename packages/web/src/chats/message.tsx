@@ -1,12 +1,14 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
 import type { Bot, Count, Message, Models } from "@fenir/protocol"
-import { memo, useLayoutEffect, useRef, useState } from "react"
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { move, rise, spring } from "../motion.ts"
 import { useStore } from "../store.ts"
-import { Sign, useSteady, type Doing } from "../status.tsx"
+import { Sign, useSteady, type Doing, type State } from "../status.tsx"
+import { Asks } from "./asks.tsx"
 import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
+import { Looked } from "./looked.tsx"
 import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
 import { Suggested } from "./suggested.tsx"
@@ -66,9 +68,11 @@ const ends: Partial<Record<Answer["state"], { sign: Doing; title: (empty: boolea
 }
 
 const now = { doing: { doing: "thinking", words: "thinking" }, writes: { doing: "writing", words: "writing" }, lost: { doing: "disconnected", words: "" } } as const
-function Now({ lost, wrote, model }: { lost: boolean; wrote: boolean; model: string }) {
-  const s = useSteady(lost ? now.lost : wrote ? now.writes : now.doing)
-  return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : `${model} is ${s.words}`}</p>
+/** `site`: what it is reading, null while it searches the web, and undefined while it does neither. */
+function Now({ lost, wrote, model, site }: { lost: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
+  const web = useMemo((): State | undefined => (site === undefined ? undefined : { doing: "working", words: site === null ? "Searching the web" : `Reading ${site}` }), [site])
+  const s = useSteady(lost ? now.lost : web ?? (wrote ? now.writes : now.doing))
+  return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
 }
 
 function Again({ of: m }: { of: Message }) {
@@ -88,7 +92,7 @@ export function Unanswered({ of }: { of: Message }) {
 
 export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean }) {
   const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
-  const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], count = tokens(m.count)
+  const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], web = m.did?.find((d) => d.kind === "web"), count = tokens(m.count)
   useLayoutEffect(() => {
     if (!came.current) return
     move(all.current!.querySelector(".face"), [{ transform: "scale(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], 320, { easing: spring, delay: 120 })
@@ -99,8 +103,9 @@ export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Ans
   return <article className="reply" ref={all} aria-busy={writing}>
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
-    {writing && <Now lost={told} wrote={m.text !== ""} model={model} />}
-    {m.did?.map((d) => d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {writing && <Now lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} />}
+    {web && !writing && <Looked of={web} />}
+    {m.did?.map((d) => d.kind === "asks" ? <Asks key={d.id} of={d} bot={bot} /> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{(end.more(!m.text) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>

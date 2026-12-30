@@ -10,7 +10,7 @@ type Entry = { id: string; name: string; path: string; icon: IconName; tabs?: Ta
 export const places = [
   { id: "home", name: "Home", path: "/", icon: "home" },
   { id: "chats", name: "Chats", path: "/chats", icon: "chats" },
-  { id: "settings", name: "Settings", path: "/settings", icon: "gear", tabs: [{ id: "account", name: "Account" }, { id: "about", name: "About you" }, { id: "models", name: "Models" }, { id: "tokens", name: "Tokens" }, { id: "people", name: "People" }, { id: "look", name: "Look" }] },
+  { id: "settings", name: "Settings", path: "/settings", icon: "gear", tabs: [{ id: "account", name: "Account" }, { id: "about", name: "About you" }, { id: "models", name: "Models" }, { id: "web", name: "Web" }, { id: "tokens", name: "Tokens" }, { id: "people", name: "People" }, { id: "look", name: "Look" }] },
 ] as const satisfies Entry[]
 
 /** A chat isn't on the menu: it is one of the person's own. `bot`: making one. `memory`: what one remembers. `new`: a session with that bot that hasn't begun, or with the first one. */
