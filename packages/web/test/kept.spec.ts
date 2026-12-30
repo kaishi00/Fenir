@@ -20,7 +20,7 @@ test("a message that was taken back stays back when the connection does come", {
   // Opened again without a connection, it surely hasn't gone either.
   await page.reload()
   await without(page)
-  await expect(chat(page).getByText("Waits for the connection")).toBeVisible()
+  await expect(chat(page)).toContainText("Waits for the connection")
   await button(page, "Stop").click()
   await expect(box(page)).toHaveValue("And again?")
   server.down = false

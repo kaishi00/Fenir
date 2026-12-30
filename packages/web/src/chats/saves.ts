@@ -23,6 +23,7 @@ const open = () => opening ??= new Promise<IDBDatabase>((done, fail) => {
 })
 async function shelfFor<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => T): Promise<T> {
   const t = (await open()).transaction(shelf, mode), got = f(t.objectStore(shelf))
+  if (mode === "readwrite") t.commit() // now, so that it also holds when the page goes the next moment
   await new Promise<void>((done, fail) => { t.oncomplete = () => done(); t.onabort = t.onerror = () => fail(t.error) })
   return got
 }

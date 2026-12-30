@@ -25,7 +25,7 @@ export function ModelMenu({ bot, chat, picked, onPick, onProblem }: { bot: Bot |
     } catch (e) { onProblem(`${(e as Error).message} The model stays as it was.`) } finally { setAsked(undefined) }
   }
   const name = unknown ? "Model" : now ? nameOf(models, now) : models && !models.models.length && !models.loading.length ? "No model yet" : "Choose a model"
-  return <Menu side="right" label={asked ? `${name}, saving` : `${name}, model`} button={<><span className={asked ? "words saving" : "words"}>{name}</span><Icon name="down" size={15} /></>} items={items} chosen={now && !unknown ? idOf(now) : undefined} onChoose={(id) => void choose(id)}
+  return <Menu side="right" label={unknown ? name : asked ? `${name}, saving` : `${name}, model`} button={<><span className={asked ? "words saving" : "words"}>{name}</span><Icon name="down" size={15} /></>} items={items} chosen={now && !unknown ? idOf(now) : undefined} onChoose={(id) => void choose(id)}
     title={unknown ? undefined : forBot ? `For everything with ${bot!.name}` : chat ? "Only for this chat" : "Only for this session"}>
     {unknown ? <p className="muted">This chat is still loading</p> : !models ? <p className="muted">Loading the models</p> : models.loading.length ? <p className="muted small">More models are on their way</p> : !models.models.length ? <p className="muted">Fenir has no model yet, so it can’t answer.</p> : null}
   </Menu>
