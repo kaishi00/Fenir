@@ -83,7 +83,7 @@ describe("what a bot draws with", { tags: ["chat.drawn"] }, () => {
     assert.deepEqual(sides("| :-- | --: | :-: | --- |"), ["left", "right", "center", undefined])
     assert.equal(plain(nameDrawings("Look:\n\n```chart\n{\"kind\":\"bar\"}\n```\n\nThat is **all**.")), "Look: Chart That is all.")
     assert.equal(nameDrawings("~~~Mermaid\nflowchart LR"), "Diagram")
-    for (const same of ["```chart-js\nx\n```", "````md\n```chart\n{}\n```\n````\nEnd"]) assert.equal(nameDrawings(same), same)
+    for (const same of ["```constructor\nx\n```", "```chart-js\nx\n```", "````md\n```chart\n{}\n```\n````\nEnd"]) assert.equal(nameDrawings(same), same)
     assert.equal(nameDrawings("````chart\n```\n````\nEnd"), "Chart\nEnd")
   })
 })

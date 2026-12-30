@@ -28,6 +28,7 @@ export function readChart(text: string): Chart | undefined {
   return { kind, title: words(c.title), unit: words(c.unit), x, series }
 }
 
+const drawings = new Map([["chart", "Chart"], ["mermaid", "Diagram"]])
 /** For a preview: a chart or a diagram as that word alone. Blocks begin and end here as they do where they are drawn. */
 export function nameDrawings(text: string): string {
   const all: string[] = []
@@ -35,7 +36,7 @@ export function nameDrawings(text: string): string {
   for (const line of text.split("\n")) {
     const [, fence, name] = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line) ?? []
     if (open === undefined) {
-      const is = fence && { chart: "Chart", mermaid: "Diagram" }[name!.toLowerCase()]
+      const is = fence && drawings.get(name!.toLowerCase())
       if (fence) { open = fence; drawn = !!is }
       all.push(is || line)
     } else {

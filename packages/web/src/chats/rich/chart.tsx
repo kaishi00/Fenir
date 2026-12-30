@@ -36,7 +36,7 @@ function Share({ of: { x, series, unit } }: { of: Of }) {
 }
 
 function Plot({ of: c }: { of: Of }) {
-  const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [at, setAt] = useState<number>()
+  const box = useRef<HTMLDivElement>(null), [w, setW] = useState(0), [picked, setAt] = useState<number>()
   useLayoutEffect(() => {
     // In the same picture as the new width, so that it never sticks out.
     const e = box.current!, sized = new ResizeObserver(() => flushSync(() => setW(e.clientWidth)))
@@ -45,6 +45,8 @@ function Plot({ of: c }: { of: Of }) {
     return () => sized.disconnect()
   }, [])
   const p = useMemo(() => (w ? place(c, w) : undefined), [c, w]), n = c.x.length
+  // The chart may have become shorter since.
+  const at = picked !== undefined && picked < n ? picked : undefined
   const near = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.x, y = e.clientY - r.y
     let best = 0, least = Infinity
