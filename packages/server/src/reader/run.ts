@@ -304,6 +304,8 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
   }
 
   const looking = new Set<string>()
+  /** Another model reads this person's chats now. It has nothing to wait for. */
+  function again(a: Access): void { for (const { id } of chats.open(a).prepare("SELECT id FROM bots").all()) soon({ a, kind: "bot", id: id as string }) }
   function soon(w: Work): void {
     const at = key(w.a, w.id, w.kind)
     if (stop.signal.aborted || looking.has(at)) return
@@ -346,9 +348,9 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
         db.prepare("DELETE FROM reader").run()
         if (model) db.prepare("INSERT INTO reader (account, model) VALUES (?, ?)").run(model.account, model.model)
       })
-      for (const { id } of db.prepare("SELECT id FROM bots").all()) soon({ a, kind: "bot", id: id as string }) // another model has nothing to wait for
+      again(a)
     },
-    forget(a, account) { chats.open(a).prepare("DELETE FROM reader WHERE account = ?").run(account) },
+    forget(a, account) { if (chats.open(a).prepare("DELETE FROM reader WHERE account = ?").run(account).changes) again(a) },
     close() { clearInterval(timer); stop.abort() },
   }
 }
