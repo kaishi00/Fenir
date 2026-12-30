@@ -203,4 +203,6 @@ CREATE TRIGGER messages_changed AFTER UPDATE OF text ON messages BEGIN
   INSERT INTO to_index (message) SELECT NEW.id WHERE NEW.text <> '' AND NEW.state IS NOT 'writing' ON CONFLICT DO NOTHING;
 END;
 ` },
+  // An app's own ID for something that was remembered already, so that asking again finds that, or that it was forgotten.
+  { name: "memory-asked", sql: "CREATE TABLE asked_as (id TEXT PRIMARY KEY, memory TEXT NOT NULL) STRICT;" },
 ]

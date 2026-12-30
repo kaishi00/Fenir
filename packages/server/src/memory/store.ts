@@ -9,7 +9,7 @@ import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { openSearch, type Passage } from "./search.ts"
-import { looksSecret } from "./secrets.ts"
+import { looksSecret, withoutSecrets } from "./secrets.ts"
 import { looksFor, wordsOf } from "./words.ts"
 
 export type NewMemory = {
@@ -51,7 +51,8 @@ function ranked(db: Db, bot: string, text: string): MemoryRow[] {
   const seen = new Map<number, { score: number; words: number; rare: boolean }>()
   for (const word of wordsOf(text)) {
     let rows: { nr: number }[] = []
-    for (const look of looksFor(word)) if ((rows = ("match" in look ? matching.all(look.match, bot) : holding.all(look.inside, bot)) as { nr: number }[]).length) break
+    for (const look of looksFor(word)) if ((rows = ("match" in look ? matching.all(look.match, bot) : look.inside.flatMap((like) => holding.all(like, bot))) as { nr: number }[]).length) break
+    rows = [...new Map(rows.map((r) => [r.nr, r])).values()]
     // The fewer have it, the more it says. Counted in this bot's memory alone.
     const says = Math.log(1 + (all - rows.length + 0.5) / (rows.length + 0.5)), rare = rows.length <= Math.max(5, all / 10)
     // "like" and "likes" are one word to the index, so they don't count as two.
@@ -79,13 +80,19 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   }
   const get = (db: Db, bot: string, id: string) => db.prepare(`SELECT nr, ${columns}, replaced_by FROM memories WHERE id = ? AND bot = ?`).get(id, bot) as Kept & { replaced_by: string | null } | undefined
 
+  /** The memory that an app's ID stands for. */
+  const meant = (db: Db, id: string): string => (db.prepare("SELECT memory FROM asked_as WHERE id = ?").get(id)?.memory ?? id) as string
+  const same = (there: MemoryRow, text: string, m: NewMemory) => there.text === text && there.applies === (m.applies ?? null) && there.about === (m.about ?? null)
+
   function check(db: Db, bot: string, m: NewMemory, change?: string): string {
     const line = (t: string) => t.normalize("NFC").replace(/\s+/g, " ").trim(), text = line(m.text)
     if (m.id !== undefined && !isId(m.id)) throw new Refused("This isn't an ID.")
-    if (m.id !== undefined && db.prepare("SELECT 1 FROM forgotten WHERE id = ?").get(m.id)) throw new Refused("This was forgotten.")
+    if (m.id !== undefined && db.prepare("SELECT 1 FROM forgotten WHERE id = ?").get(meant(db, m.id))) throw new Refused("This was forgotten.")
     if (!text) throw new Refused("There is nothing to remember.")
     if (text.length > longest) throw new Refused(`A memory is one fact of at most ${longest} characters.`)
     if ([m.text, m.quote, m.applies, change].some((t) => t && (looksSecret(t) || looksSecret(line(t))))) throw new Refused("This looks like a password, a key, a card number or a recovery code. Fenir doesn't remember those. A password manager keeps them safe.")
+    const there = m.id === undefined ? undefined : get(db, bot, meant(db, m.id))
+    if (there && same(there, text, m)) return text // asked again. Its chat can be gone since
     if (m.message !== undefined && m.chat === undefined) throw new Error("A message without its chat")
     if (m.chat !== undefined && !db.prepare("SELECT 1 FROM chats WHERE id = ? AND bot = ?").get(m.chat, bot)) throw new NotFound()
     if (m.message !== undefined && !db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ?").get(m.message, m.chat!)) throw new NotFound()
@@ -93,17 +100,19 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   }
   /** Saves one, unless it is there already. */
   function insert(db: Db, bot: string, text: string, m: NewMemory): MemoryRow {
-    if (m.id !== undefined && db.prepare("SELECT 1 FROM memories WHERE id = ?").get(m.id)) {
-      const there = get(db, bot, m.id)
-      if (there?.text !== text) throw new Refused("Another memory already has this ID.")
+    const id = m.id === undefined ? undefined : meant(db, m.id)
+    if (id !== undefined && db.prepare("SELECT 1 FROM memories WHERE id = ?").get(id)) {
+      const there = get(db, bot, id)
+      if (!there || !same(there, text, m)) throw new Refused("Another memory already has this ID.")
       const { replaced_by: _, ...row } = there
       return rowOf(row)
     }
     const from = [m.basis, m.chat ?? null, m.message ?? null, m.quote ?? null] as const
-    const same = db.prepare(`SELECT nr, ${columns} FROM memories WHERE bot = ? AND text = ? AND about IS ? AND applies IS ? AND replaced_by IS NULL`).get(bot, text, m.about ?? null, m.applies ?? null) as Kept | undefined
-    if (same) {
-      if (same.basis === "said" || m.basis === "noticed") return rowOf(same)
-      return rowOf(db.prepare(`UPDATE memories SET basis = ?, chat = ?, message = ?, quote = ? WHERE nr = ? RETURNING nr, ${columns}`).get(...from, same.nr) as Kept)
+    const known = db.prepare(`SELECT nr, ${columns} FROM memories WHERE bot = ? AND text = ? AND about IS ? AND applies IS ? AND replaced_by IS NULL`).get(bot, text, m.about ?? null, m.applies ?? null) as Kept | undefined
+    if (known) {
+      if (m.id !== undefined) db.prepare("INSERT INTO asked_as (id, memory) VALUES (?, ?)").run(m.id, known.id)
+      if (known.basis === "said" || m.basis === "noticed") return rowOf(known)
+      return rowOf(db.prepare(`UPDATE memories SET basis = ?, chat = ?, message = ?, quote = ? WHERE nr = ? RETURNING nr, ${columns}`).get(...from, known.nr) as Kept)
     }
     return rowOf(db.prepare(`INSERT INTO memories (id, bot, text, basis, chat, message, quote, created, about, applies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING nr, ${columns}`)
       .get(m.id ?? randomUUID(), bot, text, ...from, now(), m.about ?? null, m.applies ?? null) as Kept)
@@ -128,7 +137,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const add = db.prepare("INSERT INTO indexed (message) VALUES (?) RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE nr = ?")
       const some = db.prepare("SELECT t.nr, t.message, m.text FROM to_index t JOIN messages m ON m.id = t.message ORDER BY t.nr DESC LIMIT 500").all() as { nr: number; message: string; text: string }[]
       for (const [i, m] of some.entries()) {
-        words.run(add.get(m.message)!.nr!, m.text.normalize("NFC"))
+        words.run(add.get(m.message)!.nr!, withoutSecrets(m.text).normalize("NFC"))
         done.run(m.nr)
         if (performance.now() > end) return i + 1 === some.length && some.length < 500
       }
@@ -149,16 +158,16 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const db = open(a, bot), text = check(db, bot, m, change)
       if (!old.length || !change.trim()) throw new Refused("A correction names what it replaces, and the words that say so.")
       return transaction(db, () => {
-        const there = m.id === undefined ? undefined : get(db, bot, m.id)
+        const there = m.id === undefined ? undefined : get(db, bot, meant(db, m.id))
         // Asked again because no answer came. Any other use of an ID that is taken would tie two histories together.
-        if (there && there.text === text && old.every((id) => get(db, bot, id)?.replaced_by === there.id)) return insert(db, bot, text, m)
+        if (there && same(there, text, m) && old.every((id) => get(db, bot, id)?.replaced_by === there.id)) return insert(db, bot, text, m)
         if (there) throw new Refused("Another memory already has this ID.")
         for (const id of old) {
           const o = get(db, bot, id)
           if (!o) throw new NotFound()
           if (o.replaced_by !== null) throw new Refused("This was already corrected.")
           if (o.basis === "said" && m.basis === "noticed") throw new Refused("What a person said isn't replaced by something that was only noticed.")
-          if (o.text === text && o.applies === (m.applies ?? null) && o.about === (m.about ?? null)) throw new Refused("This is what is remembered already.")
+          if (same(o, text, m)) throw new Refused("This is what is remembered already.")
         }
         const memory = insert(db, bot, text, m)
         for (const id of old) db.prepare("UPDATE memories SET replaced_by = ?, replaced = ?, change = ?, change_chat = ? WHERE id = ?").run(memory.id, now(), change, m.chat ?? null, id)

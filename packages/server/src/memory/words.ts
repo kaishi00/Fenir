@@ -2,7 +2,7 @@
 // the index. Nothing typed is ever read as search syntax: a word has only
 // letters and digits, and goes there in quotes.
 
-/** Common words by language. Only the lists of the language a text is in are used, since "son" is one in French. */
+/** Common words by language. Only the list of the language a text is in is used, since "son" is one in French. If it could be in several, only what is common in all of them. */
 const common = Object.values({
   en: "a about after again ago all almost already also always am an and any anyone anything are as at back be because been before being best better between both but by can cannot could day did do does doing don done down during each else enough ever every everyone everything few fine first for from get gets getting give go goes going good got great had has have having he hello help helps her here hers hey hi him his how i if in into is it its just know last let like ll look made make makes many may maybe me might mine more morning most much must my need never new next nice no none nor not nothing now of off ok okay on once one only or other our ours out over own please really right s same say she should since so some someone something soon still such sure t take tell than thank thanks that the their them then there these they thing things think this those though through time to today tomorrow tonight too two under until up us use ve very want wants was way we well were what when where which while who whom whose why will with without works would yes yesterday yet you your yours",
   de: "aber alle allem allen alles als also am an andere auch auf aus bei beim bin bis bist bitte da damit danke dann das dass dein deine dem den denn der des dich die dies diese diesem diesen dieser dieses dir doch dort du durch ein eine einem einen einer eines er es etwas euch für gab geht gibt gut guten habe haben hallo hast hat hatte hier hilfst hilft hilf ich ihm ihn ihnen ihr ihre im immer in ist ja jetzt kann kannst kein keine können könnte machen mal man mehr mein meine meinem meinen meiner mich mir mit möchte morgen muss nach nicht nichts noch nun nur oder ohne schon sehr sein seine sich sie sind so soll sollte über um und uns unser unsere unter viel vom von vor war waren warum was weil weißt welche welchem welchen welcher welches wenn wer werden wie wieder will wir wird wo wurde zu zum zur",
@@ -26,19 +26,21 @@ export function wordsOf(text: string): string[] {
   const all = new Set((some.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).flatMap((run) => (joined.test(run) ? Array.from(between.segment(run), (s) => s.segment) : [run])))
   const hits = common.map((words) => all.values().filter((w) => words.has(w)).toArray().length), most = Math.max(...hits)
   const drop = common.filter((_, i) => most && hits[i] === most)
-  const left = [...all].filter((w) => !drop.some((words) => words.has(w)) && !/^\p{Script=Hiragana}$|^\p{M}+$/u.test(w))
+  const left = [...all].filter((w) => !(drop.length && drop.every((words) => words.has(w))) && !/^\p{Script=Hiragana}$|^\p{M}+$/u.test(w))
   return left.length <= mostWords ? left : [...left.slice(0, mostWords / 2), ...left.slice(-mostWords / 2)]
 }
 
 /** The ways to look for one word, the closest first. Each next one is only for when nothing has the word in the way before. */
-export type Look = { match: string } | { inside: string }
+export type Look = { match: string } | { inside: string[] }
+/** Patterns for LIKE, which knows capitals only of the letters from a to z. */
+const within = (word: string): string[] => [...new Set([word, ...(/[^\x00-\x7f]/.test(word) ? [word.toUpperCase(), word.replace(/^[^\x00-\x7f]/u, (l) => l.toUpperCase())] : [])])].map((w) => `%${w}%`)
 export function looksFor(word: string): Look[] {
-  if (joined.test(word)) return [{ inside: `%${word}%` }]
+  if (joined.test(word)) return [{ inside: within(word) }]
   const letters = [...word]
   return [
     { match: `"${word}"` }, // the index knows the forms of English words, and leaves out accents
     // "allergy" is in no text that says "allergic", and "Kuchen" is a part of "Schokoladenkuchen".
     ...(letters.length > 5 ? [{ match: `"${letters.slice(0, -1).join("")}"*` }] : []),
-    ...(letters.length > 4 ? [{ inside: `%${word}%` }] : []),
+    ...(letters.length > 4 ? [{ inside: within(word) }] : []),
   ]
 }

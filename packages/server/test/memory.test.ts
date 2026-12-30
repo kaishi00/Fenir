@@ -129,6 +129,27 @@ test("the same thing twice is one memory, and what was said counts for more than
   assert.equal(h.memory.find(a, bot, "tea cat", 300).length, 2)
 })
 
+test("asking again gives the same memory, whatever happened to its chat or to the one it was joined with", (t) => {
+  const h = home(t), { a, first: { id: bot, chat }, second } = h.person("Ana"), [id, other, moved] = [randomUUID(), randomUUID(), randomUUID()]
+  const session = h.chats.make(a, randomUUID(), bot)
+  const fromChat = said("Has a cat", { id, chat: session.id, message: h.say(a, session.id, "I have a cat") })
+  h.memory.add(a, bot, fromChat)
+  h.chats.remove(a, session.id)
+  assert.equal(h.memory.add(a, bot, fromChat).memory.id, id)
+  // The same words for something else are something else.
+  for (const o of [{ applies: "at work" }, { about: 5 }]) assert.throws(() => h.memory.add(a, bot, said("Has a cat", { id, ...o })), Refused)
+  // This one is there already, and the app's own ID stands for it from now on.
+  for (let i = 0; i < 2; i++) assert.equal(h.memory.add(a, bot, said("Has a cat", { id: other })).memory.id, id)
+  assert.throws(() => h.memory.add(a, bot, said("Has a dog", { id: other })), Refused)
+  assert.throws(() => h.memory.add(a, second.id, said("Has a cat", { id: other })), Refused)
+  const [boston, lyon] = ["Lives in Boston", "Lives in Lyon"].map((text) => h.memory.add(a, bot, said(text, { chat })).memory)
+  for (let i = 0; i < 2; i++) assert.equal(h.memory.replace(a, bot, [boston!.id], said("Lives in Lyon", { id: moved }), "We moved to Lyon").id, lyon!.id)
+  h.memory.forget(a, bot, [id, lyon!.id])
+  assert.throws(() => h.memory.add(a, bot, said("Has a cat", { id: other })), Refused)
+  assert.throws(() => h.memory.add(a, bot, said("Lives in Lyon", { id: moved })), Refused)
+  assert.deepEqual(h.memory.find(a, bot, "cat Lyon Boston", 300), [])
+})
+
 test("what was forgotten is nowhere on disk, with all that it replaced", async (t) => {
   const h = home(t), { a, first: { id: bot, chat } } = h.person("Ana")
   const old = h.memory.add(a, bot, said("Weighs zweiundneunzig kilos", { quote: "zweiundneunzig" })).memory
@@ -193,6 +214,7 @@ test("other languages and forms of a word", async (t) => {
     ["Allergic to penicillin", "Do I have an allergy?"],
     ["Backt zum Geburtstag Schokoladenkuchen", "Welchen Kuchen gab es?"], ["生魚が食べられない", "魚は食べられる？"], ["うちのねこは黒い", "ねこ"], ["ガラスが苦手".normalize("NFD"), "ガラス"], ["妹の名前は美奈", "私の妹は誰？"],
     ["对核桃过敏", "我能吃核桃吗？"], ["แพ้ถั่วลิสง", "ถั่ว"], ["여동생 이름은 미나", "여동생"], ["Живёт в Казани", "Казань"], ["Любит гречку", "ГРЕЧКУ"],
+    ["DAS EICHENBÜCHERREGAL IST NEU", "Bücher"], ["Наш АВТОМОБИЛЬСЕРВИС закрыт", "мобиль"], ["Her son plays the oboe", "my son"],
   ]
   for (const [text] of finds) { h.memory.add(a, bot, said(text)); h.say(a, chat, text) }
   for (const [text, asked] of finds) {
@@ -209,6 +231,9 @@ test("of a long message comes the part that was looked for", async (t) => {
   assert.ok(found!.text.length <= 602 && found!.text.isWellFormed())
   h.say(a, chat, `${"İstanbul is far. ".repeat(100)}Leo goes to the École Prévert. ${"İstanbul is far. ".repeat(100)}`)
   assert.match((await h.memory.search(a, bot, "ecole prevert")).passages[0]!.text, /École Prévert/)
+  // By another form of the word, as the index knows it.
+  h.say(a, chat, `${"Nothing to see here at all. ".repeat(60)}Mira runs every morning. ${"Nothing to see here at all. ".repeat(60)}`)
+  assert.match((await h.memory.search(a, bot, "running")).passages[0]!.text, /Mira runs every morning/)
 })
 
 test("small talk finds nothing", (t) => {
@@ -250,7 +275,16 @@ test("secrets, long texts and empty ones are refused, wherever they are", (t) =>
   }
   assert.deepEqual(texts(h.memory.find(a, bot, "guest network harmless", 300)), [old.text])
   for (const text of ["", "  \n ", "x".repeat(301)]) assert.throws(() => h.memory.add(a, bot, said(text)), Refused)
-  for (const text of ["Keeps passwords in a password manager", "The vet's phone number is 555 0142", "Their passport runs out in May 2028", "Order number 20261230-1", "Lives at 12 Fenwick Lane, 69003 Lyon", "Likes the band Key and Peele", "The meeting is in room 210", "x".repeat(300)]) h.memory.add(a, bot, said(text))
+  for (const text of ["Keeps passwords in a password manager", "The vet's phone number is 555 0142", "Their passport runs out in May 2028", "Order number 20261230-1", "Lives at 12 Fenwick Lane, 69003 Lyon", "Likes the band Key and Peele", "The meeting is in room 210", "Password manager: Bitwarden", "The password manager is 1Password", "Passwort-Manager: KeePass", "x".repeat(300)]) h.memory.add(a, bot, said(text))
+})
+
+test("a search of old messages gives no secrets", async (t) => {
+  const h = home(t), { a, first: { id: bot, chat } } = h.person("Ana")
+  h.say(a, chat, "The guest network is slow.\nWi-Fi password: hunter2\nThe router is in the hall.")
+  h.say(a, chat, "The router's password:\nletmein")
+  h.say(a, chat, "The router was a gift")
+  const { passages } = await h.memory.search(a, bot, "router password hunter2 letmein")
+  assert.deepEqual(texts(passages).sort(), ["The guest network is slow.\nThe router is in the hall.", "The router was a gift"])
 })
 
 test("messages are found once they have ended, and what was there before is indexed beside other work", async (t) => {
