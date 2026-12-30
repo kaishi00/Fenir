@@ -127,17 +127,20 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
         // What comes from outside could be written to be remembered.
         if (now && db.prepare("SELECT DISTINCT name FROM parts WHERE message = ? AND call IS NOT NULL").all(now.id).some((p) => outside(p.name as string))) throw new Refused("Not saved: this answer read something from outside Fenir. Tell the person what you would remember or forget. If they want that, you can do it in your next answer.")
         if (gone !== undefined) {
-          const old = (gone as string[]).filter((x) => idOf("p", x) !== undefined), ids = named((gone as string[]).filter((x) => !old.includes(x))), messages = old.map((x) => passageOf(db, bot, x).id), about = [...await Promise.all(ids.map(async (id) => (await memory.one(a, bot, id).catch(() => undefined))?.text ?? [])).then((all) => all.flat()), ...(fact === undefined ? [] : [fact])]
+          const old = (gone as string[]).filter((x) => idOf("p", x) !== undefined), ids = named((gone as string[]).filter((x) => !old.includes(x))), messages = old.map((x) => passageOf(db, bot, x).id), known = (await Promise.all(ids.map(async (id) => (await memory.one(a, bot, id).catch(() => undefined))?.text ?? []))).flat(), about = [...known, ...(fact === undefined ? [] : [fact])]
           const done = await memory.forget(a, bot, ids, { text: fact, messages, asked: chat })
           // One that says it in other words stays, and the person decides. It is forgotten already, so nothing here may fail.
           const forgot = memory.forgot(a, bot), { memories } = await memory.search(a, bot, [...new Set(about)].join(". ")).catch(() => ({ memories: [] }))
           // The search gives the nearest however far they are, so one also has to name the same thing.
           const names = naming(db, about.map(factOf), memories.map((m) => m.text)), near = memories.filter((_, i) => names[i])
           // Old messages can name it too. What is in one of those memories already isn't said twice.
-          const said = now ? stillNamed(db, bot, about).filter((p) => !near.some((m) => m.message === p.message)) : []
-          // A smoke alarm shares a word with smoking and is about something else.
-          const same = await memory.sameThing(about, [...near, ...said].map((x) => x.text))
-          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, near.filter((_, i) => same[i]).slice(0, mostAlike), said.filter((_, i) => same[near.length + i]).slice(0, mostAlike))
+          if (now && memory.forgot(a, bot) === forgot) {
+            const said = stillNamed(db, bot, about).filter((p) => !near.some((m) => m.message === p.message))
+            // A smoke alarm shares a word with smoking and is about something else. How the bot puts it ("asked to forget
+            // that they smoke") says less about that than the memory does. It counts for an old message that goes.
+            const same = await memory.sameThing(known.length && !old.length ? known : about, [...near, ...said].map((x) => x.text))
+            if (memory.forgot(a, bot) === forgot) alike(db, now.id, near.filter((_, i) => same[i]).slice(0, mostAlike), said.filter((_, i) => same[near.length + i]).slice(0, mostAlike))
+          }
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), message = said ?? changed
