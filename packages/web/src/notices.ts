@@ -44,16 +44,16 @@ const still = (t: Telling) => telling.get()?.device === t.device
 const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") })
 /** Only in its turn too: Chrome drops a notification for good if it is asked for them while it is just showing that one. */
 const notifications = async (): Promise<Notification[]> => await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
-/** All that are on the screen. `over`: it is for someone else, was read, or has a newer one of its chat. `words`: it shows some, and they are hidden by now. */
+/** All that are on the screen, by the same rule as in keep.js. `over`: it is for someone else, was read, or isn't the newest of its chat. `words`: it shows some, and they are hidden by now. */
 async function onScreen() {
-  const all = await notifications(), since = (n: Notification): number => n.data?.since ?? 0
+  const all = await notifications()
   if (!all.length) return []
   let kept: IDBRequest[] = []
-  await shelf((s) => { kept = ["device", "preview", "read"].map((k) => s.get(k)) })
-  const [device, preview, read] = kept.map((r) => r.result)
+  await shelf((s) => { kept = ["device", "preview", "read", "newest"].map((k) => s.get(k)) })
+  const [device, preview, read, newest] = kept.map((r) => r.result)
   return all.map((n) => ({
     n, words: preview === false && n.body !== n.data?.plain,
-    over: !device || n.data?.device !== device || (typeof n.data.at === "number" && n.data.at <= (read?.[n.tag] ?? 0)) || all.some((o) => o.tag === n.tag && since(o) > since(n)),
+    over: !device || n.data?.device !== device || (typeof n.data.at === "number" && n.data.at <= (read?.[n.tag] ?? 0)) || (newest?.[n.tag] ?? n.data.key) !== n.data.key,
   }))
 }
 /** Takes away what shouldn't be there any more. An iPhone does that only 30 seconds after it came up, and doesn't say so. What is left is tried again then, or when Fenir is opened the next time. */
@@ -69,7 +69,8 @@ async function clean(): Promise<boolean> {
   let whole = true
   for (const f of [
     () => shelf((s) => s.clear()),
-    tidy,
+    async () => { for (const n of await notifications()) n.close() },
+    tidy, // looks whether they went
     async () => { await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe() },
   ]) try { await f() } catch { whole = false }
   if (whole) kept.drop(over)
@@ -143,7 +144,11 @@ export async function showPreview(preview: boolean): Promise<void> {
       await bind(now)
       // The new one first: closing the one before can take a moment, and would take away one with the same tag. Its words go in any case.
       try {
-        for (const { n, over, words } of await onScreen()) if (words && !over) await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: { ...n.data, since: Date.now() }, icon: n.icon, silent: true })
+        for (const { n, over, words } of await onScreen()) if (words && !over) {
+          const key = crypto.randomUUID()
+          await shelf((s) => { const q = s.get("newest"); q.onsuccess = () => s.put({ ...q.result, [n.tag]: key }, "newest") })
+          await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: { ...n.data, key }, icon: n.icon, silent: true })
+        }
       } finally { await tidy() }
     })
     if (!still(t)) return
@@ -179,6 +184,7 @@ export async function takeAway(read: Record<string, number>): Promise<void> {
       const r = s.get("read")
       r.onsuccess = () => s.put(Object.fromEntries(Object.entries({ ...r.result as typeof read | undefined, ...more }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "read")
     })
+    for (const n of await notifications()) if (typeof n.data?.at === "number" && n.data.at <= (more[n.tag] ?? 0)) n.close() // not all of `more` may have been kept
     await tidy()
     last = { ...last, ...more } // if any of it failed, it is tried again with the next change
   }).catch(() => {})

@@ -169,7 +169,9 @@ test("on an iPhone, which takes nothing away in its first 30 seconds, what is ou
   await worker.evaluate(likeAnIPhone)
   await worker.evaluate(() => { const w = globalThis as unknown as { later: (() => void)[] }; w.later = []; globalThis.setTimeout = ((f: () => void) => w.later.push(f)) as unknown as typeof setTimeout })
   const old = async (yes: boolean) => { const set = (young: boolean) => { (globalThis as unknown as { young: boolean }).young = young }; await worker.evaluate(set, !yes); await b.page.evaluate(set, !yes) }
-  const wait = async () => { await old(true); await b.page.clock.fastForward(32_000) }
+  /** The app has set its second try by the first or a later look. */
+  const later = async (left: string[]) => { await old(true); await expect.poll(async () => { await b.page.clock.fastForward(32_000); return bodies() }).toEqual(left) }
+  const again = () => worker.evaluate(() => { for (const f of (globalThis as unknown as { later: (() => void)[] }).later.splice(0)) f() })
   // A newer answer. Fenir may be closed, so the worker tries again by itself.
   await say(ana, "say One")
   await deliver(b, await next(1))
@@ -179,35 +181,43 @@ test("on an iPhone, which takes nothing away in its first 30 seconds, what is ou
   await deliver(b, two)
   await expect.poll(bodies).toContain("Two")
   await old(true)
-  await worker.evaluate(() => { for (const f of (globalThis as unknown as { later: (() => void)[] }).later.splice(0)) f() })
+  await again()
   await expect.poll(bodies).toEqual(["Two"])
+  // She swipes the newer one away, and the one before is out of date all the same.
+  await old(false)
+  await say(ana, "say Three")
+  await deliver(b, await next(3))
+  await expect.poll(bodies).toEqual(["Three", "Two"])
+  await old(true)
+  await b.page.evaluate(() => navigator.locks.request("fenir.notices", async () => { for (const n of await (await navigator.serviceWorker.getRegistration())!.getNotifications()) if (n.body === "Three") n.close() }))
+  await again()
+  await expect.poll(bodies).toEqual([])
+  await say(ana, "say Four")
+  await deliver(b, await next(4))
+  await expect.poll(bodies).toEqual(["Four"])
   // Hidden from now on: the words go, and that there is an answer stays.
   await old(false)
   await b.page.getByRole("switch", { name: "Show the beginning of the answer" }).click()
-  await expect.poll(bodies).toContain("New answer")
-  await wait()
-  await expect.poll(bodies).toEqual(["New answer"])
+  await expect.poll(bodies).toEqual(["Four", "New answer"])
+  await later(["New answer"])
   // Read on another device.
   await old(false)
   const { answered } = (await ana.ok("GET", "/v1/chats")).chats.find((c: { id: string }) => c.id === fenir.chat)
   const last = (await ana.ok("GET", `/v1/chats/${fenir.chat}/messages`)).messages.find((m: { created: number; from: string }) => m.from === "model" && m.created === answered)
   await ana.ok("PUT", `/v1/chats/${fenir.chat}/read`, { message: last.id })
   await pause(500)
-  await wait()
-  await expect.poll(bodies).toEqual([])
+  assert.deepEqual(await bodies(), ["New answer"])
+  await later([])
   // She signs out, and the page stays open for whoever comes next.
   await old(false)
-  await say(ana, "say Three")
-  await deliver(b, await next(3))
+  await say(ana, "say Five")
+  await deliver(b, await next(5))
   await expect.poll(bodies).toEqual(["New answer"])
   await b.page.getByRole("button", { name: "Sign out", exact: true }).click()
   await expect(b.page.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
   // The page closes before it could try again.
-  await old(true)
   await b.page.reload()
-  await b.page.evaluate(() => { (globalThis as unknown as { young: boolean }).young = false })
-  await b.page.clock.fastForward(32_000)
-  await expect.poll(bodies).toEqual([])
+  await later([])
 })
 
 test("someone who left while the page closed is still forgotten the next time that Fenir opens", { tags: ["notify.answer", "household.isolation"] }, async (t) => {
