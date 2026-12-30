@@ -514,6 +514,7 @@ On Eric's Linux container, over his tailnet, from a clean folder. A script like 
 - [ ] `chat.reconnect` on a phone that was locked and changed from Wi-Fi to mobile data while an answer was written.
 - [ ] `app.saved-copy` and `app.slow-connection` on a phone, on mobile data.
 - [ ] `chat.reply`, `models.keys` and `models.custom` with a real key and a real address.
+- [ ] `claude.sign-in` with two people's real Claude plans, on Linux and on a Mac. On the Mac the Keychain holds an entry for each, `claude auth status` names the right account in each folder, each one's chat uses their own plan, and after one signs out their entry is gone and the other is still signed in. Until this has passed on a Mac, nobody has seen that the two stay apart there.
 - [ ] `tokens.every-request` against the provider's own count, for a finished answer and for one cut off halfway. The second shows as estimated, then final if the provider can look it up.
 - [ ] Keys, sharing and models are changed while the other person's answer is written, and it isn't interrupted.
 - [ ] The gate covers every route, file and background task, and a marker search over the container's data and logs finds nothing in the wrong place.

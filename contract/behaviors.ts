@@ -131,7 +131,7 @@ export const behaviors: Record<string, Behavior> = {
   },
   "claude.sign-in": {
     promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
-    real: ["Server"],
-    open: "Not tried with a real Claude plan yet. The real Claude Code was, against a stand-in for Anthropic.",
+    real: ["Server", "Mac"],
+    open: "Not tried with a real Claude plan yet. The real Claude Code was, against a stand-in for Anthropic. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
   },
 }
