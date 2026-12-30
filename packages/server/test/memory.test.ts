@@ -270,7 +270,7 @@ test("no more is found than there is room for, the best first", (t) => {
 test("secrets, long texts and empty ones are refused, wherever they are", (t) => {
   const h = home(t), { a, first: { id: bot } } = h.person("Ana")
   const old = h.memory.add(a, bot, said("Uses the guest network")).memory
-  const secrets = ["The Wi-Fi password is hunter2!", "password: letmein", "Mein Passwort ist Sommer2024", "PIN: 4821", "The card is 4111\u00a01111\n1111\t1111", "The card is 4111 1111 1111 1111", `Uses sk-ant-${"made-up-".repeat(5)}`, `ghp_${"madeUp1".repeat(5)}`, `AKIA${"MADEUP22".repeat(2)}`, "-----BEGIN OPENSSH PRIVATE KEY-----", "Recovery codes: 8f3k-29dk 1kd9-dk3s", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk"]
+  const secrets = ["The Wi-Fi password is hunter2!", "password: letmein", "Mein Passwort ist Sommer2024", "PIN: 4821", "The card is 4111\u00a01111\n1111\t1111", "The card is 4111 1111 1111 1111", "Fleet card 7111111111111114", `Uses sk-ant-${"made-up-".repeat(5)}`, `ghp_${"madeUp1".repeat(5)}`, `AKIA${"MADEUP22".repeat(2)}`, "-----BEGIN OPENSSH PRIVATE KEY-----", "Recovery codes: 8f3k-29dk 1kd9-dk3s", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijk"]
   for (const text of secrets) {
     assert.throws(() => h.memory.add(a, bot, said(text)), (e: Error) => e instanceof Refused && /password|key/.test(e.message) && !e.message.includes(text), text)
     for (const field of ["quote", "applies"]) assert.throws(() => h.memory.add(a, bot, said("Harmless", { [field]: text })), Refused, text)
@@ -291,6 +291,7 @@ test("a search of old messages gives no secrets", async (t) => {
   h.say(a, h.chats.make(a, randomUUID(), bot).id, "Router in room 12\n4111 1111 1111 1111\n34")
   h.say(a, chat, "Router 12 3782 822463 10005 7")
   h.say(a, chat, "Router 12 3056 930902 5904 3")
+  h.say(a, chat, "Router 12 4222 2222 22222 7")
   const years = "Router replaced in\n2022\n2023\n2024\n2025\n2026"
   h.say(a, h.chats.make(a, randomUUID(), bot).id, years)
   h.say(a, chat, "The router was a gift")
