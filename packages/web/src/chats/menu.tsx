@@ -14,10 +14,10 @@ export function Menu({ button, label, items, chosen, onChoose, side, title, chil
     const b = from.current!.getBoundingClientRect(), r = p.getBoundingClientRect()
     if (side === "left" && r.right > innerWidth - 8) p.style.left = `${innerWidth - 8 - r.right}px`
     if (side === "right" && r.left < 8) p.style.right = `${r.left - 8}px`
-    // Upwards, unless there is much more room below.
-    const down = b.top < 300 && innerHeight - b.bottom > b.top
+    // Upwards, unless there is much more room below. It opens beside what holds it, which can be taller than the button.
+    const { top, bottom } = (p.offsetParent ?? from.current!).getBoundingClientRect(), down = top < 300 && innerHeight - bottom > top
     p.toggleAttribute("data-down", down)
-    p.style.maxHeight = `${Math.min(520, down ? innerHeight - b.bottom - 24 : b.top - 24)}px`
+    p.style.maxHeight = `${Math.min(520, down ? innerHeight - bottom - 24 : top - 24)}px`
     p.style.transformOrigin = `${b.x + b.width / 2 - p.getBoundingClientRect().x}px ${down ? "-30px" : "calc(100% + 30px)"}`
     move(p, [{ transform: "scale(.84)" }, { transform: "none" }], 200)
     const at = (many && !matchMedia("(pointer: coarse)").matches ? p.querySelector<HTMLElement>("input") : null) ?? p.querySelector<HTMLElement>('[aria-checked="true"]') ?? p.querySelector<HTMLElement>("button")
@@ -44,11 +44,12 @@ export function Menu({ button, label, items, chosen, onChoose, side, title, chil
     if (back) from.current?.focus()
   }
   function key(e: React.KeyboardEvent) {
+    if (e.nativeEvent.isComposing) return // the keys belong to what helps with typing, as for Japanese
     const all = [...pop.current!.querySelectorAll<HTMLElement>("button")], at = all.indexOf(document.activeElement as HTMLElement), typing = document.activeElement instanceof HTMLInputElement
     if (typing && ["Home", "End"].includes(e.key)) return
     if (typing && e.key === "Enter") { e.preventDefault(); all[0]?.click(); return }
     if (!all.length && e.key.startsWith("Arrow")) return
-    const to = e.key === "ArrowDown" ? (at + 1) % all.length : e.key === "ArrowUp" ? (at - 1 + all.length) % all.length : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : undefined
+    const to = e.key === "ArrowDown" ? (at + 1) % all.length : e.key === "ArrowUp" ? (Math.max(at, 0) - 1 + all.length) % all.length : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : undefined
     if (to !== undefined) { e.preventDefault(); all[to]?.focus() }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close() }
     else if (e.key === "Tab") close(false)

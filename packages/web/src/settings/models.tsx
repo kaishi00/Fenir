@@ -1,5 +1,5 @@
 import { parseAccount, object, type Account } from "@fenir/protocol"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { app } from "../chats/state.ts"
 import { timeOf } from "../chats/when.ts"
 import { Field, Submit } from "../gate/fields.tsx"
@@ -27,10 +27,7 @@ export function ModelsPage({ me }: { me: Me }) {
   const rows = useRef<HTMLUListElement>(null), opener = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState<string>(), [adding, setAdding] = useState(false), [said, setSaid] = useState("")
   useGlide(rows)
-  const known = accounts && plan, none = known && !accounts.length && !plan.signedIn, back = () => requestAnimationFrame(() => opener.current?.focus())
-  // A sign-in at OpenAI can also end without this page, when Fenir runs on this computer.
-  const signedIn = useRef(plan?.signedIn)
-  useEffect(() => { if (plan?.signedIn && signedIn.current === false) { setAdding(false); setSaid("Your ChatGPT plan works.") } signedIn.current = plan?.signedIn }, [plan?.signedIn])
+  const known = accounts && plan, none = known && !accounts.length && !plan.signedIn, back = () => requestAnimationFrame(() => (opener.current ?? document.querySelector<HTMLElement>(".offers button"))?.focus())
   const why = (id: string) => models?.problems.find((p) => p.account === id)?.why
   const change = (id: string) => (open === id ? setOpen(undefined) : (setOpen(id), setSaid("")))
   const gone = (words: string) => { setOpen(undefined); setSaid(words); back() }
@@ -44,7 +41,7 @@ export function ModelsPage({ me }: { me: Me }) {
         </Line>}
         {accounts.map((a) => <Line key={a.id} id={a.id} name={a.name} what={about(a)} state={a.pending ? (a.pending.again === null ? "Refused" : "Waits") : ""} why={a.pending?.why ?? why(a.id)} open={open === a.id} onOpen={change}>
           {a.kind === "address" ? <AddressForm now={a} back={null} onDone={(x) => { replaced(x); setOpen(undefined); setSaid(`${x.name} works, and is saved.`) }} />
-            : <ReplaceKey of={a} onDone={(x) => { replaced(x); if (!x.pending) { setOpen(undefined); setSaid("The new key works.") } }} />}
+            : <ReplaceKey of={a} onDone={(x, tried) => { replaced(x); if (!x.pending) { setOpen(undefined); setSaid(tried ? "The new key works." : `Your key, ${ending(x.key ?? "")}, stays in use.`) } }} />}
           <Remove name={a.name} verb="Remove" path={`/v1/accounts/${a.id}`} onGone={() => { put("accounts", (all) => all.filter((x) => x.id !== a.id)); gone(`${a.name} is removed.`) }} />
         </Line>)}
       </ul> : <p className="muted" role="status">Loading your models</p>}
@@ -69,13 +66,13 @@ function Line({ id, name, what, state, why, open, onOpen, children }: { id: stri
     {open && <div className="link unfolds" ref={unfolds}>{children}</div>}</li>
 }
 
-function ReplaceKey({ of: a, onDone }: { of: Account; onDone: (a: Account) => void }) {
+function ReplaceKey({ of: a, onDone }: { of: Account; onDone: (a: Account, tried: boolean) => void }) {
   const [key, setKey] = useState(""), [busy, setBusy] = useState(""), [problem, setProblem] = useState(""), input = useRef<HTMLInputElement>(null)
   async function send(what: string, body: object) {
     if (busy) return
     setBusy(what)
     setProblem("")
-    try { const next = parseAccount(object(await ask("PUT", `/v1/accounts/${a.id}`, body), "answer").account); setKey(""); setBusy(""); onDone(next) } catch (e) {
+    try { const next = parseAccount(object(await ask("PUT", `/v1/accounts/${a.id}`, body), "answer").account); setKey(""); setBusy(""); onDone(next, what === "key") } catch (e) {
       setBusy("")
       setProblem(e instanceof Refused && a.key !== null && what === "key" ? `${e.message} Nothing changed: the one ${ending(a.key)} is still in use.` : unknown(e as Error))
       input.current?.focus()
@@ -101,7 +98,7 @@ function Remove({ name, verb, path, onGone }: { name: string; verb: "Remove" | "
     }
   }
   return sure ? <div className="sure"><p><b>{verb === "Remove" ? `Remove ${name}?` : `Sign out of ${name}?`}</b> <span className="muted">Answers being written with it stop. Your chats stay.</span></p>
-    <div className="buttons"><button type="button" className="button" ref={keep} onClick={() => { setSure(false); requestAnimationFrame(() => first.current?.focus()) }}>Keep it</button><button type="button" className="button first" aria-disabled={busy} onClick={() => void remove()}>{busy ? (verb === "Remove" ? "Removing" : "Signing out") : verb}</button></div>
+    <div className="buttons">{!busy && <button type="button" className="button" ref={keep} onClick={() => { setSure(false); requestAnimationFrame(() => first.current?.focus()) }}>Keep it</button>}<button type="button" className="button first" aria-disabled={busy} onClick={() => void remove()}>{busy ? (verb === "Remove" ? "Removing" : "Signing out") : verb}</button></div>
     <p className="problem" role="alert">{problem}</p></div>
     : <div><button type="button" className="text-button" ref={first} aria-label={`${verb} ${verb === "Remove" ? name : `of ${name}`}`} onClick={() => { setSure(true); requestAnimationFrame(() => keep.current?.focus()) }}>{verb}</button></div>
 }

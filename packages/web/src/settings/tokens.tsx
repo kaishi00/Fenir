@@ -72,7 +72,7 @@ function Days({ days, nameOf }: { days: Day[]; nameOf: (account: string) => stri
   const point = (e: React.PointerEvent) => { const r = frame.current!.getBoundingClientRect(); setOn(Math.max(0, Math.min(days.length - 1, Math.floor((e.clientX - r.left) / r.width * days.length)))) }
   const parts = (d: Day) => [`${counted(d.sum)} counted`, ...(both(d.sum.estimated) ? [`${estimated(d.sum)} estimated`] : []), ...(d.sum.unknown.requests ? [`${unknown(d.sum)}, not known`] : [])]
   const read = days[at ?? days.length - 1]!
-  return <div className="days" ref={frame} role="slider" tabIndex={0} aria-label="Tokens a day" aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${dateOf(read.at)}: ${parts(read).join("; ")}`}
+  return <div className="chart"><div className="days" ref={frame} role="slider" tabIndex={0} aria-label="Tokens a day" aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${dateOf(read.at)}: ${parts(read).join("; ")}`}
     onPointerDown={point} onPointerMove={point} onPointerLeave={(e) => { if (e.pointerType === "mouse") setOn(undefined) }} onBlur={() => setOn(undefined)}
     onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) setOn(days.length - 1) }}
     onKeyDown={(e) => {
@@ -83,11 +83,11 @@ function Days({ days, nameOf }: { days: Day[]; nameOf: (account: string) => stri
     }}>
     {days.map((d, i) => <span key={d.at} {...(i === at ? { "data-on": "" } : {})}>
       <i className={!amounts[i] && d.of.length ? "part" : ""} style={{ height: `${amounts[i]! / most * 100}%` }}>{i === top && at === undefined && <em>{number(most)}</em>}</i>
-      <small>{(days.length - 1 - i) % every === 0 ? new Date(d.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</small></span>)}
+      <small {...((days.length - 1 - i) % (every === 7 ? 14 : 6) ? { "data-spare": "" } : {})}>{(days.length - 1 - i) % every === 0 ? new Date(d.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</small></span>)}
     {day && <div className="day-tip" aria-hidden="true" style={at! < days.length / 2 ? { left: `${(at! + 1) / days.length * 100}%` } : { right: `${(days.length - at!) / days.length * 100}%` }}>
       <span className="muted">{dateOf(day.at)}</span><b>{counted(day.sum)} counted</b>
       {parts(day).slice(1).map((p) => <span key={p}>{p}</span>)}
       {day.of.length > 1 && day.of.filter((s) => both(s.totals.final)).map((s) => <span key={`${s.account} ${s.purpose}`}>{counted(s.totals)} <span className="muted">{nameOf(s.account)}</span></span>)}
     </div>}
-  </div>
+  </div></div>
 }

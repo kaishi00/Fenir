@@ -60,6 +60,8 @@
 
 .amounts { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 20px; }
 .amounts b { font: 600 1.6875rem/1.2 "Red Hat Display Variable", sans-serif; letter-spacing: -0.015em; }
+.chart { container-type: inline-size; }
+@container (max-width: 16em) { .days small[data-spare] { display: none; } } /* large text on a small screen */
 .days { position: relative; display: flex; gap: 2px; height: 210px; padding-top: 26px; border-radius: calc(8px * var(--k)); outline-offset: 6px; touch-action: pan-y; }
 .days > span { flex: 1; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) 24px; justify-items: center; align-items: end; }
 .days i { position: relative; width: min(24px, 82%); background: var(--edge); border-radius: 4px 4px 0 0; transition: height 0.3s cubic-bezier(0.2, 0.9, 0.25, 1), background-color 0.14s; }

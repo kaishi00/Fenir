@@ -31,6 +31,8 @@ test("a new key takes over only once it works, and one that is refused changes n
   await expect(line).toContainText("Your key, ending hers, is still in use. The new one, ending n-it, was refused.")
   await button(page, "Fine, keep the old one").click()
   await expect(line).not.toContainText("n-it")
+  await expect(page.getByText("Your key, ending hers, stays in use.")).toBeVisible()
+  await expect(page.getByText("The new key works.")).toHaveCount(0)
   // No key is kept on this device, whole or in part of an error.
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/another-key|typo|of-the-home/)
 })
@@ -71,6 +73,37 @@ test("only what was changed of an address is sent, and removing it asks first", 
   await expect(page.getByText("None of your own yet.")).toBeVisible()
 })
 
+test("a key sent again after a lost answer is the one that was typed last", { tag: "@models.keys" }, async ({ page, open }) => {
+  const asked: { method: string; path: string; body: Record<string, unknown> }[] = []
+  await page.route("**/v1/accounts**", (r) => {
+    const q = r.request()
+    if (q.method() === "GET") return r.fallback()
+    asked.push({ method: q.method(), path: new URL(q.url()).pathname, body: q.postDataJSON() })
+    if (asked.length === 1) return r.abort()
+    return r.fulfill({ json: { account: { id: asked[0]!.body.id, kind: "key", provider: "anthropic", name: "Anthropic", key: q.method() === "PUT" ? "cond" : "irst", address: null, models: null, pending: null } } })
+  })
+  await open("first-chat", { signedIn: true, after: "GET /v1/bots", path: "/settings/models" })
+  await page.getByRole("button", { name: /^Anthropic/ }).click()
+  await page.getByLabel("Key", { exact: true }).fill("the-first")
+  await button(page, "Try this key").click()
+  await expect(problem(page)).toContainText("isn’t known yet")
+  await page.getByLabel("Key", { exact: true }).fill("the-second")
+  await button(page, "Try this key").click()
+  await expect(page.getByText("Anthropic works.")).toBeVisible()
+  expect(asked.at(-1)).toEqual({ method: "PUT", path: `/v1/accounts/${asked[0]!.body.id}`, body: { key: "the-second" } })
+})
+
+test("an address can be used without its key from now on", { tag: "@models.custom" }, async ({ page, open }) => {
+  let sent: unknown
+  await page.route("**/v1/accounts/*", (r) => { sent = r.request().postDataJSON(); return r.abort() })
+  await open("address", { signedIn: true, after: "PATCH /v1/bots/bot-1", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  await button(page, "Use it without a key").click()
+  await button(page, "Try and save").click()
+  await expect(problem(page)).not.toBeEmpty()
+  expect(sent).toEqual({ key: null })
+})
+
 test("a ChatGPT plan is signed in to on OpenAI's own page, and its address brought back", async ({ page, open }) => {
   const first = recording("sign-in"), ask = (method: string, path: string, body: unknown, answer: unknown) => ({ ask: { method, path, body }, status: 200, answer })
   await open({ ...first, steps: [...first.steps.slice(0, -2), ask("POST", "/v1/chatgpt/sign-in", undefined, { url: "https://auth.openai.com/authorize?x=1" }), ask("POST", "/v1/chatgpt/sign-in/finish", { address: "http://localhost:1455/auth/callback?code=1" }, {})] } as Recording, { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
@@ -102,8 +135,28 @@ test("with hundreds of models, one finds the right one by typing", async ({ page
   await expect(page.getByText("None is called that.")).toBeVisible()
   await find.fill("router stand")
   await expect(page.getByRole("menuitemradio")).toHaveCount(1)
+  // Enter that only ends a word in a Japanese or Chinese keyboard chooses nothing.
+  await find.evaluate((e) => e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true })))
+  await expect(find).toBeVisible()
+  await find.fill("model 39")
+  await page.keyboard.press("ArrowUp")
+  await expect(page.getByRole("menuitemradio").last()).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("button", { name: /model$/ })).toBeFocused()
+})
+
+test("a bot's own model is picked from many beside its chat, all in sight", async ({ page, open }) => {
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 40 }, (_, i) => ({ ref: { account: "a", model: `m-${i}` }, name: `Model ${i}`, accountName: "OpenRouter", context: null })) } }))
+  await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/chat/chat-1" })
+  const about = page.getByRole("button", { name: /^(About|Profile)/ }).first()
+  await about.click()
+  const from = page.locator(".all-models").getByRole("button").first()
+  await from.click()
+  await expect(page.getByLabel("Find one")).toBeInViewport({ ratio: 1 })
+  await expect.poll(async () => {
+    const m = (await page.locator(".all-models .menu").boundingBox())!, b = (await from.boundingBox())!
+    return Math.min(Math.abs(m.y + m.height - b.y), Math.abs(m.y - b.y - b.height))
+  }).toBeLessThan(16)
 })
 
 test("a key can be added on a page without HTTPS, as in most homes", async ({ page, open }) => {

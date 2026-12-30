@@ -106,7 +106,7 @@
 .menu .pick:hover, .menu [data-chosen]::before { background: var(--menu-pick); }
 .menu .pick > .muted { margin-left: auto; padding-left: 16px; color: var(--ink); opacity: 0.75; }
 .menu[data-down] { bottom: auto; top: calc(100% + 8px); }
-.all-models { display: flex; margin-left: -10px; }
+.all-models { position: relative; display: flex; margin-left: -10px; }
 .menu .input { position: sticky; top: 0; z-index: 1; height: 40px; margin-bottom: 4px; font-size: 0.9375rem; }
 .menu > p { padding: 6px 10px; }
 

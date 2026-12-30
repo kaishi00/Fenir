@@ -22,12 +22,14 @@ export const unfolds = (e: HTMLElement | null): void => {
   if (!e || e.dataset.open) return
   e.dataset.open = ""
   rise(e)
-  e.querySelector<HTMLElement>("input:not([aria-hidden])")?.focus()
+  ;(e.querySelector<HTMLElement>("input:not([aria-hidden])") ?? e.querySelector<HTMLElement>("form button"))?.focus()
 }
 
 /** `plan`: whether a ChatGPT plan can still be added. `onAdded` gets nothing for a plan, which isn't an account. */
 export function Adder({ owner, plan, onAdded }: { owner: boolean; plan: boolean; onAdded: (account: Account | undefined) => void }) {
   const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
+  // A sign-in at OpenAI can also end without this page, when Fenir runs on this computer.
+  useEffect(() => { if (from === "chatgpt" && !plan) onAdded(undefined) }, [plan])
   useEffect(() => { if (!from && was.current) list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`)?.focus(); was.current = from }, [from])
   if (!from) return <ul className="offers" ref={list}>{(Object.keys(all) as From[]).filter((f) => (f === "chatgpt" ? plan : f !== "address" || owner)).map((f) =>
     <li key={f}><button type="button" className="pick" data-from={f} onClick={() => setFrom(f)}><b>{all[f].name}</b><span className="small muted">{all[f].what}</span></button></li>)}</ul>
@@ -51,12 +53,23 @@ function useSend<T>(f: () => Promise<T>, onDone: (one: T) => void) {
     void f().then(onDone, (no: Error) => { if (here.current) setProblem(unknown(no)) }).finally(() => { if (here.current) setBusy(false) })
   } }
 }
+/** Adds one. After a lost answer it may be there already, with what was typed then, so what was changed since is sent as a change. */
+function useAdd(change: (body: Record<string, unknown>) => object) {
+  const [id] = useState(() => newId()), lost = useRef<string>(undefined)
+  return async (body: Record<string, unknown>): Promise<Account> => {
+    const sent = JSON.stringify(body)
+    try {
+      const a = accountIn(await ask("POST", "/v1/accounts", { id, ...body }))
+      return lost.current === undefined || lost.current === sent ? a : accountIn(await ask("PUT", `/v1/accounts/${id}`, change(body)))
+    } catch (e) { if (e instanceof NoAnswer) lost.current = (lost.current ?? sent) === sent ? sent : ""; throw e }
+  }
+}
 const accountIn = (x: unknown): Account => parseAccount(object(x, "answer").account)
 const secret = { type: "password", autoComplete: "off", autoCapitalize: "none", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true" } as const
 
 function KeyForm({ provider, name, back, onDone }: Form<Account> & { provider: Account["provider"]; name: string }) {
-  const [key, setKey] = useState(""), [id] = useState(() => newId()), input = useRef<HTMLInputElement>(null)
-  const { busy, problem, send } = useSend(async () => accountIn(await ask("POST", "/v1/accounts", { id, kind: "key", provider, key: key.trim() })), onDone)
+  const [key, setKey] = useState(""), add = useAdd(({ key }) => ({ key })), input = useRef<HTMLInputElement>(null)
+  const { busy, problem, send } = useSend(() => add({ kind: "key", provider, key: key.trim() }), onDone)
   return <form onSubmit={(e) => { if (key.trim()) send(e); else { e.preventDefault(); input.current?.focus() } }}>
     <Field label="Key" ref={input} value={key} onChange={setKey} {...secret} />
     <p className="problem" role="alert">{problem}</p>
@@ -67,19 +80,21 @@ function KeyForm({ provider, name, back, onDone }: Form<Account> & { provider: A
 const styles = [["openai", "Like OpenAI’s"], ["anthropic", "Like Anthropic’s"]] as const
 const typed = (models: string) => models.split(/[\n,]/).map((m) => m.trim()).filter(Boolean)
 /** Also for changing one that is there: `now`. Then only what differs is sent. */
-export function AddressForm({ now, back, onDone }: Form<Account> & { now?: Account }) {
+export function AddressForm({ now: latest, back, onDone }: Form<Account> & { now?: Account }) {
+  const [now] = useState(latest) // as it was when this opened, so that only what someone changed here is sent
   const [address, setAddress] = useState(now?.address ?? ""), [key, setKey] = useState(""), [name, setName] = useState(now?.name ?? ""), [style, setStyle] = useState<"openai" | "anthropic">(now?.provider === "anthropic" ? "anthropic" : "openai")
-  const [models, setModels] = useState(now?.models?.join(", ") ?? ""), [id] = useState(() => now?.id ?? newId()), input = useRef<HTMLInputElement>(null)
+  const [models, setModels] = useState(now?.models?.join(", ") ?? ""), [bare, setBare] = useState(false), add = useAdd(({ kind: _, ...all }) => ({ key: null, models: null, ...all })), input = useRef<HTMLInputElement>(null)
   const { busy, problem, send } = useSend(async () => {
-    const names = typed(models), given = { address: address.trim(), provider: style, name: name.trim() || nameFor(address), ...(key.trim() ? { key: key.trim() } : {}) }
-    if (!now) return accountIn(await ask("POST", "/v1/accounts", { id, kind: "address", ...given, ...(names.length ? { models: names } : {}) }))
+    const names = typed(models), given = { address: address.trim(), provider: style, name: name.trim() || nameFor(address), ...(bare ? { key: null } : key.trim() ? { key: key.trim() } : {}) }
+    if (!now) return add({ kind: "address", ...given, ...(names.length ? { models: names } : {}) })
     const differs = Object.fromEntries(Object.entries(given).filter(([k, v]) => v !== now[k as keyof Account]))
-    return accountIn(await ask("PUT", `/v1/accounts/${id}`, { ...differs, ...(names.join() === (now.models ?? []).join() ? {} : { models: names.length ? names : null }) }))
+    return accountIn(await ask("PUT", `/v1/accounts/${now.id}`, { ...differs, ...(names.join() === (now.models ?? []).join() ? {} : { models: names.length ? names : null }) }))
   }, onDone)
   return <form onSubmit={(e) => { if (address.trim()) send(e); else { e.preventDefault(); input.current?.focus() } }}>
     <Field label="Address" ref={input} value={address} onChange={setAddress} placeholder="http://homeserver:11434" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} />
     <div className="option"><span className="small muted">How it talks</span><Choice label="How it talks" all={styles} chosen={style} onChoose={setStyle} /></div>
-    <Field label={now?.key != null ? `Key, if it’s a new one. Now it ends in ${now.key || "something too short to show"}` : "Key, if it needs one"} value={key} onChange={setKey} {...secret} />
+    <Field label={now?.key != null ? `Key, if it’s a new one. Now it ends in ${now.key || "something too short to show"}` : "Key, if it needs one"} value={key} onChange={(k) => { setKey(k); setBare(false) }} {...secret} />
+    {now?.key != null && <div><button type="button" className="text-button" aria-pressed={bare} onClick={() => { setBare(!bare); setKey("") }}>{bare ? "It will be used without a key. Keep the key" : "Use it without a key"}</button></div>}
     <Field label="What to call it" value={name} onChange={setName} placeholder={nameFor(address)} maxLength={60} autoComplete="off" />
     <Field label="Its models, if it has no list of its own" value={models} onChange={setModels} placeholder="qwen3:32b, gemma3" autoComplete="off" autoCapitalize="none" spellCheck={false} />
     <p className="problem" role="alert">{problem}</p>
@@ -95,6 +110,15 @@ function PlanForm({ back, onDone }: Form<undefined>) {
   const start = useSend(async () => { const to = new URL(text(object(await ask("POST", "/v1/chatgpt/sign-in"), "answer").url, "url")); if (to.protocol !== "https:") throw new Error("That isn’t OpenAI’s page."); return to.href }, setUrl)
   const finish = useSend(async () => { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }); return undefined }, onDone)
   useEffect(() => { if (url) link.current?.focus() }, [url])
+  // On Fenir's own computer OpenAI's page finishes it by itself, before one comes back here.
+  useEffect(() => {
+    if (!url) return
+    let over = false
+    const back = () => { if (document.visibilityState === "visible") void ask("GET", "/v1/chatgpt").then((x) => { if (!over && object(x, "plan").signedIn === true) { over = true; onDone(undefined) } }, () => {}) }
+    document.addEventListener("visibilitychange", back)
+    addEventListener("focus", back)
+    return () => { over = true; document.removeEventListener("visibilitychange", back); removeEventListener("focus", back) }
+  }, [url])
   if (!url) return <form onSubmit={start.send}>
     <p className="muted">OpenAI’s own page opens for this. Fenir never sees your password.</p>
     <p className="problem" role="alert">{start.problem}</p>
@@ -107,6 +131,6 @@ function PlanForm({ back, onDone }: Form<undefined>) {
         <Field label="The address you ended up at" ref={input} value={address} onChange={setAddress} placeholder="http://localhost:1455/…" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} /></li>
     </ol>
     <p className="problem" role="alert">{finish.problem}</p>
-    <Submit busy={finish.busy ? "Finishing" : undefined} beside={<button type="button" className="text-button" onClick={() => { setUrl(""); setAddress("") }}>Start again</button>}>Finish</Submit>
+    <Submit busy={finish.busy ? "Finishing" : undefined} beside={!finish.busy && <button type="button" className="text-button" onClick={() => { setUrl(""); setAddress("") }}>Start again</button>}>Finish</Submit>
   </form>
 }
