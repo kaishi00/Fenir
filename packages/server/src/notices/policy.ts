@@ -17,7 +17,7 @@ export const againMs = (tries: number, first = 30_000): number => Math.min(3600_
 const most = 180
 /** The beginning of an answer as one line, without the marks that only a page can draw. */
 export function preview(text: string): string {
-  const words = text.slice(0, 4000)
+  const words = [...text.slice(0, 8000)].slice(0, 4000).join("") // whole letters
     .replace(/^\s*(```|~~~).*$/gm, " ").replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
     .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/(\*\*|__|~~|`)(?=\S)(.+?)(?<=\S)\1/g, "$2").replace(/(?<![\w*])([*_])(?=\S)([^*_\n]+)(?<=\S)\1(?![\w*])/g, "$2")
     .replace(/[\s\p{Cc}]+/gu, " ").trim()

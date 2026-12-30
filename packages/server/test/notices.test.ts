@@ -30,6 +30,7 @@ test("the preview is the beginning of an answer, in plain words", () => {
   assert.equal(preview("## Tea\n\n**Two** spoons of [green tea](https://example.com/x), `80 °C`.\n\n- wait\n- drink"), "Tea Two spoons of green tea, 80 °C. wait drink")
   const long = preview("😀".repeat(500))
   assert.ok([...long].length <= 180 && long.endsWith("…") && !long.includes("\ufffd"))
+  assert.equal(preview(`${" ".repeat(3999)}😀 tea`), "😀") // cut between letters, never inside one
   assert.equal(preview("2 * 3 * 4 = 24 and snake_case_name"), "2 * 3 * 4 = 24 and snake_case_name")
 })
 
@@ -233,6 +234,35 @@ test("a device is set up, changed, tried and removed", async (t) => {
   // What can't be reached is said when it is set up.
   const put = (o: object) => a.call(d, "PUT", "/v1/notices/device", { id: randomUUID(), transport: "test", address: "to:x", preview: true, ...o })
   assert.deepEqual([(await put({ address: "elsewhere" })).status, (await put({ transport: "pigeon" })).status, (await put({ preview: "yes" })).status], [409, 409, 400])
+})
+
+test("one test at a time, and none for a device whose session has run out", async (t) => {
+  let ahead = 0
+  const { a, c, ana: d, device } = await ana(t, { now: () => Date.now() + ahead }), at = (id: string) => a.call(d, "POST", `/v1/notices/device/${id}/test`)
+  const held = Promise.withResolvers<"handed-over">()
+  c.how = () => held.promise
+  const first = at(device)
+  await until("the first", () => c.sent.length === 1)
+  assert.equal((await at(device)).status, 429)
+  held.resolve("handed-over")
+  assert.equal((await first).status, 200)
+  assert.equal((await at(device)).status, 200)
+  assert.equal(c.sent.length, 2)
+  // Ana's phone wasn't used for so long that its session has run out, and the computer was.
+  const phone = await listen(a, a.device(d.person))
+  a.server.db.prepare("UPDATE sessions SET seen = 0 WHERE id = (SELECT session FROM targets WHERE id = ?)").run(phone)
+  assert.equal((await at(phone)).status, 404)
+  assert.equal(c.sent.length, 2)
+})
+
+test("when the saved notices can't be opened, they are looked at again later", async (t) => {
+  const { a, c, ana: d, chat } = await ana(t), { access } = a.server, log = t.mock.method(console, "error", () => {})
+  await a.send(d, chat, "say Tea")
+  await a.answered(d, chat)
+  a.server.access = () => { throw new Error("busy") }
+  await until("a try", () => log.mock.callCount() > 0)
+  a.server.access = access
+  await until("the notice", () => c.sent.length === 1)
 })
 
 test("the address is sealed, and nothing that was said is saved a second time", async (t) => {

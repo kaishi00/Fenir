@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
-import type { People } from "../people.ts"
+import { TooSoon, type People } from "../people.ts"
 import { NotFound, type Access, type Db, type Server } from "../storage.ts"
 import * as policy from "./policy.ts"
 import { clean, deliveries, later, notice, openTargets, over, share, waiting, type Delivery, type Target } from "./store.ts"
@@ -28,9 +28,13 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   const targets = openTargets(server, now), stop = new AbortController()
   /** For each person, what is on its way, and when to look again. */
   const busy = new Map<string, Set<string>>(), timers = new Map<string, NodeJS.Timeout>()
+  /** Who is trying a device just now. One at a time is enough, and comes on top of what is on its way. */
+  const trying = new Set<string>()
   const key = (d: Delivery) => `${d.notice} ${d.device}`
   const failed = (e: unknown) => { if (!stop.signal.aborted) console.error(`Notifications failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
 
+  /** Sessions run out without anyone saying so. */
+  const signedIn = (person: string, t: Target) => people.sessions(person).some((s) => s.id === t.session)
   async function send(t: Target, told: Told, until: number): Promise<Result> {
     const transport = transports.find((x) => x.kind === t.transport)
     if (!transport) return "refused" // an older server had it
@@ -43,7 +47,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   async function deliver(a: Access, db: Db, d: Delivery): Promise<void> {
     const n = notice(db, d.notice), t = targets.find(a.person, d.device)
     if (!n) return
-    if (!t || !people.sessions(a.person).some((s) => s.id === t.session)) return over(db, d)
+    if (!t || !signedIn(a.person, t)) return over(db, d)
     const words = n.why === "answered" ? n.text : n.problem ?? ""
     const result = await send(t, { id: n.id, chat: n.chat, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(words) : null }, n.created + policy.lastsMs)
     if (stop.signal.aborted) return // the next start does it
@@ -70,7 +74,10 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
       }
       const first = waiting(db), times = [...(first === undefined ? [] : [first + settleMs]), ...(rest[0] && going.size < atOnce ? [rest[0].again] : [])]
       if (times.length) timers.set(person, setTimeout(() => look(person), Math.min(3600_000, Math.max(10, Math.min(...times) - now()))).unref())
-    } catch (e) { failed(e) }
+    } catch (e) {
+      failed(e)
+      if (!stop.signal.aborted) timers.set(person, setTimeout(() => look(person), policy.againMs(0, o.againMs)).unref())
+    }
   }
   const owner = server.db.prepare("SELECT id FROM people WHERE space = ?")
   chats.onChange((space) => { const p = owner.get(space); if (p) queueMicrotask(() => look(p.id as string)) }) // after whatever asked for the change
@@ -92,8 +99,10 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     /** Sends one to this device now, and says how that went. */
     async test(person: string, id: string): Promise<Exclude<Result, object> | "again"> {
       const t = targets.find(person, id)
-      if (!t) throw new NotFound()
-      const result = await send(t, { id: randomUUID(), chat: null, bot: "Fenir", why: "test", preview: null }, now() + 60_000)
+      if (!t || !signedIn(person, t)) throw new NotFound()
+      if (trying.has(person)) throw new TooSoon(longestMs, "One is on its way already.")
+      trying.add(person)
+      const result = await send(t, { id: randomUUID(), chat: null, bot: "Fenir", why: "test", preview: null }, now() + 60_000).finally(() => trying.delete(person))
       if (result === "gone") targets.gone(person, t)
       return typeof result === "object" ? "again" : result
     },
