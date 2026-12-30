@@ -16,6 +16,11 @@ async function listen(a: App, d: Device, o: { id?: string; to?: string; preview?
   await a.ok(d, "PUT", "/v1/notices/device", { id, transport: "test", address: o.to ?? `to:${id}`, preview: o.preview ?? true })
   return id
 }
+/** A clock that only the test moves on, so that a slow computer isn't late for anything. */
+function clock() {
+  let at = Date.now()
+  return { now: () => at, on(ms: number): void { at += ms } }
+}
 /** Ana with a device that is told, and a session. */
 async function ana(t: TestContext, o: Parameters<typeof app>[1] = {}, c = carrier()) {
   const a = await app(t, { transports: [c], ...quick, ...o }), ana = a.person("Ana", "owner"), device = await listen(a, ana), chat = await a.chat(ana)
@@ -54,23 +59,28 @@ test("each way an answer can end tells the person, or doesn't", { tags: ["notify
 })
 
 test("reading in time, on any device, keeps a chat quiet, and being in another chat doesn't", { tags: ["notify.answer"] }, async (t) => {
-  const { a, c, ana: d, chat } = await ana(t, { settleMs: 500 }), computer = a.device(d.person), other = await a.chat(d)
+  const time = clock(), { a, c, ana: d, chat } = await ana(t, { now: time.now }), computer = a.device(d.person), other = await a.chat(d)
   await a.send(d, chat, "say Read")
   await a.send(d, other, "say Not read")
   const m = await a.answered(d, chat)
   await a.ok(computer, "PUT", `/v1/chats/${chat}/read`, { message: m.id })
+  await a.answered(d, other)
+  await pause(300)
+  assert.equal(c.sent.length, 0)
+  time.on(quick.settleMs)
   await until("the other", () => c.sent.length > 0)
-  await pause(700)
+  await pause(500)
   assert.deepEqual(c.sent.map((s) => s.told.chat), [other])
 })
 
 test("a chat that is deleted in time, and an answer to a deleted chat, tell nothing", async (t) => {
-  const { a, c, ana: d, chat } = await ana(t), other = await a.chat(d)
+  const time = clock(), { a, c, ana: d, chat } = await ana(t, { now: time.now }), other = await a.chat(d)
   await a.send(d, chat, "say Gone soon")
   await a.answered(d, chat)
   await a.ok(d, "DELETE", `/v1/chats/${chat}`)
   await a.send(d, other, `slow ${"word ".repeat(4)}`)
   await a.ok(d, "DELETE", `/v1/chats/${other}`)
+  time.on(quick.settleMs)
   await pause(700)
   assert.deepEqual(c.sent, [])
 })
@@ -205,13 +215,14 @@ test("a service that doesn't answer holds up no answer, no list and no other per
 })
 
 test("a device belongs to one session, and an ended one is told nothing, whatever was on its way", async (t) => {
-  const { a, c, ana: d, chat } = await ana(t, { settleMs: 400 }), phone = a.device(d.person), other = a.device(d.person)
+  const time = clock(), { a, c, ana: d, chat } = await ana(t, { now: time.now }), phone = a.device(d.person), other = a.device(d.person)
   await listen(a, phone, { to: "to:phone" })
   await listen(a, other, { to: "to:other" })
   await a.send(d, chat, "say Tea")
   await a.answered(d, chat)
   a.people.end(d.person, phone.session)
   a.server.db.prepare("DELETE FROM sessions WHERE id = ?").run(other.session) // by another program
+  time.on(quick.settleMs)
   await until("the one that is left", () => c.sent.length > 0)
   await pause(500)
   assert.ok(c.sent.every((s) => !["to:phone", "to:other"].includes(s.to)))
