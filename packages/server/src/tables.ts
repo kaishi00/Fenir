@@ -54,6 +54,19 @@ CREATE INDEX targets_session ON targets (session);
   { name: "fast", sql: `
 ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
+  // `kind`: local is the server's own computer, of which there is one, and remote one that was paired.
+  { name: "runner-kinds", sql: `
+ALTER TABLE runners ADD COLUMN kind TEXT NOT NULL DEFAULT 'remote';
+CREATE UNIQUE INDEX runners_local ON runners (kind) WHERE kind = 'local';
+` },
+  // How often each person's bots searched the web on a day, and nothing of what for.
+  { name: "web", sql: `
+CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (person, day)) STRICT, WITHOUT ROWID;
+` },
+  // How much a person's files may take. Without a row, as much as there is.
+  { name: "file-limits", sql: `
+CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
+` },
 ]
 
 /** Each space.db */
@@ -405,6 +418,77 @@ CREATE TABLE pieces (
   { name: "links", sql: `
 CREATE TABLE links (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
 CREATE INDEX links_long ON links (long);
+` },
+  // How to do one kind of work, as a folder with a SKILL.md. What it is called and what it says it is for, tokens and needs are those of the version in
+  // use, worked out from its files. `bot`: which one made it. A file is in the versions from `since` on and before `until`, null: also in the newest.
+  // A use holds no words. Of a deleted skill only its ID stays. A bot takes along what it made, unless another one has that too.
+  { name: "skills", sql: `
+CREATE TABLE skills (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, origin TEXT NOT NULL CHECK (origin IN ('written', 'imported', 'bot')),
+  bot TEXT REFERENCES bots ON DELETE SET NULL, version INTEGER NOT NULL, created INTEGER NOT NULL, changed INTEGER NOT NULL,
+  off INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, needs TEXT NOT NULL, tokens INTEGER NOT NULL
+) STRICT;
+CREATE TABLE skill_versions (
+  skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, version INTEGER NOT NULL, at INTEGER NOT NULL,
+  by TEXT NOT NULL CHECK (by IN ('person', 'bot')), PRIMARY KEY (skill, version)
+) STRICT;
+CREATE TABLE skill_files (
+  skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, path TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER,
+  data BLOB NOT NULL, PRIMARY KEY (skill, path, since)
+) STRICT;
+CREATE TABLE skill_bots (
+  skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, PRIMARY KEY (skill, bot)
+) STRICT;
+CREATE INDEX skill_bots_bot ON skill_bots (bot);
+CREATE TABLE skill_uses (
+  nr INTEGER PRIMARY KEY, skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  at INTEGER NOT NULL, tokens INTEGER NOT NULL, by TEXT NOT NULL CHECK (by IN ('person', 'bot'))
+) STRICT;
+CREATE INDEX skill_uses_skill ON skill_uses (skill);
+CREATE INDEX skill_uses_bot ON skill_uses (bot);
+CREATE TABLE gone_skills (skill TEXT PRIMARY KEY) STRICT;
+CREATE TRIGGER skills_out AFTER DELETE ON skills BEGIN INSERT INTO gone_skills (skill) VALUES (OLD.id); END;
+CREATE TRIGGER bots_skills BEFORE DELETE ON bots BEGIN
+  DELETE FROM skills WHERE origin = 'bot' AND bot = OLD.id AND NOT EXISTS (SELECT 1 FROM skill_bots WHERE skill = skills.id AND bot <> OLD.id);
+END;
+` },
+  // What an answer asked of the web, saved before it is asked. `text`: what was sent of a search, null once that was forgotten, or the name of a
+  // page. `done`: whether there was an answer. `long`: that, as long as it is kept.
+  { name: "web", sql: `
+CREATE TABLE web (
+  nr INTEGER PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('search', 'page')),
+  text TEXT, address TEXT, long TEXT REFERENCES long ON DELETE SET NULL, done INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX web_message ON web (message);
+CREATE INDEX web_long ON web (long);
+` },
+  // Whether a bot may search the web and open addresses.
+  { name: "web-bots", sql: `ALTER TABLE bots ADD COLUMN web INTEGER NOT NULL DEFAULT 1` },
+  // A person's files. The bytes are in the folder `files` beside this database, under `disk`, a name that the server makes. What the person and
+  // the app call one is only ever text. `type`: told by its bytes, so null until they are there. `has`: how many arrived, and `last`: when the last
+  // did. `small_of`: the picture that this is the model's copy of. `sent`: it was in a message once. `file_bots`: who it was given to.
+  // In `message_files`, without `file` it was deleted. `told`: what went to the model of it with the message, which stays the same. `went` and `whole`:
+  // how many tokens of how many, if the model couldn't read on by itself.
+  { name: "files", sql: `
+CREATE TABLE files (
+  id TEXT PRIMARY KEY, disk TEXT NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT,
+  size INTEGER NOT NULL, has INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL,
+  small_of TEXT REFERENCES files ON DELETE CASCADE, sent INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('arriving', 'reading', 'ready', 'failed')), problem TEXT
+) STRICT;
+CREATE INDEX files_small_of ON files (small_of) WHERE small_of IS NOT NULL;
+CREATE INDEX files_created ON files (created);
+CREATE TABLE message_files (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, told TEXT, went INTEGER, whole INTEGER,
+  PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX message_files_file ON message_files (file);
+CREATE INDEX message_files_untold ON message_files (message) WHERE told IS NULL;
+CREATE TABLE file_bots (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, PRIMARY KEY (file, bot)) STRICT;
+CREATE INDEX file_bots_bot ON file_bots (bot);
+ALTER TABLE long ADD COLUMN file TEXT REFERENCES files ON DELETE CASCADE;
+CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
 ` },
   // Tasks: chats that belong to another chat, `parent`, and go with it. A table that others point to can't be made anew without
   // losing what points there, so the two columns whose values are fixed are.

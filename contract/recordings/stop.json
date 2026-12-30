@@ -63,7 +63,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }
@@ -410,7 +411,7 @@
      "count": {
       "kind": "estimated",
       "tokens": {
-       "input": 667,
+       "input": 728,
        "output": 4,
        "cached": null
       }
@@ -462,7 +463,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 667,
+         "input": 728,
          "output": 4,
          "cached": null
         }
@@ -639,7 +640,7 @@
      "count": {
       "kind": "estimated",
       "tokens": {
-       "input": 667,
+       "input": 728,
        "output": 4,
        "cached": null
       }

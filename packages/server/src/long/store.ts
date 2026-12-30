@@ -10,7 +10,9 @@ import { forgotIn } from "../memory/readable.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
+import { known } from "../web/addresses.ts"
 import { tidy } from "../web/open.ts"
+import { didOnWeb, writingIn } from "../web/pages.ts"
 import type { Asked, Found } from "./find.ts"
 import { cut, fits } from "./pieces.ts"
 
@@ -20,22 +22,25 @@ export const mostInResult = 2000, mostInAnswer = 12_000, partOfRoom = 0.25
 const least = 300
 /** What the headings of a whole text may take, in tokens. */
 const forHeadings = 300
+/** How many files are named to a model that asked for one that isn't there. */
+const mostNamed = 10
 /** How long saving holds up everything else at a time. */
 const stretchMs = 8
 
 type Kind = "page" | "search" | "file"
 type Row = { id: string; kind: Kind; name: string; address: string | null; tokens: number; pieces: number }
-/** `texts`: all of it, in order, each from one page if it has pages. `chat`: none for a file. `links`: the addresses it leads to. */
-export type NewLong = { kind: Kind; bot: string; chat?: string; name: string; address?: string; texts: { text: string; page?: number }[]; links?: string[] }
+/** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. */
+export type NewLong = { kind: Kind; bot: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }>; links?: string[] }
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
+const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
 const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
-const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:outside|from-fenir)\b)/gi, "(")
+export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:outside|from-fenir|from-file)\b)/gi, "(")
 const clip = (text: string, bytes: number): string => (Buffer.byteLength(text) <= bytes ? text : `${text.slice(0, fits(text, bytes - 3))}…`)
-const short = (text: string, bytes = 100): string => clip(plain(text).replace(/\s+/g, " ").trim(), bytes)
+export const short = (text: string, bytes = 100): string => clip(plain(text).replace(/\s+/g, " ").trim(), bytes)
 const kinds: Record<Kind, string> = { page: "a web page", search: "a web search", file: "a file" }
 const where = (p: { at: number; page: number | null; heading: string | null }, of: number) => `piece ${p.at} of ${of}${p.page === null ? "" : `, page ${p.page}`}${p.heading === null ? "" : `, under "${short(p.heading)}"`}`
 
@@ -47,19 +52,27 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
   return top + clean.slice(0, fits(clean, room - Buffer.byteLength(cutHere))) + cutHere + end
 }
 
-/** `roomOf`: the tokens that the model of a chat has room for. */
-export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat: string) => number, now: () => number = Date.now) {
+/** `roomOf`: the tokens that the model of a chat has room for. `open`: opens the page at an address and saves it here, and gives its ID. */
+export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
   const threads = openThreads<Asked, Found[]>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
-  async function save(a: Access, { kind, bot, chat, name, address, texts, links = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
+  async function save(a: Access, { kind, bot, chat, file, name, address, texts, links = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
     const db = chats.open(a), id = randomUUID(), forgot = () => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot), before = forgot()
     chats.bot(a, bot)
     if (chat !== undefined && chats.get(a, chat).bot !== bot) throw new NotFound()
-    db.prepare("INSERT INTO long (id, kind, bot, chat, name, address, created) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, name.toWellFormed(), address ?? null, now())
+    db.prepare("INSERT INTO long (id, kind, bot, chat, file, name, address, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, file ?? null, name.toWellFormed(), address ?? null, now())
     let at = 0, tokens = 0
-    const pieces = function* () { for (const { text, page } of texts) for (const p of cut(text.toWellFormed().normalize("NFC"))) yield { ...p, page } }()
+    const pieces = function* () {
+      let under: string | null = null
+      for (const { text, page } of texts) {
+        const some = cut(text.toWellFormed().normalize("NFC"), under)
+        let next = some.next()
+        for (; !next.done; next = some.next()) yield { ...next.value, page }
+        under = next.value
+      }
+    }()
     try {
       for (let more = true; more;) {
         signal?.throwIfAborted()
@@ -85,7 +98,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       if (db.isOpen) { db.prepare("DELETE FROM long WHERE id = ?").run(id); emptyLog(db) }
       if (db.isOpen && !db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
       throw e
-    }
+    } finally { pieces.return() }
     return { id, code: codeOf(id), tokens, pieces: at }
   }
 
@@ -94,45 +107,64 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     const start = idOf(what), [by, value] = start === undefined ? ["l.address = ?1", what.trim()] : ["l.id >= ?1 AND l.id < ?1 || '~'", start]
     const rows = db.prepare(`SELECT l.id, l.kind, l.name, l.address, l.tokens, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
       WHERE ${by} AND l.bot = ?2 AND (l.chat = ?3 OR l.kind = 'file') AND l.whole = 1 ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: chat }) as Row[]
-    if (!rows.length || (start !== undefined && rows.length > 1)) throw new Refused("There is nothing here with this code or address.")
-    return rows[0]!
+    if (rows.length === 1 || (rows.length && start === undefined)) return rows[0]!
+    // A file is known by its name too, since the message that it came with can be in another chat.
+    const files = db.prepare("SELECT id, kind, name, address, tokens, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 ORDER BY created DESC, rowid DESC").all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
+    const same = files.find((f) => low(f.name) === low(what)), like = same ? [same] : files.filter((f) => low(what) && low(f.name).includes(low(what)))
+    if (like.length === 1) return like[0]!
+    const some = (like.length ? like : files).slice(0, mostNamed)
+    throw new Refused(`${nothing}${some.length ? ` ${like.length ? "Several files are called something like it" : "Files that they gave you"}:\n${some.map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
   }
   /** What the answer that is being written may still take in with one result. */
   function left(db: Db, a: Access, chat: string): number {
-    const used = Number(db.prepare("SELECT total(s.tokens) AS n FROM step_counts s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.state = 'writing' AND s.tool = 'read'").get(chat)!.n)
+    const used = Number(db.prepare("SELECT total(s.tokens) AS n FROM step_counts s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.state = 'writing' AND s.tool IN ('read', 'search_web')").get(chat)!.n)
     return Math.min(mostInResult, Math.floor(Math.min(mostInAnswer, partOfRoom * roomOf(a, chat))) - used)
   }
 
+  /** How much one more result may hold. Throws if that is next to nothing. */
+  function room(a: Access, chat: string): number {
+    const n = left(chats.open(a), a, chat)
+    if (n < least) throw new Refused("This answer has read as much as it can. Answer with what you have, and say what you didn't get to.")
+    return n
+  }
+  /** What a model gets first of something that was just saved. `text`: makes it, in about so many bytes. */
+  function give(a: Access, chat: string, id: string, what: string, text: (bytes: number) => string): string {
+    const db = chats.open(a), r = find(db, chats.get(a, chat).bot, chat, codeOf(id)), n = room(a, chat)
+    return shown(r, what, text(n * 4 - 500), n)
+  }
+
   const tool: Tool = {
-    name: "read", outside: true,
-    description: "Reads a long text in pieces. With only `what` you get its beginning and its headings.",
+    name: "read", outside: true, work: "too",
+    description: "Reads a web page or another long text in pieces. With only `what` you get its beginning and its headings.",
     input: {
       type: "object", required: ["what"],
-      properties: { what: { type: "string", description: "Its code, such as f-1a2b3c4d, or its address" }, words: { type: "string", description: "Finds the pieces with these words" }, piece: { type: "integer", description: "Gives this one" } },
+      properties: { what: { type: "string", description: "Its code, such as f-1a2b3c4d, the name of a file that they gave you, or the address of a page, exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds the pieces with these words" }, piece: { type: "integer", description: "Gives this one" } },
     },
-    async run(a, chat, { what, words, piece }) {
+    async run(a, chat, { what, words, piece }, signal) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
-      const db = chats.open(a), { bot } = chats.get(a, chat), r = find(db, bot, chat, what), tokens = left(db, a, chat)
-      if (tokens < least) throw new Refused("This answer has read as much as it can. Answer with what you have, and say what you didn't get to.")
+      const db = chats.open(a), { bot } = chats.get(a, chat), address = open && known(db, chat, what)
+      if (address === undefined) find(db, bot, chat, what)
+      room(a, chat)
+      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(db, a, chat), did = address === undefined ? {} : didOnWeb(db, writingIn(db, chat))
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
       if (piece !== undefined) {
         const p = one(piece as number)
         if (!p) throw new Refused(`It has ${r.pieces} pieces.`)
-        return { text: shown(r, where(p, r.pieces), p.text, tokens) }
+        return { text: shown(r, where(p, r.pieces), p.text, tokens), ...did }
       }
       if (words?.trim()) {
         const forgot = forgotIn(db, chat), found = await threads.ask(server.fileOf(a), { long: r.id, words, bytes: tokens * 4 - 500 })
         if (forgotIn(chats.open(a), chat) !== forgot) throw new Refused("Something was forgotten in the meantime. Try it again.") // that text may be gone
-        if (!found.length) return { text: `None of its ${r.pieces} pieces has these words.` }
-        return { text: shown(r, `the best of ${r.pieces} pieces for these words`, found.map((p) => `[${where(p, r.pieces)}]\n${p.text}`).join("\n\n"), tokens) }
+        if (!found.length) return { text: `None of its ${r.pieces} pieces has these words.`, ...did }
+        return { text: shown(r, `the best of ${r.pieces} pieces for these words`, found.map((p) => `[${where(p, r.pieces)}]\n${p.text}`).join("\n\n"), tokens), ...did }
       }
       const first = one(1)
       if (!first) throw new Refused("There is no text in it.")
       const headings = db.prepare("SELECT at, heading FROM (SELECT at, heading, lag(heading) OVER (ORDER BY at) AS before FROM pieces WHERE long = ?) WHERE heading IS NOT NULL AND heading IS NOT before ORDER BY at").all(r.id).map((h) => `${h.at}: ${short(h.heading as string)}`).join("\n")
       const list = r.pieces > 1 && headings ? `Where its headings are, by piece:\n${clip(headings, Math.min(forHeadings, Math.floor(tokens / 4)) * 4)}\n\n` : ""
-      return { text: shown(r, `about ${r.tokens} tokens, ${where({ ...first, heading: null }, r.pieces)}`, list + first.text, tokens, "Cut here. Ask for piece 1 to get all of it.") }
+      return { text: shown(r, `about ${r.tokens} tokens, ${where({ ...first, heading: null }, r.pieces)}`, list + first.text, tokens, "Cut here. Ask for piece 1 to get all of it."), ...did }
     },
   }
-  return { save, tool, close: threads.close }
+  return { save, tool, room, give, close: threads.close }
 }
 export type Long = ReturnType<typeof openLong>

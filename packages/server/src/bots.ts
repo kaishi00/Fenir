@@ -16,15 +16,15 @@ export const cells = (c: Choice | null | undefined) => [c?.account ?? null, c?.m
 export const chosen = "account = ?, model = ?, effort = ?, fast = ?"
 
 /** What a person can say of a bot. */
-export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; model?: Choice }
+export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; web?: boolean; model?: Choice }
 /** What the texts were when the person began to change them. */
 export type Was = { personality?: string; instructions?: string }
-export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number }
+export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number }
 
 const rows = "SELECT b.*, c.id AS chat FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat'"
 export const botOf = (r: BotRow): Bot => ({
   id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat, created: r.created, personality: r.personality, instructions: r.instructions,
-  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, notices: r.notices === 1,
+  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, notices: r.notices === 1, web: r.web === 1,
 })
 export function findBot(db: Db, bot: string): BotRow {
   const row = db.prepare(`${rows} WHERE b.id = ?`).get(bot) as BotRow | undefined
@@ -55,8 +55,8 @@ export function withoutSecret(next: string, there = ""): string {
 /** Its Bot Chat has to be made with it. */
 export function insertBot(db: Db, id: string, o: About & { name: string }, now: number): void {
   if (db.prepare("SELECT 1 FROM gone_bots WHERE bot = ?").get(id)) throw new Refused("This bot was deleted.")
-  db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, account, model, effort, fast, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), ...cells(o.model), now)
+  db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, web, account, model, effort, fast, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), Number(o.web ?? true), ...cells(o.model), now)
 }
 /** What everyone's first bot is. */
 export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: "blue" } } as const satisfies About
@@ -76,8 +76,8 @@ export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = 
     keep(db, field, bot, row[field], next, now)
     return next
   }
-  db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, ${chosen} WHERE id = ?`)
-    .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), ...cells(o.model ?? choiceOf(row)), bot)
+  db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, web = ?, ${chosen} WHERE id = ?`)
+    .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), Number(o.web ?? row.web === 1), ...cells(o.model ?? choiceOf(row)), bot)
 }
 /** Throws if this one can't be deleted, or not by this name. */
 export function mayDelete(db: Db, bot: string, name: string): void {

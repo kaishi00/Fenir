@@ -149,6 +149,23 @@ test("only the computer's owner runs without containment, and only in their own 
   for (const who of [ana, ben]) assert.throws(() => commands.queue(server.access(who, project), runner, { ...work, level: "trusted" }), Refused)
 })
 
+test("a command that names no computer runs on Fenir's own, contained, and only for the owner", (t) => {
+  const { server, commands, pairing, mine, ana, ben, runner, say } = setup(t)
+  assert.throws(() => commands.queue(mine, undefined, work), /started without/)
+  const first = pairing.local(ana, "home", "linux"), again = pairing.local(ana, "home", "linux")
+  assert.equal(first.runner, again.runner)
+  assert.deepEqual([pairing.checkSecret(first.secret), pairing.checkSecret(again.secret)], [undefined, first.runner])
+  const id = commands.queue(mine, undefined, work)
+  assert.deepEqual(commands.sync(runner, say()).run, [])
+  assert.deepEqual(commands.sync(first.runner, say()).run.map((c) => c.id), [id])
+  for (const level of ["ask", "trusted"] as const) assert.throws(() => commands.queue(mine, undefined, { ...work, level }), /always contained/)
+  const project = server.addProject("Garden", [ana, ben])
+  for (const [who, space] of [[ben, server.personalSpace(ben)], [ben, project], [ana, project]] as const) assert.throws(() => commands.queue(server.access(who, space), undefined, work), Refused)
+  assert.throws(() => commands.queue(server.access(ben, server.personalSpace(ben)), first.runner, work), NotFound)
+  assert.throws(() => commands.offer(server.access(ana, project), first.runner), Refused)
+  assert.throws(() => commands.removeRunner(first.runner), Refused)
+})
+
 test("a held request ends when there is work, and when a later one comes", async (t) => {
   const { commands, runner, mine, say } = setup(t)
   const o = { gone: new AbortController().signal, allowed: () => true }

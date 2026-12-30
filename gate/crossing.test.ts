@@ -46,7 +46,7 @@ test("no model request holds two people's things, and a plan gets only its owner
   // Ben and Gia each opened another chat, so what they said in the ones before is read beside it.
   await until("the reader", () => h.asked().filter(reads).length >= 2)
   const asked = h.asked()
-  assert.equal(asked.filter((r) => !reads(r)).length, 6)
+  assert.equal(asked.filter((r) => !reads(r)).length, 9)
   for (const { token, text } of asked) {
     const owners = [...new Set(h.markers.filter((m) => holds(text, m)).map((m) => m.owner))], plan = h.markers.find((m) => m.text === token)
     assert.equal(owners.length, 1, text)
@@ -121,6 +121,7 @@ test("a contained project command can't read a personal one's folder on the same
 // A gate that can't fail proves nothing: with a check taken out of a copy, it has to go red.
 const checks = {
   "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
+  "whom Fenir's own computer works for": ["commands.ts", "command-queue", 'if (role !== "owner" || server.personalSpace(a.person) !== a.space) throw', "if (false) throw"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
   "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
   "whose Claude sign-in it is": ["claude.ts", "claude", 'path.join(root, "claude", a.space)', 'path.join(root, "claude", "everyone")'],

@@ -7,6 +7,7 @@ import type { Bot, Card, Chat, Choice, Did, Message, Task, Update, Version } fro
 import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, mayDelete, findBot, first, insertBot, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { readable } from "./memory/readable.ts"
+import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
 import { requestsOf, usedIn } from "./tokens.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
@@ -26,6 +27,10 @@ export type DidId = { kind: Did["kind"]; id?: string }
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
 export const touch = (db: Db, chat: string): void => { db.prepare("UPDATE chats SET n = ? WHERE id = ?").run(nextN(db), chat) }
+/** Puts what a tool did to its answer. All that one did on the web is one thing. */
+export function addDid(db: Db, message: string, did: DidId): void {
+  db.prepare("UPDATE messages SET did = CASE WHEN ?1 = 'web' AND did LIKE '%\"web\"%' THEN did ELSE json_insert(coalesce(did, '[]'), '$[#]', json(?2)) END, n = ?3 WHERE id = ?4").run({ 1: did.kind, 2: JSON.stringify(did), 3: nextN(db), 4: message })
+}
 /** What a tool did is shown in another way now, by the IDs. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
 export function showAgain(db: Db, ...dids: string[]): void {
   for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) {
@@ -88,6 +93,9 @@ export function openChats(server: Server, now: () => number = Date.now) {
   /** A card can change after it was sent, as when what it is about gets another name. */
   const cards = new Map<string, (a: Access, card: never, text: string) => { card: Card; text?: string }>()
   const openers: ((db: Db, space: string) => void)[] = [], listeners: ((space: string) => void)[] = []
+  /** What goes with a chat or a bot, before its messages do. In the same transaction. Each gives what to do once that is saved. */
+  type Goes = (db: Db, a: Access, what: { chat?: string; bot?: string }, keep: boolean) => () => void
+  const goers: Goes[] = []
 
   function open(a: Access): Db {
     if (a.space !== server.personalSpace(a.person)) throw new NotFound() // nobody shares a bot or a chat
@@ -135,7 +143,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
     const all = { id: r.id, chat: r.chat, n: r.n, created: r.created, text: writing?.space === a.space ? writing.text : r.text }
-    if (r.sender === "person") return { ...all, from: "person" }
+    if (r.sender === "person") { const files = filesWith(open(a), now)(r.id); return { ...all, from: "person", ...(files.length ? { files } : {}) } }
     if (r.sender === "fenir") {
       const card = JSON.parse(r.card!) as Card
       return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text) }
@@ -163,6 +171,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** How something of this kind that a tool did is shown now, by its ID. */
     showsDid: (kind: Did["kind"], f: (a: Access, id: string) => Did | undefined): void => { shown.set(kind, f) },
     showsCard<K extends Card["kind"]>(kind: K, f: (a: Access, card: Extract<Card, { kind: K }>, text: string) => { card: Card; text?: string }): void { cards.set(kind, f) },
+    onRemove: (f: Goes) => { goers.push(f) },
     /** Called after each saved change. */
     onChange: (f: (space: string) => void) => { listeners.push(f) },
 
@@ -191,7 +200,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** With all that is its own. Gives the chats there were, whose answers have to be ended. */
     mayRemoveBot(a: Access, bot: string, name: string): void { mayDelete(open(a), bot, name) },
     removeBot(a: Access, bot: string, name: string): string[] {
-      const db = open(a), chats = transaction(db, () => deleteBot(db, bot, name))
+      const db = open(a)
+      let after: (() => void)[] = []
+      const chats = transaction(db, () => { mayDelete(db, bot, name); after = goers.map((f) => f(db, a, { bot }, false)); return deleteBot(db, bot, name) })
+      for (const f of after) f()
       emptyLog(db)
       saved(a.space)
       return chats
@@ -261,17 +273,20 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** The tasks that belong to a chat, which go with it. */
     tasksOf: (a: Access, chat: string): string[] => open(a).prepare("SELECT id FROM chats WHERE parent = ?").all(chat).map((r) => r.id as string),
     /** Only its ID stays, for apps that were away. What its requests cost stays too. */
-    /** `first`: what happens with it, before the chat is gone. */
-    remove(a: Access, chat: string, first?: () => void): void {
+    /** `first`: what happens with it, before the chat is gone. `keep`: its files stay. */
+    remove(a: Access, chat: string, { first, keep = false }: { first?: () => void; keep?: boolean } = {}): void {
       const db = open(a)
+      let after: (() => void)[] = []
       transaction(db, () => {
         if (find(db, chat).kind === "bot-chat") throw new Refused("A Bot Chat stays as long as its bot.")
         first?.()
         for (const task of this.tasksOf(a, chat)) db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(task, nextN(db))
+        after = goers.map((f) => f(db, a, { chat }, keep))
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it
         showTask(db, chat)
         db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(chat, nextN(db))
       })
+      for (const f of after) f()
       emptyLog(db)
       saved(a.space)
     },

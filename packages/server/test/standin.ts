@@ -13,7 +13,7 @@
 //   use <tool> <n> <text>  calls the tool with the text, or with all of its input as JSON, <n> times one after the other, and answers with the last
 //                   result. What follows a "/" is said beside each call, and what follows "//" is done after the last result.
 // In a task it does what that is to do, and after a message from Fenir it goes on with it: calls it made before count. "%n" in what a tool gets is the number of the call.
-// A task's last words end it as done. "partly <text>" ends it with something missing, "ask <text>" with a question, "quiet <text>" doesn't say how it came out, and "forgets <text>" only once it is asked.
+// A task's last words end it as done. "partly <text>" ends it with something missing, "ask <text>" with a question, "quiet <text>" doesn't say how it came out, and "forgets <text>" only once it is asked, and then without words.
 // What is in `next` it does first, but not in a task, whatever the message says: it calls that tool, and answers with what came back.
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Model, type Wait } from "@fenir/engine"
@@ -80,13 +80,13 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     if (uses) {
       const [, name, times, input, beside = "", then] = uses, results = r.messages.slice(goal === undefined ? r.messages.findLastIndex((m) => m.from === "person") : 0).filter((m) => m.from === "tool").filter((m) => m.name === name)
       // The older ones can be in a summary. Then the last one says how many there were.
-      const had = (goal !== undefined && input!.includes("%n") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || results.length
+      const had = (goal !== undefined && input!.includes("%n") && !input!.startsWith("{") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || results.length
       const calls = r.tools.length && !r.answerNow && had < Number(times), text = calls ? beside.trim() : then === undefined ? results.at(-1)?.text ?? "I have no tools." : ""
       if (!calls && then !== undefined) return answer({ ...r, messages: [...r.messages, { from: "person", text: then }] }, way)
       if (text) r.write(text)
       const tokens = o.uncounted ? null : { input: 20 + 10 * results.length, output: 5, cached: 10 * results.length }
       r.heard({ id: `standin-${asked.length}`, ...(tokens ? { tokens } : {}) })
-      return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: input!.startsWith("{") ? JSON.parse(input!) : { text: input!.replaceAll("%n", String(had + 1)) } }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
+      return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: ((all: string) => (all.startsWith("{") ? JSON.parse(all) : { text: all }))(input!.replaceAll("%n", String(had + 1))) }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
     const [, how = "say", given] = /^(?:(say|partly|ask|quiet|forgets|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
     const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise call end_task"))
@@ -95,7 +95,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     if (how === "limit") return { wait: "plan-limit", ...(/^\d{1,15}$/.test(given!) ? { until: Number(given) } : {}) }
     if (how === "hang") await pause(2 ** 31 - 1, undefined, { signal, ref: false }).catch(() => signal.throwIfAborted())
     const once = how === "break once" && asked.filter((r) => r.messages.findLast((m) => m.from === "person")?.text === last).length === 1
-    const early = how === "end early" || how === "input early" || once, all = early ? given || "This breaks off" : given!, text = once ? all.slice(0, Math.ceil(all.length / 2)) : all, letters = [...text]
+    const early = how === "end early" || how === "input early" || once, all = early ? given || "This breaks off" : how === "forgets" && asks ? "" : given!, text = once ? all.slice(0, Math.ceil(all.length / 2)) : all, letters = [...text]
     const counts = !how.endsWith("no count")
     if (counts) r.heard({ id: `standin-${asked.length}` })
     if (how === "input early") r.heard({ tokens: { input: 5, cached: 0 } })

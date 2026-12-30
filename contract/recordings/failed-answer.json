@@ -63,7 +63,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }
@@ -276,7 +277,7 @@
        "problem": "The stand-in failed, as it was asked to.",
        "count": {
         "kind": "unknown",
-        "input": 650
+        "input": 711
        }
       }
      }
@@ -464,7 +465,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 658,
+         "input": 719,
          "output": 5,
          "cached": null
         }
@@ -778,7 +779,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 672,
+         "input": 733,
          "output": 5,
          "cached": null
         }
