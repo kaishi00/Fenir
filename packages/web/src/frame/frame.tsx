@@ -1,64 +1,125 @@
 // The app around every page: the list on the left, one header, and the page. On a phone, a bar at the bottom.
-import { useEffect, useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { About } from "../chats/about.tsx"
+import { Face } from "../chats/bot.tsx"
+import { Chat } from "../chats/chat.tsx"
+import { Composer } from "../chats/composer.tsx"
+import { line } from "../chats/connection.ts"
+import { Beside, titleOf } from "../chats/lists.tsx"
+import { loading } from "../chats/load.ts"
+import { New } from "../chats/new.tsx"
+import { app, chatIn } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
 import type { Me } from "../me.ts"
-import { arrive, move, useGlide } from "../motion.ts"
-import { go, pathOf, place, places, type Place } from "../places.ts"
+import { arrive, move, onPhone, useGlide } from "../motion.ts"
+import { linkTo, pathOf, place, places, type Place } from "../places.ts"
 import { Settings, SettingsTabs } from "../settings/settings.tsx"
 import { useStore } from "../store.ts"
-import { Edge } from "./edge.tsx"
+import { AboutEdge, ListEdge } from "./edge.tsx"
 import { Home } from "./home.tsx"
-import { panels, resize, useListWidth } from "./panels.ts"
+import { panels, resize, useAboutWidth, useListWidth } from "./panels.ts"
 
-/** Where a click on this entry of the menu leads. A link, so that it opens in a new tab too. */
-function link(to: Place) {
-  return {
-    href: pathOf(to),
-    onClick(e: React.MouseEvent) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey) return
-      e.preventDefault()
-      go(to)
-    },
-  }
-}
+/** How deep a page lies: what opens from another comes in from the right, and going back leads left. */
+const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "chats" ? 1 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : 5)
 
 export function Frame({ me }: { me: Me }) {
-  const now = useStore(place), collapsed = useStore(panels, (p) => p.collapsed), width = useListWidth()
-  const app = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef({ now, collapsed, width })
+  const now = useStore(place), { collapsed, open } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth()
+  const frame = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef({ now, collapsed, width })
+  const chatId = now.id === "chat" ? now.chat : undefined, chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
+  const about = open && !!chat
 
   useLayoutEffect(() => {
-    const before = was.current, at = (p: Place) => places.findIndex((x) => x.id === p.id) * 10 + (places.flatMap((x) => ("tabs" in x ? x.tabs : [])).findIndex((t) => t.id === p.tab) + 1)
+    const before = was.current
     was.current = { now, collapsed, width }
     if (before.now !== now) {
-      page.current!.scrollTop = 0
-      arrive(page.current!.firstElementChild, at(now) < at(before.now) ? -20 : 20)
+      if (now.id !== "chat") page.current!.scrollTop = 0
+      if (panels.get().open && onPhone()) resize({ open: false }, false)
+      arrive(page.current!.firstElementChild, depth(now) < depth(before.now) ? -20 : 20)
     }
-    if (before.collapsed !== collapsed) move(app.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
+    if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
   })
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "b") return
+      if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyB") return
       e.preventDefault()
-      resize({ collapsed: !panels.get().collapsed })
+      const p = panels.get()
+      resize(e.altKey ? { open: !p.open } : { collapsed: !p.collapsed })
     }
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
   }, [])
+  useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir" }, [chat, bot])
 
-  return <div className={collapsed ? "app collapsed" : "app"} ref={app} style={{ "--list": `${width}px` }}>
+  const writes = now.id === "home" || now.id === "chat" || now.id === "new"
+  return <div className={`app${collapsed ? " collapsed" : ""}${about ? " with-about" : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px" }}>
     <List me={me} now={now} />
-    <Edge />
-    <main className="page">
-      <header className="top"><div className="in">
-        {now.id === "home" ? <h1>{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1> : <SettingsTabs tab={now.tab!} />}
-      </div></header>
-      <div className="scroll" ref={page}><div className="in">
-        {now.id === "home" ? <Home me={me} /> : <Settings tab={now.tab!} me={me} />}
+    <ListEdge />
+    <main className="page" data-page={now.id}>
+      <header className="top"><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about} /></div></header>
+      <div className="scroll" ref={page} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": "Chat" } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/new.*/, "/new")}>
+        {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : <div className="as-page"><Beside now={now} /></div>}
       </div></div>
+      <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told />{writes && <Composer place={now} />}</div></div></div>
     </main>
+    <Side open={about} edge={<AboutEdge />}>{chat && <About chat={chat} bot={bot} />}</Side>
     <Bar now={now} />
   </div>
+}
+
+type Known = ReturnType<typeof chatIn>
+function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameters<typeof About>[0]["bot"]; open: boolean }) {
+  const slow = useSlow(now.id === "chat" ? now.chat : undefined)
+  if (now.id === "settings") return <SettingsTabs tab={now.tab!} />
+  if (now.id === "home") return <h1>{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1>
+  if (now.id === "chats") return <h1>Chats</h1>
+  const back = <a className="tool back" title="Chats" {...linkTo({ id: "chats" })}><Icon name="back" /><span className="unseen">Back to the chats</span></a>
+  if (now.id === "new") return <>{back}<h1>New session</h1></>
+  return <>{back}{chat && <Face bot={bot} />}<h1 className="cut">{chat ? titleOf(chat, bot) : "Chat"}</h1>
+    {slow ? <span className="small muted slow" role="status">Updating</span> : chat?.kind === "session" && <span className="small muted with">with {bot?.name}</span>}
+    <span className="space" />
+    {chat && <button className="button quiet-button" aria-expanded={open} title="About this chat (Ctrl Alt B)" onClick={() => resize({ open: !open }, false)}>Profile</button>}</>
+}
+/** Whether this chat's messages are taking longer than anyone would notice. */
+function useSlow(chat: string | undefined): boolean {
+  const on = useStore(loading, (l) => chat !== undefined && l.includes(chat)), known = useStore(app, (a) => chat !== undefined && Object.hasOwn(a.older, chat)), [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!on || !known) { setSlow(false); return }
+    const t = setTimeout(() => setSlow(true), 400)
+    return () => clearTimeout(t)
+  }, [on, known])
+  return slow
+}
+
+/** The connection, in one place that is always the same. */
+function Told() {
+  const told = useStore(line, (l) => l.told), [back, setBack] = useState(false), was = useRef(false), said = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    if (told) { setBack(false); was.current = true; move(said.current, [{ height: 0, opacity: 0 }, { height: `${said.current!.offsetHeight}px`, opacity: 1 }], 260); return }
+    if (!was.current) return
+    was.current = false
+    setBack(true)
+    const t = setTimeout(() => setBack(false), 1700)
+    return () => clearTimeout(t)
+  }, [told])
+  return <div role="status">{told ? <p className="told small muted" ref={said}><b>No connection to Fenir.</b> You can read everything here. What you write goes out when it’s back.</p> : back ? <p className="told small muted"><b>Connected again.</b></p> : null}</div>
+}
+
+/** The panel at the right. It slides in from the edge while the page makes room, and slides out the same way. */
+function Side({ open, edge, children }: { open: boolean; edge: React.ReactNode; children: React.ReactNode }) {
+  const side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open)
+  useLayoutEffect(() => {
+    if (open === was.current) return
+    was.current = open
+    const app = side.current?.parentElement, wide = `${side.current?.offsetWidth || 340}px`
+    if (open) { setThere(true); if (onPhone()) move(side.current, [{ transform: "translateX(100%)" }, { transform: "none" }], 300); else move(app, [{ "--about": "0px" } as Keyframe, { "--about": app!.style.getPropertyValue("--about") } as Keyframe], 340); return }
+    const a = onPhone() ? move(side.current, [{ transform: "none" }, { transform: "translateX(100%)" }], 240, { fill: "forwards" }) : move(app, [{ "--about": wide } as Keyframe, { "--about": "0px" } as Keyframe], 260)
+    if (a) a.onfinish = a.oncancel = () => { a.cancel(); setThere(false) }; else setThere(false)
+  }, [open])
+  if (!open && !there) return null
+  return <>{open && edge}<aside className="side" ref={side} aria-label="About this chat" inert={!open}>
+    <div className="side-top"><h2>Profile</h2><button className="tool" title="Close (Ctrl Alt B)" onClick={() => resize({ open: false }, false)}><Icon name="close" /><span className="unseen">Close the profile</span></button></div>
+    <div className="side-in">{children}</div></aside></>
 }
 
 function List({ me, now }: { me: Me; now: Place }) {
@@ -70,10 +131,12 @@ function List({ me, now }: { me: Me; now: Place }) {
     <button className="tool fold" aria-expanded={!collapsed} title={`${collapsed ? "Open" : "Collapse"} the list (Ctrl B)`} onClick={() => resize({ collapsed: !collapsed })}>
       <Icon name="side" /><span className="unseen">{collapsed ? "Open" : "Collapse"} the list</span>
     </button>
-    {places.filter((p) => p.id !== "settings").map((p) => <a key={p.id} className="pick" title={p.name} {...link({ id: p.id })} {...chosen(p.id)}><Icon name={p.icon} /><span className="words">{p.name}</span></a>)}
-    <span className="space" />
-    <a className="pick" title="Settings" aria-label={`${me.name}, Settings`} {...link({ id: "settings" })} {...chosen("settings")}>
-      <span className="person" data-letter={me.name[0]} /><span className="words">{me.name}</span><Icon name="gear" />
+    <div className="list-in">
+      {places.filter((p) => p.id !== "settings" && p.id !== "chats").map((p) => <a key={p.id} className="pick" title={p.name} {...linkTo({ id: p.id })} {...chosen(p.id)}><Icon name={p.icon} /><span className="words">{p.name}</span></a>)}
+      <Beside now={now} />
+    </div>
+    <a className="pick" title="Settings" aria-label={`${me.name}, Settings`} {...linkTo({ id: "settings" })} {...chosen("settings")}>
+      <span className="person" data-letter={[...me.name][0]} /><span className="words">{me.name}</span><Icon name="gear" />
     </a>
   </nav>
 }
@@ -82,6 +145,6 @@ function Bar({ now }: { now: Place }) {
   const bar = useRef<HTMLElement>(null)
   useGlide(bar)
   return <nav className="bar" aria-label="Main" ref={bar}>
-    {places.map((p) => <a key={p.id} {...link({ id: p.id })} {...(now.id === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
+    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" ? "chats" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
   </nav>
 }

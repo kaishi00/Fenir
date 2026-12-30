@@ -1,0 +1,213 @@
+// What someone notices of a slow connection, or of none.
+import { answers, box, button, chat, expect, lists, settings, test, write } from "./app.ts"
+
+const inChat = { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }
+const saved = (page: import("@playwright/test").Page) => page.evaluate(() => new Promise<unknown[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { if (!r.result.objectStoreNames.contains("saved")) return done([]); const k = r.result.transaction("saved").objectStore("saved").getAllKeys(); k.onsuccess = () => { r.result.close(); done(k.result) } } }))
+const isSaved = async (page: import("@playwright/test").Page) => expect.poll(() => saved(page)).toContain("chat chat-2")
+
+test("the saved copy is there at once with a server that takes 3 seconds, and what changed follows", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  const server = await open("first-chat", inChat)
+  await expect(answers(page)).toContainText("Hello Ana")
+  await isSaved(page)
+  server.slowMs = 3000
+  await page.reload({ waitUntil: "commit" })
+  await expect(answers(page)).toContainText("Hello Ana", { timeout: 1500 })
+  await expect(page.getByText("Loading")).toHaveCount(0)
+  // From one chat to another: what was clicked is in the next picture.
+  const ms = (name: RegExp, shows: string) => page.evaluate(async ([name, shows]) => {
+    const link = [...document.querySelectorAll<HTMLElement>("a.pick")].find((a) => new RegExp(name!).test(a.textContent!) && a.offsetParent)!, from = performance.now()
+    link.click()
+    while (!document.querySelector("main h1")!.textContent!.includes(shows!)) await new Promise(requestAnimationFrame)
+    return performance.now() - from
+  }, [name.source, shows])
+  await lists(page)
+  expect(await ms(/^Fenir/, "Fenir")).toBeLessThan(100)
+  await expect(answers(page)).toHaveCount(0) // never the last chat's messages under this one's name
+  server.tell({ kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: 80, title: "Renamed elsewhere", model: null, created: 1767603960000, active: 1767604020000, doing: "nothing", ended: null } })
+  await expect((await lists(page)).getByRole("link", { name: /Renamed elsewhere/ })).toBeVisible({ timeout: 8000 })
+})
+
+test("a message is in the chat at once, waits without a connection, and arrives once", { tag: "@app.slow-connection" }, async ({ page, open }) => {
+  const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
+  await expect(answers(page)).toHaveCount(1)
+  server.slowMs = 1500
+  await write(page, "And again?")
+  await expect(chat(page).getByText("Sending")).toBeVisible({ timeout: 500 })
+  await expect(chat(page).getByText("And again?").first()).toBeVisible()
+  await expect(answers(page)).toHaveCount(2)
+  expect(server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages")).toHaveLength(1)
+})
+
+test("a message that waits can be taken back, and what was written since stays", { tag: "@app.slow-connection" }, async ({ page, open }) => {
+  const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
+  await expect(answers(page)).toHaveCount(1)
+  server.gone = true
+  server.cut()
+  await expect(page.getByText(/^No connection/).first()).toBeVisible({ timeout: 6000 })
+  await write(page, "And again?")
+  await expect(chat(page).getByText("Waits for the connection")).toBeVisible()
+  await box(page).fill("Something else")
+  await button(page, "Stop").click()
+  await expect(box(page)).toHaveValue("And again?\n\nSomething else")
+  await expect(chat(page).getByText("And again?")).toHaveCount(0)
+  expect(server.asked.filter((a) => a.startsWith("POST"))).toEqual([])
+})
+
+test("models that change while they are on their way are asked for once more", async ({ page, open }) => {
+  let asked = 0, go = () => {}
+  await page.route("**/v1/models", async (r) => { if (++asked === 1) await new Promise<void>((done) => { go = done }); await r.fallback() })
+  const server = await open("first-chat", inChat)
+  await expect.poll(() => asked).toBe(1)
+  server.tell({ kind: "changed", what: "models" })
+  await page.waitForTimeout(200)
+  expect(asked).toBe(1)
+  go()
+  await expect.poll(() => asked).toBe(2)
+})
+
+test("one whose answer was lost is asked for again with the same id, and is there once", { tag: "@app.slow-connection" }, async ({ page, open }) => {
+  const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2", byHand: true })
+  await expect(answers(page)).toHaveCount(1)
+  server.lost = ["POST .*"]
+  await write(page, "And again?")
+  await expect(chat(page).getByText("Checking whether it arrived")).toBeVisible()
+  await page.reload()
+  await expect(chat(page).getByText("Checking whether it arrived")).toBeVisible() // it is kept over a reload too
+  server.lost = []
+  await expect(chat(page).getByText("Checking")).toHaveCount(0, { timeout: 12_000 })
+  while (server.next());
+  await expect(answers(page)).toHaveCount(2)
+  await expect(chat(page).locator(".said")).toHaveCount(2)
+  expect(server.unknown).toEqual([])
+})
+
+test("a lost connection stays quiet for 3 seconds, keeps everything, and catches up", { tag: "@chat.reconnect" }, async ({ page, open }) => {
+  const server = await open("answer-in-pieces", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" })
+  await write(page, "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.")
+  server.next()
+  await expect(answers(page)).toContainText("Once")
+  server.down = true
+  const from = Date.now()
+  server.next() // the answer goes on without us
+  await expect(page.getByText("No connection to Fenir.")).toBeVisible()
+  expect(Date.now() - from).toBeGreaterThan(2500)
+  await expect(answers(page)).toContainText("The answer goes on")
+  await write(page, "say And then?")
+  await expect(chat(page).getByText("Waits for the connection")).toBeVisible()
+  server.down = false
+  await expect(page.getByText("No connection to Fenir.")).toHaveCount(0, { timeout: 15_000 })
+  await expect(chat(page).getByText("Waits")).toHaveCount(0)
+  while (server.next());
+  await expect(answers(page)).toHaveCount(2)
+  await expect(answers(page).first()).toContainText("Once there was a wolf who counted to ten, slowly: é, 😀, three.")
+  await expect(chat(page).locator(".said")).toHaveCount(2)
+})
+
+test("what someone is writing outlives a reload, and stays with its chat", async ({ page, open }) => {
+  await open("first-chat", inChat)
+  await box(page).fill("half a thought")
+  await page.reload()
+  await expect(box(page)).toHaveValue("half a thought")
+  await (await lists(page)).getByRole("link", { name: /^Fenir/ }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Fenir" })).toBeVisible()
+  await expect(box(page)).toHaveValue("")
+  await page.goBack()
+  if (test.info().project.name === "phone") await page.goBack()
+  await expect(box(page)).toHaveValue("half a thought")
+})
+
+test("what is on the screen is asked for before the lists and the models", { tag: "@app.slow-connection" }, async ({ page, open }) => {
+  const server = await open("first-chat", inChat)
+  await expect(answers(page)).toContainText("Hello Ana")
+  await expect.poll(() => server.asked).toContain("GET /v1/models")
+  const at = (what: string) => server.asked.indexOf(what)
+  expect(at("GET /v1/chats/chat-2/messages")).toBeLessThan(at("GET /v1/chats"))
+  expect(at("GET /v1/chats")).toBeLessThan(at("GET /v1/models"))
+  expect(server.asked.filter((a) => a.endsWith("/messages"))).toHaveLength(1)
+})
+
+test("an app at rest asks for nothing, and one that hears nothing for 45 seconds connects again", async ({ page, open }) => {
+  await page.clock.install()
+  const server = await open("first-chat", inChat)
+  await expect(answers(page)).toContainText("Hello Ana")
+  await expect.poll(() => server.asked).toContain("GET /v1/models")
+  const before = server.asked.length
+  await page.clock.runFor(40_000)
+  expect(server.asked.slice(before)).toEqual([])
+  await page.clock.runFor(8000)
+  await expect.poll(() => server.asked.slice(before)).toContain("GET /v1/updates")
+  await expect(page.getByText("No connection")).toHaveCount(0)
+})
+
+test("a copy that can't be read is loaded again", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  await open("first-chat", inChat)
+  await isSaved(page)
+  await page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const t = r.result.transaction("saved", "readwrite"); t.objectStore("saved").put({ bots: 3, chats: { x: {} } }, "head"); t.objectStore("saved").put("no", "chat chat-2"); t.oncomplete = () => { r.result.close(); done() } } }))
+  await page.reload()
+  await expect(answers(page)).toContainText("Hello Ana")
+})
+
+test("nothing of someone is left for the next person", { tag: "@account.end-session" }, async ({ page, open }) => {
+  const server = await open("first-chat", { ...inChat, path: "/chat/chat-2" })
+  await isSaved(page)
+  server.end()
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(page.getByText("This device was signed out.")).toBeVisible()
+  await expect.poll(() => saved(page)).toEqual([])
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["fenir.names"])
+})
+
+test("the connection log says how long things took, and no word of a chat", async ({ page, open, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  await open("first-chat", inChat)
+  await expect(answers(page)).toContainText("Hello Ana")
+  await page.reload()
+  await expect(answers(page)).toContainText("Hello Ana")
+  if (test.info().project.name === "phone") await button(page, "Back to the chats").or(page.getByRole("link", { name: "Back to the chats" })).click()
+  await settings(page).click()
+  await button(page, "Copy the connection log").click()
+  await expect(page.getByText("Copied")).toBeVisible()
+  const log = await page.evaluate(() => navigator.clipboard.readText())
+  expect(log).toContain('"connection"')
+  expect(log).not.toMatch(/Hello|chat-2|person-1/)
+})
+
+test("copying works on a page without HTTPS too, as in most homes", async ({ page, open, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }))
+  await open("first-chat", { ...inChat, path: "/settings/account" })
+  await button(page, "Copy the connection log").click()
+  await expect(page.getByText("Copied", { exact: true })).toBeVisible()
+  await expect(button(page, "Copy the connection log")).toBeFocused()
+  await page.evaluate(() => { delete (navigator as { clipboard?: unknown }).clipboard })
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\{/)
+})
+
+test("one can write in a chat that is still loading", { tag: "@app.slow-connection" }, async ({ page, open }) => {
+  const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2", path: "/" })
+  await expect(page.getByRole("heading", { name: "Sessions" }).first()).toBeAttached()
+  await page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.deleteDatabase("fenir"); r.onsuccess = r.onblocked = () => done() }))
+  server.slowMs = 1200
+  await page.goto(`${server.url}/chat/chat-2`)
+  await write(page, "And again?")
+  await expect(chat(page).getByText("And again?").first()).toBeVisible({ timeout: 500 })
+  await expect(answers(page)).toHaveCount(2, { timeout: 12_000 })
+  await expect(chat(page).locator(".said")).toHaveCount(2)
+})
+
+test.describe("with the app kept on the device", () => {
+  test.use({ serviceWorkers: "allow" })
+  test("Fenir opens at once when the server takes 3 seconds for everything, and without one", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("first-chat", inChat)
+    await expect(answers(page)).toContainText("Hello Ana")
+    await isSaved(page)
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    server.slowMs = server.slowFilesMs = 3000
+    await page.reload({ waitUntil: "commit" })
+    await expect(answers(page)).toContainText("Hello Ana", { timeout: 1500 })
+    server.down = server.gone = true
+    await page.reload({ waitUntil: "commit" })
+    await expect(answers(page)).toContainText("Hello Ana", { timeout: 1500 })
+    expect(await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (n) => (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname)))).flat().filter((p) => p.startsWith("/v1")))).toEqual([])
+  })
+})

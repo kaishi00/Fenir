@@ -6,7 +6,8 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import type { Recording, Step } from "../../../contract/recording.ts"
+import { apply, type AppState, type Update } from "@fenir/protocol"
+import { play as shows, type Recording, type Step } from "../../../contract/recording.ts"
 import { files } from "../../server/src/files.ts"
 
 const root = path.join(import.meta.dirname, "..", "..", "..")
@@ -19,66 +20,167 @@ export type Player = {
   unknown: string[]
   /** How long an answer takes. */
   slowMs: number
-  /** Nobody answers. */
+  /** The same for the app's own files. */
+  slowFilesMs: number
+  /** Nobody answers, and what was open breaks. */
   down: boolean
+  /** Not even the app's own files come. */
+  gone: boolean
   /** What gets no answer, such as "GET /v1/me". */
   lost: string[]
+  /** Updates wait for `next`. */
+  byHand: boolean
+  /** Sends the next updates of the recording. False if there are none before the app does something. */
+  next(): boolean
+  /** Sends these, which aren't in the recording. */
+  tell(...updates: Update[]): void
+  /** Breaks the connection for updates. */
+  cut(): void
   /** As if the session was ended from somewhere else. */
   end(): void
   close(): Promise<void>
 }
 
-/** `after`: the change the recording starts behind, such as someone else leaving. `signedIn`: that the browser already is. */
-export async function play(name: string, o: { after?: string; signedIn?: boolean } = {}): Promise<Player> {
-  const { steps } = JSON.parse(fs.readFileSync(path.join(root, "contract", "recordings", `${name}.json`), "utf8")) as Recording
-  const reads = (method: string, where: string) => method === "GET" || where === "/v1/join/look" // looking changes nothing
-  const all = steps.filter((s): s is Asked => "ask" in s), what = (s: Asked) => `${s.ask.method} ${s.ask.path}`
-  let at = o.after === undefined ? -1 : all.findIndex((s) => what(s) === o.after), signedIn = !!o.signedIn
-  if (o.after !== undefined && at < 0) throw new Error(`${name} has no ${o.after}`)
+/** By its name in contract/recordings, or in drafts/ as long as the server can't do it yet. */
+export function recording(name: string): Recording {
+  const file = [path.join(root, "contract", "recordings"), path.join(import.meta.dirname, "drafts")].map((d) => path.join(d, `${name}.json`)).find((f) => fs.existsSync(f))
+  if (!file) throw new Error(`There is no recording ${name}`)
+  return JSON.parse(fs.readFileSync(file, "utf8")) as Recording
+}
+const newer = (n: number) => `place-${n}`
 
-  function answer(method: string, where: string, body: unknown): { status: number; answer: unknown; wait?: number } {
-    const asked = `${method} ${where}`
+/** `most`: how much a page holds. `after`: the change the recording starts behind, such as someone else leaving. `signedIn`: that the browser already is. */
+export async function play(from: string | Recording, o: { after?: string; signedIn?: boolean; byHand?: boolean; most?: number } = {}): Promise<Player> {
+  const { steps } = typeof from === "string" ? recording(from) : from
+  const { most = 100 } = o
+  const reads = (method: string, where: string) => method === "GET" || where === "/v1/join/look" // looking changes nothing
+  const isAsked = (s: Step): s is Asked => "ask" in s, what = (s: Asked) => `${s.ask.method} ${s.ask.path}`, all = steps.filter(isAsked)
+  const changes = (s: Step) => isAsked(s) && !reads(s.ask.method, s.ask.path)
+  /** "DELETE /v1/chats/chat-3", or "POST /v1/chats #2" for the second one. */
+  const behind = (which: string) => { const [name, n] = which.split(" #"); return steps.flatMap((s, i) => (isAsked(s) && what(s) === name ? [i] : []))[Number(n ?? 1) - 1] ?? -1 }
+  let at = o.after === undefined ? -1 : behind(o.after), signedIn = !!o.signedIn
+  if (at < 0 && signedIn) at = steps.findIndex((s) => isAsked(s) && what(s) === "POST /v1/sign-in")
+  if (o.after !== undefined && at < 0) throw new Error(`${from} has no ${o.after}`)
+  // Behind a change, what came of it is there already.
+  let told = at + 1
+  const more = () => { while (told < steps.length && !changes(steps[told]!) && !("updates" in steps[told]!)) told++; return told < steps.length && "updates" in steps[told]! ? (steps[told] as Extract<Step, { updates: unknown }>) : undefined }
+  if (o.after !== undefined) while (more()) told++
+  const extra: Update[] = []
+
+  // The app makes its own ids, and the recording has others. Each side sees its own.
+  const theirs = new Map<string, string>(), ours = new Map<string, string>()
+  const pair = (recorded: unknown, given: unknown) => { if (typeof recorded === "string" && typeof given === "string") { theirs.set(recorded, given); ours.set(given, recorded) } }
+  const swap = <T>(x: T, by: Map<string, string>): T => (by.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v === "string" ? by.get(v) ?? v : v)) as T : x)
+  const known = (where: string) => where.split("/").map((p) => ours.get(p) ?? p).join("/")
+
+  /** What a client that kept up knows now. Recordings about signing in have no bots, so those come from another. */
+  const beginning = steps.some((s) => "updates" in s) ? [] : recording("first-chat").steps.filter((s) => isAsked(s) && /^GET \/v1\/(bots|chats)$/.test(what(s))).slice(0, 2)
+  let last: { key: string; state: AppState } | undefined
+  function now(): AppState {
+    const next = steps.findIndex((s, i) => i > at && changes(s)), key = `${at} ${told}`
+    if (last?.key !== key) last = { key, state: extra.reduce(apply, shows({ steps: [...beginning, ...steps.slice(0, next < 0 ? steps.length : next).filter((s, i) => isAsked(s) || i < told)] })) }
+    return last.state
+  }
+  function read(where: string): unknown {
+    const [, chat, before] = /^\/v1\/chats\/([^/]+)\/messages(?:\?before=(.+))?$/.exec(where) ?? []
+    if (where === "/v1/bots") return { bots: Object.values(now().bots) }
+    if (where.startsWith("/v1/chats") && !chat) {
+      const from = where.split("before=")[1], chats = Object.values(now().chats)
+      const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
+      const page = sessions.slice(i, i + most)
+      return { chats: [...(from ? [] : chats.filter((c) => c.kind === "bot-chat")), ...page], next: i + most < sessions.length ? page.at(-1)!.id : null }
+    }
+    if (chat) {
+      const list = now().messages[chat] ?? [], end = before ? list.findIndex((m) => m.id === before) : list.length, page = list.slice(Math.max(0, end - most), end)
+      return { messages: page, next: end > most ? page[0]!.id : null }
+    }
+    if (where === "/v1/models") return (all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
+    return undefined
+  }
+  function answer(method: string, path: string, given: unknown): { status: number; answer: unknown; wait?: number } {
+    const asked = `${method} ${path}`, where = known(path), body = swap(given, ours), key = `${method} ${where}`
     p.asked.push(asked)
     if (method === "GET") {
-      if (asked !== "GET /v1/house" && !signedIn) return { status: 401, answer: { error: "not signed in" } }
+      if (key !== "GET /v1/house" && !signedIn) return { status: 401, answer: { error: "not signed in" } }
+      if (/^\/v1\/chats\/[^/]+\/messages/.test(where) && !Object.hasOwn(now().chats, where.split("/")[3]!)) return { status: 404, answer: { error: "not found" } }
+      const have = read(where)
+      if (have !== undefined) return { status: 200, answer: swap(have, theirs) }
       // What held after the last change, or what comes next if the app asks sooner than the recorded one did.
-      const next = all.findIndex((s, i) => i > at && !reads(s.ask.method, s.ask.path)), until = next < 0 ? all.length : next
-      const found = all.findLast((s, i) => i < until && what(s) === asked && s.status !== 401) ?? all.find((s) => what(s) === asked && s.status !== 401)
+      const next = steps.findIndex((s, i) => i > at && changes(s)), until = next < 0 ? steps.length : next
+      const found = (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === key && s.status !== 401) ?? all.find((s) => what(s) === key && s.status !== 401))
       if (found) return found
-      if (asked === "GET /v1/house") return { status: 200, answer: { setUp: true } }
+      if (key === "GET /v1/house") return { status: 200, answer: { setUp: true } }
     } else if (reads(method, where)) {
-      const found = all.find((s) => what(s) === asked && isDeepStrictEqual(s.ask.body, body))
+      const found = all.find((s) => what(s) === key && isDeepStrictEqual(s.ask.body, body))
       if (found) return found
     } else {
-      const plain = (x: unknown) => ({ ...(x as object), device: "" }) // each browser has a name of its own
-      const i = all.findIndex((s, i) => i > at && what(s) === asked && isDeepStrictEqual(plain(s.ask.body), plain(body)))
+      // Sent twice with the same id, it is there once.
+      const id = (body as { id?: string } | undefined)?.id, before = id !== undefined && steps.slice(0, at + 1).filter(isAsked).find((s) => what(s) === key && (s.ask.body as { id?: string }).id === id)
+      if (before) return { ...before, answer: swap(before.answer, theirs) }
+      const plain = (x: unknown) => (x === undefined ? {} : { ...(x as object), device: "", id: "" }) // each browser has a name and ids of its own
+      const i = steps.findIndex((s, i) => i > at && isAsked(s) && what(s) === key && isDeepStrictEqual(plain(s.ask.body), plain(body)))
       if (i >= 0) {
-        const s = all[at = i]!
-        if (s.status === 200 && /^POST \/v1\/(set-up|sign-in|join)$/.test(asked)) signedIn = true
-        if (s.status === 200 && asked === "DELETE /v1/sign-in") signedIn = false
-        return s.status === 429 ? { ...s, wait: 1 } : s
+        const s = steps[i] as Asked
+        while (told < i) told++
+        at = i
+        told = i + 1
+        pair((s.ask.body as { id?: string } | undefined)?.id, (given as { id?: string } | undefined)?.id)
+        if (s.status === 200 && /^POST \/v1\/(set-up|sign-in|join)$/.test(key)) signedIn = true
+        if (s.status === 200 && key === "DELETE /v1/sign-in") signedIn = false
+        if (!p.byHand) queueMicrotask(() => { while (p.next()); })
+        return s.status === 429 ? { ...s, wait: 1 } : { ...s, answer: swap(s.answer, theirs) }
       }
     }
-    p.unknown.push(`${asked} ${JSON.stringify(body) ?? ""}`)
+    p.unknown.push(`${asked} ${JSON.stringify(given) ?? ""}`)
     return { status: 404, answer: { error: "not found" } }
   }
 
+  // Everything that was said, so that an app that comes back gets what it missed.
+  const said: { place: string; update: Update }[] = [], open = new Set<http.ServerResponse>()
+  const write = (res: http.ServerResponse, { place, update }: { place: string; update: Update }) => res.write(`id: ${place}\ndata: ${JSON.stringify(swap(update, theirs))}\n\n`)
+  const say = (update: Update) => { const one = { place: newer(said.length + 1), update }; said.push(one); for (const res of open) write(res, one) }
+  function listen(res: http.ServerResponse, after: string | null): void {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" }).write("retry: 1000\n\n")
+    const from = after === null ? -1 : after === "place-0" ? 0 : said.findIndex((s) => s.place === after) + 1
+    if (after === null || (from === 0 && after !== "place-0")) res.write(`id: ${newer(said.length)}\ndata: ${JSON.stringify({ kind: after === null ? "start" : "start-over" })}\n\n`)
+    else for (const one of said.slice(from)) write(res, one)
+    open.add(res)
+    res.on("close", () => open.delete(res))
+  }
+
   const app = files(path.join(import.meta.dirname, "..", "dist"))
+  let down = false
   const server = http.createServer(async (req, res) => {
+    if (p.gone) return res.destroy()
+    if (p.slowFilesMs && !req.url!.startsWith("/v1/")) await new Promise((go) => setTimeout(go, p.slowFilesMs))
     if (await app(req, res)) return
     if (p.down) return res.destroy()
     let text = ""
     for await (const part of req) text += part
     if (p.slowMs) await new Promise((go) => setTimeout(go, p.slowMs))
+    if (p.down) return res.destroy()
+    const url = new URL(req.url!, "http://fenir")
+    if (url.pathname === "/v1/updates" && signedIn) { p.asked.push("GET /v1/updates"); return listen(res, url.searchParams.get("after")) }
     const { status, answer: body, wait } = answer(req.method!, req.url!, text ? JSON.parse(text) : undefined)
-    if (p.lost.includes(`${req.method} ${req.url}`)) return res.writeHead(status, { "content-length": 9 }).write("{", () => res.destroy()) // cut short, or the browser asks again itself
+    if (p.lost.some((l) => new RegExp(`^${l}$`).test(`${req.method} ${req.url}`))) return res.writeHead(status, { "content-length": 9 }).write("{", () => res.destroy()) // cut short, or the browser asks again itself
     res.writeHead(status, { "content-type": "application/json", ...(wait ? { "retry-after": String(wait) } : {}) }).end(JSON.stringify(body))
   })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   const p: Player = {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], unknown: [], slowMs: 0, down: false, lost: [],
-    end() { signedIn = false },
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], unknown: [], slowMs: 0, slowFilesMs: 0, gone: false, lost: [], byHand: !!o.byHand,
+    get down() { return down },
+    set down(is) { down = is; if (is) p.cut() },
+    next() {
+      const s = more()
+      if (!s) return false
+      told++
+      for (const { update } of s.updates) if (!["start", "start-over", "far-behind", "changed"].includes(update.kind)) say(update)
+      return true
+    },
+    tell(...updates) { for (const u of updates) { extra.push(u); if (last) last.state = apply(last.state, u); say(u) } },
+    cut() { for (const res of open) res.destroy() },
+    end() { signedIn = false; p.cut() },
     async close() { const closed = once(server, "close"); server.close(); server.closeAllConnections(); await closed },
   }
   return p

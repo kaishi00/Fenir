@@ -7,13 +7,16 @@ import path from "node:path"
 import type { TestContext } from "node:test"
 import { chromium, devices, expect, type Browser, type Page } from "@playwright/test"
 import { apply, emptyState, loaded, parseMessage, parseMessages, readUpdates, type AppState, type Message, type Update } from "@fenir/protocol"
+import { openChats } from "../packages/server/src/chats.ts"
+import { openServer } from "../packages/server/src/storage.ts"
 import { folder, kill, until } from "../packages/runner/test/helpers.ts"
 
-export { expect }
+export { expect, type Page }
 
-export async function house(t: TestContext) {
+/** `more`: what else the server is started with. */
+export async function house(t: TestContext, ...more: string[]) {
   const dir = folder(t)
-  let p: ChildProcess | undefined, port = 0, code = "", log = "", browser: Browser | undefined
+  let p: ChildProcess | undefined, port = 0, code = "", log = "", browser: Promise<Browser> | undefined
   const packages = path.join(import.meta.dirname, "..", "packages")
   const h = {
     dir,
@@ -23,21 +26,28 @@ export async function house(t: TestContext) {
     /** On the same port each time, so clients find it again. */
     async start(): Promise<void> {
       let out = ""
-      const mine = p = spawn(process.execPath, [path.join(packages, "server", "src", "main.ts"), "serve", "--dir", dir, "--port", String(port), "--web", path.join(packages, "web", "dist")], { stdio: ["ignore", "pipe", "pipe"] })
+      const mine = p = spawn(process.execPath, [path.join(packages, "server", "src", "main.ts"), "serve", "--dir", dir, "--port", String(port), "--web", path.join(packages, "web", "dist"), ...more], { stdio: ["ignore", "pipe", "pipe"] })
       for (const s of [mine.stdout, mine.stderr]) s.on("data", (d) => { out += d; log += d })
       await until("the server", () => { assert.equal(mine.exitCode, null, out); return /Listening on \S+\s/.test(out) })
       port = Number(/Listening on http:\S+:(\d+)/.exec(out)![1])
       code = /code: (\S+)/.exec(out)?.[1] ?? code
     },
     setUpCode: () => code,
-    /** Another device: a browser that shares nothing with the others. */
+    /** A browser that shares nothing with the others. */
     async browser(kind: "computer" | "phone" = "computer"): Promise<Page> {
-      browser ??= await chromium.launch()
-      const context = await browser.newContext(kind === "phone" ? devices["Pixel 7"] : { viewport: { width: 1280, height: 800 } })
+      browser ??= chromium.launch() // one for all, also when several ask at once
+      const context = await (await browser).newContext(kind === "phone" ? devices["Pixel 7"] : { viewport: { width: 1280, height: 800 } })
       context.setDefaultTimeout(10_000)
       return context.newPage()
     },
     kill: async () => { if (p && p.exitCode === null && p.signalCode === null) await kill(p) },
+    /** One more bot of a person's. Nobody can make one in the app yet, so the server's own code does, while the server is off. */
+    async bot(person: string, name: string): Promise<void> {
+      await h.kill()
+      const server = openServer(dir)
+      try { openChats(server).addBot(server.access(person, server.personalSpace(person)), name) } finally { server.close() }
+      await h.start()
+    },
     /** Sets Fenir up as its owner. */
     async owner(name: string): Promise<Client> {
       const c = client(() => h.base)
@@ -56,7 +66,7 @@ export async function house(t: TestContext) {
       return c
     },
   }
-  t.after(async () => { await browser?.close(); await h.kill() })
+  t.after(async () => { await (await browser)?.close(); await h.kill() })
   await h.start()
   return h
 }

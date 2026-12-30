@@ -1,0 +1,56 @@
+// Whether Fenir stays quick with years of chats: 5,000 of them, one with 3,000 messages, and an answer that is being written.
+import type { Message } from "@fenir/protocol"
+import { answers, chat, expect, test } from "./app.ts"
+
+const model = { account: "stand-in", model: "stand-in" }, from = 1767600000000
+const says = (i: number) => (i % 3 ? `Answer ${i}, with **some** words and a [link](https://example.com/${i}).` : `## Part ${i}\n\n- one\n- two\n\n\`\`\`ts\nconst x = ${i}\n\`\`\``)
+const messages = Array.from({ length: 3000 }, (_, i) => ({ id: `m-${i}`, chat: "chat-2", n: 6000 + i, created: from + i * 1000, ...(i % 2 ? { text: says(i), from: "model", model, state: "done" } : { text: `Question ${i}`, from: "person" }) }) as Message)
+const chats = Array.from({ length: 5000 }, (_, i) => ({ id: `chat-${i + 1}`, bot: "bot-1", kind: i ? "session" as const : "bot-chat" as const, n: 100 + i, title: i ? `Session ${i}` : "", model, created: from + i, active: from + i, doing: "nothing" as const }))
+
+test("with 3,000 messages and 5,000 chats, no click waits, and an answer draws only itself", { tag: "@app.saved-copy" }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "one size is enough to see what is drawn")
+  test.setTimeout(60_000)
+  const server = await open("first-chat", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" })
+  await expect(answers(page).last()).toContainText("Hello Ana")
+  await page.waitForTimeout(1500) // until its own copy is saved
+  await page.evaluate(([messages, chats]) => new Promise<void>((done) => {
+    const r = indexedDB.open("fenir")
+    r.onsuccess = () => {
+      const t = r.result.transaction("saved", "readwrite"), s = t.objectStore("saved"), g = s.get("head")
+      g.onsuccess = () => { s.put({ ...g.result, chats: Object.fromEntries(chats.map((c) => [c.id, c])), older: { "chat-2": null } }, "head"); s.put(messages, "chat chat-2") }
+      t.oncomplete = () => { r.result.close(); done() }
+    }
+  }), [messages, chats] as const)
+
+  await page.reload({ waitUntil: "commit" })
+  await expect(answers(page).last()).toContainText("Answer 2999", { timeout: 3000 })
+  await page.waitForTimeout(1000)
+  await page.evaluate(() => {
+    const w = window as unknown as { long: number[]; drawn: string[]; frames: number }
+    Object.assign(w, { long: [], drawn: [], frames: 0 })
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) w.long.push(Math.round(e.duration)) }).observe({ type: "longtask" })
+    new MutationObserver((l) => { for (const m of l) { const e = m.target instanceof Element ? m.target : m.target.parentElement!, row = e.closest<HTMLElement>("[data-row]"); w.drawn.push(row ? row.dataset.row! : e.closest("nav") ? "list" : "page") } }).observe(document.querySelector("#app")!, { childList: true, subtree: true, characterData: true })
+  })
+  const writes = { id: "new", chat: "chat-2", created: from + 9_000_000, from: "model" as const, model }
+  server.tell({ kind: "message", message: { ...writes, n: 20_000, text: "", state: "writing" } })
+  await expect(answers(page).last()).toContainText("is thinking")
+  await page.waitForTimeout(400)
+  await page.evaluate(() => { (window as unknown as { drawn: string[] }).drawn.length = 0 })
+  let at = 0
+  for (let i = 0; i < 200; i++) {
+    const text = i % 20 === 19 ? "\n\nA new part. " : `word${i} `
+    server.tell({ kind: "text", chat: "chat-2", message: "new", at, text })
+    at += text.length
+    if (i % 5 === 0) await new Promise((go) => setTimeout(go, 15))
+  }
+  await expect(answers(page).last()).toContainText("word198")
+  const drawn = await page.evaluate(() => [...new Set((window as unknown as { drawn: string[] }).drawn)])
+  expect(drawn).toEqual(["new"])
+  // And one looks around meanwhile.
+  for (const name of ["Session 4998", "Session 4990"]) await page.getByRole("link", { name: new RegExp(name) }).first().click()
+  await page.goBack()
+  await page.goBack()
+  await expect(chat(page)).toBeVisible()
+  const long = await page.evaluate(() => (window as unknown as { long: number[] }).long)
+  expect(long.filter((ms) => ms > 50)).toEqual([])
+})

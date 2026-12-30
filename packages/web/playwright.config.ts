@@ -9,7 +9,7 @@ export default defineConfig({
   timeout: 20_000,
   expect: { timeout: 5_000 },
   reporter: [["list"], ["../../contract/playwright.ts"]],
-  use: { actionTimeout: 5_000 },
+  use: { actionTimeout: 5_000, serviceWorkers: "block" /* so that a test can hold back a file */ },
   projects: [
     { name: "computer", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, colorScheme: "dark" } },
     { name: "phone", use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, colorScheme: "light" } },

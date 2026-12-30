@@ -50,8 +50,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .list, .bar, .tabs, .choice, .schemes { isolation: isolate; }
 
 .button {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: calc(9px * var(--k));
-  background: var(--raised-more); font-weight: 600; font-size: 0.875rem; white-space: nowrap; transition: background-color 0.14s, scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1);
+  flex: none; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: calc(9px * var(--k));
+  background: var(--raised-more); font-weight: 600; font-size: 0.875rem; text-align: center; text-wrap: balance; transition: background-color 0.14s, scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1);
 }
 .button:hover { background: var(--edge); }
 .button:active, .tool:active { scale: 0.95; }

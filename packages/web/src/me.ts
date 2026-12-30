@@ -77,8 +77,10 @@ export function device(agent = navigator.userAgent): string {
 export async function come(path: "/v1/set-up" | "/v1/sign-in" | "/v1/join", what: Record<string, string>): Promise<Me> {
   const now = JSON.stringify([path, what])
   if (through !== now) try { await ask("POST", path, { ...what, device: device(), keep: "cookie" }) } catch (e) {
-    // Only the answer may be lost, and a code works once. If nobody was in and now someone is, it went through.
-    if (!(e instanceof NoAnswer) || me()) throw e
+    // Only the answer may be lost, and a code works once. If nobody was in and now someone is, it went through,
+    // now or the time before, when no answer came at all.
+    if (!(e instanceof NoAnswer || unsure === now) || me()) throw e
+    unsure = now
     const m = await ask("GET", "/v1/me").then(parseMe, () => undefined)
     if (m) return m
     throw e
@@ -90,6 +92,8 @@ export async function come(path: "/v1/set-up" | "/v1/sign-in" | "/v1/join", what
 }
 /** What the server let in without saying yet who it is. Trying again asks only that: a code works once. */
 let through = ""
+/** What got no answer, so it may have gone through. */
+let unsure = ""
 
 let looking = false
 /** Asks who is signed in, and whether this Fenir is new. */
