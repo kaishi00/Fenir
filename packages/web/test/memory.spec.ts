@@ -3,6 +3,9 @@ import fs from "node:fs/promises"
 import type { Page } from "@playwright/test"
 import { answers, button, expect, test } from "./app.ts"
 
+/** The bots in the saved copy. It is written up to a second after they came. */
+const savedBots = (page: Page) => page.evaluate(() => new Promise<string[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const head = r.result.transaction("saved").objectStore("saved").get("head"); head.onsuccess = () => { r.result.close(); done(Object.keys(head.result?.bots ?? {})) } } }))
+
 const known = { signedIn: true, path: "/bot/bot-1/memory" }
 const all = (page: Page) => page.getByRole("list", { name: "What Fenir remembers" }).locator(":scope > li")
 const more = (page: Page, what: RegExp | string) => page.getByRole("button", { name: what })
@@ -188,6 +191,7 @@ test("all of it can be taken along as a file", async ({ page, open }) => {
 test("the page is there at once from its saved copy, follows other devices, and leaves with its person", async ({ page, open }) => {
   const server = await open("memory", { ...known, after: "POST /v1/bots/bot-1/memory" })
   await expect(all(page)).toHaveCount(2)
+  await expect.poll(() => savedBots(page)).toEqual(["bot-1"])
   server.slowMs = 5000
   await page.reload()
   await expect(all(page)).toHaveCount(2, { timeout: 2500 })
