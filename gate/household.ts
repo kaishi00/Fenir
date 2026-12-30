@@ -15,6 +15,7 @@ import { openPeople } from "../packages/server/src/people.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer, type Role } from "../packages/server/src/storage.ts"
 import { follow, model as standinModel } from "../packages/server/test/app.ts"
+import { carrier } from "../packages/server/test/carrier.ts"
 import { openai, streams } from "../packages/server/test/openai.ts"
 import { signedIn } from "../packages/server/test/session.ts"
 import { standin } from "../packages/server/test/standin.ts"
@@ -23,6 +24,7 @@ import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
 import * as commands from "./cases/commands.ts"
 import * as models from "./cases/models.ts"
+import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
 import * as runners from "./cases/runners.ts"
 import * as tokens from "./cases/tokens.ts"
@@ -46,7 +48,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tokens, models, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -60,7 +62,9 @@ export async function household(t: TestContext) {
   const server = openServer(path.join(folder(t), "server"))
   // Claude Code's stand-in, which says whose sign-in it was given.
   const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
-  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude })
+  /** What each person's devices were told, by the name in their address. */
+  const told: Captured[] = [], post = carrier((s) => { told.push({ person: s.to.slice(3), from: "a notification", text: JSON.stringify(s.told) }); return "handed-over" })
+  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50 })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -204,7 +208,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, house, again, ai, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, told, mark, again, ai, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...canned.asked.map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */
@@ -219,7 +223,7 @@ export async function household(t: TestContext) {
         answers.push({ person: p.name, from: "/v1/updates", text: JSON.stringify(f.got) })
         await f.cut()
       }
-      return [...answers]
+      return [...answers, ...told]
     },
   }
   return h
