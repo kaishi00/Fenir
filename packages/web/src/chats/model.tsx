@@ -1,7 +1,7 @@
 // Which model answers, and how: for a chat, for a new session, or for all of a bot's. What the chosen one can do
 // is at the top, then the models that are pinned, then all of them by where they come from.
 import type { Choice, Models, Offered } from "@fenir/protocol"
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Icon } from "../icon.tsx"
 import { calm, useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
@@ -9,6 +9,7 @@ import { useStore } from "../store.ts"
 import { useChoice, type Where } from "./choice.ts"
 import { fits, Pop, through, typesHere } from "./menu.tsx"
 import { pin } from "./pins.ts"
+import { Slide } from "./slide.tsx"
 import { accountOf, app, madeBy, nameOf, pinned, same } from "./state.ts"
 import { able, effortName, effortOf, fastOf, Level, Tune } from "./tune.tsx"
 
@@ -16,12 +17,12 @@ export function ModelMenu(where: Where) {
   const { bot, chat, everywhere, onProblem } = where, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, until, saving, forBot, done, unknown } = useChoice(where)
   const m = now ? models?.models.find((m) => same(m.ref, now)) : undefined, effort = effortOf(m, now), fast = fastOf(m, now)
   const name = unknown ? "Model" : now ? nameOf(models, now) : models && !models.models.length && !models.loading.length ? "No model yet" : "Choose a model"
-  return <Pop side={everywhere ? "left" : "right"} kind="dialog" look="picker" most={680} title="Model" onClose={done}
+  return <Pop side={where.side ?? (everywhere ? "left" : "right")} kind="dialog" look="picker" most={680} title="Model" onClose={done}
     label={unknown ? name : `${name}${effort ? `, ${effortName(effort).toLowerCase()} effort` : ""}${fast ? ", fast mode" : ""}, ${saving ? "saving" : until ? "waiting to take over, model" : "model"}`}
     button={<><span className={saving ? "words saving" : "words"}>{name}</span>{m && effort && <>{" "}<Level of={m} effort={effort} /><span className="how">{effortName(effort)}</span></>}{fast && <span className="faster"><Icon name="bolt" size={14} /></span>}<Icon name="down" size={15} /></>}
     inside={() => unknown ? <p className="muted">This chat is still loading</p> : !models ? <p className="muted">Loading the models</p> : !models.models.length ? <None {...models} /> : <Picker
       all={models.models} pins={pinned(models.pins, presses)} more={models.loading.length > 0} now={now} chosen={m} bot={bot && { name: bot.name, model: bot.model }}
-      until={until && nameOf(models, until)} goes={forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
+      until={until && nameOf(models, until)} goes={where.goes ? where.goes : forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
 }
 
 /** Nothing to choose from, and what to do about it. */
@@ -96,21 +97,11 @@ function Picker({ all, pins, more, now, chosen, until, bot, goes, onChoose, onPr
   </div>
 }
 
-/** Slides open under its name. What is in it is only drawn while it shows. */
+/** Slides open under its name. */
 function Drop({ name, count, open, onFlip, children }: { name: string; count: number; open: boolean; onFlip: () => void; children: () => ReactNode }) {
-  const [shown, setShown] = useState(open), all = useRef<HTMLDivElement>(null), slide = useRef<HTMLDivElement>(null), was = useRef(open)
-  if (open && !shown) setShown(true)
-  useLayoutEffect(() => {
-    if (was.current === open) return
-    was.current = open
-    const s = slide.current!, end = () => { if (open) all.current?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" }); else setShown(false) }, height = s.scrollHeight
-    if (calm()) { end(); return }
-    const a = s.animate([{ height: open ? "0px" : `${height}px` }, { height: open ? `${height}px` : "0px" }], { duration: 260, easing: "cubic-bezier(.2,.9,.25,1)" })
-    a.onfinish = end
-    return () => a.cancel()
-  }, [open])
+  const all = useRef<HTMLDivElement>(null)
   return <div className="drop" ref={all} data-open={open || undefined}>
     <button type="button" className="pick" data-row="" aria-expanded={open} onClick={onFlip}><Icon name="down" size={16} /><span className="words">{name}</span><span className="end-of">{count.toLocaleString("en-US")}</span></button>
-    <div className="slide" ref={slide} inert={!open}>{(open || shown) && children()}</div>
+    <Slide open={open} onOpen={() => all.current?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" })}>{children}</Slide>
   </div>
 }

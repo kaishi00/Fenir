@@ -1,6 +1,6 @@
-// The way of old messages into the index. They wait in `to_index`, where
-// triggers put them, and go in a little at a time.
-import { transaction, type Db } from "../storage.ts"
+// The way of old messages into the index, and out of it. They wait in `to_index` and `to_unindex`,
+// where triggers put them, and go a little at a time.
+import { emptyLog, transaction, type Db } from "../storage.ts"
 import { withoutSecrets } from "./secrets.ts"
 
 /** How long this may hold up everything else. */
@@ -8,25 +8,40 @@ const stretchMs = 8
 
 /** Puts one in. */
 function put(db: Db): (message: string, text: string) => void {
-  const add = db.prepare("INSERT INTO indexed (message) VALUES (?) RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE message = ?")
+  const add = db.prepare("INSERT INTO indexed (nr, message) SELECT 1 + max(coalesce((SELECT max(nr) FROM indexed), 0), coalesce((SELECT max(nr) FROM to_unindex), 0)), ? RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE message = ?")
   return (message, text) => {
     words.run(add.get(message)!.nr!, withoutSecrets(text).normalize("NFC"))
     done.run(message)
   }
 }
 
-/** Puts in messages that wait, the newest first, for a moment. Whether that was all. */
+/** Puts in messages that wait, the newest first, for a moment, and then takes out what was deleted. Whether that was all. */
 export function indexSome(db: Db): boolean {
-  if (!db.prepare("SELECT 1 FROM to_index LIMIT 1").get()) return true
-  return transaction(db, () => {
+  if (!db.prepare("SELECT 1 FROM to_index UNION ALL SELECT 1 FROM to_unindex LIMIT 1").get()) return cleared(db)
+  const all = transaction(db, () => {
     const end = performance.now() + stretchMs, one = put(db)
     const some = db.prepare("SELECT t.message, m.text FROM to_index t JOIN messages m ON m.id = t.message ORDER BY t.nr DESC LIMIT 500").all() as { message: string; text: string }[]
-    for (const [i, m] of some.entries()) {
+    for (const m of some) {
       one(m.message, m.text)
-      if (performance.now() > end) return i + 1 === some.length && some.length < 500
+      if (performance.now() > end) return false
     }
-    return some.length < 500
+    if (some.length === 500) return false
+    const old = db.prepare("SELECT nr FROM to_unindex LIMIT 500").all() as { nr: number }[], out = db.prepare("DELETE FROM message_words WHERE rowid = ?"), gone = db.prepare("DELETE FROM to_unindex WHERE nr = ?")
+    if (old.length) taken.add(db)
+    for (const { nr } of old) {
+      out.run(nr)
+      gone.run(nr)
+      if (performance.now() > end) return false
+    }
+    return old.length < 500
   })
+  return all && cleared(db)
+}
+/** Where words were taken out that are still in the log, maybe over several turns. */
+const taken = new WeakSet<Db>()
+function cleared(db: Db): true {
+  if (taken.delete(db)) emptyLog(db)
+  return true
 }
 
 /** Puts in what waits of one bot, from the chats that were used last, for a moment. So what was just said is found however many others wait. In the caller's transaction. */

@@ -79,7 +79,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   const given = <T>(x: T): T => swap(readTo.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v?.read === "number" && readTo.has(v.id) ? { ...v, read: Math.max(v.read, readTo.get(v.id)!) } : v)) as T : x, theirs)
   /** The app says what was read when it was, which is another moment than in the recording. So that is kept here. */
   const readTo = new Map<string, number>()
-  const known = (where: string) => where.split("/").map((p) => ours.get(p) ?? p).join("/")
+  const known = (where: string) => where.replace(/&zone=[^&]*/, "").split("/").map((p) => ours.get(p) ?? p).join("/")
 
   /** What a client that kept up knows now. Recordings about signing in have no bots, so those come from another. */
   const beginning = steps.some((s) => "updates" in s) ? [] : recording("first-chat").steps.filter((s) => isAsked(s) && /^GET \/v1\/(bots|chats)$/.test(what(s))).slice(0, 2)
@@ -94,7 +94,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
     const one = /^\/v1\/chats\/([^/]+)$/.exec(where)?.[1]
     if (one) return { chat: now().chats[one] }
-    if (where.startsWith("/v1/chats") && !chat) {
+    if (/^\/v1\/chats(\?|$)/.test(where)) {
       const from = where.split("before=")[1], chats = Object.values(now().chats)
       const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
       const page = sessions.slice(i, i + most)
@@ -119,6 +119,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     }
     if (where === "/v1/chatgpt") return { allowed: true, signedIn: false, others: false, note: "Each person signs in to their own ChatGPT plan. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/" }
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
+    if (where === "/v1/profile") return { text: (steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && !(s.answer as { missing?: true }).missing && (s.ask.path === where || (s.answer as { suggestion?: { to: string } }).suggestion?.to === "profile"))?.answer as { text: string } | undefined)?.text ?? "" }
     if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
     if (where === "/v1/models") return (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/models") ?? all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
     return undefined

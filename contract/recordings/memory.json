@@ -1,0 +1,1605 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in Boston\"} / I live in Boston. // say Noted."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767603960000,
+     "text": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in Boston\"} / I live in Boston. // say Noted.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767603960000,
+       "text": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in Boston\"} / I live in Boston. // say Noted.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "I live in Boston."
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 9,
+       "created": 1767603960001,
+       "text": "I live in Boston.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "remembered",
+         "memory": "memory-1",
+         "text": "Lives in Boston",
+         "undone": false
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 17,
+      "text": "\n\nNoted"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 24,
+      "text": "."
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 11,
+       "created": 1767603960001,
+       "text": "I live in Boston.\n\nNoted.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 7,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "remembered",
+         "memory": "memory-1",
+         "text": "Lives in Boston",
+         "undone": false
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in Boston\"} / I live in Boston. // say Noted.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767603960001,
+      "text": "I live in Boston.\n\nNoted.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 7,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "remembered",
+        "memory": "memory-1",
+        "text": "Lives in Boston",
+        "undone": false
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 12,
+     "created": 1767604080000,
+     "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604080000,
+       "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 14,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 15,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 16,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "I teach maths."
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 17,
+       "created": 1767604080001,
+       "text": "I teach maths.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "remembered",
+         "memory": "memory-2",
+         "text": "Teaches maths",
+         "undone": false
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 14,
+      "text": "\n\nGood "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 21,
+      "text": "to kn"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 26,
+      "text": "ow."
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 18,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 19,
+       "created": 1767604080001,
+       "text": "I teach maths.\n\nGood to know.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 9,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "remembered",
+         "memory": "memory-2",
+         "text": "Teaches maths",
+         "undone": false
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in Boston\"} / I live in Boston. // say Noted.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767603960001,
+      "text": "I live in Boston.\n\nNoted.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 7,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "remembered",
+        "memory": "memory-1",
+        "text": "Lives in Boston",
+        "undone": false
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604080000,
+      "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 19,
+      "created": 1767604080001,
+      "text": "I teach maths.\n\nGood to know.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 9,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "remembered",
+        "memory": "memory-2",
+        "text": "Teaches maths",
+        "undone": false
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-2",
+      "text": "Teaches maths",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-3",
+      "created": 1767604080000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "Lives in Boston",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767603960000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/memory/memory-2/undo"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604080001,
+       "text": "I teach maths.\n\nGood to know.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 9,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "remembered",
+         "memory": "memory-2",
+         "text": null,
+         "undone": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 21,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-1",
+      "text": "Lives in Boston",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767603960000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-5",
+     "text": "I’m allergic to walnuts"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-5",
+     "chat": "chat-2",
+     "n": 22,
+     "created": 1767604380000,
+     "text": "I’m allergic to walnuts",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 22,
+       "created": 1767604380000,
+       "text": "I’m allergic to walnuts",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 24,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604380000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 25,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 26,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604380000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 0,
+      "text": "I’m a"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 5,
+      "text": "llerg"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 10,
+      "text": "ic to"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 15,
+      "text": " waln"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 20,
+      "text": "uts"
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 27,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604080001,
+       "answered": 1767604380001
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 28,
+       "created": 1767604380001,
+       "text": "I’m allergic to walnuts",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 6,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in Boston\"} / I live in Boston. // say Noted.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767603960001,
+      "text": "I live in Boston.\n\nNoted.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 7,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "remembered",
+        "memory": "memory-1",
+        "text": "Lives in Boston",
+        "undone": false
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604080000,
+      "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 20,
+      "created": 1767604080001,
+      "text": "I teach maths.\n\nGood to know.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 9,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "remembered",
+        "memory": "memory-2",
+        "text": null,
+        "undone": true
+       }
+      ]
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 22,
+      "created": 1767604380000,
+      "text": "I’m allergic to walnuts",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 28,
+      "created": 1767604380001,
+      "text": "I’m allergic to walnuts",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 6,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/memory",
+    "body": {
+     "id": "memory-3",
+     "text": "I’m allergic to walnuts",
+     "message": "message-5"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "memory": {
+     "id": "memory-3",
+     "text": "I’m allergic to walnuts",
+     "basis": "said",
+     "chat": "chat-2",
+     "message": "message-5",
+     "created": 1767604500000,
+     "about": null,
+     "applies": null,
+     "history": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-3",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-5",
+      "created": 1767604500000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "Lives in Boston",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767603960000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/memory",
+    "body": {
+     "id": "memory-4",
+     "text": "The bins go out on Thursday"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "memory": {
+     "id": "memory-4",
+     "text": "The bins go out on Thursday",
+     "basis": "said",
+     "chat": null,
+     "message": null,
+     "created": 1767604620000,
+     "about": null,
+     "applies": null,
+     "history": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-4",
+      "text": "The bins go out on Thursday",
+      "basis": "said",
+      "chat": null,
+      "message": null,
+      "created": 1767604620000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-3",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-5",
+      "created": 1767604500000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "Lives in Boston",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767603960000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1/memory/memory-4",
+    "body": {
+     "id": "memory-5",
+     "text": "The bins go out on Friday"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "memory": {
+     "id": "memory-5",
+     "text": "The bins go out on Friday",
+     "basis": "said",
+     "chat": null,
+     "message": null,
+     "created": 1767604740000,
+     "about": null,
+     "applies": null,
+     "history": [
+      {
+       "text": "The bins go out on Thursday",
+       "created": 1767604620000,
+       "replaced": 1767604740000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-5",
+      "text": "The bins go out on Friday",
+      "basis": "said",
+      "chat": null,
+      "message": null,
+      "created": 1767604740000,
+      "about": null,
+      "applies": null,
+      "history": [
+       {
+        "text": "The bins go out on Thursday",
+        "created": 1767604620000,
+        "replaced": 1767604740000
+       }
+      ]
+     },
+     {
+      "id": "memory-3",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-5",
+      "created": 1767604500000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "Lives in Boston",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767603960000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory?words=bins"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-5",
+      "text": "The bins go out on Friday",
+      "basis": "said",
+      "chat": null,
+      "message": null,
+      "created": 1767604740000,
+      "about": null,
+      "applies": null,
+      "history": [
+       {
+        "text": "The bins go out on Thursday",
+        "created": 1767604620000,
+        "replaced": 1767604740000
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/memory",
+    "body": {
+     "id": "memory-6",
+     "text": "My password is hunter2!"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "This looks like a password, a key, a card number or a recovery code. Fenir doesn't remember those. A password manager keeps them safe."
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/memory/download?as=markdown"
+   },
+   "status": 200,
+   "answer": {
+    "markdown": "# What Fenir's bots remember\n\n## Fenir\n\n- The bins go out on Friday (2026-01-05)\n  - Before: The bins go out on Thursday (2026-01-05)\n- I’m allergic to walnuts (2026-01-05)\n- Lives in Boston (2026-01-05)\n"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/memory/download?as=json"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "name": "Fenir",
+      "memories": [
+       {
+        "id": "memory-5",
+        "text": "The bins go out on Friday",
+        "basis": "said",
+        "chat": null,
+        "message": null,
+        "created": 1767604740000,
+        "about": null,
+        "applies": null,
+        "history": [
+         {
+          "text": "The bins go out on Thursday",
+          "created": 1767604620000,
+          "replaced": 1767604740000
+         }
+        ]
+       },
+       {
+        "id": "memory-3",
+        "text": "I’m allergic to walnuts",
+        "basis": "said",
+        "chat": "chat-2",
+        "message": "message-5",
+        "created": 1767604500000,
+        "about": null,
+        "applies": null,
+        "history": []
+       },
+       {
+        "id": "memory-1",
+        "text": "Lives in Boston",
+        "basis": "said",
+        "chat": "chat-2",
+        "message": "message-1",
+        "created": 1767603960000,
+        "about": null,
+        "applies": null,
+        "history": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/memory/memory-5/undo"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-4",
+      "text": "The bins go out on Thursday",
+      "basis": "said",
+      "chat": null,
+      "message": null,
+      "created": 1767604620000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-3",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-5",
+      "created": 1767604500000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "Lives in Boston",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767603960000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}

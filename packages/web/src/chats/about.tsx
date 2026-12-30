@@ -1,23 +1,92 @@
 // Beside a chat: its bot, the bot's model, and what can be done with this session.
-import { parseChat, type Bot, type Chat } from "@fenir/protocol"
-import { useState } from "react"
+import { most, parseChat, type Bot, type Chat } from "@fenir/protocol"
+import { useId, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { go, linkTo, place } from "../places.ts"
-import { Refused } from "../server.ts"
-import { Face } from "./bot.tsx"
+import { NoAnswer, Refused } from "../server.ts"
+import { unfolds } from "../settings/adder.tsx"
+import { useStore } from "../store.ts"
+import { Face, Faces } from "./bot.tsx"
+import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
+import { plain } from "./markdown.tsx"
+import { Download } from "./memory.tsx"
 import { ModelMenu } from "./model.tsx"
-import { askMine, putChat, take } from "./state.ts"
+import { Slide } from "./slide.tsx"
+import { app, askMine, Over, putChat, sessions, take } from "./state.ts"
+import { costs, Fate, hints, LongText, tokensIn } from "./texts.tsx"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
   return <div className="about">
-    <header><Face bot={bot} size="large" /><h3>{bot.name}</h3></header>
+    <Who key={bot.id} bot={bot} />
     {chat.kind === "session" && <Session key={chat.id} chat={chat} />}
-    <Default key={bot.id} bot={bot} />
+    <Texts key={`texts ${bot.id}`} bot={bot} />
+    <Default key={`model ${bot.id}`} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
     <div><a className="button" {...linkTo({ id: "new", bot: bot.id })}><Icon name="plus" size={16} />New session</a></div>
+    <Remove key={`remove ${bot.id}`} bot={bot} />
   </div>
+}
+/** Its face, which opens the others at a press, and its name, which one can write over. */
+function Who({ bot }: { bot: Bot }) {
+  const name = useEdit(`${bot.id} name`), face = useEdit(`${bot.id} face`), [open, setOpen] = useState(false), input = useRef<HTMLInputElement>(null)
+  const look = faceIn(face.value ?? ""), called = name.value ?? bot.name
+  return <section className="its-face">
+    <header><button type="button" className="face-button" aria-expanded={open} aria-label={`Change ${bot.name}’s face`} title="Change the face" onClick={() => setOpen(!open)}><Face bot={{ id: bot.id, name: called, face: look }} size="large" /></button>
+      <h3 className="unseen">{bot.name}</h3>
+      <form onSubmit={(e) => { e.preventDefault(); if (name.edit && called.trim()) void save(`${bot.id} name`) }}><input ref={input} className="input bare" aria-label="Name" value={called} maxLength={most.name} autoComplete="off" onChange={(e) => type(`${bot.id} name`, e.target.value)} /></form></header>
+    <Slide open={open}>{() => <><Faces name={called} face={look ?? { shape: "letter", color: "iris" }} onChoose={(l) => choose(`${bot.id} face`, faceAs(l))} />{face.edit?.why && <p className="problem small" role="alert">{face.edit.why}</p>}</>}</Slide>
+    <Fate of={`${bot.id} name`} over={called.trim() ? 0 : 1} onSaved={() => input.current?.focus()} />
+  </section>
+}
+/** What goes with every message to it. Each opens in place. */
+function Texts({ bot }: { bot: Bot }) {
+  const what = useEdit(`${bot.id} instructions`).value ?? "", who = useEdit(`${bot.id} personality`).value ?? "", [open, setOpen] = useState<"instructions" | "personality">()
+  const row = (id: "instructions" | "personality", name: string, text: string, hint: string) => <div className="drop" data-open={open === id || undefined}>
+    <button type="button" className="pick" aria-expanded={open === id} onClick={() => setOpen(open === id ? undefined : id)}><Icon name="down" size={16} /><span className="words">{name}</span>{open !== id && <span className="at">{text ? plain(text.slice(0, 120)) : "Nothing yet"}</span>}</button>
+    <Slide open={open === id}>{() => <LongText of={`${bot.id} ${id}`} label={name} unseen hint={hint} max={most[id]} versions={`/v1/bots/${bot.id}/versions`} in={id} />}</Slide>
+  </div>
+  return <section className="texts">
+    {row("instructions", "What it’s for", what, hints.instructions)}
+    {row("personality", "Personality", who, hints.personality)}
+    <div className="drop to"><a className="pick" {...linkTo({ id: "memory", bot: bot.id })}><Icon name="down" size={16} /><span className="words">What it remembers</span></a></div>
+    <p className="small muted">{costs(tokensIn(what, who))} A change counts from your next message.</p>
+  </section>
+}
+/** Everything that is its own goes with it, so its name has to be typed. */
+function Remove({ bot }: { bot: Bot }) {
+  const only = useStore(app, (a) => Object.keys(a.data.bots).length < 2), many = useStore(app, (a) => sessions(a).filter((c) => c.bot === bot.id).length), all = useStore(app, (a) => a.next === null)
+  const [sure, setSure] = useState(false), [name, setName] = useState(""), [saying, setSaying] = useState(false), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), field = useId()
+  async function remove(e: React.FormEvent) {
+    e.preventDefault()
+    if (saying) return
+    if (name.trim() !== bot.name) { setProblem(`Type ${bot.name} to delete it.`); return }
+    setSaying(true)
+    setProblem("")
+    const { chats } = app.get().data // the news that it is gone can be here before the answer
+    try {
+      await askMine("DELETE", `/v1/bots/${bot.id}`, { name }).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      const at = place.get()
+      if (at.id === "chat" && (app.get().data.chats[at.chat] ?? chats[at.chat])?.bot === bot.id) go({ id: "home" })
+      take([{ update: { kind: "bot-gone", bot: bot.id } }])
+    } catch (e) {
+      if (e instanceof Over) return
+      setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? `Whether ${bot.name} was deleted isn’t known yet.` : `${bot.name} is still here.`}`)
+      setSaying(false)
+    }
+  }
+  const keep = () => { setSure(false); setName(""); setProblem(""); requestAnimationFrame(() => opener.current?.focus()) }
+  if (only) return <p className="small muted">{bot.name} is your only bot, so it can’t be deleted.</p>
+  return <section>
+    {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => void remove(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); keep() } }}>
+      <p><b>Delete {bot.name}?</b> <span className="muted">Its Bot Chat{!all ? ", all its sessions" : many ? `, its ${many === 1 ? "session" : `${many} sessions`}` : ""} and what it remembers go with it, on all your devices. Nothing of it can be brought back.</span></p>
+      <div className="field"><p className="small muted">You can keep what your bots remember first.</p><Download /></div>
+      <div className="field"><label htmlFor={field}>Type {bot.name} to delete it</label><input id={field} className="input" value={name} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(e) => { setName(e.target.value); setProblem("") }} /></div>
+      <div className="buttons"><button type="button" className="button" onClick={keep}>Keep it</button><button className="button first" aria-disabled={saying}>{saying ? "Deleting" : `Delete ${bot.name}`}</button></div>
+    </form> : <div><button className="text-button" ref={opener} onClick={() => setSure(true)}>Delete {bot.name}</button></div>}
+    <p className="problem small" role="alert">{problem}</p>
+  </section>
 }
 function Default({ bot }: { bot: Bot }) {
   const [problem, setProblem] = useState("")

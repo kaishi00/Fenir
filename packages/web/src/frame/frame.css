@@ -45,6 +45,7 @@
 .top { flex: none; display: flex; align-items: center; min-height: 64px; }
 .top .in { display: flex; align-items: center; gap: 10px; }
 .top .back { display: none; margin-left: -10px; }
+.top .always { display: grid; }
 .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .with, .slow { flex: none; }
 .slow { animation: breathe 1.6s ease-in-out infinite; }

@@ -278,4 +278,50 @@ CREATE TRIGGER memories_given AFTER DELETE ON memories BEGIN DELETE FROM given W
 ALTER TABLE forgotten ADD COLUMN undone INTEGER NOT NULL DEFAULT 0; -- the person took back that it was saved
 CREATE TRIGGER messages_given AFTER DELETE ON messages BEGIN DELETE FROM given WHERE passage = OLD.id; END;
 ` },
+  // Who each bot is and what it is for, the profile that all of a person's bots read, and what was in these texts before.
+  // `shape`: of its face. Null: a letter. A suggestion is a line that a bot would like to have in one of the texts. The
+  // person answers it. The bots there were by the name of Fenir get what a first bot starts with.
+  // `to_unindex`: whose words are still in `message_words`. Taking them out for good takes a millisecond each, so memory/ does it a little at a time.
+  { name: "own-bots", sql: `
+ALTER TABLE bots ADD COLUMN personality TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN instructions TEXT NOT NULL DEFAULT '';
+ALTER TABLE bots ADD COLUMN shape TEXT;
+ALTER TABLE bots ADD COLUMN color TEXT;
+ALTER TABLE bots ADD COLUMN notices INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX chats_bot ON chats (bot);
+CREATE TABLE gone_bots (bot TEXT PRIMARY KEY, n INTEGER NOT NULL) STRICT; -- deleted bots. Their chats aren't in \`gone\`
+CREATE TABLE profile (text TEXT NOT NULL) STRICT; -- one row
+INSERT INTO profile VALUES ('');
+CREATE TABLE versions (
+  nr INTEGER PRIMARY KEY, bot TEXT REFERENCES bots ON DELETE CASCADE, -- none for the profile
+  field TEXT NOT NULL CHECK (field IN ('personality', 'instructions', 'profile')), text TEXT NOT NULL, until INTEGER NOT NULL
+) STRICT;
+CREATE INDEX versions_field ON versions (field, bot);
+CREATE TABLE suggestions (
+  id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
+  field TEXT NOT NULL CHECK (field IN ('personality', 'profile')), line TEXT NOT NULL, replaces TEXT,
+  answer TEXT NOT NULL DEFAULT 'open' CHECK (answer IN ('open', 'added', 'declined'))
+) STRICT;
+CREATE INDEX suggestions_bot ON suggestions (bot);
+CREATE INDEX suggestions_chat ON suggestions (chat);
+CREATE TABLE to_unindex (nr INTEGER PRIMARY KEY) STRICT;
+ALTER TABLE memories ADD COLUMN joined TEXT; -- the memory that took its place, if that was there before. Taking the correction back leaves that one
+CREATE INDEX memories_joined ON memories (joined) WHERE joined IS NOT NULL;
+UPDATE memories SET joined = replaced_by WHERE replaced > (SELECT m.created FROM memories m WHERE m.id = memories.replaced_by) + 1000; -- one that was made for a correction is as old as that
+DROP TRIGGER indexed_out;
+CREATE TRIGGER indexed_out AFTER DELETE ON indexed BEGIN INSERT INTO to_unindex (nr) VALUES (OLD.nr); END;
+UPDATE bots SET shape = 'wolf', color = 'blue', personality = 'You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.
+
+- Start with the answer. Keep it short, and go deeper when they ask or when it matters.
+- Have a view. If they ask what you would do, pick one and say why.
+- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.
+- Say what you don''t know. A guess is fine if you call it one.
+- Your humor is dry and light, and you leave it out when things are serious.
+- When someone is upset, listen before you solve.
+- Use what you remember where it helps, without showing off that you remember it.
+- No flattery, no pep talk, no "Great question". Don''t end by offering more help.
+- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.' WHERE name = 'Fenir';
+UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.rowid <= bots.rowid);
+UPDATE counter SET n = n + (SELECT count(*) FROM bots);
+` },
 ]

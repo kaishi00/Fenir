@@ -51,7 +51,7 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     await a.send(ana, chat, "say Thanks")
     await a.answered(ana, chat)
     const { asked } = a.ai
-    assert.deepEqual(asked.map((r) => r.tools.map((x) => Object.keys(x))), Array(4).fill([["name", "description", "input"]]))
+    assert.deepEqual(asked.map((r) => r.tools.map((x) => Object.keys(x))), Array(4).fill(Array(1).fill(["name", "description", "input"])))
     assert.deepEqual(short(asked[3]!.messages), ["person: use note 2 the milk / Let me see.", "kept: Let me see.", "note: noted the milk", "kept: Let me see.", "note: noted the milk", "kept: noted the milk", "person: say Thanks"])
     growing(asked)
     // An app that followed along shows the same as one that opens now.

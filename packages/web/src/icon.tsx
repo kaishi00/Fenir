@@ -14,6 +14,9 @@ const drawings = {
   bolt: "M13.500 2L5 13.500h5.500L9.500 22 19 9.500h-6z",
   pin: "M9 4h6l-1 6 3.500 3v2h-11v-2L10 10zM12 15v5.500",
   look: "M10.500 4.500a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l4.500 4.500",
+  more: "M6 12h.01M12 12h.01M18 12h.01",
+  keep: "M7 4h10v16l-5-4-5 4z",
+  copy: "M9 9h11v11H9zM15 9V4H4v11h5",
   drop: "M12 4c3.5 4 5.5 6.8 5.5 9.7a5.5 5.5 0 0 1-11 0C6.5 10.8 8.500 8 12 4z",
 }
 export type IconName = keyof typeof drawings

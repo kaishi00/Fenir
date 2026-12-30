@@ -23,6 +23,12 @@
 .day, .note { justify-self: center; text-align: center; }
 .day { font-weight: 600; padding-top: 6px; }
 .note { max-width: 46ch; text-wrap: balance; }
+.recap { display: grid; justify-items: center; }
+.recap .slide { width: 100%; }
+.recap .icon { display: inline-block; vertical-align: -3px; margin-left: 4px; transition: transform 200ms ease; }
+.recap [aria-expanded="true"] .icon { transform: rotate(180deg); }
+.recap-in { display: grid; gap: 12px; padding: 14px 16px; margin-top: 12px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .recap .icon { transition: none; } }
 .takes-over { text-align: center; text-wrap: balance; }
 .takes-over:empty { display: none; }
 .earlier { justify-self: center; }
@@ -134,3 +140,84 @@
 @media (forced-colors: active) {
   .composer, .menu, .said { border: 1px solid ButtonBorder; }
 }
+
+/* Making a bot, and changing one in place. */
+.face.huge { width: 96px; height: 96px; font-size: 2.5rem; }
+.none-yet { background: none; color: inherit; box-shadow: inset 0 0 0 1.5px var(--edge); }
+.input.bare { height: auto; padding: 6px 10px; margin-left: -10px; width: calc(100% + 10px); background: none; font: 600 1.25rem/1.3 "Red Hat Display Variable", sans-serif; transition: background-color 0.14s; }
+.input.bare:is(:hover, :focus) { background: var(--field); }
+.about header form { flex: 1; }
+.face-button { flex: none; border-radius: var(--leaf); transition: scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.face-button:active { scale: 0.95; }
+.faces { display: grid; gap: 10px; isolation: isolate; }
+.faces > div { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; isolation: isolate; }
+.faces .pick { width: auto; min-width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+.faces i { width: 22px; height: 22px; border-radius: var(--ribbon); }
+.slide > .faces { padding: 6px 0 8px; }
+.make { display: grid; gap: 34px; padding: 6px 0 20px; }
+.make-who { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 22px; align-items: center; }
+.make-who .bare { font-size: 1.6875rem; letter-spacing: -0.015em; }
+.make-who .faces { grid-column: 1 / -1; }
+.make-end { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.long { display: grid; gap: 10px; }
+.long textarea { display: block; height: auto; min-height: 7.5rem; max-height: 22rem; padding: 12px 15px; resize: vertical; font-size: 1rem; line-height: 1.55; field-sizing: content; scrollbar-width: thin; }
+.starts { margin: 0 -12px; width: calc(100% + 24px); grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); }
+.starts .pick { gap: 2px; align-content: start; }
+.texts .drop > .pick { gap: 8px; margin-left: -10px; width: calc(100% + 20px); }
+.texts .words { flex: none; color: var(--ink); }
+.texts .at { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-size: 0.875rem; opacity: 1; }
+.texts .slide { padding: 6px 0 10px; }
+.fate { display: grid; gap: 8px; }
+.under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; }
+.long > [role="status"]:empty, .its-face > [role="status"]:empty { position: absolute; }
+.older ul { display: grid; gap: 18px; padding: 10px 0; }
+.older li { display: grid; justify-items: start; gap: 6px; }
+.old-text { max-height: 8.5em; overflow: auto; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }
+.slide[inert] { height: 0; padding-block: 0 !important; overflow: hidden; }
+@media (max-width: 760px) { .faces .pick { min-width: 44px; min-height: 44px; } }
+@media (forced-colors: active) { .face { forced-color-adjust: none; } .faces i { forced-color-adjust: none; } .input.bare { border: 0; } }
+.suggested { display: grid; gap: 10px; width: 100%; max-width: 62ch; padding: 14px 16px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
+.suggested p > .small { display: block; }
+.suggested del { color: var(--muted); }
+.suggested .input { display: block; height: auto; padding: 10px 14px; font-size: 1rem; line-height: 1.5; resize: none; field-sizing: content; background: var(--bg); }
+.suggested .button:not(.first) { background: var(--raised-more); }
+.reply a.text-button { text-decoration: none; }
+
+/* What a bot remembers: under a message, and on its page. */
+.mine { display: flex; justify-content: end; align-items: center; gap: 4px; }
+.row:has([aria-expanded="true"]) { content-visibility: visible; } /* or it would cut off the menu */
+.by { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.message-menu { flex: none; transition: opacity 0.14s; }
+.message-menu .menu-from, .memory .menu-from { position: relative; display: block; }
+.message-menu .quiet, .memory .quiet { min-width: 36px; justify-content: center; }
+.by .quiet { min-height: 28px; }
+.quiet .icon:has([d^="M6 12h.01"]) { stroke-width: 3; }
+@media (hover: hover) { .row:not(:hover, :focus-within) .message-menu { opacity: 0; } }
+.menu.little { min-width: 220px; }
+.remembered { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
+.remembered span { min-width: 0; flex: 0 1 auto; max-width: calc(100% - 24px); }
+.remembered b { color: var(--ink); font-weight: 500; }
+.remembered:focus { outline: 0; }
+.mine ~ :is(.remembered, [role="status"], .fact) { justify-self: end; max-width: 84%; }
+.mine ~ [role="status"]:not(:empty) { padding-top: 6px; }
+.copied:empty { position: absolute; }
+.fact { display: grid; gap: 10px; width: 100%; max-width: 62ch; padding: 14px 16px; border-radius: calc(12px * var(--k)); background: var(--raised); }
+.mine ~ .fact { margin-top: 10px; }
+.fact textarea { display: block; height: auto; padding: 10px 14px; font-size: 1rem; line-height: 1.5; resize: none; field-sizing: content; background: var(--bg); }
+.known { display: grid; gap: 26px; padding: 6px 0 24px; }
+.known > .muted { max-width: 62ch; }
+.known-top { display: flex; align-items: center; gap: 8px; }
+.known-top .find { flex: 1; }
+.known-top .find .icon { top: 15px; }
+.known-top .input { padding-left: 42px; }
+.known-top .button { min-height: 48px; }
+.memories { display: grid; gap: 20px; }
+.memories > li { display: grid; gap: 4px; }
+.memories:empty { display: none; }
+.memory { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.memory > p { overflow-wrap: anywhere; }
+.memory .quiet { margin: -6px 0; }
+.before { display: grid; gap: 12px; padding: 8px 0 4px; }
+.before li { display: grid; justify-items: start; gap: 6px; overflow-wrap: anywhere; }
+.known-take { display: grid; gap: 10px; }
+.drop.to .icon { rotate: -90deg; }

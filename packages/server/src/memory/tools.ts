@@ -25,7 +25,7 @@ const described = {
   },
   remember: {
     name: "remember",
-    description: "Keeps one fact about the person for all your chats with them. Use it when they ask, or say something lasting that will matter later. Not for small talk, secrets or one-time questions, and for health, beliefs or other people's private matters only if they ask. How they want you to talk isn't a fact: do it in this chat, and say you can't keep it yet. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If that isn't clear, keep both.",
+    description: "Keeps one fact about the person for all your chats with them. Use it when they ask, or say something lasting that will matter later. Not for small talk, secrets or one-time questions, and for health, beliefs or other people's private matters only if they ask. How they want you to talk isn't a fact: use suggest_change for that. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If that isn't clear, keep both.",
     input: {
       type: "object", required: ["text"], properties: {
         text: text("One short fact with its condition: Prefers tea in the evening"), applies: text("The situation it holds for, if not always"), quote: text("The person's exact words that say it"),

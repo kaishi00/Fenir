@@ -87,7 +87,7 @@ test("bots and chats are only ever in a person's own account", { tags: ["househo
   // Ana and Ben are both in the project, and still there is no way to put a bot or a chat there.
   for (const p of [ana, ben]) {
     const a = h.server.access(p.id, h.project)
-    for (const f of [() => chats.bots(a), () => chats.addBot(a, "Shared"), () => chats.list(a), () => chats.make(a, "c", p.bot), () => chats.since(a, 0)]) assert.throws(f, /not found/)
+    for (const f of [() => chats.bots(a), () => chats.makeBot(a, "b", { name: "Shared" }), () => chats.list(a), () => chats.make(a, "c", p.bot), () => chats.since(a, 0)]) assert.throws(f, /not found/)
   }
 })
 
@@ -168,7 +168,7 @@ test("a bot's memory tools and what goes along with a message give nothing of an
   // Each has two bots. Every bot remembers something, and was told something in a chat.
   const bots = []
   for (const p of people) for (const n of [1, 2]) {
-    const bot = n === 1 ? { id: p.bot } : openChats(h.server).addBot(h.server.access(p.id, p.space), "Second")
+    const bot = n === 1 ? { id: p.bot } : openChats(h.server).makeBot(h.server.access(p.id, p.space), randomUUID(), { name: "Second" })
     await h.ok(p.key, "PATCH", `/v1/bots/${bot.id}`, { model })
     const open = async () => { const id = randomUUID(); await h.ok(p.key, "POST", "/v1/chats", { id, bot: bot.id }); return id }
     const saved = h.mark(p.name, `memory of bot ${n}`), told = h.mark(p.name, `words to bot ${n}`), chat = await open()

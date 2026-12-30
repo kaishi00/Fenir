@@ -1,0 +1,93 @@
+// A person's bots as they are saved: who each is, what it is for, and what was in those texts
+// before. chats.ts calls these inside its transactions and tells the apps.
+import { most, personalities, type Bot, type Choice, type Look, type Version } from "@fenir/protocol"
+import { nextN } from "./chats.ts"
+import { Refused } from "./commands.ts"
+import { NotFound, type Db } from "./storage.ts"
+
+/** How many versions of a text are kept beside the one in use. */
+const mostVersions = 20
+
+export type Chosen = { account: string | null; model: string | null; effort: string | null; fast: number }
+export const choiceOf = (r: Chosen): Choice | null => r.account === null ? null : { account: r.account, model: r.model!, ...(r.effort === null ? {} : { effort: r.effort as Choice["effort"] & {} }), ...(r.fast ? { fast: true } : {}) }
+/** The other way round, in the order of `chosen`. */
+export const cells = (c: Choice | null | undefined) => [c?.account ?? null, c?.model ?? null, c?.effort ?? null, Number(c?.fast ?? false)]
+export const chosen = "account = ?, model = ?, effort = ?, fast = ?"
+
+/** What a person can say of a bot. */
+export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; model?: Choice }
+/** What the texts were when the person began to change them. */
+export type Was = { personality?: string; instructions?: string }
+export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number }
+
+const rows = "SELECT b.*, c.id AS chat FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat'"
+export const botOf = (r: BotRow): Bot => ({
+  id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat, created: r.created, personality: r.personality, instructions: r.instructions,
+  face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, notices: r.notices === 1,
+})
+export function findBot(db: Db, bot: string): BotRow {
+  const row = db.prepare(`${rows} WHERE b.id = ?`).get(bot) as BotRow | undefined
+  if (!row) throw new NotFound()
+  return row
+}
+/** The oldest first. */
+export const allBots = (db: Db): BotRow[] => db.prepare(`${rows} ORDER BY b.created, b.rowid`).all() as BotRow[]
+
+function nameOf(x: string): string {
+  const name = x.normalize("NFC").trim()
+  if (!name || name.length > most.name || /[\p{Cc}\u2028\u2029]/u.test(name)) throw new Refused(`A bot's name is one line of 1 to ${most.name} characters.`)
+  return name
+}
+const called = { personality: "A personality", instructions: "What a bot is for", profile: "What you write about yourself" }
+export function textOf(field: keyof typeof called, x: string): string {
+  const text = x.normalize("NFC").replace(/\r\n?/g, "\n").trim()
+  if (text.length > most[field]) throw new Refused(`${called[field]} takes at most ${most[field].toLocaleString("en-US")} characters. This has ${text.length.toLocaleString("en-US")}.`)
+  return text
+}
+
+/** Its Bot Chat has to be made with it. */
+export function insertBot(db: Db, id: string, o: About & { name: string }, now: number): void {
+  if (db.prepare("SELECT 1 FROM gone_bots WHERE bot = ?").get(id)) throw new Refused("This bot was deleted.")
+  db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, account, model, effort, fast, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, nextN(db), nameOf(o.name), textOf("personality", o.personality ?? ""), textOf("instructions", o.instructions ?? ""), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), ...cells(o.model), now)
+}
+/** What everyone's first bot is. */
+export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: "blue" } } as const satisfies About
+
+/** Refuses a text if it was changed somewhere else since the person began. */
+export function unchanged(field: keyof typeof called, now: string, was: string | undefined, next: string): void {
+  if (was !== undefined && now !== next && now !== textOf(field, was)) throw new Refused("This was changed on another device meanwhile. Nothing is overwritten.")
+}
+/** Each takes the place of what is there. */
+export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = {}): void {
+  const row = findBot(db, bot), face = o.face === undefined ? row : o.face
+  const text = (field: "personality" | "instructions") => {
+    if (o[field] === undefined) return row[field]
+    const next = textOf(field, o[field])
+    unchanged(field, row[field], was[field], next)
+    keep(db, field, bot, row[field], next, now)
+    return next
+  }
+  db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, ${chosen} WHERE id = ?`)
+    .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), ...cells(o.model ?? choiceOf(row)), bot)
+}
+/** With its chats and all else that is its own. Gives the chats there were. What its requests cost stays, without what was said. */
+export function deleteBot(db: Db, bot: string, name: string): string[] {
+  const row = findBot(db, bot)
+  if (nameOf(name) !== row.name) throw new Refused("That isn't this bot's name. Nothing was deleted.")
+  if (allBots(db).length === 1) throw new Refused("This is your only bot. Make another one first.")
+  const chats = db.prepare("DELETE FROM chats WHERE bot = ? RETURNING id").all(bot).map((c) => c.id as string)
+  db.prepare("DELETE FROM bots WHERE id = ?").run(bot) // the rest goes with it
+  db.prepare("INSERT INTO gone_bots (bot, n) VALUES (?, ?)").run(bot, nextN(db))
+  return chats
+}
+
+/** Keeps a text that is about to be replaced. One that comes back later is kept once. */
+export function keep(db: Db, field: keyof typeof called, bot: string | null, text: string, next: string, now: number): void {
+  db.prepare("DELETE FROM versions WHERE field = ? AND bot IS ? AND text IN (?, ?)").run(field, bot, text, next)
+  if (text && text !== next) db.prepare("INSERT INTO versions (bot, field, text, until) VALUES (?, ?, ?, ?)").run(bot, field, text, now)
+  db.prepare("DELETE FROM versions WHERE field = ?1 AND bot IS ?2 AND nr NOT IN (SELECT nr FROM versions WHERE field = ?1 AND bot IS ?2 ORDER BY nr DESC LIMIT ?3)").run({ 1: field, 2: bot, 3: mostVersions })
+}
+/** The last one first. */
+export const versionsOf = (db: Db, field: keyof typeof called, bot: string | null): Version[] =>
+  db.prepare("SELECT text, until FROM versions WHERE field = ? AND bot IS ? ORDER BY nr DESC").all(field, bot).map((r) => ({ text: r.text as string, until: r.until as number }))

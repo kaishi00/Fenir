@@ -14,7 +14,7 @@ import { Menu } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
 import { send, startWith, stop } from "./send.ts"
-import { app, chatIn, messagesIn, modelFor, nameOf } from "./state.ts"
+import { app, chatIn, inOrder, messagesIn, modelFor, nameOf } from "./state.ts"
 import { dayOf } from "./when.ts"
 
 const touch = matchMedia("(pointer: coarse)")
@@ -26,7 +26,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: Chosen | null }>(), [problem, setProblem] = useState("")
   const where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
-  const all = Object.values(bots).sort((x, y) => (x.name === "Fenir" ? -1 : y.name === "Fenir" ? 1 : x.name < y.name ? -1 : 1))
+  const all = inOrder(bots)
   const bot: Bot | undefined = bots[(place.id === "chat" ? chat?.bot : place.id === "new" ? place.bot : target.bot) ?? ""] ?? (place.id === "chat" ? undefined : all[0])
   const fresh = place.id === "new" || (place.id === "home" && target.fresh)
   const box = useRef<HTMLFormElement>(null), text = useRef<HTMLTextAreaElement>(null), press = useRef<HTMLButtonElement>(null), at = useRef<DOMRect>(undefined)
