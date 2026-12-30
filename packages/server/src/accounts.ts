@@ -244,7 +244,7 @@ export function openAccounts(server: Server, shares: Shares, o: {
   return {
     list(a) {
       roleAtHome(server, a)
-      return (server.space(a).prepare("SELECT * FROM accounts ORDER BY created, id").all() as Row[]).map((row) => shown(a, row))
+      return (server.space(a).prepare("SELECT * FROM accounts ORDER BY created, rowid").all() as Row[]).map((row) => shown(a, row))
     },
     async add(a, id, kind, given, signal) {
       if (["chatgpt", "claude", "stand-in"].includes(id)) throw new Refused("This ID belongs to something else.")
