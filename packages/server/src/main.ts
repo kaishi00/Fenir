@@ -26,6 +26,8 @@ const { values, positionals: [action, ...rest] } = parseArgs({
     "gone-after": { type: "string", default: "60" },
     // Another address for a provider, as in anthropic=http://127.0.0.1:9000. For trying Fenir without the real one.
     "provider-at": { type: "string", multiple: true, default: [] },
+    // Another place that notifications may go to, as in http://127.0.0.1:9000. For trying Fenir without a browser's own service.
+    "push-at": { type: "string", multiple: true, default: [] },
     // Where Claude Code is, if the server doesn't find it by its name.
     claude: { type: "string", default: "claude" },
   },
@@ -75,7 +77,7 @@ if (action === "reset-password") {
   const at = values["provider-at"].map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)] as const)
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   const server = openServer(values.dir), people = openPeople(server)
-  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)

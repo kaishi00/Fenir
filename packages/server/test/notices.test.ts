@@ -236,6 +236,14 @@ test("a device is set up, changed, tried and removed", async (t) => {
   assert.deepEqual([(await put({ address: "elsewhere" })).status, (await put({ transport: "pigeon" })).status, (await put({ preview: "yes" })).status], [409, 409, 400])
 })
 
+test("a send that is over leaves nothing behind that waits for the server's end", async (t) => {
+  const { a, c, ana: d, device } = await ana(t), signals: AbortSignal[] = []
+  c.how = (_, signal) => { signals.push(signal); return "handed-over" }
+  await a.ok(d, "POST", `/v1/notices/device/${device}/test`)
+  assert.equal(signals.length, 1)
+  assert.ok(signals[0]!.aborted)
+})
+
 test("one test at a time, and none for a device whose session has run out", async (t) => {
   let ahead = 0
   const { a, c, ana: d, device } = await ana(t, { now: () => Date.now() + ahead }), at = (id: string) => a.call(d, "POST", `/v1/notices/device/${id}/test`)
