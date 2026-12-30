@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as Described, type ToolCall, type ToolResult, type Turn, type Wait } from "@fenir/engine"
 import type { Choice, Message, ModelRef, State } from "@fenir/protocol"
-import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
+import { addDid, nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
@@ -28,8 +28,8 @@ const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. */
-export type Tool = Described & { outside?: true; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `there`: whether a model gets it in this chat now. Without that it always does. */
+export type Tool = Described & { outside?: true; there?(a: Access, chat: string): boolean; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -50,7 +50,7 @@ type Begun = { looking?: () => Promise<MemoryRow[]>; forgot: number; began: numb
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
   const able = tools.length > 0 && models.takesTools(a, ref)
   const { name, personality, instructions } = chats.bot(a, chats.get(a, chat).bot)
-  return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, blind: models.sees(a, ref) === false, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
+  return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, blind: models.sees(a, ref) === false, tools: able ? tools.filter((t) => t.there?.(a, chat) ?? true).map(({ name, description, input }) => ({ name, description, input })) : [] }
 }
 
 export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach">) {
@@ -326,11 +326,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         const b = r.writing!, { message } = b
         transaction(db, () => {
           const nr = b.step ?? step(db, message, c) // one that couldn't run has no row yet
-          db.prepare("UPDATE step_counts SET ms = ? - started, failed = ?, tokens = ? WHERE message = ? AND nr = ?").run(now(), Number(given.failed ?? false), estimate(given.text), message, nr)
+          db.prepare("UPDATE step_counts SET ms = max(0, ? - started), failed = ?, tokens = ? WHERE message = ? AND nr = ?").run(now(), Number(given.failed ?? false), estimate(given.text), message, nr)
           delete b.step
           // In order, since a model can give two calls the same ID.
           db.prepare("UPDATE parts SET result = ?2, failed = ?3 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: message, 2: given.text, 3: Number(given.failed ?? false) })
-          if (given.did) db.prepare("UPDATE messages SET did = json_insert(coalesce(did, '[]'), '$[#]', json(?)), n = ? WHERE id = ?").run(JSON.stringify(given.did), nextN(db), message)
+          if (given.did) addDid(db, message, given.did)
         })
         if (given.did) chats.saved(a.space)
         reader.look(a, chat) // one answer can fill the room by itself

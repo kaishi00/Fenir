@@ -205,11 +205,13 @@ CREATE TABLE pieces (
 
 A page goes through `long/html.ts` in A5's separate process.
 
-- A PDF at an address goes through C2's reader once that is there. Until then it is refused with the reason.
+- A PDF at an address goes through C2's reader, and can have up to 25 MB, as a file. Any other page can have 5 MB.
 - Pages belong to the chat. A page is opened once in an answer. In a later answer it is opened anew if the bot asks for the address, and not if it asks for its code.
-- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself. So its answer counts only if it says which address it ended at and B1 allows that one too. That keeps a page from inside the home from the bot, but Firecrawl has asked for it by then. So the owner also has to confirm, when setting the address, that Firecrawl runs where it can't reach the home. What it gives counts as outside like any page.
+- What an address gives is read by its type: HTML by A5, text, JSON and XML as they are. Anything else is refused with its type.
+- What an answer asked of the web is saved before it is asked, in the table `web`. `Did` in B4 is made from that.
+- The owner's own Firecrawl comes with the settings, in B4.
 
-- [ ] 50 real sites of different kinds, saved as files in the tests where their terms allow it: at least 80% give their main text. The list and what failed are in the pull request. If it is fewer, tell Eric before adding Parallel's page reader.
+- [x] 87 real sites of different kinds, asked for from a cloud computer: 60 of the 64 that answered give their main text. The list and what failed are in the pull request. Three whose terms allow it are in `packages/server/test/pages/`. Another 23 turned the cloud computer away, which says nothing about a computer at home.
 
 ## B3: Searching
 
@@ -222,12 +224,14 @@ A page goes through `long/html.ts` in A5's separate process.
 | Sent | `objective`: the goal. `search_queries`: the words, as a list. Without a key, from a chat's second search on, `session_id` as Parallel's last good answer without a key in that chat gave it. If a search with it is refused, the next one goes without. With a key never, since the tool doesn't have it then and refuses what it doesn't know. Not `client_model` | The first of the words |
 
 - **Tried on 2026-12-30** at that address without an account, two searches of 0.35 seconds each:
+  - Later the same day a `tools/call` alone was answered as well, without the two messages before it. So a search is one request.
   - `initialize`, `notifications/initialized` and `tools/call`, with the `mcp-session-id` header that the first one gave. That is another ID than `session_id`. `notifications/initialized` got an empty 202. The search came as an event stream (`text/event-stream`). [MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) also allows plain JSON, other messages before the answer, and one event over several `data:` lines. So the answer is the message with the request's `id`, however it comes.
   - `{"objective": "Find how long to boil an egg", "search_queries": ["boil egg time minutes"]}` gave 10 results. Both arguments are required, and any that the tool doesn't know is refused.
   - `structuredContent` is `{ search_id, results, warnings, metadata, session_id }`, and the same as JSON text is in `content`. A result is `{ url, title, publish_date, excerpts }`. `publish_date` was null once, and by their schema `title` can be too. Then the host in its address takes its place. `excerpts` is a list of texts.
   - The first search leaves `session_id` out, since Parallel says not to make one up. Sent back with the second, it was accepted.
   - Wrong arguments come back with status 200, `isError: true` and the reason as text. So the status alone doesn't say that a search worked.
   - The free limit, reached the same day from a cloud computer whose address others share: status 429, `retry-after: 503` in seconds, and `{"error": {"code": -32000, "message": "You've hit the free-tier rate limit for Parallel MCP. …"}}` as plain JSON, without the request's `id`.
+  - A wrong key: status 401 and `{"code": 16, "message": "Invalid API key (C.1)"}`.
 - Parallel takes a goal in a sentence and one to three searches of 3 to 6 words, without quotation marks. It calls sending the same question as both the most common mistake. So **`search_web({ goal, words })`** asks the model for the two apart. It gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
 - Its description tells the bot that shape: the goal in a sentence, one to three searches of 3 to 6 words without quotation marks, the best one first, since SearXNG gets only that. And to leave out names and private details.
 - A search ends after 10 seconds. The bot is told that no answer came and that it may have counted.
@@ -235,9 +239,9 @@ A page goes through `long/html.ts` in A5's separate process.
 - Results stay with the person who asked. **None are shared or reused between people**: [Parallel's terms](https://parallel.ai/customer-terms) forbid it. The same terms seem to allow keeping them for that person, but aren't clear. Eric asks Parallel before Fenir is released. If they say no, Tavily takes its place, whose terms allow it.
 - The address of SearXNG and of Firecrawl is the owner's setting and may be inside the home. No model can name or change it, and a redirect from it is refused.
 
-- [ ] Both against recorded answers: results, one without a title, none, a refusal, one of the `session_id`, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
-- [ ] The owner adds a key in the middle of a chat, and takes it away again: the next search works each time.
-- [ ] Beside the bot's words, what is sent holds no name, address or ID of a person, a chat or the household. The test reads the whole request.
+- [x] Both against recorded answers: results, one without a title, none, a refusal, one of the `session_id`, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
+- [x] The owner adds a key in the middle of a chat, and takes it away again: the next search works each time.
+- [x] Beside the bot's words, what is sent holds no name, address or ID of a person, a chat or the household. The test reads the whole request.
 
 ## B4: Settings, limits and routes
 
@@ -247,6 +251,7 @@ A page goes through `long/html.ts` in A5's separate process.
 | `PUT /v1/web` | The owner turns search on or off, or sets the service, the key, the addresses, and a limit for each person. It is tried before it is saved. A key is sealed as others are and never given back |
 | `PATCH /v1/bots/:bot` `{ web }` | Whether this bot may use the web, for searching and for opening addresses, also ones that the person wrote. On at first |
 
+- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself. So its answer counts only if it says which address it ended at and B1 allows that one too. That keeps a page from inside the home from the bot, but Firecrawl has asked for it by then. So the owner also has to confirm, when setting the address, that Firecrawl runs where it can't reach the home. What it gives counts as outside like any page.
 - **Search is off until the owner turns it on**, with one tap, in the set-up or later. Before that they read that Parallel gets the search words and may train its models on them.
 - Every change counts from the next request on. Turning it off ends the searches that are running.
 - Counts for each person and day are on the server without words. There is no limit unless the owner sets one.
@@ -254,9 +259,9 @@ A page goes through `long/html.ts` in A5's separate process.
 
 **Behaviors:** `web.search`: "A bot can search the web, and the person sees what it searched for and which pages it read." `web.read`: "A bot reads a page that the person links to or a search found, and never opens an address inside the home." `web.outside`: "What a bot read on the web or in a file can't make it save or forget anything without the person." All joined.
 
-- [ ] A gate case for each route, and one person's searches and pages are nowhere in another's.
-- [ ] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.
-- [ ] On, off, another service and a new key, each while an answer is being written.
+- [x] A gate case for each route, and one person's searches and pages are nowhere in another's.
+- [x] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.
+- [x] On, off, another service and a new key, each while an answer is being written.
 
 ---
 

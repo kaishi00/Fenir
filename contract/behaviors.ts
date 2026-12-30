@@ -80,10 +80,20 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
   },
+  "web.search": {
+    promise: "A bot can search the web, and the person sees what it searched for and which pages it read.",
+    joined: true,
+    open: "A test with the real app is missing, since the app doesn't show it yet.",
+  },
   "web.read": {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
     joined: true,
-    open: "Bots can't open addresses yet. What they will do it with is there and tested by itself.",
+    open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
+  },
+  "web.outside": {
+    promise: "What a bot read on the web or in a file can't make it save or forget anything without the person.",
+    joined: true,
+    open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",
@@ -204,5 +214,27 @@ export const behaviors: Record<string, Behavior> = {
   },
   "memory.meaning": {
     promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
+  },
+  "browser.box": {
+    promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
+    real: ["Linux", "Mac", "Windows"],
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+  },
+  "browser.use": {
+    promise: "A bot reads a page as text and acts on what it read. If the page has become another one since, nothing happens and it reads again. Its sign-ins and open pages are there again after a stop.",
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+  },
+  "browser.takeover": {
+    promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
+    real: ["Phone"],
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+  },
+  "browser.secrets": {
+    promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
   },
 }

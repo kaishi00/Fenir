@@ -1,5 +1,7 @@
 // A long text of one person, or of one bot, is nowhere for another, by its code or its address.
 import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
 import { test } from "node:test"
 import type { Long } from "../packages/server/src/long/store.ts"
 import { app, type Device } from "../packages/server/test/app.ts"
@@ -25,4 +27,10 @@ test("another's page or file gives the same as one that doesn't exist", async (t
   // Nor can anything be saved with another's bot or chat.
   const at = a.server.access(ben.person, ben.space)
   for (const o of [{ bot: all[0]!.bot }, { bot: all[2]!.bot, chat: saved[0]!.chat }]) await assert.rejects(long.save(at, { kind: "page", chat: saved[2]!.chat, name: "x", texts: [{ text: "x" }], ...o }))
+})
+
+test("only a test can let a bot open an address at home", () => {
+  const packages = path.join(import.meta.dirname, "..", "packages")
+  const gives = fs.globSync(["*/src/**/*.{ts,tsx}", "../scripts/**/*.ts"], { cwd: packages }).filter((f) => fs.readFileSync(path.join(packages, f), "utf8").includes("openAt")).map((f) => f.replaceAll("\\", "/"))
+  assert.deepEqual(gives, ["server/src/http.ts"])
 })

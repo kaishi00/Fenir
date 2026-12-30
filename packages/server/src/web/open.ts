@@ -12,13 +12,13 @@ import type { Home } from "../home.ts"
 export type Opened = { address: string; type: string; charset?: string; bytes: Buffer<ArrayBuffer> }
 type Ip = { address: string; family: number }
 
-const mostRedirects = 5, longestMs = 10_000, mostBytes = 5 * 2 ** 20
+const mostRedirects = 5, longestMs = 10_000, mostBytes = (type: string) => (/pdf$/.test(type) ? 25 : 5) * 2 ** 20
 const unpacks: Record<string, () => zlib.Unzip | zlib.BrotliDecompress | zlib.ZstdDecompress> = { gzip: zlib.createUnzip, "x-gzip": zlib.createUnzip, deflate: zlib.createUnzip, br: zlib.createBrotliDecompress, zstd: zlib.createZstdDecompress }
 
-/** An address in the one form it is compared in: without what is after `#`. Undefined if it is none. */
+/** An address in the one form it is compared in: without what is after `#`. Undefined if it is none, or has a name or a password in it. */
 export function tidy(address: string): string | undefined {
   const url = URL.parse(address.trim())
-  if (!url || !/^https?:$/.test(url.protocol)) return undefined
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return undefined
   url.hash = ""
   return url.href
 }
@@ -63,8 +63,8 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
     return promise
   }
 
-  async function bytesOf(res: http.IncomingMessage): Promise<Buffer<ArrayBuffer>> {
-    const packed = (res.headers["content-encoding"] ?? "").trim().toLowerCase(), unpack = packed === "" || packed === "identity" ? undefined : unpacks[packed]?.()
+  async function bytesOf(res: http.IncomingMessage, most: number, signal: AbortSignal): Promise<Buffer<ArrayBuffer>> {
+    const packed = (res.headers["content-encoding"] ?? "").trim().toLowerCase(), unpack = Object.hasOwn(unpacks, packed) ? unpacks[packed]!() : undefined
     if (packed && packed !== "identity" && !unpack) throw new Refused("The site sent this packed in a way that can't be read.")
     const all: Buffer[] = []
     let size = 0
@@ -72,7 +72,8 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
     res.on("error", (e) => from.destroy(e)) // also when `signal` comes
     try {
       for await (const part of from as AsyncIterable<Buffer>) {
-        if ((size += part.length) > mostBytes) throw new Refused("This is too large: more than 5 MB.")
+        signal.throwIfAborted() // all can have come, and only unpacking be left
+        if ((size += part.length) > most) throw new Refused(`This is too large: more than ${most / 2 ** 20} MB.`)
         all.push(part)
       }
     } finally { res.destroy(); from.destroy() }
@@ -106,7 +107,7 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
           const [type = "", ...more] = (headers["content-type"] ?? "").split(";").map((x) => x.trim()), charset = more.map((x) => /^charset\s*=\s*"?([\w:.-]+)/i.exec(x)?.[1]).find((x) => x)
           if (!takes(type.toLowerCase())) throw new Refused(`What is at this address can't be read. It is of the type ${/^[\w.+/-]{1,100}$/.test(type) ? type : "unknown"}.`)
           url.hash = ""
-          return { address: url.href, type: type.toLowerCase(), ...(charset ? { charset } : {}), bytes: await bytesOf(res) }
+          return { address: url.href, type: type.toLowerCase(), ...(charset ? { charset } : {}), bytes: await bytesOf(res, mostBytes(type.toLowerCase()), all) }
         }
       } catch (e) {
         if (signal.aborted) throw signal.reason
