@@ -8,6 +8,11 @@ const root = path.join(import.meta.dirname, "..")
 
 /** One that never gets an answer has to give up, or a check would wait for ever. */
 export const answerWithin = 120_000
+/** The server's own no, not a connection that broke. */
+export class Answered extends Error {
+  readonly status: number
+  constructor(status: number, why: string) { super(why); this.status = status }
+}
 export type Api = (method: string, at: string, body?: unknown) => Promise<any>
 
 /** Signs in, with a time limit for every request. `end` signs out. */
@@ -16,7 +21,7 @@ export async function signIn(address: string, name: string, password: string, de
   const api: Api = async (method, at, body) => {
     const r = await fetch(new URL(at, address), { method, signal: AbortSignal.timeout(answerWithin), headers: { connection: "close", ...(secret ? { authorization: `Bearer ${secret}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     const answer = await r.json() as any
-    if (!r.ok) throw new Error(answer.error ?? `The server answered ${r.status}`)
+    if (!r.ok) throw new Answered(r.status, answer.error ?? `The server answered ${r.status}`)
     return answer
   }
   secret = (await api("POST", "/v1/sign-in", { name, password, device, keep: "secret" })).secret

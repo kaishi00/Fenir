@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { parseAccount, parseAccounts, parseAsked, parseBots, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef } from "@fenir/protocol"
-import { must, needs, pause, until, type Api } from "../checks.ts"
+import { Answered, must, needs, pause, until, type Api } from "../checks.ts"
 
 export type Side = { name: string; api: Api }
 export type Live = {
@@ -26,9 +26,11 @@ const botOf = async (s: Side) => parseBots(await s.api("GET", "/v1/bots"))[0]!
 
 /** A session that goes away afterwards, however it ended. */
 async function session<T>(s: Side, model: ModelRef, f: (chat: string) => Promise<T>): Promise<T> {
-  const chat = randomUUID()
-  await s.api("POST", "/v1/chats", { id: chat, bot: (await botOf(s)).id, title: "A check", model })
-  try { return await f(chat) } finally { await s.api("DELETE", `/v1/chats/${chat}`).catch(() => {}) }
+  const chat = randomUUID(), bot = (await botOf(s)).id
+  try {
+    await s.api("POST", "/v1/chats", { id: chat, bot, title: "A check", model })
+    return await f(chat)
+  } finally { await s.api("DELETE", `/v1/chats/${chat}`).catch((e) => console.log(`A chat of ${s.name} called "A check" may still be there. ${(e as Error).message}`)) }
 }
 const say = (s: Side, chat: string, text: string) => s.api("POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text })
 /** The last answer, once it has ended or `enough` says so. */
@@ -43,12 +45,20 @@ function whole(m: Reply, from: string): void {
 }
 const counted = (r: Asked) => (r.count && r.count.kind !== "unknown" ? `${r.count.tokens.input} in and ${r.count.tokens.output} out` : "unknown")
 
-const refusal = (e: Error): string => e.message
+/** Whether a model goes by the name that was asked for. */
+const wanted = (l: Live, m: { name: string; ref: ModelRef }): boolean => !l.model || `${m.name} ${m.ref.model}`.toLowerCase().includes(l.model.toLowerCase())
+/** Why Fenir refused something. A connection that broke or a server that failed isn't a refusal. */
+const refusal = (e: Error): string => { if (e instanceof Answered && e.status < 500) return e.message; throw e }
+/** Waits for all of them, also when one failed, because each has a chat to delete. */
+async function every<T>(all: Promise<T>[]): Promise<T[]> { await Promise.allSettled(all); return Promise.all(all) }
+/** Someone's own ChatGPT plan, which isn't among their accounts. It has no key or address to try a wrong one of. */
+export const chatgpt = { kind: "plan", id: "chatgpt", name: "ChatGPT" } as const
 /** One account's model answers, is counted, is counted as an estimate when it is cut off, and a key or address that doesn't work changes nothing. */
-export async function account(l: Live, a: Account): Promise<string> {
+export async function account(l: Live, a: Account | typeof chatgpt): Promise<string> {
   const s = l.owner, { models } = parseModels(await s.api("GET", "/v1/models")), all = models.filter((m) => m.ref.account === a.id)
-  const model = all.find((m) => !l.model || `${m.name} ${m.ref.model}`.toLowerCase().includes(l.model.toLowerCase()))
+  const model = all.find((m) => wanted(l, m))
   needs(model, `${a.name} has no model${l.model ? ` called ${l.model}` : ""}. It has: ${all.map((m) => m.name).join(", ") || "none"}`)
+  needs(a.kind !== "key" || !a.pending, `${a.name} still has a new key to try, which this check would replace`)
   l.tell(`Asking ${model.name} at ${a.name}.`)
   return session(s, model.ref, async (chat) => {
     const requests = async () => parseAsked(await s.api("GET", `/v1/chats/${chat}/requests`))
@@ -66,7 +76,9 @@ export async function account(l: Live, a: Account): Promise<string> {
     const some = await reply(l, s, chat, (m) => m.text.length > 20)
     needs(some.state === "writing", `${a.name} was finished before it could be stopped`)
     await s.api("POST", `/v1/chats/${chat}/stop`, { message: some.id })
-    must((await reply(l, s, chat)).state === "stopped", "The answer didn't stop")
+    const end = await reply(l, s, chat)
+    needs(end.state !== "done", `${a.name} was finished before it could be stopped`)
+    must(end.state === "stopped", "The answer didn't stop")
     let [two] = await requests()
     must(two!.count?.kind === "estimated" || two!.count?.kind === "final", `The answer that was cut off counts as ${two!.count?.kind ?? "nothing"}`)
     const cut = `${two!.count.kind}, ${counted(two!)}`
@@ -75,11 +87,15 @@ export async function account(l: Live, a: Account): Promise<string> {
       two = await until(l, 12, "OpenRouter's own count", async () => { const [r] = await requests(); return r?.count?.kind === "final" && r })
     }
 
+    const later = two!.count?.kind === "final" && !cut.startsWith("final") ? `, then final, ${counted(two!)}` : ""
+    const saw = `${model.ref.model}: a whole answer ${one.count.kind}, ${counted(one)}. One cut off ${cut}${later}`
+    if (a.kind === "plan") return saw
+
     // What doesn't work says why, and leaves what does.
     const wrong = async (): Promise<string> => {
       if (a.kind === "key") return s.api("PUT", `/v1/accounts/${a.id}`, { key: "sk-not-a-key-that-works-0000" }).then((x) => { const { pending } = parseAccount(x.account); needs(!pending, `${a.name} didn't answer about the wrong key: ${pending?.why}`); return "" }, refusal)
       const id = randomUUID(), at = new URL(a.address!)
-      at.port = "1"
+      at.port = "49151" // one that nothing uses, and that Node doesn't refuse by itself
       return s.api("POST", "/v1/accounts", { id, kind: "address", provider: a.provider, name: "A check", address: at.href }).then(async () => { await s.api("DELETE", `/v1/accounts/${id}`); return "" }, refusal)
     }
     const why = await wrong()
@@ -90,47 +106,49 @@ export async function account(l: Live, a: Account): Promise<string> {
     const last = await reply(l, s, chat)
     whole(last, a.name)
     must(last.text.includes(again), `${a.name} answered something else after the wrong one was refused`)
-    const later = two!.count?.kind === "final" && !cut.startsWith("final") ? `, then final, ${counted(two!)}` : ""
-    return `${model.ref.model}: a whole answer ${one.count.kind}, ${counted(one)}. One cut off ${cut}${later}. ${a.kind === "key" ? "A wrong key" : "A wrong address"} was refused, and it went on`
+    return `${saw}. ${a.kind === "key" ? "A wrong key" : "A wrong address"} was refused, and it went on`
   })
 }
 export const accounts = async (s: Side): Promise<Account[]> => parseAccounts(await s.api("GET", "/v1/accounts"))
 
-/** Two people at once, each with a model of their own and one that the owner shares, while the owner changes settings. `dir`: the server's folder, if this runs beside it, and `log`: what it printed. */
+/** Two people at once, each with a model of their own, if they have one, and one that the owner shares, while the owner changes settings. `dir`: the server's folder, if this runs beside it, and `log`: what it printed. */
 export async function together(l: Live, o: { dir?: string | undefined; log?: string | undefined } = {}): Promise<string> {
-  const { models } = parseModels(await l.other.api("GET", "/v1/models")), shared = models.find((m) => m.from !== null), own = models.find((m) => m.from === null)
-  const mine = parseModels(await l.owner.api("GET", "/v1/models")).models.find((m) => m.from === null && m.ref.account !== shared?.ref.account)
+  const { models } = parseModels(await l.other.api("GET", "/v1/models")), shared = models.find((m) => m.from !== null && wanted(l, m)), own = models.find((m) => m.from === null && wanted(l, m)) ?? shared
+  const mine = parseModels(await l.owner.api("GET", "/v1/models")).models.find((m) => m.from === null && m.ref.account !== shared?.ref.account && wanted(l, m))
   needs(shared, `${l.other.name} has no model that ${l.owner.name} shares`)
-  needs(own, `${l.other.name} has no model of their own`)
   needs(mine, `${l.owner.name} has no model but the shared one`)
-  const sides = [{ s: l.owner, refs: [mine.ref, shared.ref], marks: [word(), word()] }, { s: l.other, refs: [own.ref, shared.ref], marks: [word(), word()] }]
+  const sides = [{ s: l.owner, refs: [mine.ref, shared.ref], marks: [word(), word()] }, { s: l.other, refs: [own!.ref, shared.ref], marks: [word(), word()] }]
   const space = new Map(await Promise.all(sides.map(async ({ s }) => [s, (await s.api("GET", "/v1/me")).space as string] as const)))
   const { api } = l.owner, { share } = (await accounts(l.owner)).find((a) => a.id === shared.ref.account)!, person = (await l.other.api("GET", "/v1/me")).person
   const inEach = async (i: number, k: number, then: () => Promise<void>): Promise<void> => {
     const { s, refs, marks } = sides[i]!
     await session(s, refs[k]!, async (chat) => {
-      await say(s, chat, `Begin your answer with the word ${marks[k]}. Then describe a walk along a river in about 200 words.`)
+      await say(s, chat, `Begin your answer with the word ${marks[k]}. Then describe a walk along a river in about 500 words.`)
       const m = await reply(l, s, chat, (m) => m.text !== "")
-      needs(m.state !== "failed", `A model gave no answer: ${m.problem}`)
-      going++
+      needs(m.state === "writing", m.problem ? `A model gave no answer: ${m.problem}` : "A model was finished before anything could happen meanwhile")
+      if (k === 1) sharing++
+      most = Math.max(most, ++going)
       const end = await reply(l, s, chat)
+      going--
+      if (k === 1) sharing--
       whole(end, "a model")
       must(end.text.includes(marks[k]!), "An answer is missing its word")
       await then()
     })
   }
-  let going = 0, changed = false, waiting = 0
+  let going = 0, most = 0, sharing = 0, changed = false, waiting = 0
   const all = Promise.withResolvers<void>(), looked = Promise.withResolvers<void>() // the chats stay until they were looked at
-  const run = Promise.all([0, 1].flatMap((i) => [0, 1].map((k) => inEach(i, k, async () => { if (++waiting === 4) all.resolve(); await looked.promise }))))
+  const run = every([0, 1].flatMap((i) => [0, 1].map((k) => inEach(i, k, async () => { if (++waiting === 4) all.resolve(); await looked.promise }))))
   run.catch((e) => all.reject(e)) // one that failed ends the others' wait
   all.promise.catch(() => {})
   try {
     const change = async () => {
-      await Promise.race([run, until(l, 5, "an answer to begin", async () => going > 0)])
+      await Promise.race([run, until(l, 5, "both answers of the shared model to begin", async () => sharing === 2)])
       const limits = share?.limits.filter((x) => x.person !== person) ?? []
+      changed = true
       await api("PUT", `/v1/accounts/${shared.ref.account}/share`, { on: true, limits: [...limits, { person, tokens: 10_000_000, days: 30 }] })
       await api("PUT", `/v1/accounts/${shared.ref.account}`, { name: shared.accountName })
-      changed = true
+      needs(sharing === 2, "The shared model was finished before its settings changed")
     }
     await change()
     await all.promise
@@ -149,7 +167,7 @@ export async function together(l: Live, o: { dir?: string | undefined; log?: str
     await run.catch(() => {}) // so that their chats are gone
     if (changed) await api("PUT", `/v1/accounts/${shared.ref.account}/share`, { on: true, limits: share?.limits ?? [] })
   }
-  return `four answers at once, from ${new Set(sides.flatMap((x) => x.refs.map((r) => `${r.account} ${r.model}`))).size} models. None stopped when the shared model's settings changed, and nobody's words were with the other${o.dir ? ", on the disk either" : ""}${o.log ? " or in the log" : ""}`
+  return `four answers, ${most} of them at once, from ${new Set(sides.flatMap((x) => x.refs.map((r) => `${r.account} ${r.model}`))).size} models. None stopped when the shared model's settings changed, and nobody's words were with the other${o.dir ? ", on the disk either" : ""}${o.log ? " or in the log" : ""}`
 }
 /** Someone's words are in the folder of their own space, and in no other file. */
 export function search(dir: string, words: string[], space: string): void {
@@ -167,15 +185,17 @@ export function search(dir: string, words: string[], space: string): void {
 const yes = async (l: Live, question: string): Promise<boolean> => {
   for (;;) { const said = (await l.ask(`${question} (yes or no): `)).trim().toLowerCase(); if (/^(y|yes|n|no)$/.test(said)) return said.startsWith("y") }
 }
-const long = "Write a story of about 900 words about a lighthouse keeper. End with a line that has only these words: "
+const long = "Write a story of about 2500 words about a lighthouse keeper. End with a line that has only these words: "
 
 /** The phone is locked and changes its network while an answer is written. */
 export async function reconnect(l: Live): Promise<string> {
   const s = l.owner, { chat, name } = await botOf(s), end = `The end ${word().slice(-4)}`
   await l.ask(`On the phone, on Wi-Fi, open Fenir as ${s.name} and go to the chat with ${name}. Then press Enter here.`)
   await say(s, chat, `${long}${end}`)
-  await reply(l, s, chat, (m) => m.text.length > 40)
-  l.tell("The answer is coming in. Now lock the phone, wait 10 seconds, unlock it and turn Wi-Fi off, so that it is on mobile data.")
+  const going = async () => needs((await reply(l, s, chat, (m) => m.text.length > 40)).state === "writing", "The answer was finished before the phone had moved. Choose a slower model for the bot")
+  await going()
+  await l.ask("The answer is coming in. Now lock the phone, turn it on again and turn Wi-Fi off, so that it is on mobile data. Then press Enter here at once.")
+  await going()
   const m = await reply(l, s, chat)
   whole(m, "the model")
   must(await yes(l, `The answer is finished. Without touching anything else: does the phone show it once, to its last line, "${m.text.trim().split("\n").at(-1)}"?`), "The phone didn't catch up by itself")
@@ -188,7 +208,9 @@ export async function mobile(l: Live): Promise<string> {
   const s = l.owner, { chat } = await botOf(s), before = word(), mine = word()
   await l.ask("Leave the phone on mobile data, and close Fenir on it completely. Then press Enter here.")
   await say(s, chat, `Answer with this one word and nothing else: ${before}`)
-  whole(await reply(l, s, chat), "the model")
+  const m = await reply(l, s, chat)
+  whole(m, "the model")
+  needs(m.text.includes(before), "The model answered something else")
   must(await yes(l, `Open Fenir again. Did your chats show at once, before anything had loaded, and then "${before}" in the chat?`), "The saved copy didn't show at once")
   l.tell(`Send this in the same chat, from the phone: Say ${mine}`)
   const sent = await until(l, 15, "the message from the phone", async () => { const all = (await messages(s, chat)).filter((m) => m.from === "person" && m.text.toLowerCase().includes(mine)); return all.length > 0 && all })
@@ -219,9 +241,9 @@ export async function claudePlans(l: Live, whose: (person: string) => Promise<st
       must(m.text.includes(mark), "A Claude plan answered something else")
     })
   }
-  await Promise.all(sides.map(works))
+  await every(sides.map(works))
   needs(await yes(l, `${l.other.name} is signed out of Claude next, and has to sign in again afterwards to go on with it. All right?`), "Stopped before the sign-out")
-  await l.other.api("DELETE", "/v1/claude")
+  must((await l.other.api("DELETE", "/v1/claude")).signedOut !== false, "Claude Code couldn't sign out")
   must(!(await signedIn(l.other)) && !(await whose(ids[1]!)), "The sign-in is still there after signing out")
   must(await signedIn(l.owner) && (await whose(ids[0]!)) === as[0], "One person's sign-out changed the other's sign-in")
   await works(l.owner)

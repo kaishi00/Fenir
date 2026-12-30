@@ -8,12 +8,12 @@ import { parseBots } from "@fenir/protocol"
 import { openClaude } from "../packages/server/src/claude.ts"
 import { openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, until } from "../packages/runner/test/helpers.ts"
-import { Broken, type Api } from "../scripts/checks.ts"
-import { account, accounts, claudePlans, mobile, reconnect, search, together, type Live } from "../scripts/stage2/live.ts"
+import { Answered, Broken, type Api } from "../scripts/checks.ts"
+import { account, accounts, chatgpt, claudePlans, mobile, reconnect, search, together, type Live } from "../scripts/stage2/live.ts"
 import { house, type Client } from "./house.ts"
 import { provider } from "./provider.ts"
 
-const side = (name: string, c: Client) => ({ name, api: (async (method, at, body) => { const r = await c.call(method, at, body); if (r.status !== 200) throw new Error(r.body.error); return r.body }) as Api })
+const side = (name: string, c: Client) => ({ name, api: (async (method, at, body) => { const r = await c.call(method, at, body); if (r.status !== 200) throw new Answered(r.status, r.body.error); return r.body }) as Api })
 const live = (ana: Client, ben: Client, ask: Live["ask"] = async () => "yes"): Live => ({ owner: side("Ana", ana), other: side("Ben", ben), tell() {}, ask, patience: 1 })
 
 test("the checks of keys, addresses and two people at once pass when all is well, and only then", async (t) => {
@@ -30,10 +30,11 @@ test("the checks of keys, addresses and two people at once pass when all is well
   await assert.rejects(account({ ...l, model: "nothing like it" }, key!), (e) => !(e instanceof Broken) && /has no model called/.test((e as Error).message))
 
   await assert.rejects(together(l), /has no model that Ana shares/)
+  await assert.rejects(account(l, chatgpt), /ChatGPT has no model/)
   await ana.ok("PUT", `/v1/accounts/${home}/share`, { on: true, limits: [] })
   const log = path.join(folder(t), "log")
   fs.writeFileSync(log, h.log())
-  assert.match(await together(l, { dir: h.dir, log }), /^four answers at once, from 3 models\. .*on the disk either or in the log$/)
+  assert.match(await together(l, { dir: h.dir, log }), /^four answers, \d of them at once, from 3 models\. .*on the disk either or in the log$/)
   assert.deepEqual((await accounts(l.owner))[1]!.share, { limits: [] }) // as it was
   for (const c of [ana, ben]) assert.equal((await c.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
 
@@ -55,7 +56,7 @@ test("the search finds words outside of their own space, and says when it found 
 })
 
 test("the checks with a phone take the person's word for what they see, and the server's for what was saved", async (t) => {
-  const p = await provider(), h = await house(t), ana = await h.owner("Ana")
+  const p = await provider({ paced: true, slowMs: 150 }), h = await house(t), ana = await h.owner("Ana")
   t.after(() => p.close())
   await ana.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", name: "Home server", address: p.address, models: ["small"] })
   const { models } = await ana.ok("GET", "/v1/models"), [bot] = parseBots(await ana.ok("GET", "/v1/bots"))

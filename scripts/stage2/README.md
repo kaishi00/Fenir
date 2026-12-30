@@ -34,7 +34,7 @@ the checks never ask for one. They use a few thousand tokens of each.
 On the computer the server runs on:
 
     export FENIR_SERVER=http://127.0.0.1:8420
-    export FENIR_NAME=<the owner> FENIR_OTHER=<the second person>
+    export FENIR_NAME="Ana" FENIR_OTHER="Ben"   # the owner and the second person
     read -rs FENIR_PASSWORD; read -rs FENIR_OTHER_PASSWORD; export FENIR_PASSWORD FENIR_OTHER_PASSWORD
     node scripts/stage2/run-all.ts models
     node scripts/stage2/run-all.ts together --dir ~/fenir-stage2 --log ~/fenir-stage2.log
