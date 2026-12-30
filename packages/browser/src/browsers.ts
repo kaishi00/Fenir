@@ -4,8 +4,9 @@
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { NoBrowser, startChromium, type BrowserContext, type CDPSession, type Dialog, type Page, type Place } from "./box.ts"
-import { openKept, type Kept } from "./kept.ts"
+import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Page } from "./box.ts"
+import { openKept, type Kept as KeptTabs } from "./kept.ts"
+import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, type Secrets } from "./secrets.ts"
 import { changed, found, linesOf, piece, type Part } from "./text.ts"
 
@@ -65,8 +66,11 @@ type Chat = {
   under: Map<Promise<unknown>, Page>
   gone: boolean
 }
-type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: Kept; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
+type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
 
+export type Kept = { bot: string; chats: string[] }
+
+const botId = /^[\w-]{1,64}$/
 const mostTabs = 8
 const actMs = 5000
 const loadMs = 15_000
@@ -120,7 +124,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   const secretsOf = (bot: string) => secrets.getOrInsertComputed(bot, openSecrets)
   function browserOf(bot: string): Browser {
-    if (!/^[\w-]{1,64}$/.test(bot)) throw new NoBrowser("There is no such bot.")
+    if (!botId.test(bot)) throw new NoBrowser("There is no such bot.")
     return browsers.getOrInsertComputed(bot, () => {
       const own = path.join(place.folder, "browser", bot)
       return { bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
@@ -656,6 +660,11 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     act, takeOver, handBack, input, watch,
     /** Who has the browser in a chat, also when it isn't running. */
     turn: (bot: string, chat: string) => chatOf(browserOf(bot), chat).turn,
+    /** The bots that have a profile here, each with the chats that had pages open. */
+    kept(): Kept[] {
+      const at = path.join(place.folder, "browser")
+      return fs.existsSync(at) ? fs.readdirSync(at).filter((b) => botId.test(b)).map((bot) => ({ bot, chats: browserOf(bot).kept.chats() })) : []
+    },
     running: () => [...browsers.values()].filter((b) => b.context).map((b) => b.bot),
     /** Closes the tabs of a chat that is gone. */
     async dropChat(bot: string, chat: string): Promise<void> {

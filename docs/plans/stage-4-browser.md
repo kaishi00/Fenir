@@ -17,6 +17,15 @@ household environment, its filter and its limits are parts S0 to S3.
 `joinBrowsers`, and gets the same calls as `openBrowsers` has. It ends when its input does. If it ends by itself,
 what a bot was doing is told as unknown, and a new one has to be started.
 
+## How the server reaches it
+
+The runner opens a second connection to the server and holds it (`packages/protocol/src/asks.ts`). The server asks
+over it, and the runner answers with one bounded result, with parts such as pictures on the way. Nothing of it is
+saved. What was asked when the connection ends is unknown, and is never asked again. `packages/runner/src/browsers.ts`
+starts a person's process when it is needed, inside that person's share, and `packages/server/src/browser.ts` is what the
+tool and the viewer use. Whose browser it is comes from the person's access and the chat, never from what was asked.
+Profiles and pages of deleted bots and chats are removed at once, or before the browser is next used.
+
 ## Rules
 
 - **One number for each page.** It goes up when the page becomes another one or shows another screen, a tab comes to the front, a person takes
@@ -32,9 +41,8 @@ what a bot was doing is told as unknown, and a new one has to be started.
 
 ## Still to come
 
-1. The connection that carries actions and pictures between the server and the household environment (S4).
-2. The tool, its own switch for each bot, and the refusal where the environment is missing (S5).
-3. The live view in the app, and asking first on signed-in sites (S6).
+1. The tool, its own switch for each bot, and the refusal where the environment is missing (S5).
+2. The live view in the app, and asking first on signed-in sites (S6).
 
 Not built: pictures for the bot, files and downloads, a full desktop. Two browsers run at once for one person. A limit
 for the whole household belongs to the household environment.
