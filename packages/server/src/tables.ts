@@ -92,4 +92,7 @@ CREATE TABLE lists (account TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT; -- t
   { name: "until", sql: `
 ALTER TABLE messages ADD COLUMN until INTEGER;  -- when a model that is at its limit can work again
 ` },
+  { name: "since", sql: `
+ALTER TABLE messages ADD COLUMN since TEXT;     -- the first message the model was given, if that wasn't the chat's first
+` },
 ]

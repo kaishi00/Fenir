@@ -22,8 +22,9 @@ route("chat-make", "POST", "/v1/chats", (c) => {
 })
 route("chat", "GET", "/v1/chats/:chat", (c) => ({ chat: c.chats.get(account(c), c.params.chat!) }))
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
-  const a = account(c), b = object(c.body, "body")
-  return { chat: c.chats.change(a, c.params.chat!, { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(b.model === undefined ? {} : { model: b.model === null ? null : parseModelRef(b.model) }) }) }
+  const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseModelRef(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
+  if (model !== undefined) c.answers.checkModel(a, c.params.chat!, model)
+  return { chat: c.chats.change(a, c.params.chat!, { ...title, ...(model === undefined ? {} : { model }) }) }
 })
 route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
   const a = account(c), chat = c.params.chat!

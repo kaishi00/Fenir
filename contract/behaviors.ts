@@ -67,6 +67,16 @@ export const behaviors: Record<string, Behavior> = {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
     joined: true,
   },
+  "chat.switch-model": {
+    promise: "A person gives a chat another model at any time. It takes over at the next message, with all that was said, or Fenir says why it can't.",
+    joined: true,
+    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
+  },
+  "settings.live": {
+    promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",
+    joined: true,
+    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
+  },
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],

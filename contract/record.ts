@@ -363,6 +363,33 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `${one}/again`, { message: await last() })
     await ana.updates(done)
   },
+  // Another model from the next message on, and a session that a small one can't take.
+  "switch-model": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), use = (name: string | null) => ana.ask("PATCH", one, { model: name && { ...model, model: name } })
+    await say(ana, one, `slow ${long}`)
+    await ana.updates(kind("text"))
+    await use("stand-in-2") // the answer goes on with the one it began with
+    await ana.updates(kind("chat"))
+    await h.more(Math.ceil([...long].length / 5) - 1)
+    await ana.updates(done)
+    await say(ana, one, `no count ${"A long story. ".repeat(120).trim()}`)
+    await ana.updates(done)
+    await use("stand-in-small")
+    await use(null) // its bot has none
+  },
+  // A small model. A session comes to its end, and a Bot Chat goes on with its newest messages.
+  "chat-full": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), small = { ...model, model: "stand-in-small" }, story = (n: number) => `no count ${`Part ${n} of the story. `.repeat(22).trim()}`
+    await ana.ask("PATCH", one, { model: small })
+    await ana.updates(kind("chat"))
+    for (const n of [1, 2]) { await say(ana, one, story(n)); await ana.updates(done) }
+    await say(ana, one, story(3))
+    await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { model: small })
+    await ana.updates(kind("bot"))
+    for (const n of [1, 2, 3, 4]) { await say(ana, `/v1/chats/${fenir.chat}`, story(n)); await ana.updates(done) }
+    await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
+    await say(ana, `/v1/chats/${fenir.chat}`, "word ".repeat(1000).trim())
+  },
   // A model service at home: refused with the wrong key, then added, chosen, renamed and removed.
   "address": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], id = randomUUID(), given = { id, kind: "address", provider: "openai", name: "Home server", address: h.home.address }
