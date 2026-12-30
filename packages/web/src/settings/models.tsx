@@ -52,7 +52,7 @@ export function ModelsPage({ me }: { me: Me }) {
       {shared.length > 0 && <ul className="lines">{shared.map((s) => <li key={s.id}><div><b>{s.name}</b><p className="small muted">From {s.from}, for {s.models.length > 3 ? `${s.models.length} models` : s.models.join(", ")}</p></div></li>)}</ul>}
       {known && (adding || none ? <div className="adds">
         {!none && <div className="heading"><h2>Add a model account</h2><button className="text-button" onClick={() => { setAdding(false); back() }}>Close</button></div>}
-        <Adder owner={owner} plan={plan.allowed && !plan.signedIn} signedIn={plan.signedIn} onAdded={(a) => {
+        <Adder owner={owner} plan={plan.allowed && !plan.signedIn} signedIn={plan.allowed && plan.signedIn} onOpen={() => setAdding(true)} onAdded={(a) => {
           if (a) replaced(a); else put("chatgpt", (p) => ({ ...p, signedIn: true }))
           setAdding(false)
           setSaid(!a ? "Your ChatGPT plan works." : a.pending ? `${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it.` : `${a.name} works.`)

@@ -146,6 +146,17 @@ test("when the owner turns plans off, an open sign-in closes and claims nothing"
   await expect(page.getByText("Your ChatGPT plan works.")).toHaveCount(0)
 })
 
+test("the first sign-in that ends by itself says that it worked", async ({ page, open }) => {
+  let signedIn = false
+  await page.route("**/v1/chatgpt", (r) => r.fulfill({ json: { allowed: true, signedIn, others: false, note: "Each person signs in to their own." } }))
+  const server = await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  await page.getByRole("button", { name: /^ChatGPT plan/ }).click()
+  signedIn = true
+  server.tell({ kind: "changed", what: "models" })
+  await expect(page.getByText("Your ChatGPT plan works.")).toBeVisible()
+  await expect(button(page, "Add a model account")).toBeFocused()
+})
+
 test("the owner decides whether others may use plans of their own", async ({ page, open }) => {
   const asked: unknown[] = []
   let answers = false
@@ -185,9 +196,9 @@ test("with hundreds of models, one finds the right one by typing", async ({ page
   await find.fill("model 39")
   await page.keyboard.press("ArrowUp")
   await expect(page.getByRole("menuitemradio").last()).toBeFocused()
-  await find.focus()
   await page.keyboard.press("Escape")
   await expect(find).toHaveValue("")
+  await expect(find).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("button", { name: /model$/ })).toBeFocused()
 })

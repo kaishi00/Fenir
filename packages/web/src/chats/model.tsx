@@ -12,7 +12,7 @@ export function ModelMenu({ bot, chat, picked, everywhere = false, onPick, onPro
   const models = useStore(app, (a) => a.models), [asked, setAsked] = useState<ModelRef>()
   const now = asked ?? (chat ? chat.model : picked) ?? bot?.model ?? null
   const forBot = bot && (everywhere || !bot.model), unknown = !chat && !onPick && !forBot // a choice would go nowhere
-  const items: Item[] = (unknown ? [] : models?.models ?? []).map((m) => ({ id: idOf(m.ref), name: m.name, aside: same(m.ref, bot?.model) ? `${bot!.name}’s default` : accountOf(m) }))
+  const items: Item[] = (unknown ? [] : models?.models ?? []).map((m) => ({ id: idOf(m.ref), name: m.name, aside: same(m.ref, bot?.model) ? `${bot!.name}’s default, ${accountOf(m)}` : accountOf(m) }))
   async function choose(id: string) {
     const [account, model] = JSON.parse(id) as [string, string], ref = { account, model }
     onProblem("")

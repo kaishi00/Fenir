@@ -26,13 +26,13 @@ export const unfolds = (e: HTMLElement | null): void => {
 }
 
 /** `plan`: whether a ChatGPT plan can still be added. `onAdded` gets nothing for a plan, which isn't an account. */
-export function Adder({ owner, plan, signedIn = false, onAdded }: { owner: boolean; plan: boolean; signedIn?: boolean; onAdded: (account: Account | undefined) => void }) {
+export function Adder({ owner, plan, signedIn = false, onOpen, onAdded }: { owner: boolean; plan: boolean; signedIn?: boolean; /** One of them is open. */ onOpen?: () => void; onAdded: (account: Account | undefined) => void }) {
   const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
   // A sign-in at OpenAI can also end without this page, when Fenir runs on this computer.
   useEffect(() => { if (from === "chatgpt" && signedIn) onAdded(undefined); else if (from === "chatgpt" && !plan) setFrom(undefined) }, [plan, signedIn])
-  useEffect(() => { if (!from && was.current) list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`)?.focus(); was.current = from }, [from])
+  useEffect(() => { if (!from && was.current) (list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`) ?? list.current?.querySelector("button"))?.focus(); was.current = from }, [from])
   if (!from) return <ul className="offers" ref={list}>{(Object.keys(all) as From[]).filter((f) => (f === "chatgpt" ? plan : f !== "address" || owner)).map((f) =>
-    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => setFrom(f)}><b>{all[f].name}</b><span className="small muted">{all[f].what}</span></button></li>)}</ul>
+    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all[f].name}</b><span className="small muted">{all[f].what}</span></button></li>)}</ul>
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>Pick another</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all[from].name}</h3>
@@ -104,7 +104,7 @@ export function AddressForm({ now: latest, back, onDone }: Form<Account> & { now
 /** "homeserver" for http://homeserver:11434. */
 function nameFor(address: string): string { try { return new URL(address.trim()).hostname || "Home server" } catch { return "Home server" } }
 
-const works = () => ask("GET", "/v1/chatgpt").then((x) => object(x, "plan").signedIn === true, () => false)
+const works = () => ask("GET", "/v1/chatgpt").then((x) => { const p = object(x, "plan"); return p.allowed === true && p.signedIn === true }, () => false)
 /** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */
 function PlanForm({ back, onDone }: Form<undefined>) {
   const [url, setUrl] = useState(""), [address, setAddress] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)

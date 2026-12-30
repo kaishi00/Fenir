@@ -1,8 +1,6 @@
 // Letting others use a model: the owner's side, and what the others see.
 import { button, expect, problem, test } from "./app.ts"
 
-test.use({ timezoneId: "UTC" }) // the recording's days
-
 test("the owner shares a model, sees what each person used, and sets a limit", { tag: "@models.shared" }, async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
   await open("sharing", { signedIn: true, after: "POST /v1/accounts", path: "/settings/models" })
@@ -47,6 +45,49 @@ test("a limit that couldn't be saved stays in its form", async ({ page, open }) 
   await expect(page.getByLabel("At most this many tokens")).toHaveValue("50,000")
   await button(page, "Cancel").click()
   await expect(page.getByRole("listitem").filter({ hasText: "Ben" }).last()).toContainText("At most 20 tokens in 7 days")
+})
+
+test("changes go one after another, and a limit never turns sharing on again", async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  const asked: { on: boolean; limits?: unknown[] }[] = [], waiting: (() => void)[] = []
+  const account = (limits: unknown[] | null) => ({ json: { account: { id: "account-1", kind: "address", provider: "openai", name: "Home server", address: "http://homeserver:11434/v1", key: "rver", models: ["small"], pending: null, share: limits && { limits } } } })
+  let limits: unknown[] = [{ person: "person-2", tokens: 20, days: 7 }]
+  await page.route("**/share", async (r) => { const b = r.request().postDataJSON(); asked.push(b); await new Promise<void>((go) => waiting.push(go)); limits = b.limits ?? limits; await r.fulfill(account(b.on ? limits : null)) })
+  await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [{ id: "person-1", name: "Ana", role: "owner" }, { id: "person-2", name: "Ben", role: "member" }, { id: "person-3", name: "Gia", role: "guest" }] } }))
+  await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  const forms = (name: string) => page.getByRole("form", { name: `A limit for ${name}` })
+  await button(page, "Change the limit for Ben").click()
+  await forms("Ben").getByLabel("At most this many tokens").fill("500")
+  await button(page, "Set a limit for Gia").click()
+  await forms("Gia").getByLabel("At most this many tokens").fill("900")
+  await forms("Ben").getByRole("button", { name: "Save the limit" }).click()
+  await forms("Gia").getByRole("button", { name: "Save the limit" }).click()
+  await expect.poll(() => waiting.length).toBe(1)
+  waiting[0]!()
+  await expect.poll(() => waiting.length).toBe(2)
+  expect(asked[1]).toEqual({ on: true, limits: [{ person: "person-2", tokens: 500, days: 7 }, { person: "person-3", tokens: 900, days: 30 }] })
+  waiting[1]!()
+  await expect(button(page, "Change the limit for Gia")).toBeVisible()
+
+  await button(page, "Change the limit for Ben").click()
+  await page.getByRole("switch", { name: "Let everyone here use it" }).click()
+  await expect.poll(() => waiting.length).toBe(3)
+  waiting[2]!()
+  await expect(page.getByText("At most 500 tokens")).toHaveCount(0)
+  expect(asked.map((a) => a.on)).toEqual([true, true, false])
+})
+
+test("what someone typed is still there when sharing couldn't be turned off", async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  await page.route("**/share", (r) => r.abort())
+  await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  await button(page, "Change the limit for Ben").click()
+  await page.getByLabel("At most this many tokens").fill("75,000")
+  await page.getByRole("switch", { name: "Let everyone here use it" }).click()
+  await expect(page.getByText("Whether it changed isn’t known yet.")).toBeVisible()
+  await expect(page.getByLabel("At most this many tokens")).toHaveValue("75,000")
 })
 
 test("someone else sees whose model it is, and when their limit opens again", { tag: "@models.shared" }, async ({ page, open }) => {

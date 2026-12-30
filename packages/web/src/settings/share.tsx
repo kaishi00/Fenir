@@ -5,7 +5,7 @@ import { line } from "../chats/connection.ts"
 import { dayOf } from "../chats/when.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { getting, me } from "../me.ts"
-import { ask, NoAnswer, Refused } from "../server.ts"
+import { ask, NoAnswer } from "../server.ts"
 import { store, useStore } from "../store.ts"
 import { unfolds } from "./adder.tsx"
 import { longest, useList, type Person } from "./lists.ts"
@@ -20,46 +20,62 @@ function useUses(account: string): { all: Use[] | undefined; lost: boolean } {
   const on = useStore(line, (l) => l.on), all = useStore(uses, (u) => u[account]), [lost, setLost] = useState(false)
   useEffect(() => {
     let over = false, again: ReturnType<typeof setTimeout>
+    // Nobody is told what others use, so this looks again now and then, for as long as someone looks at it.
+    const next = (ms: number) => { clearTimeout(again); again = setTimeout(() => { if (document.visibilityState === "visible") void load() }, ms) }
+    const back = () => { if (document.visibilityState === "visible") next(0) }
     const load = () => ask("GET", `/v1/accounts/${account}/uses?zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`).then(parseUses).then((now) => {
       if (over) return
       setLost(false)
       uses.set({ ...uses.get(), [account]: now })
-    }).catch((e) => {
+      next(60_000)
+    }).catch(() => {
       if (over) return
       setLost(true)
-      if (!(e instanceof Refused) || e.status >= 500) again = setTimeout(load, 10_000)
+      next(10_000)
     })
     void load()
-    return () => { over = true; clearTimeout(again) }
+    document.addEventListener("visibilitychange", back)
+    return () => { over = true; clearTimeout(again); document.removeEventListener("visibilitychange", back) }
   }, [account, on])
   return { all, lost }
 }
 
 export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => void }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? a.share !== null
+  // One change after another, each made from what the one before left. A limit never turns sharing on again.
+  const latest = useRef(a), before = useRef<Promise<unknown>>(Promise.resolve())
+  latest.current = a
+  function change(f: (now: Account) => { on: boolean; limits?: Limit[] }): Promise<void> {
+    const mine = before.current.then(async () => { const next = await share(a, f(latest.current)); latest.current = next; onDone(next) })
+    before.current = mine.catch(() => {})
+    return mine
+  }
   async function turn() {
     if (asked !== undefined) return
     setAsked(!on)
     setProblem("")
-    try { onDone(await share(a, { on: !on })) } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
+    try { await change(() => ({ on: !on })) } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
   }
   return <div className="share">
     <div className="turn"><div><b id={`share-${a.id}`}>Let everyone here use it</b>
       <p className="small muted">You see how much each person uses. Fenir doesn’t show you what they write{a.kind === "address" ? ", but whoever runs the address gets it" : ""}. Turning this off ends answers that others are getting from it.</p></div>
       <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={`share-${a.id}`} onClick={() => void turn()} /></div>
     <p className="problem" role="alert">{problem}</p>
-    {a.share && on && <Others of={a} limits={a.share.limits} onDone={onDone} />}
+    {a.share && <div className="share" hidden={!on}><Others of={a} limits={a.share.limits} onChange={change} /></div>}
   </div>
 }
 const share = async (a: Account, body: { on: boolean; limits?: Limit[] }) => parseAccount(object(await ask("PUT", `/v1/accounts/${a.id}/share`, body), "answer").account)
 
-function Others({ of: a, limits, onDone }: { of: Account; limits: Limit[]; onDone: (a: Account) => void }) {
+function Others({ of: a, limits, onChange }: { of: Account; limits: Limit[]; onChange: (f: (now: Account) => { on: boolean; limits: Limit[] }) => Promise<void> }) {
   const people = useList("people"), others = people?.filter((p) => p.id !== me()?.person), { all, lost } = useUses(a.id), [said, setSaid] = useState("")
   if (!others) return <p className="small muted" role="status">Loading who is here</p>
   if (!others.length) return <p className="small muted">Nobody else is here yet. Whoever joins can use it at once.</p>
   /** The server takes all limits at once, and knows only those of people who are here. */
   async function set(p: Person, limit: Omit<Limit, "person"> | undefined) {
-    onDone(await share(a, { on: true, limits: [...limits.filter((l) => l.person !== p.id && others!.some((o) => o.id === l.person)), ...(limit ? [{ person: p.id, ...limit }] : [])] }))
+    await onChange((now) => {
+      if (!now.share) throw new Error("It isn’t shared any more.")
+      return { on: true, limits: [...now.share.limits.filter((l) => l.person !== p.id && others!.some((o) => o.id === l.person)), ...(limit ? [{ person: p.id, ...limit }] : [])] }
+    })
     setSaid(limit ? `The limit for ${p.name} is saved.` : `${p.name} has no limit now.`)
   }
   const days = [...new Set(all?.map((u) => u.day))].sort().reverse()
@@ -77,9 +93,10 @@ const noon = (day: string) => new Date(`${day}T12:00:00`).getTime()
 
 function took(uses: Use[] | undefined, lost: boolean): string {
   if (!uses) return lost ? "What they used didn’t come. Fenir tries again." : "Loading what they used"
-  if (!uses.length) return `Nothing in the last ${longest} days`
+  const old = lost ? ". Fenir couldn’t bring this up to date, and tries again." : ""
+  if (!uses.length) return `Nothing in the last ${longest} days${old}`
   const t = together(uses)
-  return `${[both(t.final) && `${counted(t)} tokens counted`, both(t.estimated) && `${estimated(t).toLowerCase()} estimated`, t.unknown.requests && `${unknown(t)}, not known`].filter(Boolean).join("; ") || "No tokens"} in the last ${longest} days`
+  return `${[both(t.final) && `${counted(t)} tokens counted`, both(t.estimated) && `${estimated(t).toLowerCase()} estimated`, t.unknown.requests && `${unknown(t)}, not known`].filter(Boolean).join("; ") || "No tokens"} in the last ${longest} days${old}`
 }
 
 const spans = [["1", "24 hours"], ["7", "7 days"], ["30", "30 days"]] as const
