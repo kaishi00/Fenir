@@ -106,6 +106,12 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "There is no web app yet. Comes with its first screens.",
   },
+  "tokens.every-request": {
+    promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero.",
+    real: ["Server"],
+    joined: true,
+    open: "No joined test in a browser yet, because there is no web app, and not checked against a real provider. Comes with the end of stage 2.",
+  },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },

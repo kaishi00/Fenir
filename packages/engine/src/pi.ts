@@ -6,7 +6,7 @@ import {
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy"
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
-import { guarded, listed, said, unreachedIn, whyIn, type Endpoint } from "./providers.ts"
+import { guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint } from "./providers.ts"
 import { EngineError, type Answer, type Asker, type AskRequest, type Engine, type Message, type SignIns, type Tokens, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
@@ -113,6 +113,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
 export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: number } = {}): Asker {
   return {
     models: (signal) => listed(to, signal, o.listMs),
+    ...(looksUp(to) ? { lookUp: (id: string, signal: AbortSignal) => lookedUp(to, id, signal) } : {}),
     async ask(r) {
       const { fetch, found } = guarded(to, o.quietMs), openai = to.style === "openai"
       const models = createModels({ authContext: { env: async () => undefined, fileExists: async () => false }, identity: { userAgent: { custom: "fenir" } } })

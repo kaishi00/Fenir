@@ -85,6 +85,8 @@ export interface Asker {
   models(signal: AbortSignal): Promise<Model[]>
   /** Sends one request, and never the same one again. */
   ask(r: AskRequest): Promise<Answer | Wait>
+  /** What one request took, by the provider's own id for it. Undefined if it doesn't know that yet. It never sends the request again. Left out where there is no way to ask. */
+  lookUp?(id: string, signal: AbortSignal): Promise<Tokens | undefined>
 }
 /** One person's sign-in to a plan. */
 export interface Engine extends Asker {

@@ -14,6 +14,8 @@ export interface Models {
   find(a: Access, ref: ModelRef): Offered | undefined
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. */
   ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
+  /** Asks an account what one of the person's requests took. Undefined if it has no way to say. */
+  looksUp(a: Access, account: string): Asker["lookUp"]
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
   again(a: Access | undefined, account: string): void
   /** The person signed out of it, so its list goes too. */
@@ -78,6 +80,7 @@ export function openModels(server: Server, accounts: Accounts, chatgpt: ChatGPT,
       if (ref.account === "stand-in" && o.standin) return o.standin.ask(request)
       return accounts.ask(a, ref.account, request)
     },
+    looksUp: (a, account) => (account === "chatgpt" ? undefined : account === "stand-in" ? o.standin?.lookUp : accounts.looksUp(a, account)),
     again(a, account) {
       if (a) looks.delete(key(a, account))
       else for (const at of looks.keys()) if (at.endsWith(`/${account}`)) looks.delete(at)
