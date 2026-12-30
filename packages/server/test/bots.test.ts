@@ -117,13 +117,13 @@ describe("a person's own bots", { tags: ["bot.make"] }, () => {
     const memory = openMemory(a.server, openChats(a.server)), at = a.server.access(ana.person, ana.space)
     await change(a, ana, kiko.id, { personality: `${mark} one`, instructions: `${mark} two` })
     await change(a, ana, kiko.id, { personality: `${mark} three`, instructions: `${mark} four` })
-    for (const chat of chats) {
+    for (const [i, chat] of chats.entries()) {
       await a.send(ana, chat, `say ${mark}`)
       await a.answered(ana, chat)
       await a.send(ana, chat, `end early ${mark}`)
       await a.answered(ana, chat)
       const [{ id: message }] = await a.messages(ana, chat) as Message[] as [Message]
-      memory.add(at, kiko.id, { text: `${mark} in ${chat}`, basis: "said", chat, message, quote: mark })
+      memory.add(at, kiko.id, { text: `${mark} in ${["the first", "the second"][i]}`, basis: "said", chat, message, quote: mark }) // without the ID of the chat, which sometimes looks like a card number
     }
     await memory.search(at, kiko.id, mark) // which puts them into the index
     t.after(() => memory.close())
