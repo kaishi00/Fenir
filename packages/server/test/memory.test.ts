@@ -46,7 +46,7 @@ test("no function reaches what another bot or another person has", async (t) => 
     for (const [j, m] of saved.entries()) if (j !== i) {
       assert.throws(() => h.memory.replace(a, bot.id, [m.id], said("Code word: none"), "none"), NotFound)
       assert.throws(() => h.memory.history(a, bot.id, m.id), NotFound)
-      assert.equal(h.memory.forget(a, bot.id, [m.id]), 0)
+      assert.throws(() => h.memory.forget(a, bot.id, [m.id]), NotFound)
       assert.throws(() => h.memory.add(a, bot.id, said("Taken", { id: m.id, ...(all[j]!.a === a ? {} : { chat: all[j]!.bot.chat }) })), all[j]!.a === a ? Refused : NotFound)
       assert.throws(() => h.memory.add(a, bot.id, said("From elsewhere", { chat: m.chat! })), NotFound)
       assert.throws(() => h.memory.add(a, bot.id, said("From elsewhere", { chat: bot.chat, message: m.message! })), NotFound)
@@ -148,7 +148,7 @@ test("asking again gives the same memory, whatever happened to its chat or to th
   assert.deepEqual(texts(h.memory.history(a, bot, moved)), ["Lives in Boston"])
   const nice = h.memory.replace(a, bot, [moved], said("Lives in Nice"), "Nice now")
   assert.deepEqual(texts(h.memory.history(a, bot, nice.id)), ["Lives in Lyon", "Lives in Boston"])
-  assert.equal(h.memory.forget(a, bot, [other, id, nice.id]), 2)
+  h.memory.forget(a, bot, [other, id, nice.id])
   assert.throws(() => h.memory.add(a, bot, said("Has a cat", { id: other })), Refused)
   assert.throws(() => h.memory.add(a, bot, said("Lives in Lyon", { id: moved })), Refused)
   assert.deepEqual(h.memory.find(a, bot, "cat Lyon Boston", 300), [])
@@ -161,7 +161,7 @@ test("what was forgotten is nowhere on disk, with all that it replaced", async (
   const stays = h.memory.add(a, bot, said("Swims on Mondays")).memory
   const onDisk = () => ["", "-wal"].map((end) => fs.readFileSync(h.file(a) + end, "latin1")).join("")
   for (const word of ["zweiundneunzig", "achtundachtzig"]) assert.ok(onDisk().includes(word))
-  assert.equal(h.memory.forget(a, bot, [now.id, "nothing"]), 1)
+  h.memory.forget(a, bot, [now.id, "nothing"])
   for (const word of ["zweiundneunzig", "achtundachtzig", "zweiund", "achtund"]) assert.ok(!onDisk().includes(word), word)
   // An app that never heard that it was saved asks again. That doesn't bring it back.
   assert.throws(() => h.memory.add(a, bot, said("Weighs zweiundneunzig kilos", { id: old.id })), Refused)
@@ -370,7 +370,7 @@ test("what is forgotten while someone is reading leaves the disk once they are d
   reader.exec("BEGIN")
   reader.prepare("SELECT count(*) FROM memories").get()
   const before = performance.now()
-  assert.equal(h.memory.forget(a, bot, [m.id]), 1)
+  h.memory.forget(a, bot, [m.id])
   assert.ok(performance.now() - before < 1000, "it waited for the reader")
   assert.deepEqual(h.memory.find(a, bot, "xylophones", 300), [])
   assert.ok(onDisk())
@@ -463,7 +463,7 @@ test("what was noticed is saved only with the person's own words, and each by it
   const boston = h.memory.add(a, first.id, said("Lives in Boston")).memory, astra = h.memory.add(a, first.id, said("Prefers Astra for coding")).memory, theirs = h.memory.add(a, second.id, said("Lives in Rome")).memory
   const message = h.say(a, first.chat, "We moved to Lyon last week. I like Muse for casual chat"), answer = h.say(a, first.chat, "You like jazz", "model"), other = h.say(a, second.chat, "I like jazz")
   const code = (m: { id: string }) => `m-${m.id.slice(0, 8)}`
-  const notice = (found: Parameters<typeof h.memory.notice>[2]["found"]) => transaction(db, () => h.memory.notice(a, first.id, { shown: [boston.id, theirs.id], found }))
+  const notice = (found: Parameters<typeof h.memory.notice>[2]["found"]) => transaction(db, () => h.memory.notice(a, first.id, { shown: [boston.id, theirs.id], found, forgot: h.memory.forgot(a, first.id) }))
   const saved = notice([
     { text: "Likes jazz", quote: "I like jazz", message },
     { text: "Likes jazz", quote: "You like jazz", message: answer },
@@ -474,11 +474,11 @@ test("what was noticed is saved only with the person's own words, and each by it
     { text: "Lives in Lyon", quote: "We moved to Lyon", message, replaces: [code(boston)], change: "We live in Lyon" },
     { text: "Lives in Lyon", quote: "we moved  to Lyon", message, replaces: [code(boston)], change: "We moved to Lyon" },
     { text: "Prefers Muse for casual chat", quote: "I like Muse for casual chat", message, applies: "casual chat" },
-  ])
+  ])!
   assert.deepEqual(saved.map((m) => [m.text, m.basis, m.chat, m.message, m.applies]), [["Lives in Lyon", "said", first.chat, message, null], ["Prefers Muse for casual chat", "noticed", first.chat, message, "casual chat"]])
   assert.deepEqual(h.memory.history(a, first.id, saved[0]!.id).map((m) => m.text), ["Lives in Boston"])
   assert.deepEqual(db.prepare("SELECT text FROM memories WHERE replaced_by IS NULL ORDER BY nr").all().map((r) => r.text), ["Prefers Astra for coding", "Lives in Rome", "Lives in Lyon", "Prefers Muse for casual chat"])
   // What the caller does with it holds or falls together.
-  assert.throws(() => transaction(db, () => { h.memory.notice(a, first.id, { shown: [], found: [{ text: "Moved last week", quote: "last week", message }, { text: "Moved to Lyon", quote: "moved to Lyon", message }] }); throw new Error("stop") }), /stop/)
+  assert.throws(() => transaction(db, () => { h.memory.notice(a, first.id, { shown: [], forgot: h.memory.forgot(a, first.id), found: [{ text: "Moved last week", quote: "last week", message }, { text: "Moved to Lyon", quote: "moved to Lyon", message }] }); throw new Error("stop") }), /stop/)
   assert.equal(db.prepare("SELECT count(*) AS n FROM memories").get()!.n, 5)
 })

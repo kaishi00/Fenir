@@ -40,9 +40,10 @@ test("Ana's chat goes on past what its model can read: she sees all of it, waits
   await expect(answers(page).last()).toContainText("Still here")
   assert.match(JSON.stringify(p.asked.at(-1)!.body), /Part 1:/)
   go()
-  await until("the summary", () => client.state.chats[chat.chat]!.doing === "nothing")
+  type Day = { purpose: string; totals: { final: { input: number } } }
+  await until("the summary", async () => (await client.ok("GET", "/v1/tokens?since=0&zone=UTC") as { days: Day[] }).days.some((d) => d.purpose === "summary" && d.totals.final.input > 0))
 
-  // A restart in between loses nothing of it, or makes it anew.
+  // A restart in between loses nothing of it. One made anew can cover more, and then the small model below fits at once.
   await h.kill()
   p.sums = async () => facts("- The story has a green canoe.")
   await h.start()

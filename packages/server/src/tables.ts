@@ -324,4 +324,26 @@ UPDATE bots SET shape = 'wolf', color = 'blue', personality = 'You are calm, war
 UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.rowid <= bots.rowid);
 UPDATE counter SET n = n + (SELECT count(*) FROM bots);
 ` },
+  // Parts of messages that no model gets to see any more, and what hid them. None of it has the words. The index gets such
+  // a message anew. `forgot` goes up with each forget and each undo of one.
+  { name: "hidden", sql: `
+CREATE TABLE forgets (id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, at INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE hidden (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, start INTEGER NOT NULL, length INTEGER NOT NULL,
+  forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE,
+  PRIMARY KEY (message, start, length, forget)
+) STRICT;
+CREATE INDEX hidden_forget ON hidden (forget);
+CREATE INDEX messages_did ON messages (chat) WHERE did IS NOT NULL;
+ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE forgotten ADD COLUMN forget TEXT;
+CREATE TRIGGER hidden_in AFTER INSERT ON hidden BEGIN
+  DELETE FROM indexed WHERE message = NEW.message;
+  INSERT INTO to_index (message) SELECT id FROM messages WHERE id = NEW.message AND text <> '' AND state IS NOT 'writing' ON CONFLICT DO NOTHING;
+END;
+CREATE TRIGGER hidden_out AFTER DELETE ON hidden BEGIN
+  DELETE FROM indexed WHERE message = OLD.message;
+  INSERT INTO to_index (message) SELECT id FROM messages WHERE id = OLD.message AND text <> '' AND state IS NOT 'writing' ON CONFLICT DO NOTHING;
+END;
+` },
 ]

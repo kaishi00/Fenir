@@ -7,6 +7,7 @@ import type { Message as Said, Request, Tool } from "@fenir/engine"
 import type { Choice, Message, ModelRef } from "@fenir/protocol"
 import { inWords } from "./days.ts"
 import { givenWith } from "./memory/lines.ts"
+import { readable } from "./memory/readable.ts"
 import type { Summary } from "./reader/summaries.ts"
 import { forAnswer } from "./reader/when.ts"
 import { fingerprint, type Db } from "./storage.ts"
@@ -41,6 +42,10 @@ const notesOf = (day: string | undefined, given: string | undefined) => fromFeni
 const dateSize = estimate(notesOf("2026-09-30", undefined))
 /** What a model hears of a call that was cut off. It is never run again by itself. */
 const unfinished = "This didn't finish. It isn't known whether it took effect."
+
+/** For the answer that did it, since the call and what was asked for are gone with what they named. */
+const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was."
+const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM messages, json_each(did) d WHERE messages.id = ? AND did IS NOT NULL AND d.value ->> 'kind' = 'forgot'").get(message) !== undefined
 
 /** What the person sees of an answer: what the model said in each of its turns. */
 export const joined = (turns: string[]): string => turns.filter((t) => t).join("\n\n")
@@ -88,7 +93,7 @@ type Read = { items: Item[]; whole: boolean; goesOn: boolean }
  * it is read. `all`: also what was said last, as for a next message.
  */
 function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { answering, all = false, summary }: With): Read {
-  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), groups: Item[][] = []
+  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), clean = readable(db), groups: Item[][] = []
   let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. */
@@ -118,6 +123,7 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
 
   const after = summary?.upto ?? -1, from = answering === undefined ? Number.MAX_SAFE_INTEGER : db.prepare("SELECT created FROM messages WHERE id = ?").get(answering)!.created as number
   for (const m of db.prepare("SELECT id, sender, text, kept, count, since, account, model, day, EXISTS (SELECT 1 FROM parts WHERE message = messages.id) AS steps FROM messages WHERE chat = ? AND created <= ? AND created > ? ORDER BY created DESC").iterate(chat, from, after) as Iterable<Row>) {
+    m.text = clean(m.id, m.text)
     if (m.sender === "model") {
       if (!last && (m.count !== null || m.id === answering)) {
         last = m
@@ -126,7 +132,7 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
       answers.push(m)
       continue
     }
-    const given = givenTo(m.id)
+    const given = [givenTo(m.id), ...(!groups.length && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
     add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0), day: m.day, given }, ...answered(!all && !groups.length)])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }

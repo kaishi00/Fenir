@@ -24,21 +24,32 @@ export function Pop({ button, label, side, kind, title, look, most = 520, onClos
   useLayoutEffect(() => {
     const p = pop.current
     if (!open || !p) return
-    const b = from.current!.getBoundingClientRect(), r = p.getBoundingClientRect(), room = { left: 0, right: innerWidth, top: 0, bottom: innerHeight }
-    // Whatever holds it and scrolls or hides would cut it off.
-    for (let e = p.offsetParent; e; e = e.parentElement) if (getComputedStyle(e).overflow !== "visible") {
-      const { left, right, top, bottom } = e.getBoundingClientRect()
-      Object.assign(room, { left: Math.max(room.left, left), right: Math.min(room.right, right), top: Math.max(room.top, top), bottom: Math.min(room.bottom, bottom) })
+    const holds = p.offsetParent ?? from.current!
+    function place(p: HTMLElement): void {
+      p.style[side] = "0"
+      // Where it is without the scale that it opens with.
+      const b = from.current!.getBoundingClientRect(), h = holds.getBoundingClientRect(), left = h.left + holds.clientLeft + p.offsetLeft, right = left + p.offsetWidth, room = { left: 0, right: innerWidth, top: 0, bottom: innerHeight }
+      // Whatever holds it and scrolls or hides would cut it off.
+      for (let e = p.offsetParent; e; e = e.parentElement) if (getComputedStyle(e).overflow !== "visible") {
+        const { left, right, top, bottom } = e.getBoundingClientRect()
+        Object.assign(room, { left: Math.max(room.left, left), right: Math.min(room.right, right), top: Math.max(room.top, top), bottom: Math.min(room.bottom, bottom) })
+      }
+      let by = 0
+      if (side === "left" && right > room.right - 8) p.style.left = `${by = room.right - 8 - right}px`
+      if (side === "right" && left < room.left + 8) p.style.right = `${-(by = room.left + 8 - left)}px`
+      // Upwards, unless there is much more room below. It opens beside what holds it, which can be taller than the button.
+      const above = h.top - room.top, below = room.bottom - h.bottom, down = above < 300 && below > above
+      p.toggleAttribute("data-down", down)
+      p.style.maxHeight = `${Math.min(most, (down ? below : above) - 24)}px`
+      p.style.transformOrigin = `${b.x + b.width / 2 - left - by}px ${down ? "-30px" : "calc(100% + 30px)"}`
     }
-    if (side === "left" && r.right > room.right - 8) p.style.left = `${room.right - 8 - r.right}px`
-    if (side === "right" && r.left < room.left + 8) p.style.right = `${r.left - room.left - 8}px`
-    // Upwards, unless there is much more room below. It opens beside what holds it, which can be taller than the button.
-    const { top, bottom } = (p.offsetParent ?? from.current!).getBoundingClientRect(), above = top - room.top, below = room.bottom - bottom, down = above < 300 && below > above
-    p.toggleAttribute("data-down", down)
-    p.style.maxHeight = `${Math.min(most, (down ? below : above) - 24)}px`
-    p.style.transformOrigin = `${b.x + b.width / 2 - p.getBoundingClientRect().x}px ${down ? "-30px" : "calc(100% + 30px)"}`
+    place(p)
     move(p, [{ transform: "scale(.84)" }, { transform: "none" }], 200)
     ;(p.querySelector<HTMLElement>("[data-first]") ?? (kind === "menu" ? p.querySelector<HTMLElement>("button") : null) ?? p).focus() // so that the keyboard also closes one with nothing to choose
+    // What holds it can still change its size, as when a panel opens beside it.
+    const sized = new ResizeObserver(() => place(p))
+    sized.observe(holds)
+    return () => sized.disconnect()
   }, [open, side, kind, most])
   // What had the keyboard can go by itself, such as a pin that was taken away on another device. And where one types can come only later, with the first models.
   useLayoutEffect(() => {

@@ -19,9 +19,10 @@ export function memoryLine(m: MemoryRow, old: { text: string }[] = []): string {
   const replaced = old.map((o) => `"${plain(o.text)}"`).join(" and ")
   return `- [${codeOf("m", m.id)}] ${plain(m.text)}${m.applies ? `. Only for: ${plain(m.applies)}` : ""} (${m.basis === "said" ? "" : "noticed "}${dayOf(m.about ?? m.created)})${replaced ? `. Replaces ${replaced}` : ""}`
 }
-export type OldMessage = { message: string; from: "person" | "model"; created: number; text: string; now?: MemoryRow }
+/** `day`: where the person was. */
+export type OldMessage = { message: string; from: "person" | "model"; created: number; day?: string | null; text: string; now?: MemoryRow }
 export function passageLine(p: OldMessage): string {
-  return `- [${codeOf("p", p.message)}] ${dayOf(p.created)}, ${p.from === "person" ? "the person" : "you"}: ${plain(p.text)}${p.now ? ` (This changed since: ${plain(p.now.text)})` : ""}`
+  return `- [${codeOf("p", p.message)}] ${p.day ?? dayOf(p.created)}, ${p.from === "person" ? "the person" : "you"}: ${plain(p.text)}${p.now ? ` (This changed since: ${plain(p.now.text)})` : ""}`
 }
 
 const headings = { memories: "What you remember:", passages: "From before, in your chats with them:" }

@@ -174,6 +174,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",
     joined: true,
   },
+  "memory.forget": {
+    promise: "What a person forgets doesn't come back: not from the old message, not from an answer that used it, not from a summary and not after a restart. The person still sees the message in its chat.",
+    joined: true,
+  },
   "memory.own-bot": {
     promise: "What one bot remembers never reaches another.",
     joined: true,

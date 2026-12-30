@@ -7,6 +7,7 @@ import type { Choice } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { contextOf, type For } from "../context.ts"
+import { forgotIn, readable } from "../memory/readable.ts"
 import type { Models } from "../models.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate, settle, type How } from "../tokens.ts"
@@ -121,7 +122,8 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     if (!last?.ended || last.account !== ref.account || last.model !== ref.model || own.cached >= 1 || now() - (last.ended as number) > own.cacheMs) return undefined
     const from = inUse(db, chat), fit = contextOf(db, chat, by(a, chat, ref), { all: true, summary: from })
     if (fit.since !== undefined || fit.began !== last.began) return undefined
-    const stays = db.prepare("SELECT text FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, cover[0]!.upto)!.text as string
+    const { id, text: stays } = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, cover[0]!.upto) as { id: string; text: string }
+    if (readable(db)(id, stays) !== stays) return undefined // the model doesn't know how that begins
     // It is told where to end by how that message begins. If an older one begins the same, it could end too soon.
     if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? AND substr(text, 1, 100) = substr(?, 1, 100) LIMIT 1").get(chat, from?.upto ?? -1, cover[0]!.upto, stays)) return undefined
     const { text, tooMany } = askAfter(db, chat, from, stays, l.most)
@@ -131,9 +133,10 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
 
   /** Makes one summary, in as many requests as it takes. Whether it was made. */
   async function summarize(a: Access, chat: string, job: Job, signal: AbortSignal): Promise<boolean> {
-    const { db, ref, l } = job, end = job.cover[0]!.upto
-    /** Saves it, if all that it was made from is still there. */
+    const { db, ref, l } = job, end = job.cover[0]!.upto, forgot = forgotIn(db, chat)
+    /** Saves it, if all that it was made from is still there, and nothing was forgotten since. */
     const keep = (got: NonNullable<Awaited<ReturnType<typeof ask>>>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, read: { from: number; to: number }, whole: number | undefined) => transaction(chats.open(a), () => {
+      if (forgotIn(db, chat) !== forgot) { got.end("done"); return undefined }
       const given = parse(got.text), draft = given && draftOf(db, chat, before, given, tooMany, read, l.most)
       const good = draft && (whole === undefined || add(db, chat, { id: got.id, upto: whole, ...draft }, from, now()))
       got.end(good ? "done" : "failed")
@@ -167,10 +170,11 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     if (job.at > now() || running.has(a.space)) { due.set(at, { a, chat, at: job.at }); return }
     const mine = { chat, stop: new AbortController() }
     running.set(a.space, mine)
-    const next = waitingFor(a, chat), before = triesOf(a, chat)
+    const next = waitingFor(a, chat), before = triesOf(a, chat), forgot = forgotIn(job.db, chat)
     try {
       const made = await summarize(a, chat, job, AbortSignal.any([mine.stop.signal, stop.signal]))
       if (stop.signal.aborted || mine.stop.signal.aborted) return
+      if (!made && forgotIn(job.db, chat) !== forgot) return // it begins anew, without what was forgotten
       if (next && waitingFor(a, chat) === next) { // another one that was chosen meanwhile gets a summary of its own
         tries.set(at, { next, n: before + 1 })
         if (!made) giveNext(a, chat) // nobody waits for one that didn't come

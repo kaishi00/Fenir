@@ -183,7 +183,7 @@ export interface Memory {                                  // every function tak
 - When a person's message is saved, `find` runs on it, and up to 300 tokens of memories are saved with it and sent after its text. One that is already in the messages being sent isn't added twice.
 - **A correction reaches chats that already have the old fact.** What went with earlier messages stays as it was sent. But if a memory in what is being sent, or the message it came from, has been corrected since, the next message brings the new fact, marked as replacing the old one. `find` and `search` give an old message whose fact was corrected only together with that correction.
 - Forgetting is a part of its own: B5.
-- **Built** in `memory/{tools,given,lines,quotes,queue,rank}.ts`. What went with a message is in the table `given`, line by line as it was sent. A line goes when its memory or the old message goes. A memory's code, such as m-1a2b3c4d, is the start of its ID. `forget` isn't in the tool until B5, because deleting the memory alone would let the fact come back.
+- **Built** in `memory/{tools,given,lines,quotes,queue,rank}.ts`. What went with a message is in the table `given`, line by line as it was sent. A line goes when its memory or the old message goes. A memory's code, such as m-1a2b3c4d, is the start of its ID. 
 - Until C1 adds `chats.noticed`, every message counts as unread. C1 adds the column and the condition in `lately`, in `given.ts`.
 - The card that asks after an answer read something from outside comes with the first tool that does. Until then `remember` refuses, and tells the bot to ask the person.
 - Measured with 200,000 messages and 2,000 memories: finding takes 9 ms in the middle and 11 ms at the 95th of 100, before the message goes out.
@@ -213,7 +213,7 @@ export interface Memory {                                  // every function tak
 
 `DELETE /v1/chats/:chat` takes `forget=true`, which also forgets what came from that chat. `GET /v1/chats/:chat` says how many there are.
 
-- **Built** with B2: the list, saving, correcting, undo and the download. Those for forgetting come with B5. `PATCH` takes an `id` for the new one too, so that asking again changes nothing twice. A listed memory has its `history`. The download as `markdown` comes as `{ markdown }`.
+- **Built** with B2: the list, saving, correcting, undo and the download. `PATCH` takes an `id` for the new one too, so that asking again changes nothing twice. A listed memory has its `history`. The download as `markdown` comes as `{ markdown }`.
 
 - [ ] A gate case for each, and the marker search covers the download.
 
@@ -240,6 +240,8 @@ export interface Memory {                                  // every function tak
 - With canned answers, saving, finding, the 300 tokens and isolation run in CI on every pull request. With a real model it runs by hand.
 - The first run, after B2, has what is asked for. The noticed cases join after C1, and the forgotten ones after B5 and C2.
 
+- **Built** in `scripts/stage3/measure.ts`, with a scripted model in CI. It restarts the server between telling and asking.
+
 - [ ] The report of the first full run, with its misses by cause, is in the pull request.
 
 ## B5: Forgetting for good
@@ -263,7 +265,7 @@ ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;   -- goes up with
 - The memory, its history and other memories of that bot with the same source are deleted, and it is taken out of messages it was found for.
 - Hidden: the words it was saved from, and the *places*, which are sentences in that bot's chats that share two of its telling words, or its only one. That includes answers, the message that asked to forget it, and the reply to that. Forgetting from the memory page lists the places first, and the person can untick what isn't about it. Forgetting in a chat hides them all, and its card shows them, with undo.
 - An answer with a hidden part, or that was given the memory, or whose tools saved or found it, loses its `kept` and its `parts`. From then on it goes to its provider as its readable text. So neither a tool's input nor its result brings the fact back.
-- Every summary that covers a hidden part is deleted, and so is each one built on it. The chat goes on with the summary before that, or else with its newest messages that fit. Nobody waits. The next summary is built from readable messages. Whichever of B5 and C2 is merged second adds this step with its tests.
+- Every summary that covers a hidden part is deleted, and so is each one built on it. The chat goes on with the summary before that, or else with its newest messages that fit. Nobody waits. The next summary is built from readable messages.
 - The index gets the readable text of each message that changed.
 - An answer of that bot that is being written is hidden whole, since nobody knows yet what it will say. The person sees it as always. When it ends, only its places stay hidden. If the server stopped in between, all of it does.
 - `bots.forgot` goes up. Each request, search and tool call of that bot notes the number when it begins. If it is another one when the result comes, a search is done again, `remember` checks its quote against the readable text, and a reader's result is thrown away whole. Its messages count as unread, and are read again without the hidden parts. A quote that is still readable isn't enough, since the memory's own text can hold the fact.
@@ -275,6 +277,16 @@ ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;   -- goes up with
 - If the profile or the bot's instructions hold the same words, the dialog says so and links there. Forgetting doesn't change them.
 - **The limit, said in the dialog:** a mention in completely different words can be missed. Deleting the chat removes that too.
 - For stage 5: putting back a backup from before a forget brings the fact back. That plan has to deal with it.
+- **Built** in `memory/{forget,places,readable}.ts`, with a few lines in `reader/`. What differs from the above:
+  - A sentence has to share two telling words. Words that memories are only phrased with, such as "likes", "lives" and "prefers", don't count. In the message that asked for it, and in an answer that was being written, one is enough.
+  - Another memory goes too if it is from the same words, or has all of the telling words. One that is only similar stays, also if it is from the same message.
+  - From the first message on that has the fact or was given it, every answer of that chat loses its `kept` and its `parts`, since a model's hidden thoughts can hold the fact without a word of it on screen.
+  - The bot can also forget what no memory has: `forget` is an empty list then, and `text` says what. A call that a model asked for before a forget isn't run after it. The model is asked anew.
+  - A chat's title stays, as the message does. Only the person sees it, and no model gets it.
+  - An answer that shows what was saved goes to the apps again, so that they don't keep the text.
+  - Summaries go from the first message on that has the fact or was given it, by an undo too. One that is being made meanwhile counts for nothing and begins anew. A model that waits for it goes on waiting.
+- **For C1:** read messages through `readable`. Note `memory.forgot(a, bot)` before a request, and give it to `notice` with what came back. `notice` gives undefined if something was forgotten meanwhile. Then nothing of it counts, and the messages stay unread.
+- It takes about 0.1 seconds with 10,000 long messages, and 0.4 to 3 seconds with 100,000 (100 MB), when nothing else runs on the server. Should a household get there, the search for places belongs in the search's own thread.
 
 Each of these also after a server stop, right after the forget. In all of them the marker is looked for in every later request to the model, not only in the answer:
 

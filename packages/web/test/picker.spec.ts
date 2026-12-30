@@ -316,6 +316,13 @@ test("a window that is low or narrow, or large text, never cuts the picker off",
     await expect.poll(cut).toEqual([])
     await page.keyboard.press("Escape")
   }
+  // What holds it gets narrower while it is open, as when a panel opens beside it.
+  await page.setViewportSize({ width: 1280, height: 620 })
+  await page.locator(".composer").getByRole("button", { name: /model$/ }).click()
+  await expect(find).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 960, height: 620 })
+  await expect.poll(cut).toEqual([])
+  await page.keyboard.press("Escape")
   await page.setViewportSize({ width: 1280, height: 640 })
   await text("200%")
   await page.locator(".composer").getByRole("button", { name: /model$/ }).click()

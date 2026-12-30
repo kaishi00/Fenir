@@ -97,6 +97,7 @@ async function send(id: string): Promise<void> {
     const m = parseMemory(object(c.old === undefined ? await ask("POST", `/v1/bots/${bot}/memory`, { id, text, ...(message === undefined ? {} : { message }) }) : await ask("PATCH", `/v1/bots/${bot}/memory/${c.old}`, { id, text }), "answer").memory)
     tries = 0
     for (const f of [...answered]) f(id, m)
+    if (running.has(bot)) old.add(bot) // the list that is on its way can be from before this
     putPage(bot, (p) => ({ ...p, all: [m, ...p.all.filter((x) => x.id !== m.id && x.id !== c.old)] }))
     swap(id, undefined)
   } catch (e) {

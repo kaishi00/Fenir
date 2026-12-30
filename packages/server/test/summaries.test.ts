@@ -318,6 +318,11 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
     assert.match(said, /^## What the person told you to do, in their own words\n\n- "Please always answer in French\."/)
     assert.equal(quotes(first, ["answer in French"])[0].places.length, 2, "not twice")
     assert.deepEqual(quotes(first, [], [1])[0].places.map((p) => p.message), ["m2"])
+    // The first time they said it is hidden, and the second one isn't.
+    db.prepare("UPDATE messages SET text = 'Use tables. As I said, use tables. And be kind. Use tables.' WHERE id = 'm2'").run()
+    db.prepare("INSERT INTO forgets (id, bot, at) SELECT 'f', bot, 0 FROM chats WHERE id = ?").run(chat)
+    db.prepare("INSERT INTO hidden (message, start, length, forget) VALUES ('m2', 0, 11, 'f')").run()
+    assert.deepEqual(quotes(undefined, ["Use tables."])[0].places, [{ message: "m2", start: 48, length: 11 }])
   })
 
   test("200 instructions, some taken back and one of 5,000 tokens, stay within 2,000 tokens", async (t) => {

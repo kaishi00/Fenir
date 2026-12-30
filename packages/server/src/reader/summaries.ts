@@ -1,6 +1,7 @@
 // The summaries of a chat's older part. One is in use, and at most one more waits
 // to take over. A summary never changes a message: it only says from where on the
 // model gets them word for word.
+import { isHidden } from "../memory/readable.ts"
 import type { Db } from "../storage.ts"
 
 /** Where the person said something, in one of their messages. So their words stay in one place only. */
@@ -14,10 +15,10 @@ type Row = { id: string; chat: string; upto: number; text: string; places: strin
 
 const headings: Words = { asked: "What the person asked for and still wants", decided: "What was decided, and why", open: "What is open or promised", facts: "Facts needed to go on" }
 
-/** What the person said there. */
+/** What the person said there. Nothing if any of it is hidden from models, so that no part of it is left. */
 export function said(db: Db, chat: string, { message, start, length }: Place): string {
   const text = db.prepare("SELECT text FROM messages WHERE id = ? AND chat = ? AND sender = 'person'").get(message, chat)?.text as string | undefined
-  return text?.slice(start, start + length) ?? ""
+  return text === undefined || isHidden(db, { message, start, length }) ? "" : text.slice(start, start + length)
 }
 export const quoted = (text: string) => `- "${text.replace(/\s+/g, " ").trim()}"`
 /** As people and models read it. */

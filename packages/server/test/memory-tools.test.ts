@@ -312,6 +312,19 @@ describe("searching", { tags: ["memory.remember"] }, () => {
     assert.ok(estimate(much) <= 800 && estimate(much) > 400, `${estimate(much)} tokens`)
   })
 
+  test("an old message has the day it was where the person is, also what the bot said then", async (t) => {
+    const h = await home(t, { now: () => Date.UTC(2026, 0, 4, 23, 20) }), chat = await h.open(), other = await h.open()
+    await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say I have a canoe", zone: "Europe/Berlin" })
+    await h.a.answered(h.ana, chat)
+    const found = await h.search(other, { words: "canoe" })
+    assert.match(found, /2026-01-05, the person: /)
+    assert.match(found, /2026-01-05, you: /)
+    assert.match(await h.search(other, { around: /p-[^\]]+/.exec(found)![0] }), /2026-01-05, the person: /)
+    await h.say(await h.open(), "Where is my canoe?")
+    assert.match(h.note(), /2026-01-05, the person: /)
+    assert.doesNotMatch(found, /2026-01-04/)
+  })
+
   test("it says plainly when there is nothing", async (t) => {
     const h = await home(t), chat = await h.open()
     assert.match(await h.search(chat, { words: "submarine" }), /^Nothing/) // its own chat is no old one

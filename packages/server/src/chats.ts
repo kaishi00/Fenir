@@ -23,9 +23,9 @@ export type DidId = { kind: Did["kind"]; id?: string }
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
 export const touch = (db: Db, chat: string): void => { db.prepare("UPDATE chats SET n = ? WHERE id = ?").run(nextN(db), chat) }
-/** What a tool did is shown in another way now, by its ID. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
-export function showAgain(db: Db, did: string): void {
-  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' = ?)").all(did)) {
+/** What a tool did is shown in another way now, by the IDs. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
+export function showAgain(db: Db, ...dids: string[]): void {
+  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) {
     db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
     touch(db, m.chat as string)
   }
@@ -206,10 +206,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return this.get(a, chat)
     },
     /** Only its ID stays, for apps that were away. What its requests cost stays too. */
-    remove(a: Access, chat: string): void {
+    /** `first`: what happens with it, before the chat is gone. */
+    remove(a: Access, chat: string, first?: () => void): void {
       const db = open(a)
       transaction(db, () => {
         if (find(db, chat).kind === "bot-chat") throw new Refused("A Bot Chat stays as long as its bot.")
+        first?.()
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it
         db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(chat, nextN(db))
       })

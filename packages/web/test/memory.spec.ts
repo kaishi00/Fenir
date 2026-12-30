@@ -3,6 +3,9 @@ import fs from "node:fs/promises"
 import type { Page } from "@playwright/test"
 import { answers, button, expect, test } from "./app.ts"
 
+/** The bots in the saved copy. It is written up to a second after they came. */
+const savedBots = (page: Page) => page.evaluate(() => new Promise<string[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const head = r.result.transaction("saved").objectStore("saved").get("head"); head.onsuccess = () => { r.result.close(); done(Object.keys(head.result?.bots ?? {})) } } }))
+
 const known = { signedIn: true, path: "/bot/bot-1/memory" }
 const all = (page: Page) => page.getByRole("list", { name: "What Fenir remembers" }).locator(":scope > li")
 const more = (page: Page, what: RegExp | string) => page.getByRole("button", { name: what })
@@ -51,6 +54,35 @@ test("what is written without a connection stays, and is saved once when it is b
   await expect(all(page).first()).toContainText("The bins go out on Thursday")
   await expect(all(page).first()).not.toContainText(/Saving|saved yet/)
   await expect(all(page)).toHaveCount(3)
+  expect(server.unknown).toEqual([])
+})
+
+test("a list that was asked for before one was saved, and comes after it, doesn't take that away", { tag: "@memory.remember" }, async ({ page, open }) => {
+  const server = await open("memory", { ...known, after: "POST /v1/bots/bot-1/memory" })
+  await expect(all(page)).toHaveCount(2)
+  server.down = true
+  await button(page, "Add").click()
+  await page.getByRole("textbox", { name: "What Fenir should remember" }).fill("The bins go out on Thursday")
+  await button(page, "Remember it").click()
+  await expect(all(page).first()).toContainText("Not saved yet")
+  server.down = false
+  const saved = Promise.withResolvers<void>(), read = Promise.withResolvers<void>()
+  let lists = 0
+  page.on("response", (r) => { if (r.request().method() === "POST" && r.url().endsWith("/memory")) saved.resolve() })
+  await page.route("**/v1/bots/bot-1/memory", async (route) => {
+    if (route.request().method() === "POST") await read.promise
+    if (route.request().method() !== "GET" || lists++) return route.continue()
+    const old = await route.fetch()
+    read.resolve()
+    await saved.promise
+    await new Promise((go) => setTimeout(go, 100))
+    await route.fulfill({ response: old })
+  })
+  await page.reload()
+  await saved.promise
+  await page.waitForTimeout(500) // until the old list is there too
+  await expect(all(page)).toHaveCount(3)
+  await expect(all(page).first()).toContainText("The bins go out on Thursday")
   expect(server.unknown).toEqual([])
 })
 
@@ -159,6 +191,7 @@ test("all of it can be taken along as a file", async ({ page, open }) => {
 test("the page is there at once from its saved copy, follows other devices, and leaves with its person", async ({ page, open }) => {
   const server = await open("memory", { ...known, after: "POST /v1/bots/bot-1/memory" })
   await expect(all(page)).toHaveCount(2)
+  await expect.poll(() => savedBots(page)).toEqual(["bot-1"])
   server.slowMs = 5000
   await page.reload()
   await expect(all(page)).toHaveCount(2, { timeout: 2500 })
