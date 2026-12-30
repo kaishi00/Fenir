@@ -123,4 +123,7 @@ CREATE INDEX requests_look_at ON requests (look_at) WHERE look_at IS NOT NULL;
 CREATE INDEX requests_started ON requests (started);
 CREATE INDEX requests_chat ON requests (chat, started);
 ` },
+  { name: "sessions-by-use", sql: `
+CREATE INDEX chats_active ON chats (active) WHERE kind = 'session'; -- so that a page of them takes as long with years of them
+` },
 ]
