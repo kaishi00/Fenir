@@ -47,6 +47,15 @@ test("by keyboard: turned on, the beginning hidden, a test sent, and turned off"
   await expect.poll(() => asked).toEqual(["GET /v1/notices/key", "PUT /v1/notices/device true", "PUT /v1/notices/device false", "POST /v1/notices/device/ID/test", "DELETE /v1/notices/device/ID"])
 })
 
+test("while a browser is being set up, no push of someone before comes in between", async ({ page, open }) => {
+  await browser(page)
+  await open("sign-in", account)
+  await tell(page).click()
+  await expect(button(page, "Send a test")).toBeVisible()
+  // The worker takes turns by this lock, and lets go of a subscription that is nobody's.
+  expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toContain("fenir.notices")
+})
+
 test("someone who says no to the browser can still turn it on later, and one who blocks it reads what to do", async ({ page, open }) => {
   const asked = await browser(page, { says: "denied" })
   await open("sign-in", account)

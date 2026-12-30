@@ -38,11 +38,13 @@ const shelf = (f: (s: IDBObjectStore) => void): Promise<void> => new Promise((do
     t.onabort = () => { r.result.close(); fail(t.error) }
   }
 })
-const bind = (t: Telling) => inTurn(() => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") }))
+/** Only in its turn. */
+const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") })
 const notifications = async (): Promise<Notification[]> => await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
 
 /** Nothing of whoever was told here stays. One part that fails doesn't keep the others, and all of it is tried again. False: something is left. */
 async function clean(): Promise<boolean> {
+  last = {}
   let whole = true
   for (const f of [
     () => shelf((s) => s.clear()),
@@ -52,6 +54,7 @@ async function clean(): Promise<boolean> {
   if (whole) kept.drop(over)
   return whole
 }
+let last: Record<string, number> = {}
 if (kept.get(over) && "locks" in navigator && "serviceWorker" in navigator) void inTurn(clean).catch(() => {})
 
 export type Cannot = "insecure" | "home-screen" | "blocked" | "unsupported"
@@ -63,21 +66,21 @@ export function cannot(): Cannot | undefined {
   return Notification.permission === "denied" ? "blocked" : undefined
 }
 
-async function subscribe(r: ServiceWorkerRegistration): Promise<PushSubscription> {
-  const { key } = object(await ask("GET", "/v1/notices/key"), "answer")
-  try { return await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: text(key, "key") }) } catch (e) { throw new Error("This browser couldn’t reach its own service for notifications. Try again later.", { cause: e }) }
+const serverKey = async (): Promise<string> => text(object(await ask("GET", "/v1/notices/key"), "answer").key, "key")
+async function subscribe(r: ServiceWorkerRegistration, applicationServerKey: string): Promise<PushSubscription> {
+  try { return await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }) } catch (e) { throw new Error("This browser couldn’t reach its own service for notifications. Try again later.", { cause: e }) }
 }
 const tell = (t: Telling, s: PushSubscription) => ask("PUT", "/v1/notices/device", { id: t.device, transport: "web-push", address: s.toJSON(), preview: t.preview })
 
 /** The worker that shows them, once it runs. The browser's own promise for that waits for ever if it can't be set up. */
 async function worker(): Promise<ServiceWorkerRegistration> {
   const no = "Fenir couldn’t get this browser ready for notifications. Try again."
-  const r = await navigator.serviceWorker.register("/keep.js").catch((e) => { throw new Error(no, { cause: e }) }), w = r.installing ?? r.waiting
+  const r = await navigator.serviceWorker.register("/keep.js").catch((e) => { throw new Error(no, { cause: e }) }), w = r.installing ?? r.waiting, off = new AbortController()
   await new Promise<void>((done, fail) => {
     const look = () => { if (r.active) done(); else if (!w || w.state === "redundant") fail(new Error(no)) }
-    w?.addEventListener("statechange", look)
+    w?.addEventListener("statechange", look, { signal: off.signal })
     look()
-  })
+  }).finally(() => off.abort())
   return r
 }
 
@@ -85,15 +88,19 @@ async function worker(): Promise<ServiceWorkerRegistration> {
 export async function turnOn({ person, session }: Whose): Promise<boolean> {
   const { times } = entered, here = () => { if (times !== entered.times) throw new Error("Someone else is here by now.") }
   if (await Notification.requestPermission() !== "granted") return false
-  const r = await worker()
-  // New keys too, so nothing that was for someone before can be opened.
-  if (!await inTurn(clean)) throw new Error("This browser still holds on to notifications from before. Try again.")
-  const s = await subscribe(r)
-  if (times !== entered.times) { await s.unsubscribe(); here() }
-  const t = { person, session: "", device: crypto.randomUUID(), preview: true, endpoint: "" }
-  put(t)
+  const r = await worker(), key = await serverKey(), t = { person, session: "", device: crypto.randomUUID(), preview: true, endpoint: "" }
+  let s: PushSubscription
   try {
-    await bind(t)
+    // In one turn, because the worker lets go of a subscription that is nobody's, and a push from before can come at any time.
+    s = await inTurn(async () => {
+      // New keys too, so nothing that was for someone before can be opened.
+      if (!await clean()) throw new Error("This browser still holds on to notifications from before. Try again.")
+      here()
+      const s = await subscribe(r, key)
+      put(t)
+      await bind(t)
+      return s
+    })
     here()
     await tell(t, s)
   } catch (e) { if (telling.get() === t) await quiet(); throw e }
@@ -107,7 +114,7 @@ export async function showPreview(preview: boolean): Promise<void> {
   const now = { ...t, preview: t.preview && preview, endpoint: "" } // if no answer comes, the server is told this again the next time
   put(now)
   if (!preview) {
-    await bind(now)
+    await inTurn(() => bind(now))
     for (const n of await r.getNotifications()) if (n.data?.plain && n.body !== n.data.plain) {
       n.close()
       await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: n.data, icon: n.icon, silent: true })
@@ -116,7 +123,7 @@ export async function showPreview(preview: boolean): Promise<void> {
   await tell({ ...t, preview }, s)
   if (telling.get() !== now) return
   put({ ...t, preview })
-  if (preview) await bind({ ...t, preview })
+  if (preview) await inTurn(() => bind({ ...t, preview }))
 }
 export async function turnOff(): Promise<void> {
   const t = telling.get()
@@ -130,17 +137,14 @@ export const sendTest = async (): Promise<string> => text(object(await ask("POST
 export async function quiet(): Promise<void> {
   if (!telling.get() && !read() && !kept.get(over)) return
   kept.set(over, "1")
-  last = {}
   put(undefined)
   await inTurn(clean).catch(() => {})
 }
-let last: Record<string, number> = {}
 /** Up to when each chat was read, here or on another device. What was read goes, and doesn't come up any more if it is still on its way. */
 export async function takeAway(read: Record<string, number>): Promise<void> {
   if (!telling.get()) return
   const more = Object.fromEntries(Object.entries(read).filter(([chat, at]) => at > (last[chat] ?? 0)))
   if (!Object.keys(more).length) return
-  last = { ...last, ...more }
   await inTurn(async () => {
     if (!telling.get()) return
     await shelf((s) => {
@@ -148,6 +152,7 @@ export async function takeAway(read: Record<string, number>): Promise<void> {
       r.onsuccess = () => s.put(Object.fromEntries(Object.entries({ ...r.result as typeof read | undefined, ...more }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "read")
     })
     for (const n of await notifications()) if (typeof n.data?.at === "number" && n.data.at <= (more[n.tag] ?? 0)) n.close()
+    last = { ...last, ...more } // if any of it failed, it is tried again with the next change
   }).catch(() => {})
 }
 
@@ -160,9 +165,9 @@ export async function keepUp({ person, session }: Whose): Promise<void> {
     if (cannot() || Notification.permission !== "granted") return await turnOff()
     const r = await navigator.serviceWorker.getRegistration()
     if (!r) return
-    const s = await r.pushManager.getSubscription() ?? await subscribe(r)
+    const s = await r.pushManager.getSubscription() ?? await subscribe(r, await serverKey())
     if (s.endpoint === t.endpoint && t.session === session) return
-    await bind(t) // turning it on may have been cut off before this
+    await inTurn(() => bind(t)) // turning it on may have been cut off before this
     await tell(t, s)
     if (telling.get() === t) put({ ...t, session, endpoint: s.endpoint })
   } catch (e) { if (e instanceof Refused && e.status === 409) await quiet() } // otherwise the next time
