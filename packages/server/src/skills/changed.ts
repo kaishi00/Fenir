@@ -1,6 +1,7 @@
 // A skill was edited, turned off, taken from a bot or deleted. What a chat has
 // read of it goes with that: no request that follows holds the old text, nor what
 // a model made of it where nobody sees it. What the person sees stays.
+import { again, showAgain } from "../chats.ts"
 import { dropSummaries } from "../memory/forget.ts"
 import type { Db } from "../storage.ts"
 import { isGone, type SkillRef } from "./shown.ts"
@@ -27,7 +28,11 @@ export function changedIn(db: Db, skill: string, { gone, bots }: { gone: boolean
     if ("open" in ref) write.run(null, isGone, r.message, r.nr)
     else write.run(JSON.stringify({ found: ref.found.filter((x) => x !== skill) } satisfies SkillRef), result.get(r.message, r.nr)!.result!, r.message, r.nr)
   }
-  for (const p of picked) since(p)
+  for (const p of picked) {
+    since(p)
+    again(db, p.message, p.chat) // it names it
+  }
+  showAgain(db, skill, ...db.prepare("SELECT id FROM skill_saves WHERE skill = ?").all(skill).map((r) => r.id as string))
   if (gone) {
     db.prepare(`UPDATE skill_picks SET skill = NULL WHERE skill = ?1 AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE ${inBots})`).run({ 1: skill, 2: only })
     db.prepare(`DELETE FROM skill_hints WHERE skill = ?1 AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE ${inBots})`).run({ 1: skill, 2: only })

@@ -25,10 +25,12 @@ export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 
 export const touch = (db: Db, chat: string): void => { db.prepare("UPDATE chats SET n = ? WHERE id = ?").run(nextN(db), chat) }
 /** What a tool did is shown in another way now, by the IDs. Each message counts by itself, since apps go on after the last count they had, and its chat too, for an app that has the messages from before. */
 export function showAgain(db: Db, ...dids: string[]): void {
-  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) {
-    db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
-    touch(db, m.chat as string)
-  }
+  for (const m of db.prepare("SELECT id, chat FROM messages WHERE did IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(did) WHERE value ->> 'id' IN (SELECT value FROM json_each(?)))").all(JSON.stringify(dids))) again(db, m.id as string, m.chat as string)
+}
+/** A message is shown in another way now. */
+export function again(db: Db, message: string, chat: string): void {
+  db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), message)
+  touch(db, chat)
 }
 /**
  * The person has read what was answered up to a message, or all of it. Whether that is news. Only answers that ended

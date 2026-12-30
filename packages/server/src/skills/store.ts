@@ -157,6 +157,7 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
   function change<T>(a: Access, f: (db: Db) => T): T {
     const db = chats.open(a), result = transaction(db, () => f(db))
     changed(a)
+    chats.saved(a.space) // what a message says of a skill can be another now
     return result
   }
 
