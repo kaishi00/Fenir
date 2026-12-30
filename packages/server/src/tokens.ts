@@ -75,7 +75,7 @@ export function spent(db: Db, since: number, zone: string): Spent[] {
 export function openLookUps(server: Server, chats: Chats, models: Models, o: { now?: () => number; lookUpEveryMs?: number } = {}) {
   const { now = Date.now, lookUpEveryMs = 30_000 } = o
   const stop = new AbortController()
-  let timer: NodeJS.Timeout | undefined, looking = false
+  let timer: NodeJS.Timeout | undefined
   const everyone = (): Access[] => server.db.prepare("SELECT id, space FROM people").all().map((p) => server.access(p.id as string, p.space as string))
 
   async function look(a: Access, r: { id: string; message: string; account: string; provider_id: string; looks: number; ended: number }): Promise<void> {
@@ -102,18 +102,13 @@ export function openLookUps(server: Server, chats: Chats, models: Models, o: { n
   }
 
   async function lookAll(): Promise<void> {
-    if (looking || stop.signal.aborted) return
-    looking = true
-    for (const a of everyone()) {
-      try { // whatever is wrong with one person's space doesn't keep the others waiting
+    const failed = (e: unknown) => { if (!stop.signal.aborted) console.error(`Look-ups stopped: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
+    try {
+      await Promise.all(everyone().map(async (a) => { // a slow provider, or trouble in one person's space, doesn't hold up the others
         const due = chats.open(a).prepare("SELECT id, message, account, provider_id, looks, ended FROM requests WHERE look_at <= ? ORDER BY look_at LIMIT 20").all(now()) as Parameters<typeof look>[1][]
         await Promise.all(due.map((r) => look(a, r)))
-      } catch (e) {
-        if (!stop.signal.aborted) console.error(`Look-ups stopped: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
-      }
-      if (stop.signal.aborted) break
-    }
-    looking = false
+      }).map((one) => one.catch(failed)))
+    } catch (e) { failed(e) }
   }
   /** Every half minute is close enough for what is asked after a minute, ten, and so on. */
   function wait(): void {

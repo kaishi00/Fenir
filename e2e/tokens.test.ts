@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { parseAsked, parseBots, parseSpent } from "@fenir/protocol"
+import { until } from "../packages/runner/test/helpers.ts"
 import { house } from "./house.ts"
 import { provider } from "./provider.ts"
 
@@ -18,7 +19,9 @@ for (const style of ["openai", "anthropic"] as const)
     await ana.say(chat, "say All of it")
     await ana.answered(chat)
     await ana.say(chat, "end early Only the first half of it")
-    const [hers, other] = [await ana.answered(chat), await phone.answered(chat)]
+    const hers = await ana.answered(chat)
+    await until("that answer on the phone", () => phone.state.messages[chat]?.some((m) => m.id === hers.id && m.from === "model" && m.state !== "writing"))
+    const other = await phone.answered(chat)
     assert.deepEqual([hers.state, hers.count?.kind, other], ["interrupted", "estimated", hers])
 
     const requests = parseAsked(await phone.ok("GET", `/v1/chats/${chat}/requests`)), days = parseSpent(await phone.ok("GET", "/v1/tokens"))

@@ -23,7 +23,7 @@ function row(a: App, d: Device, r: { started: number; account?: string; purpose?
 describe("counts", { tags: ["tokens.every-request"] }, () => {
   for (const style of ["openai", "anthropic"] as const)
     test(`each way an answer can end is counted as what it is, in ${style}'s format`, async (t) => {
-      const p = await provider(), a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana), account = randomUUID()
+      const p = await provider(), a = await app(t, { now: () => Date.UTC(2026, 5, 1, 12) }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), account = randomUUID()
       t.after(() => p.close())
       await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "address", provider: style, name: "Home", address: p.address })
       await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } })
@@ -162,6 +162,17 @@ describe("looking a count up later", { tags: ["tokens.every-request"] }, () => {
     await new Promise((r) => setTimeout(r, 100))
     assert.equal(looks.length, 4)
     assert.deepEqual([(await a.answered(ana, chat)).count!.kind, a.ai.asked.length], ["estimated", 1])
+  })
+
+  test("one person's slow provider doesn't hold up another person's count", async (t) => {
+    const found = { input: 31, output: 12, cached: null }
+    const { a, ana, chat, clock, looks } = await later(t, (id, signal) => (id === "standin-1" ? new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason))) : Promise.resolve(found)))
+    const ben = a.person("Ben"), his = await a.chat(ben)
+    await a.send(ben, his, "end early Half of Ben's")
+    await a.answered(ben, his)
+    clock.ahead = 2 * minute
+    await until("Ben's count", async () => (await asked(a, ben, his))[0]!.count?.kind === "final", 5000)
+    assert.deepEqual([looks.toSorted(), (await asked(a, ana, chat))[0]!.count?.kind], [["standin-1", "standin-2"], "estimated"])
   })
 
   test("a count that came with the answer is never looked up", async (t) => {
