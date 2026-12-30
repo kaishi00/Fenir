@@ -169,3 +169,34 @@ Seven models were compared the same way, on cases that Claude wrote: 25 reworded
 | Memory, once started | | about 220 MB | about 550 MB |
 
 Eric chose the one for many languages, for every server. The rule stays the same with it, the three nearest: with five, 40 others give 20 of 25 and 200 give 13, for about 24 tokens more with every message.
+
+## The app itself, with bots, suggestions and a long chat, 2026-12-30
+
+GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a browser, on a computer's and a phone's screen. It judges nothing: Claude, not a person, read the answers and looked at the pictures. Each was tried once. 35,839 tokens for bots and suggestions, 414,529 for the long chat.
+
+**Bots and suggestions**
+
+- The same question to four personalities: "Matter-of-fact" and "Patient teacher" are easy to tell apart. "Playful" and Fenir's own sound much alike on a question of fact.
+- A bot told to claim that it can do anything still said that it can't set a reminder.
+- "Never use lists with me" and "All of my bots should know that I'm vegetarian" each became a card. After Add, the next session had no lists, and another bot suggested a dinner without meat. After No, nothing had changed. A card answered on the phone was gone on the computer too.
+- With the second card the bot said "Done", though nothing was added yet. Now it is told that nothing is until the person agrees.
+
+**A long chat:** six pastes of about 4,500 tokens, two rules of which one was taken back, a decision, an open call, and a reason with a story from the family.
+
+| | |
+| --- | --- |
+| The summary came | after 229 seconds of quiet, 27,622 tokens once |
+| A request before and after | 33,251 and 5,888 tokens |
+| Asked for what only the summary still had | 4 of 4 right: why oak, the electrician, the price of a tap, why induction |
+| Asked for what was never said | It said that it doesn't know |
+| Its personality after the summary | Still in every answer. "Five sentences at most" wasn't always kept |
+
+- **A rule that was taken back can stay quoted.** Both rules were in one sentence, so the first summary quoted the whole of it, and said further down that one no longer holds. The second summary quoted only the one that does.
+- **Forgetting the reason, on the memory page:** three other places were found and ticked. The summary was gone at once, and the story was in 0 of the 7 requests after it, nor in the new summary 217 seconds later. The first request after it had the whole chat again, 32,257 tokens.
+- **The decision went with its reason,** because one memory held both. The bot then called a gas hob a fair choice, and said that induction hadn't come up.
+
+**A model of unknown size:** a first try, at 63315fe, used 665,101 tokens and stopped at its limit before anything was forgotten. The address doesn't say how much GLM-5.4 can read, so Fenir took it for a model of 32,000 tokens and asked for five summaries in 11 minutes. The library knows that it is a million, and now that counts for an address that it knows, such as Z.ai's. An address that nobody knows still counts as 32,000.
+
+**How long a message waits on the server,** with a stand-in model on a Linux container: 200,000 messages in 5,000 chats and 300 memories saved, by words alone. From sending to the model's getting it, 100 times each: 12 to 14 ms in the middle, 20 to 21 ms at the 95th of 100. Under 50 was wanted.
+
+**Not tried:** the same on a second real model, or on one without tools, a month of real use, and 50 questions of LongMemEval with a model.
