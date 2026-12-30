@@ -197,6 +197,16 @@ test("one can write in a chat that is still loading", { tag: "@app.slow-connecti
   await expect(chat(page).locator(".said")).toHaveCount(2)
 })
 
+test("what was said before is there too when one's own message was faster", { tag: "@app.slow-connection" }, async ({ page, open }) => {
+  await page.route("**/v1/chats/chat-2/messages", async (r) => { if (r.request().method() === "GET") await new Promise((go) => setTimeout(go, 1500)); await r.fallback() })
+  await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
+  await write(page, "And again?")
+  await expect(answers(page)).toHaveText([/And again\?/], { timeout: 1200 })
+  await expect(answers(page)).toHaveText([/Hello Ana/, /And again\?/])
+  await expect(chat(page).locator(".said")).toHaveCount(2)
+  await expect(button(page, "Earlier messages")).toHaveCount(0)
+})
+
 test.describe("with the app kept on the device", () => {
   test.use({ serviceWorkers: "allow" })
   test("Fenir opens at once when the server takes 3 seconds for everything, and without one", { tag: "@app.saved-copy" }, async ({ page, open }) => {
