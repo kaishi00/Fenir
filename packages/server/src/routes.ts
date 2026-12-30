@@ -12,5 +12,6 @@ import "./routes/models.ts"
 import "./routes/tokens.ts"
 import "./routes/chatgpt.ts"
 import "./routes/claude.ts"
+import "./routes/web.ts"
 
 export { routes, serve } from "./http.ts"
