@@ -1,0 +1,34 @@
+// What the database says about files in messages. Chats, answers and requests
+// all go by this, and none of it touches the files themselves.
+import type { AddedFile } from "@fenir/protocol"
+import type { Db } from "../storage.ts"
+
+/** After this long without a byte, a file is still on the device that it comes from. */
+export const stallsAfter = 10 * 60_000
+
+/** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. */
+const pending = "(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))"
+
+type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null }
+/** The files of a message, as its chat shows them. */
+export const filesWith = (db: Db, now: () => number) => {
+  const all = db.prepare(`SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, x.went, x.whole
+    FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat LEFT JOIN files f ON f.id = x.file WHERE x.message = ? ORDER BY x.nr`)
+  return (message: string): AddedFile[] => (all.all(message) as Row[]).map((f): AddedFile => (f.file === null ? { id: null, name: f.name, state: "gone" } : {
+    id: f.file, name: f.name, type: f.type, size: f.size, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), ...(f.went === null ? {} : { part: { tokens: f.went, of: f.whole! } }),
+  }))
+}
+export const stateOf = (f: Pick<Row, "state" | "last">, now: number) => (f.state === "arriving" && f.last < now - stallsAfter ? "stalled" as const : f.state)
+
+/** Whether what the person said last still waits for a file, or has one that will never come. Then only they can say to go on without it. `task`: nobody watches it, so it goes on, and its model hears that the file didn't come. */
+export const waitsForFiles = (db: Db, chat: string, task = false): boolean => db.prepare(`SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat JOIN message_files x ON x.message = m.id LEFT JOIN files f ON f.id = x.file
+  WHERE m.chat = ?1 AND m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model'), -1)
+    AND (${pending} OR (?2 = 0 AND (f.id IS NULL OR f.state = 'failed') AND m.created = (SELECT max(created) FROM messages WHERE chat = ?1 AND NOT (sender = 'fenir' AND wakes = 0)))) LIMIT 1`).get({ 1: chat, 2: Number(task) }) !== undefined
+/** Chats in which something was said with a file that no model has got yet. */
+export const chatsToLookAt = (db: Db): string[] => db.prepare("SELECT DISTINCT m.chat FROM message_files x JOIN messages m ON m.id = x.message WHERE x.told IS NULL").all().map((r) => r.chat as string)
+
+/** What went to the model of the files of a message. */
+export const toldWith = (db: Db) => {
+  const all = db.prepare("SELECT told FROM message_files WHERE message = ? AND told IS NOT NULL ORDER BY nr")
+  return (message: string): string => all.all(message).map((r) => r.told as string).join("\n")
+}

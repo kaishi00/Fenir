@@ -7,6 +7,7 @@ import { isId, most, writtenFor, type ForgetPlaces, type Memory as Remembered } 
 import { showAgain, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
+import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
 import { countOf, ended, forget, lookFor, staysGone, takeBack, type Forgotten } from "./forget.ts"
 import { changedSince, give, sentIn, shown } from "./given.ts"
@@ -18,6 +19,7 @@ import type { Meaning } from "./meaning.ts"
 import { hasMeanings, keepMeaning, likeness, sameFrom, unmeant, searchedNear } from "./near.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
+import type { Asked as InFiles, Found as FileFound } from "./files-worker.ts"
 import { openSearch, type Passage } from "./search.ts"
 import { looksSecret } from "./secrets.ts"
 import { wordsOf } from "./words.ts"
@@ -57,7 +59,7 @@ const restMs = 20
 
 /** `changed`: called after what a person's bots remember has changed. `meaning`: finds what says the same in other words, if the owner has that. */
 export function openMemory(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, meaning?: Meaning) {
-  const search = openSearch()
+  const search = openSearch(), inFiles = openThreads<InFiles, FileFound[]>(new URL("./files-worker.ts", import.meta.url))
 
   /** The person's database, once the bot is known to be theirs. */
   function open(a: Access, bot: string): Db {
@@ -281,14 +283,15 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (!done) throw new Refused("There is nothing about this in your memory or your old chats with them.")
       return done()
     },
-    /** Where else it was said, besides the words it was saved from. `texts`: what the person wrote for the bot that says it too. Forgetting leaves those as they are. `elsewhere`: what another memory has. */
-    places(a: Access, bot: string, named: string, elsewhere: MemoryRow[] = []): ForgetPlaces {
+    /** Where else it was said, besides the words it was saved from. `texts`: what the person wrote for the bot that says it too, and `files`: those of the bot that do. Forgetting leaves all of these as they are. `elsewhere`: what another memory has. */
+    async places(a: Access, bot: string, named: string, elsewhere: MemoryRow[] = []): Promise<ForgetPlaces> {
       const db = open(a, bot), id = meant(db, named), text = db.prepare("SELECT chat, text FROM messages WHERE id = ?")
       if (!elsewhere.length && !get(db, bot, id)) throw new NotFound()
       const { facts, others } = lookFor(db, { bot, memories: [id], elsewhere }), wrote = db.prepare("SELECT (SELECT text FROM profile) AS profile, personality, instructions FROM bots WHERE id = ?").get(bot) as Record<(typeof writtenFor)[number], string>
       return {
         places: others.map((p) => { const m = text.get(p.message) as { chat: string; text: string }; return { ...p, chat: m.chat, text: m.text.slice(p.start, p.start + p.length) } }),
         texts: writtenFor.filter((t) => placesIn(db, facts, [{ id: t, text: wrote[t] }]).length),
+        files: await inFiles.ask(server.fileOf(a), { bot, facts }),
       }
     },
     /** What another memory had of a forget that is about to be taken back. */
@@ -307,13 +310,13 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     /** How many a chat's bot has from it. */
     from: (a: Access, chat: string): number => Number(chats.open(a).prepare("SELECT count(*) AS n FROM memories WHERE chat = ? AND replaced_by IS NULL").get(chat)!.n),
     /** Deletes a chat with what is remembered from it. `elsewhere`: what another memory has from it. */
-    removeWith(a: Access, chat: string, elsewhere: MemoryRow[] = []): void {
+    removeWith(a: Access, chat: string, elsewhere: MemoryRow[] = [], keep = false): void {
       const { bot } = chats.get(a, chat), db = open(a, bot)
       let done: ReturnType<typeof forgetting>
-      chats.remove(a, chat, () => {
+      chats.remove(a, chat, { keep, first: () => {
         const ids = db.prepare("SELECT id FROM memories WHERE chat = ?").all(chat).map((r) => r.id as string)
         if (ids.length || elsewhere.length) done = forgetting(a, db, bot, ids, { elsewhere })
-      })
+      } })
       done?.()
     },
     /** An answer has ended. In the caller's transaction. */
@@ -412,7 +415,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       timers.clear()
       for (const f of forgets.values()) clearTimeout(f.timer)
       forgets.clear()
-      await search.close()
+      await Promise.all([search.close(), inFiles.close()])
     },
   }
 }

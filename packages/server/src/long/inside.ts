@@ -25,5 +25,6 @@ if (isMainThread) {
 } else {
   process.permission.drop("worker")
   const { reader, about, bytes } = workerData as Work, { read } = await import(reader) as { read: Reader }
-  parentPort!.postMessage(JSON.stringify(await read(bytes, about)))
+  const { texts, ...rest } = await read(bytes, about)
+  parentPort!.postMessage([{ ...rest, texts: texts.length }, ...texts].map((x) => JSON.stringify(x)).join("\n")) // no line of JSON has a line break in it
 }

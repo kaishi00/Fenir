@@ -11,6 +11,7 @@ import { addedTo, joined, turnsOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
+import { waitsForFiles } from "./kept/rows.ts"
 import { usedIn } from "./tokens.ts"
 import { mostPages } from "./web/pages.ts"
 
@@ -121,7 +122,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       // It may use more now, or a provider said later that it had used less.
       for (const { chat, most } of db.prepare("SELECT chat, most FROM tasks WHERE state = 'waiting' AND why = 'limit'").all() as { chat: string; most: number }[]) if (usedIn(db, chat) < most) put(db, chat, "queued")
       const free = atOnce - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
-      for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' ORDER BY nr LIMIT ?").all(Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
+      // One whose file is still on its way has its turn once that is there.
+      for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' ORDER BY nr").all().filter((t) => !waitsForFiles(db, t.chat as string, true)).slice(0, Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
     })
     // Other chats where Fenir told the bot something that nobody has begun to answer.
     const told = db.prepare("SELECT DISTINCT m.chat FROM messages m JOIN chats c ON c.id = m.chat WHERE m.wakes = 1 AND c.kind <> 'task' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model')").all().map((r) => r.chat as string)
@@ -179,7 +181,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     pause(db: Db, chat: string, message: string, context: number | null | undefined): Pause | undefined {
       const t = rowOf(db, chat)
       if (!t) return undefined
-      if (db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND (sender = 'person' OR wakes = 1) LIMIT 1").get({ 1: chat, 2: message })) return "steer"
+      if (!waitsForFiles(db, chat, true) && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND (sender = 'person' OR wakes = 1) LIMIT 1").get({ 1: chat, 2: message })) return "steer"
       // It writes its last words beside that, or after it.
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began))) return "end"
       if (usedIn(db, chat) >= t.most) return "limit"
@@ -192,6 +194,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (!t) return false
       if (t.state !== "running") return true // it was stopped before
       if (end.state === "stopped") { put(db, chat, "stopped"); return true }
+      if (waitsForFiles(db, chat, true)) { put(db, chat, "queued"); return true }
       if (end.pause === "steer") return true
       if (end.pause) {
         goOn(db, chat)
