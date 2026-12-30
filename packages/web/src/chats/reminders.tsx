@@ -160,7 +160,7 @@ const repeats: { id: string; name: string; repeat: Repeat | null }[] = [
 ]
 const Field = ({ name, children }: { name: string; children: (id: string) => ReactNode }) => { const id = useId(); return <div className="field"><label htmlFor={id}>{name}</label>{children(id)}</div> }
 /** A clock here in an hour, on the hour. */
-const soon = () => { const d = new Date(Date.now() + 3_600_000 - new Date().getTimezoneOffset() * 60_000); return `${d.toISOString().slice(0, 13)}:00` }
+const soon = () => { const at = new Date(Date.now() + 3_600_000), d = new Date(at.getTime() - at.getTimezoneOffset() * 60_000); return `${d.toISOString().slice(0, 13)}:00` }
 /** To set one, or to change one. */
 function Form({ of: s, bots, own, onClose, onSaved }: { of?: Schedule; bots: Bot[]; own: string | null; onClose: () => void; onSaved: (s: Schedule) => void }) {
   const same = repeats.find((r) => JSON.stringify(r.repeat) === JSON.stringify(s?.repeat ?? null)), choices = same ? repeats : [...repeats, { id: "kept", name: often(s!.repeat!), repeat: s!.repeat }]

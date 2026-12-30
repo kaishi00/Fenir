@@ -225,6 +225,23 @@ test("a question that wasn't answered can be asked again after a reminder came, 
   assert.ok(a.ai.asked.at(-1)!.messages.some((m) => m.from === "person" && m.text === "hang"))
 })
 
+test("asked again minutes after an answer broke off, there is still one reminder, and a new wish for the same makes a second", async (t) => {
+  const { a, ana, chat, clock, ask, list } = await setup(t)
+  for (const [n, repeat] of [undefined, { unit: "minute", every: 30 }].entries()) {
+    clock.now += minute
+    const input = { do: "set", text: `Stir ${n}`, in_minutes: 20, quote: "Stir in 20 minutes", ...(repeat ? { repeat } : {}) }, mine = async () => (await list()).schedules.filter((s) => s.words === input.text).map((s) => s.id), said = await ask("Stir in 20 minutes", input), s = did(said)
+    a.db(ana).prepare("UPDATE messages SET state = 'interrupted' WHERE id = ?").run(said.id)
+    clock.now += 3 * minute
+    a.ai.next.push({ name: "reminder", input })
+    await a.ok(ana, "POST", `/v1/chats/${chat}/again`, { message: said.id })
+    assert.equal(did(await a.answered(ana, chat)).id, s.id)
+    assert.deepEqual(await mine(), [s.id])
+    clock.now += minute
+    await ask("Stir in 20 minutes", input)
+    assert.equal((await mine()).length, 2)
+  }
+})
+
 test("a message that isn't taken says nothing about the time zone", { tags: ["remind.zone"] }, async (t) => {
   const { a, ana, chat, say, list, clock } = await setup(t), id = randomUUID(), at = `/v1/chats/${chat}/messages`
   assert.equal((await a.call(ana, "POST", at, { id: randomUUID(), text: " ", zone: "Asia/Tokyo" })).status, 409)

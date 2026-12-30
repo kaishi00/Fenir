@@ -16,6 +16,8 @@ import { clockIn, momentInWords, repeatInWords } from "./times.ts"
 
 const listed = 40
 const words = (description: string) => ({ type: "string", description })
+/** The minute on the clock that many minutes after then. */
+const minuteFrom = (then: number, minutes: number) => Math.ceil((then + minutes * 60_000) / 60_000) * 60_000
 const codeOf = (id: string) => `r-${id.slice(0, 8)}`
 
 function text(input: Record<string, unknown>, name: string): string | undefined {
@@ -48,7 +50,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
     let when: string | undefined
     if (minutes !== undefined) {
       if (typeof minutes !== "number" || !(minutes >= 1 && minutes <= 527_040)) throw new Refused('"in_minutes" is a number from 1 on.')
-      try { when = clockIn(Math.ceil((now() + minutes * 60_000) / 60_000) * 60_000, by) } catch { throw new Refused("There is no such time zone. Name one like Europe/Lisbon.") }
+      try { when = clockIn(minuteFrom(now(), minutes), by) } catch { throw new Refused("There is no such time zone. Name one like Europe/Lisbon.") }
     } else if (at !== undefined) try { when = parseAt(at.replace(" ", "T").replace(/^(.{16}):\d\d(\.\d+)?$/, "$1")) } catch { throw new Refused('"at" is a day and time on the clock there, such as 2027-01-08T15:00, with nothing behind it.') }
     return { ...(said === undefined ? {} : { words: said }), ...(when === undefined ? {} : { at: when }), ...(zone === undefined ? {} : { zone }), ...(repeat === undefined ? {} : { repeat }), ...(missed === undefined ? {} : { missed }) }
   }
@@ -84,7 +86,10 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         if (c.at === undefined) throw new Refused('Say in "at" or "in_minutes" when.')
         const often = c.repeat?.unit === "minute", p: Planned = { words: c.words, at: c.at, zone: c.zone ?? null, repeat: c.repeat ?? null, missed: c.missed ?? (often ? "skip" : "once") }
         // Asked again after an answer that broke off, it is there already.
-        const same = schedules.list(a).find((s) => s.bot === bot && (s.state === "on" || s.state === "proposed") && s.missed === p.missed && s.words === p.words && s.at === p.at && s.own === (p.repeat !== null && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat))
+        // "In 20 minutes" is a later time by then, so what counts is when it was set, if that was for these same words of the person.
+        const minutes = input.in_minutes, begun = db.prepare("SELECT min(created) AS at FROM messages WHERE id IN (SELECT value FROM json_each(?))").get(JSON.stringify(askedBefore(db, chat, answer.created)))!.at as number | null
+        const already = (s: Schedule): boolean => { const set = db.prepare("SELECT created FROM schedules WHERE id = ?").get(s.id)!.created as number; return typeof minutes === "number" && begun !== null && set >= begun && s.at === clockIn(minuteFrom(set, minutes), s.zone) }
+        const same = schedules.list(a).find((s) => s.bot === bot && (s.state === "on" || s.state === "proposed") && s.missed === p.missed && s.words === p.words && (s.at === p.at || already(s)) && s.own === (p.repeat !== null && !often && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat))
         if (same?.state === "on") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
         const ok = asked(p.words), s = same ? (ok ? schedules.answer(a, same.id, true) : same) : schedules.set(a, randomUUID(), { ...p, bot, chat, proposed: !ok, outside: markOf(db, answer.id) > 0 }), here = hereZone(db)
         const other = s.own && here !== null && here !== s.zone ? ` It goes by the person's own time zone, though their device says ${here} now.` : ""
