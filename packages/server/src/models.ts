@@ -85,11 +85,13 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   const sharedWith = (a: Access, account: string): Shared | undefined => (accounts.has(a, account) ? undefined : shares.others(a).find((x) => x.account === account))
 
   /** Someone else's account. What is wrong with it is said to nobody but its owner. */
+  /** A summary has at most 2,000 tokens, and a model may write some more. */
+  const mostWritten = 3000
   async function askShared(a: Access, s: Shared, id: string, r: AskRequest, beside: boolean): Promise<Answer | Wait> {
     // The owner shares what is on their list, though the address may have more.
     if (!savedList(server.space(s.owner), s.account)?.some((m) => m.id === r.model)) throw new EngineError("unknown-model", "This model isn't there any more. Choose another one.")
     const estimate = server.space(a).prepare("SELECT estimate FROM requests WHERE id = ?").get(id)!.estimate as number
-    const { signal, done } = shares.begin(s, a.person, id, estimate, beside ? forBackground : undefined)
+    const { signal, done } = shares.begin(s, a.person, id, beside ? estimate + mostWritten : estimate, beside ? forBackground : undefined)
     const off = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => off.reject(signal.reason), { once: true })
     try {

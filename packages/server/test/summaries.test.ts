@@ -162,6 +162,34 @@ describe("another model for a long chat", { tags: ["chat.long", "chat.switch-mod
     assert.ok(inUse(db, chat)!.upto > first.upto)
   })
 
+  test("a summary that was under way for another model decides nothing about the one chosen since", async (t) => {
+    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { reads: (_, n) => (n === 1 ? go.promise : summary()) })
+    await talk(a, ana, chat, 1, 8, 1000)
+    await until("the question", () => a.ai.read.length)
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } }).catch(() => {}) // too small for the last exchange
+    await talk(a, ana, chat, 9, 9, 60)
+    assert.deepEqual((await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: small })).chat.next, { model: small })
+    go.resolve("Sorry, no.")
+    await until("the switch", async () => (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.model.model === small.model)
+    assert.ok(a.ai.read.length > 1)
+    const m = await talk(a, ana, chat, 10, 10, 60)
+    assert.deepEqual([m.model, m.state, m.since], [small, "done", undefined])
+  })
+
+  test("a model that is gone by the time its summary is there leaves the chat with the one it has", async (t) => {
+    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { reads: () => go.promise }), p = await provider(), id = randomUUID()
+    t.after(() => p.close())
+    p.models = [{ id: "tiny", max_input_tokens: 6000 }]
+    await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", name: "Home", address: p.address })
+    await talk(a, ana, chat, 1, 5, 700)
+    assert.ok((await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: id, model: "tiny" } })).chat.next)
+    await until("the question", () => a.ai.read.length)
+    await a.ok(ana, "DELETE", `/v1/accounts/${id}`)
+    go.resolve(summary())
+    await until("the end of it", async () => !(await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.next)
+    assert.deepEqual((await talk(a, ana, chat, 6, 6, 60)).model, mid)
+  })
+
   test("a server that stops while a switch waits goes on with it", async (t) => {
     let answers = false
     const { a, ana, chat } = await setup(t, { reads: () => (answers ? summary() : new Promise<string>(() => {})) })
@@ -217,6 +245,20 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     assert.deepEqual([rows(a, ana, "SELECT * FROM summaries"), logs.mock.calls.map((c) => c.arguments)], [[], []])
   })
 
+  test("what is being answered stays whole, also when the person has already written more", async (t) => {
+    const tool = { name: "look", description: "Looks.", input: { type: "object" }, run: async () => { await new Promise((r) => setTimeout(r, 60)); return { text: `Found: ${"thing ".repeat(800)}` } } }
+    const { a, ana, chat, db } = await setup(t, { tools: [tool] }), { ask } = a.ai
+    a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null })
+    await talk(a, ana, chat, 1, 3, 900)
+    await a.send(ana, chat, "use look 6 it / Let me see.")
+    await a.send(ana, chat, "say And then?")
+    await until("both answers", async () => { const all = await a.messages(ana, chat); return all.filter((m) => m.from === "model" && m.state === "done").length === 5 })
+    const during = a.ai.asked.filter((r) => r.messages.some((m) => m.from === "tool") && !r.messages.some((m) => "text" in m && m.text === "say And then?"))
+    assert.equal(during.length, 6)
+    for (const [i, r] of during.entries()) assert.deepEqual([r.messages.filter((m) => m.from === "tool").length, r.messages.some((m) => "text" in m && m.text.startsWith("use look"))], [i + 1, true])
+    assert.ok(inUse(db, chat))
+  })
+
   test("a long answer that fills a small model's room goes on with the summary between two rounds, and loses no call", async (t) => {
     const calls: unknown[] = [], tool = { name: "look", description: "Looks.", input: { type: "object" }, run: async (_: unknown, __: unknown, i: Record<string, unknown>) => { calls.push(i); await new Promise((r) => setTimeout(r, 40)); return { text: `Found ${calls.length}: ${"thing ".repeat(800)}` } } }
     const { a, ana, chat, db } = await setup(t, { tools: [tool] }), { ask } = a.ai
@@ -270,7 +312,7 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
   test("only what the person really said is quoted, once, and what they took back is dropped", async (t) => {
     const { a, ana, chat, db } = await setup(t), put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, 0, ?, ?, ?)")
     for (const [i, [who, said]] of ([["person", "Please always  answer\nin French."], ["model", "Never use lists."], ["person", "Don't say “Great question”."], ["person", "Later: use tables."]] as const).entries()) put.run(`m${i}`, chat, i, said, who)
-    const quotes = (from: Parameters<typeof draftOf>[2], instructions: string[], gone: number[] = []) => { const d = draftOf(db, chat, from, { instructions, gone, words: { asked: "", decided: "", open: "", facts: "x" } }, [], 2, 2000); return [d, written(d.places.map((p) => a.db(ana).prepare("SELECT text FROM messages WHERE id = ?").get(p.message)!.text as string).map((x) => x.replace(/\s+/g, " ")), d.words)] as const }
+    const quotes = (from: Parameters<typeof draftOf>[2], instructions: string[], gone: number[] = []) => { const d = draftOf(db, chat, from, { instructions, gone, words: { asked: "", decided: "", open: "", facts: "x" } }, [], { from: 0, to: 2 }, 2000)!; return [d, written(d.places.map((p) => a.db(ana).prepare("SELECT text FROM messages WHERE id = ?").get(p.message)!.text as string).map((x) => x.replace(/\s+/g, " ")), d.words)] as const }
     const [first, said] = quotes(undefined, ["always answer in French.", "Never use lists.", "Don't say \"Great question\".", "Later: use tables.", "I made this up"])
     assert.deepEqual(first.places, [{ message: "m0", start: 7, length: 25 }, { message: "m2", start: 0, length: 27 }])
     assert.match(said, /^## What the person told you to do, in their own words\n\n- "Please always answer in French\."/)
@@ -285,7 +327,7 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
     let draft: ReturnType<typeof draftOf> | undefined
     const said = (d: NonNullable<typeof draft>) => written(d.places.map((p) => all[Number(p.message.slice(1))]!.slice(p.start, p.start + p.length)), d.words)
     for (let i = 0; i < 200; i += 40) {
-      draft = draftOf(db, chat, draft, { instructions: all.slice(i, i + 40).map((x) => x.trim()), gone: i ? [1, 2] : [], words: { asked: "- Things. ".repeat(400), decided: "", open: "- That.", facts: "- This." } }, [], i + 39, 2000)
+      draft = draftOf(db, chat, draft, { instructions: all.slice(i, i + 40).map((x) => x.trim()), gone: i ? [1, 2] : [], words: { asked: "- Things. ".repeat(400), decided: "", open: "- That.", facts: "- This." } }, [], { from: 0, to: i + 39 }, 2000)!
       assert.ok(estimate(said(draft)) <= 2000, `${estimate(said(draft))}`)
       assert.ok(draft.places.length > 10 && draft.words.open === "- That.")
     }
@@ -300,6 +342,30 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
   test("a quote is found whatever is in it", () => {
     assert.deepEqual(placeIn("Say (a+b)* and $5 [now]", "(a+b)* and  $5 [now]"), { start: 4, length: 19 })
     assert.equal(placeIn("anything", " "), undefined)
+    // Not a part of a word, where words have spaces between them.
+    assert.equal(placeIn("Never undo this.", "do this"), undefined)
+    assert.equal(placeIn("Use form Ax.", "Use form A"), undefined)
+    assert.deepEqual(placeIn("だからいつも日本語で答えてね", "いつも日本語で答えて"), { start: 3, length: 10 })
+  })
+
+  test("nothing is quoted that the model wasn't shown, and an empty summary counts only when the person took back all there was", async (t) => {
+    const { chat, db } = await setup(t), put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, 0, ?, ?, 'person')"), none = { asked: "", decided: "", open: "", facts: "" }
+    for (const [i, x] of ["Use lists.", "Hello.", "No lists any more."].entries()) put.run(`m${i}`, chat, i, x)
+    const first = draftOf(db, chat, undefined, { instructions: ["Use lists."], gone: [], words: none }, [], { from: 0, to: 1 }, 2000)!
+    assert.equal(first.places.length, 1)
+    assert.equal(draftOf(db, chat, undefined, { instructions: ["Use lists."], gone: [], words: none }, [], { from: 1, to: 2 }, 2000), undefined)
+    assert.equal(draftOf(db, chat, undefined, { instructions: ["No lists any more."], gone: [], words: none }, [], { from: 0, to: 1 }, 2000), undefined)
+    assert.deepEqual(draftOf(db, chat, first, parse('{"gone": [1]}')!, [], { from: 1, to: 2 }, 2000), { places: [], words: none })
+  })
+
+  test("a part that is read ends with a whole exchange, and a long message in many-byte letters stays within its size", async (t) => {
+    const { chat, db } = await setup(t), put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, state) VALUES (?, ?, 0, ?, ?, ?, ?)")
+    for (const [i, x] of ["First. ".repeat(20), "One. ".repeat(20), "Second. ".repeat(20), "Two. ".repeat(200), "語".repeat(500) + "a".repeat(3000)].entries()) put.run(`m${i}`, chat, i, x, i % 2 ? "model" : "person", i % 2 ? "done" : null)
+    const part = transcript(db, chat, { created: 0, at: 0 }, 4, 200)
+    assert.deepEqual([part.upto, part.last, part.next, part.text.includes("Second")], [1, 1, { created: 2, at: 0 }, false])
+    let text = "", mark: { created: number; at: number } | undefined = { created: 4, at: 0 }
+    while (mark) { const p = transcript(db, chat, mark, 4, 100); assert.ok(estimate(p.text) <= 110, `${estimate(p.text)}`); text += p.text.replace(/<\/?person>|\n/g, ""); mark = p.next }
+    assert.equal(text, "語".repeat(500) + "a".repeat(3000))
   })
 
   test("what a tool gave goes in, and nothing in a message can pass for something else", async (t) => {

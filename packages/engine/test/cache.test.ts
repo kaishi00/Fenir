@@ -9,7 +9,6 @@ const heard = (...parts: string[]) => { const w = cacheWord(); for (const p of p
 test("no cached tokens is told from no word about them, also when the word comes in two parts", () => {
   assert.equal(heard(`{"usage":{"prompt_tokens":20,"prompt_tokens_details":{"cached_tokens":0}}}`), true)
   assert.equal(heard(`{"usage":{"input_tokens":20,"cache_read_inp`, `ut_tokens": 0}}`), true)
-  assert.equal(heard(`{"usageMetadata":{"cachedContentTokenCount":7}}`), true)
   assert.equal(heard(`{"usage":{"prompt_tokens":20,"prompt_tokens_details":{"cached_tokens":null}}}`), false)
   assert.equal(heard(`{"usage":{"prompt_tokens":20}}`, `{"text":"cached_tokens"}`), false)
 })

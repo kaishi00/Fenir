@@ -39,17 +39,19 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
   /** By space, since each person has one at a time. */
   const running = new Map<string, { chat: string; stop: AbortController }>()
   /** How often a chat was summarized for the model that waits. */
-  const tries = new Map<string, number>()
+  const tries = new Map<string, { next: string; n: number }>()
 
   const waitsFor = (a: Access, chat: string): Choice | null | undefined => {
     const { next } = chats.get(a, chat)
     return next ? chats.wouldUse(a, chat, next.model) : undefined
   }
-  /** Gives a chat the model that waited for a summary. */
+  const waitingFor = (a: Access, chat: string) => JSON.stringify(chats.get(a, chat).next)
+  const triesOf = (a: Access, chat: string) => { const t = tries.get(key(a, chat)); return t && t.next === waitingFor(a, chat) ? t.n : 0 }
+  /** Gives a chat the model that waited for a summary. If that is gone, or not even the last exchange fits it any more, the chat keeps the one it has. */
   function giveNext(a: Access, chat: string): void {
-    const { next } = chats.get(a, chat)
+    const { next, model } = chats.get(a, chat), ref = waitsFor(a, chat)
     tries.delete(key(a, chat))
-    if (next) chats.change(a, chat, { model: next.model })
+    if (next) chats.change(a, chat, { model: ref && models.find(a, ref) && !contextOf(chats.open(a), chat, by(a, chat, ref), { all: true }).full ? next.model : model })
   }
   const lacks = (a: Access, db: Db, chat: string, ref: Choice, l: Limits) => contextOf(db, chat, by(a, chat, ref), { all: true, summary: waiting(db, chat) ?? inUse(db, chat) }).needs > l.room
 
@@ -58,17 +60,18 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     const db = chats.open(a), ref = chats.modelOf(a, chat), next = waitsFor(a, chat)
     if (!ref) return undefined
     const ready = waiting(db, chat), has = inUse(db, chat), base = ready ?? has, to = next ?? ref, l = limitsOf(db, to, models.known(a, to))
-    const all = exchanges(db, chat, base?.upto ?? -1), cover = older(all, l.keep), job = { db, ref, l, cover, base }
+    const answering = db.prepare("SELECT id, created FROM messages WHERE chat = ? AND state = 'writing'").get(chat) as { id: string; created: number } | undefined
+    // What is being answered stays whole, also if the person has already written more.
+    const all = exchanges(db, chat, base?.upto ?? -1), cover = older(answering ? all.filter((e) => e.from <= answering.created) : all, l.keep), job = { db, ref, l, cover, base }
     if (next !== undefined) {
       // Whatever happens, it doesn't wait forever.
-      if (!next || !cover.length || (tries.get(key(a, chat)) ?? 0) >= mostTries || !lacks(a, db, chat, next, l)) { giveNext(a, chat); return jobIn(a, chat) }
+      if (!next || !cover.length || !models.find(a, next) || triesOf(a, chat) >= mostTries || !lacks(a, db, chat, next, l)) { giveNext(a, chat); return jobIn(a, chat) }
       return { ...job, at: 0 }
     }
     if (!cover.length) return undefined
-    const answering = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined
     const ended = db.prepare("SELECT max(ended) AS at FROM requests WHERE chat = ? AND purpose = 'chat'").get(chat)!.at as number | null
     const at = dueAt(l, {
-      size: contextOf(db, chat, by(a, chat, ref), { answering, all: !answering, summary: base }).needs, fresh: sizeOf(all), toCover: sizeOf(cover), largest: all.reduce((n, e) => Math.max(n, e.size), 0),
+      size: contextOf(db, chat, by(a, chat, ref), { answering: answering?.id, all: !answering, summary: base }).needs, fresh: sizeOf(all), toCover: sizeOf(cover), largest: all.reduce((n, e) => Math.max(n, e.size), 0),
       waiting: ready ? sizeOf(exchanges(db, chat, has?.upto ?? -1).filter((e) => e.upto <= ready.upto)) : null,
       quietSince: answering || ended === null || now() - ended > day ? null : ended, // perhaps nobody goes on with it
     })
@@ -119,6 +122,8 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     const from = inUse(db, chat), fit = contextOf(db, chat, by(a, chat, ref), { all: true, summary: from })
     if (fit.since !== undefined || fit.began !== last.began) return undefined
     const stays = db.prepare("SELECT text FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, cover[0]!.upto)!.text as string
+    // It is told where to end by how that message begins. If an older one begins the same, it could end too soon.
+    if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? AND substr(text, 1, 100) = substr(?, 1, 100) LIMIT 1").get(chat, from?.upto ?? -1, cover[0]!.upto, stays)) return undefined
     const { text, tooMany } = askAfter(db, chat, from, stays, l.most)
     if (fit.estimate + estimate(text) > own.room) return undefined
     return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text }], began: fit.began, summary: from?.id ?? null } }
@@ -128,8 +133,8 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
   async function summarize(a: Access, chat: string, job: Job, signal: AbortSignal): Promise<boolean> {
     const { db, ref, l } = job, end = job.cover[0]!.upto
     /** Saves it, if all that it was made from is still there. */
-    const keep = (got: NonNullable<Awaited<ReturnType<typeof ask>>>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, upto: number, whole: number | undefined) => transaction(chats.open(a), () => {
-      const given = parse(got.text), draft = given && draftOf(db, chat, before, given, tooMany, upto, l.most)
+    const keep = (got: NonNullable<Awaited<ReturnType<typeof ask>>>, from: Summary | undefined, tooMany: Draft["places"], before: Draft | undefined, read: { from: number; to: number }, whole: number | undefined) => transaction(chats.open(a), () => {
+      const given = parse(got.text), draft = given && draftOf(db, chat, before, given, tooMany, read, l.most)
       const good = draft && (whole === undefined || add(db, chat, { id: got.id, upto: whole, ...draft }, from, now()))
       got.end(good ? "done" : "failed")
       return good ? draft : undefined
@@ -137,7 +142,7 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     const first = afterLast(a, chat, job)
     if (first) {
       const got = await ask(a, chat, ref, first.request, signal)
-      return !!got && !!keep(got, first.from, first.tooMany, first.from, end, end)
+      return !!got && !!keep(got, first.from, first.tooMany, first.from, { from: (first.from?.upto ?? -1) + 1, to: end }, end)
     }
     const own = limitsOf(db, ref, models.known(a, ref))
     let saved = job.base, draft: Draft | undefined = saved, mark: Mark | undefined = { created: (saved?.upto ?? -1) + 1, at: 0 }
@@ -145,7 +150,7 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
       const bare = askWith(db, chat, draft, "", l.most), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
       const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most)
       const got = await ask(a, chat, ref, { system, tools: [], messages: [{ from: "person", text }] }, signal)
-      draft = got && keep(got, saved, tooMany, draft, part.next?.created ?? end, part.upto)
+      draft = got && keep(got, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto)
       if (!draft) return false
       if (part.upto !== undefined) saved = waiting(db, chat)
       mark = part.next
@@ -162,11 +167,12 @@ export function openReader(server: Server, chats: Chats, models: Models, by: (a:
     if (job.at > now() || running.has(a.space)) { due.set(at, { a, chat, at: job.at }); return }
     const mine = { chat, stop: new AbortController() }
     running.set(a.space, mine)
+    const next = waitingFor(a, chat), before = triesOf(a, chat)
     try {
       const made = await summarize(a, chat, job, AbortSignal.any([mine.stop.signal, stop.signal]))
       if (stop.signal.aborted || mine.stop.signal.aborted) return
-      if (chats.get(a, chat).next) {
-        tries.set(at, (tries.get(at) ?? 0) + 1)
+      if (next && waitingFor(a, chat) === next) { // another one that was chosen meanwhile gets a summary of its own
+        tries.set(at, { next, n: before + 1 })
         if (!made) giveNext(a, chat) // nobody waits for one that didn't come
       }
     } finally {

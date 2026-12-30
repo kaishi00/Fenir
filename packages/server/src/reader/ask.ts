@@ -62,15 +62,19 @@ export function parse(answer: string): Given | undefined {
   const lines = (x: unknown): string => (typeof x === "string" ? x.trim() : Array.isArray(x) ? x.filter((l) => typeof l === "string").map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n") : "")
   const words = Object.fromEntries(parts.map((p) => [p, lines(o[p])])) as Words, all = (x: unknown) => (Array.isArray(x) ? x : [])
   const instructions = all(o.instructions).filter((x) => typeof x === "string")
-  return instructions.length || parts.some((p) => words[p]) ? { instructions, gone: all(o.gone).filter((x) => Number.isSafeInteger(x)), words } : undefined
+  const gone = all(o.gone).filter((x) => Number.isSafeInteger(x))
+  return instructions.length || gone.length || parts.some((p) => words[p]) ? { instructions, gone, words } : undefined
 }
 
+/** In writing with spaces between words, a quote doesn't begin or end inside of one. */
+const letter = "[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]", isLetter = new RegExp(letter, "u")
 /** Where a quote is in a text, also if spaces or quotation marks were changed. Of a very long one, its beginning. */
 export function placeIn(text: string, quote: string): Omit<Place, "message"> | undefined {
   const words = quote.trim().split(/\s+/, 100).filter((w) => w)
   if (!words.length) return undefined
   const loose = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/["“”„«»]/g, "[\"“”„«»]").replace(/['’‘]/g, "['’‘]")).join("\\s+")
-  const found = new RegExp(loose, "u").exec(text)
+  const [first, last] = [words[0]!, words.at(-1)!].map((w, i) => isLetter.test(i ? [...w].at(-1)! : [...w][0]!))
+  const found = new RegExp(`${first ? `(?<!${letter})` : ""}${loose}${last ? `(?!${letter})` : ""}`, "u").exec(text)
   return found ? { start: found.index, length: found[0].length } : undefined
 }
 const sentences = new Intl.Segmenter("und", { granularity: "sentence" })
@@ -82,13 +86,13 @@ function cut(text: string, p: Place): Place {
   return { ...p, length: first && first <= longestQuote ? first : space > 0 ? space : longestQuote }
 }
 
-/** Puts together what goes into the summary, within its size. `upto`: only what the person said until then can be quoted. */
-export function draftOf(db: Db, chat: string, from: Draft | undefined, g: Given, tooMany: Place[], upto: number, most: number): Draft {
+/** Puts together what goes into the summary, within its size. `read`: from which message to which the model was shown. Only from there it can quote anything new. Undefined if nothing is left, and that isn't because the person took it back. */
+export function draftOf(db: Db, chat: string, from: Draft | undefined, g: Given, tooMany: Place[], read: { from: number; to: number }, most: number): Draft | undefined {
   const has = from?.places ?? [], kept = has.filter((p, i) => !g.gone.includes(i + 1) && !tooMany.includes(p))
-  const messages = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' AND created <= ? ORDER BY created DESC")
+  const messages = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? ORDER BY created DESC")
   // The newest that says it. Looked through once for all of them.
   const left = new Set(g.instructions), found: Place[] = []
-  if (left.size) for (const { id, text } of messages.iterate(chat, upto) as Iterable<{ id: string; text: string }>) {
+  if (left.size) for (const { id, text } of messages.iterate(chat, read.from, read.to) as Iterable<{ id: string; text: string }>) {
     for (const quote of left) {
       const at = placeIn(text, quote)
       if (!at) continue
@@ -112,33 +116,37 @@ export function draftOf(db: Db, chat: string, from: Draft | undefined, g: Given,
     if (!text) break
     words[longest] = line < 0 ? text.slice(0, Math.floor(text.length / 2)) : text.slice(line + 1)
   }
-  return { places: stay, words }
+  return stay.length || parts.some((p) => words[p]) || (g.gone.length && !g.instructions.length) ? { places: stay, words } : undefined
 }
 
 /** Where reading goes on: at this message, after so many letters of it. */
 export type Mark = { created: number; at: number }
-/** What fits into so many tokens, from a mark on. `upto`: the last exchange in it that is whole. `next`: undefined once all up to `end` was read. */
-export type Part = { text: string; upto: number | undefined; next: Mark | undefined }
+/** What fits into so many tokens, from a mark on. `upto`: the last exchange in it that is whole. `last`: the last message in it. `next`: undefined once all up to `end` was read. */
+export type Part = { text: string; upto: number | undefined; last: number; next: Mark | undefined }
 /** Tags that a message can hold must not look like ours. */
 const plain = (text: string) => text.replace(/<(?=\/?(?:chat|person|assistant|tool|summary)\b)/gi, "‹")
 export function transcript(db: Db, chat: string, from: Mark, end: number, tokens: number): Part {
   const steps = db.prepare("SELECT name, input, result FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr"), all: string[] = []
   let left = tokens * 4, upto: number | undefined, last: number | undefined
+  /** Where the exchange that is being read begins. */
+  let begins: { parts: number; created: number } | undefined
   for (const m of db.prepare("SELECT id, created, sender, text FROM messages WHERE chat = ? AND created >= ? AND created <= ? ORDER BY created").iterate(chat, from.created, end) as Iterable<{ id: string; created: number; sender: string; text: string }>) {
-    if (m.sender === "person" && last !== undefined) upto = last
+    if (m.sender === "person" && last !== undefined) { upto = last; begins = { parts: all.length, created: m.created } }
     const used = m.sender === "person" ? [] : (steps.all(m.id) as { name: string; input: string; result: string | null }[]).map((s) => `[used ${s.name} with ${shorten(s.input, longestResult)}, which gave: ${shorten(s.result ?? "nothing", longestResult)}]`)
     const whole = plain([...used, m.text].filter((x) => x).join("\n")), tag = m.sender === "person" ? "person" : "assistant"
     const at = m.created === from.created ? from.at : 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + 30
     if (!rest) { last = m.created; continue }
     if (size > left) {
+      // It ends with a whole exchange if it holds one, so that what is saved says nothing of what comes after.
+      if (begins?.parts) return { text: all.slice(0, begins.parts).join("\n"), upto, last: upto!, next: { created: begins.created, at: 0 } }
       // Only what is too long for a request of its own is read in pieces.
-      if (all.length) return { text: all.join("\n"), upto, next: { created: m.created, at } }
-      const some = rest.slice(0, Math.max(1, Math.floor(rest.length * (left - 30) / size))).replace(/[\ud800-\udbff]$/, "") || rest.slice(0, 2)
-      return { text: `<${tag}>\n${some}\n</${tag}>`, upto, next: { created: m.created, at: at + some.length } }
+      if (all.length) return { text: all.join("\n"), upto: undefined, last: last!, next: { created: m.created, at } }
+      const some = new TextDecoder().decode(Buffer.from(rest).subarray(0, left - 30), { stream: true }) // no letter in half
+      return { text: `<${tag}>\n${some}\n</${tag}>`, upto: undefined, last: m.created, next: { created: m.created, at: at + some.length } }
     }
     all.push(`<${tag}>\n${rest}\n</${tag}>`)
     left -= size
     last = m.created
   }
-  return { text: all.join("\n"), upto: end, next: undefined }
+  return { text: all.join("\n"), upto: end, last: end, next: undefined }
 }

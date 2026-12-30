@@ -76,7 +76,7 @@ export function said(to: Endpoint, status: number | undefined, body: string): st
 const length = (ms: number) => (ms < 120_000 ? `${Math.max(1, Math.round(ms / 1000))} seconds` : `${Math.round(ms / 60_000)} minutes`)
 const mostBytes = 64 << 20
 
-/** Whether what is read says how much of the input was cached, also when that is none. The library makes no difference between none and not a word. */
+/** Google leaves the count out when it is none, so nothing is looked for there. Whether what is read says how much of the input was cached, also when that is none. The library makes no difference between none and not a word. */
 export function cacheWord(): { read(part: Uint8Array): void; said(): boolean } {
   const decoder = new TextDecoder()
   let last = "", said = false
@@ -84,7 +84,7 @@ export function cacheWord(): { read(part: Uint8Array): void; said(): boolean } {
     read(part) {
       if (said) return
       const text = last + decoder.decode(part, { stream: true })
-      said = /"(?:cached_tokens|cache_read_input_tokens|prompt_cache_hit_tokens|cachedContentTokenCount)"\s*:\s*\d/.test(text)
+      said = /"(?:cached_tokens|cache_read_input_tokens|prompt_cache_hit_tokens)"\s*:\s*\d/.test(text)
       last = text.slice(-60)
     },
     said: () => said,

@@ -284,7 +284,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         if (!running.has(at)) first = begin(db, a, chat)
         else { // what is still being written isn't in it yet
           const ref = chats.modelOf(a, chat)!
-          fitting(a, ref, contextOf(db, chat, by(a, chat, ref), { summary: inUse(db, chat) }))
+          fitting(a, ref, contextOf(db, chat, by(a, chat, ref))) // a summary that leaves no room for it won't be sent
         }
         return { n, created }
       })
@@ -302,9 +302,9 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       // The same model in another way takes no more room, and sending says it if there is none.
       if (!found?.context || (has?.account === ref!.account && has.model === ref!.model)) return { later: false }
       const fit = contextOf(db, chat, by(a, chat, ref!), { all: true, summary: ready(db, chat) ?? inUse(db, chat) })
-      if (fit.full) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
+      if (contextOf(db, chat, by(a, chat, ref!), { all: true }).full) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
       // Without a model that can make one now, it goes on with the newest messages that fit.
-      return { later: fit.needs > limitsOf(db, ref!, models.known(a, ref!)).room && !!has && !!models.find(a, has) }
+      return { later: (!!fit.full || fit.needs > limitsOf(db, ref!, models.known(a, ref!)).room) && !!has && !!models.find(a, has) }
     },
     /** Ends an answer where it is. One that has ended stays as it is, so that a stop that came late does no harm to the next. */
     stop(a: Access, chat: string, message: string): Message {
