@@ -11,12 +11,12 @@ test("a new server is set up with its code, and then its owner is in", { tag: "@
   await page.getByLabel("Name").fill("Ana")
   await secret(page, "Choose a password").fill("short")
   await expect(page.getByText("5 of 10 characters")).toBeVisible()
-  await button(page, "Finish").click()
+  await button(page, "Continue").click()
   await expect(problem(page)).toContainText("a little longer")
   await expect(secret(page, "Choose a password")).toBeFocused()
   await secret(page, "Choose a password").fill(password)
   await expect(page.getByText("Long enough")).toBeVisible()
-  await button(page, "Finish").click()
+  await button(page, "Continue").click()
 
   // It was the code, so that is where it goes back to. What was typed is still there.
   await expect(problem(page)).toContainText("This code is wrong or was used")
@@ -24,8 +24,16 @@ test("a new server is set up with its code, and then its owner is in", { tag: "@
   await button(page, "Continue").click()
   await expect(page.getByLabel("Name")).toHaveValue("Ana")
   await secret(page, "Choose a password").fill(password)
-  await button(page, "Finish").click()
+  await button(page, "Continue").click()
+
+  // The first model can wait, also while one looks something up elsewhere.
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeFocused()
+  await expect(page.getByRole("button", { name: /^OpenAI/ })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await page.waitForTimeout(100)
+  await button(page, "Later").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await expect(page.getByRole("link", { name: /^Invite someone/ })).toBeVisible()
 })
 
 test("wrong passwords say so, too many make one wait, and the right one is in", { tag: "@account.sign-in" }, async ({ page, open }) => {

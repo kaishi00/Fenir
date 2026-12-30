@@ -1,0 +1,76 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { expect, home, house, type Page } from "./house.ts"
+import { provider } from "./provider.ts"
+
+const write = async (page: Page, text: string) => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: "Send", exact: true }).click() }
+const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getByRole("article")
+async function choose(page: Page, model: string): Promise<void> {
+  await page.getByRole("button", { name: "Choose a model, model" }).click()
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${model}`) }).click()
+  await expect(page.getByRole("button", { name: `${model}, model` })).toBeVisible()
+}
+
+test("on a new server Ana adds her first model, and Fenir answers with it", { tags: ["models.custom"] }, async (t) => {
+  const p = await provider({ key: "sk-secret-of-the-home-server" }), h = await house(t)
+  t.after(() => p.close())
+  const page = await h.browser()
+  await page.goto(h.base)
+  await page.getByLabel("Set-up code").fill(h.setUpCode())
+  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByLabel("Name").fill("Ana")
+  await page.getByLabel("Choose a password").fill("Ana's own password")
+  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByRole("button", { name: /^An address of your own/ }).click()
+  await page.getByLabel("Address", { exact: true }).fill(p.address)
+  await page.getByLabel("Key, if it needs one").fill("not-the-right-one")
+  await page.getByLabel("What to call it").fill("Home server")
+  await page.getByRole("button", { name: "Try this address" }).click()
+  await expect(page.getByRole("alert").filter({ visible: true })).toContainText("Incorrect API key provided: [key]")
+  await page.getByLabel("Key, if it needs one").fill(p.key!)
+  await page.getByRole("button", { name: "Try this address" }).click()
+  await home(page, "Ana")
+  await choose(page, "Small")
+  await write(page, "say Good morning, Ana")
+  await expect(answers(page)).toContainText("Good morning, Ana")
+  assert.deepEqual(p.asked.map((a) => [a.key, a.body.model]), [[p.key, "small"]])
+})
+
+test("Ana replaces her key in one browser while Ben's answer is written in another, and his goes on", { tags: ["models.keys", "settings.live"] }, async (t) => {
+  const p = await provider({ slowMs: 100 }), h = await house(t, "--provider-at", `openai=${p.providers.openai}`)
+  t.after(() => p.close())
+  p.models = [{ id: "gpt-5.4" }]
+  await h.join(await h.owner("Ana"), "Ben")
+  const [ana, ben] = await Promise.all((["Ana", "Ben"] as const).map(async (name) => {
+    const page = await h.browser(name === "Ben" ? "phone" : "computer")
+    await page.goto(h.base)
+    await page.getByLabel("Name").fill(name)
+    await page.getByLabel("Password", { exact: true }).fill(`${name}'s own password`)
+    await page.getByRole("button", { name: "Sign in", exact: true }).click()
+    await home(page, name)
+    await page.getByRole("link", { name: /^Add a model/ }).click()
+    await page.getByRole("button", { name: /^OpenAI/ }).click()
+    await page.getByLabel("Key", { exact: true }).fill(`sk-secret-of-${name}-0001`)
+    await page.getByRole("button", { name: "Try this key" }).click()
+    await expect(page.getByText("OpenAI works.")).toBeVisible()
+    return page
+  })) as [Page, Page]
+  await ben.getByRole("link", { name: "Home", exact: true }).click()
+  await choose(ben, "GPT-5.4")
+  const words = "The tomatoes need water. ".repeat(12).trim()
+  await write(ben, `slow ${words}`)
+  await expect(answers(ben)).toContainText("The tomatoes")
+
+  await ana.getByRole("button", { name: "Change OpenAI" }).click()
+  await ana.getByLabel("New key").fill("sk-secret-of-Ana-0002")
+  await ana.getByRole("button", { name: "Try this key" }).click()
+  await expect(ana.getByText("The new key works.")).toBeVisible()
+  await expect(ana.getByRole("listitem").filter({ hasText: "OpenAI" })).toContainText("ending 0002")
+  assert.equal(p.writing, 1)
+  await expect(answers(ben)).toContainText(words, { timeout: 20_000 })
+  await ana.getByRole("link", { name: "Home", exact: true }).click()
+  await choose(ana, "GPT-5.4")
+  await write(ana, "say Hello")
+  await expect(answers(ana)).toContainText("Hello")
+  assert.deepEqual(p.asked.map((a) => a.key), ["sk-secret-of-Ben-0001", "sk-secret-of-Ana-0002"])
+})

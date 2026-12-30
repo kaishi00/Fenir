@@ -4,7 +4,7 @@
 .gate-in { display: grid; grid-template-columns: auto minmax(0, 392px); gap: clamp(24px, 5vw, 84px); align-items: center; justify-content: center; min-height: min-content; padding: 8px 28px 48px; }
 .form { min-height: 372px; display: grid; align-content: center; }
 .form h1 { font: 600 2rem/1.15 "Red Hat Display Variable", sans-serif; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
-.form > div, .form form { display: grid; gap: 18px; align-content: start; }
+.form > div, .form form, .first-model { display: grid; gap: 18px; align-content: start; }
 .form h1 + .muted { margin-top: -8px; text-wrap: pretty; }
 .heading { display: flex; align-items: center; gap: 14px; min-height: 48px; }
 .heading h1 { flex: 1; }

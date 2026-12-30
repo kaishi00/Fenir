@@ -1,0 +1,40 @@
+// What the models took: counted, estimated and not known, side by side.
+import { answers, expect, test } from "./app.ts"
+
+test.use({ timezoneId: "UTC" }) // the recording's days
+const there = { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }
+
+test("counted, estimated and unknown tokens stand side by side, and none is shown as zero", { tag: "@tokens.every-request" }, async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)) // the recording's last day
+  const server = await open("tokens", there), main = page.getByRole("main")
+  await expect(main.getByText("223 tokens, counted by the providers")).toBeVisible()
+  await expect(main.getByText("40 sent to the models, and 183 written by them")).toBeVisible()
+  const account = main.getByRole("listitem").filter({ hasText: "Stand-in" })
+  await expect(account.getByRole("definition")).toHaveText(["223", "At least about 444", "1 request, about 229 sent"])
+
+  await main.getByText("Every day as a table").click()
+  await expect(main.getByRole("row")).toHaveText([/^Day/, "TodayNoneNone1 request, about 229 sent", "Yesterday200At least about 444None", "Monday23NoneNone"])
+  await expect(main.getByText(/\b0\b/)).toHaveCount(0)
+
+  const days = main.getByRole("slider", { name: "Tokens a day" })
+  await days.press("ArrowLeft")
+  await expect(days).toHaveAttribute("aria-valuetext", "Tuesday, January 6: 200 counted; At least about 444 estimated")
+  await expect(main.getByText("At least about 444 estimated")).toBeVisible()
+  await main.getByRole("radio", { name: "7 days" }).click()
+  await expect(days).toHaveAttribute("aria-valuemax", "7")
+
+  // An answer that ends while one looks is counted too.
+  const asked = () => server.asked.filter((a) => a.startsWith("GET /v1/tokens")).length, before = asked()
+  server.tell({ kind: "message", message: { id: "more", chat: "chat-2", n: 9000, created: Date.UTC(2026, 0, 7, 12), from: "model", state: "done", text: "Yes", model: { account: "stand-in", model: "stand-in" } } })
+  await expect.poll(asked).toBeGreaterThan(before)
+})
+
+test("each answer says what it took, or that nobody knows", { tag: "@tokens.every-request" }, async ({ page, open }) => {
+  await open("tokens", { ...there, path: "/chat/chat-2" })
+  for (const [i, words] of ["23 tokens", "200 tokens", "at least about", "at least about", "tokens not known"].entries()) await expect(answers(page).nth(i)).toContainText(words)
+})
+
+test("without any requests the page says what will be there", async ({ page, open }) => {
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/tokens" })
+  await expect(page.getByText("No tokens in the last 30 days.")).toBeVisible()
+})

@@ -34,6 +34,8 @@ export type Player = {
   next(): boolean
   /** Sends these, which aren't in the recording. */
   tell(...updates: Update[]): void
+  /** Goes on behind this change, which another device made. */
+  skipTo(change: string): void
   /** Breaks the connection for updates. */
   cut(): void
   /** As if the session was ended from somewhere else. */
@@ -96,7 +98,22 @@ export async function play(from: string | Recording, o: { after?: string; signed
       const list = now().messages[chat] ?? [], end = before ? list.findIndex((m) => m.id === before) : list.length, page = list.slice(Math.max(0, end - most), end)
       return { messages: page, next: end > most ? page[0]!.id : null }
     }
-    if (where === "/v1/models") return (all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
+    const next = steps.findIndex((s, i) => i > at && changes(s)), until = next < 0 ? steps.length : next
+    if (where === "/v1/accounts") {
+      // What the changes so far left, and what the server found out by itself once that was told.
+      let have: { id: string }[] = []
+      for (const [i, s] of steps.slice(0, until).entries()) {
+        if (!isAsked(s) || s.status !== 200 || !s.ask.path.startsWith("/v1/accounts")) continue
+        const { account, accounts } = s.answer as { account?: { id: string }; accounts?: { id: string }[] }
+        if (accounts && i < told) have = accounts
+        else if (account) have = have.some((x) => x.id === account.id) ? have.map((x) => (x.id === account.id ? account : x)) : [...have, account]
+        else if (s.ask.method === "DELETE") have = have.filter((x) => !s.ask.path.endsWith(x.id))
+      }
+      return { accounts: have }
+    }
+    if (where === "/v1/chatgpt") return { allowed: true, signedIn: false, others: false, note: "Each person signs in to their own ChatGPT plan. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/" }
+    if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
+    if (where === "/v1/models") return (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/models") ?? all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
     return undefined
   }
   function answer(method: string, path: string, given: unknown): { status: number; answer: unknown; wait?: number } {
@@ -121,7 +138,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
       if (found) return found
     } else {
       // Sent twice with the same id, it is there once.
-      const id = (body as { id?: string } | undefined)?.id, before = id !== undefined && steps.slice(0, at + 1).filter(isAsked).find((s) => what(s) === key && (s.ask.body as { id?: string }).id === id)
+      const id = (body as { id?: string } | undefined)?.id, before = id !== undefined && steps.slice(0, at + 1).filter(isAsked).find((s) => s.status === 200 && what(s) === key && (s.ask.body as { id?: string }).id === id)
       if (before) return { ...before, answer: swap(before.answer, theirs) }
       const plain = (x: unknown) => (x === undefined ? {} : { ...(x as object), device: "", id: "" }) // each browser has a name and ids of its own
       const i = steps.findIndex((s, i) => i > at && isAsked(s) && what(s) === key && isDeepStrictEqual(plain(s.ask.body), plain(body)))
@@ -181,10 +198,11 @@ export async function play(from: string | Recording, o: { after?: string; signed
       const s = more()
       if (!s) return false
       told++
-      for (const { update } of s.updates) if (!["start", "start-over", "far-behind", "changed"].includes(update.kind)) say(update)
+      for (const { update } of s.updates) if (!["start", "start-over", "far-behind"].includes(update.kind) && !(update.kind === "changed" && update.what !== "models")) say(update)
       return true
     },
     tell(...updates) { for (const u of updates) { extra.push(u); if (last) last.state = apply(last.state, u); say(u) } },
+    skipTo(change) { at = behind(change); while (told <= at || more()) told++ },
     cut() { for (const res of open) res.destroy() },
     end() { signedIn = false; p.cut() },
     async close() { const closed = once(server, "close"); server.close(); server.closeAllConnections(); await closed },

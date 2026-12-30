@@ -10,7 +10,8 @@ test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { ta
   await ana.getByRole("button", { name: "Continue" }).click()
   await ana.getByLabel("Name").fill("Ana")
   await ana.getByLabel("Choose a password").fill("Ana's own password")
-  await ana.getByRole("button", { name: "Finish" }).click()
+  await ana.getByRole("button", { name: "Continue" }).click()
+  await ana.getByRole("button", { name: "Later" }).click()
   await home(ana, "Ana")
 
   await ana.getByRole("link", { name: /Settings$/ }).click()

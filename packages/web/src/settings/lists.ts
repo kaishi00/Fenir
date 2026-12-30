@@ -1,6 +1,6 @@
-// What the settings show from the server: devices, people and invitations. The copy from last time is there at
-// once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, text } from "@fenir/protocol"
+// What the settings show from the server: devices, people, invitations, where models come from and what they took. The copy from
+// last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
+import { id, integer, list, object, parseAccounts, parseSpent, text, type Account, type Spent } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -10,22 +10,29 @@ import { kept, store, useStore } from "../store.ts"
 export type Device = { id: string; device: string; seen: number }
 export type Person = { id: string; name: string; role: string }
 export type Invite = Person & { expires: number }
-type All = { devices: Device[]; people: Person[]; invites: Invite[] }
+/** A person's own ChatGPT plan. `others`: whether the owner lets everyone use one of their own. */
+export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note: string }
+type All = { devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; tokens: Spent[] }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
-const parse: { [N in Name]: (x: unknown) => All[N][number] } = {
-  devices: (x) => { const d = object(x, "device"); return { id: id(d.id), device: text(d.device, "device"), seen: integer(d.seen, "seen") } },
-  people: person,
-  invites: (x) => ({ ...person(x), expires: integer(object(x, "invite").expires, "expires") }),
+const all = <T,>(name: Name, one: (x: unknown) => T) => (x: unknown): T[] => list(object(x, "answer")[name], name, one)
+/** Reads what the server answers, and the saved copy of it. */
+const read: { [N in Name]: (x: unknown) => All[N] } = {
+  devices: all("devices", (x) => { const d = object(x, "device"); return { id: id(d.id), device: text(d.device, "device"), seen: integer(d.seen, "seen") } }),
+  people: all("people", person),
+  invites: all("invites", (x) => ({ ...person(x), expires: integer(object(x, "invite").expires, "expires") })),
+  accounts: parseAccounts,
+  tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
+  chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
 }
 const file = "fenir.lists"
 /** Only of the person who is in. Whoever leaves takes it along (me.ts). */
 function saved(): Partial<All> {
   try {
-    const all = object(JSON.parse(kept.get(file)!), "lists")
-    if (all.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(parse) as Name[]).flatMap((n) => (all[n] === undefined ? [] : [[n, list(all[n], n, parse[n] as (x: unknown) => Person)]])))
+    const copy = object(JSON.parse(kept.get(file)!), "lists")
+    if (copy.person !== me()?.person) return {}
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 const lists = store<Partial<All>>(saved())
@@ -36,16 +43,22 @@ function show<N extends Name>(name: N, all: All[N]): void {
   lists.set({ ...lists.get(), [name]: all })
   kept.set(file, JSON.stringify({ ...saved(), [name]: all, person: whose })) // another tab may have saved the others
 }
-/** What someone changed here. An answer that was on its way doesn't know of it, and is asked for again. */
+/** Puts in what a change was answered with. What was never loaded stays so, until it comes as a whole. An answer that was on its way doesn't know of the change, and is asked for again. */
 export function put<N extends Name>(name: N, f: (now: All[N]) => All[N]): void {
   changes.set(name, (changes.get(name) ?? 0) + 1)
-  show(name, f(lists.get()[name] ?? [] as unknown as All[N]))
+  const now = lists.get()[name] as All[N] | undefined
+  if (now) show(name, f(now))
 }
-export const get = async <N extends Name>(name: N): Promise<All[N]> => list(object(await ask("GET", `/v1/${name}`), "answer")[name], name, parse[name] as (x: unknown) => Person) as unknown as All[N]
+export const get = async <N extends Name>(name: N): Promise<All[N]> => read[name](await ask("GET", name === "tokens" ? `/v1/tokens?since=${daysAgo(longest - 1)}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as All[N]
+/** How many days of tokens the settings can show. */
+export const longest = 30
+/** When that day began here. */
+export const daysAgo = (n: number): number => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime() }
 export function refresh(name: Name): void { old.add(name); void load(name) }
 
-const names = Object.keys(parse) as Name[], shown = new Map<Name, number>(), changes = new Map<Name, number>()
-let old = new Set<Name>(names), running = new Set<Name>(), tries = 0
+const names = Object.keys(read) as Name[], shown = new Map<Name, number>(), changes = new Map<Name, number>()
+let old = new Set<Name>(names), running = new Set<Name>()
+const tries = new Map<Name, number>()
 async function load(name: Name): Promise<void> {
   if (running.has(name) || !old.has(name) || !shown.get(name)) return
   running.add(name)
@@ -55,11 +68,11 @@ async function load(name: Name): Promise<void> {
   try {
     const all = await get(name)
     if (running !== mine) return // someone else is here, or the same person again
-    tries = 0
+    tries.delete(name)
     if (changes.get(name) === before) show(name, all); else old.add(name)
   } catch (e) {
     if (running !== mine) return
-    if (!(e instanceof Refused) || e.status >= 500) { old.add(name); wait = Math.min(30_000, 2000 * 2 ** tries++) } // or it comes when the connection is back
+    if (!(e instanceof Refused) || e.status >= 500) { const n = tries.get(name) ?? 0; tries.set(name, n + 1); old.add(name); wait = Math.min(30_000, 2000 * 2 ** n) } // or it comes when the connection is back
     if (!(e instanceof Refused || e instanceof NoAnswer)) console.error(e)
   } finally { mine.delete(name) }
   // It may also have changed again meanwhile, and then the next answer is the one that counts.
@@ -68,8 +81,9 @@ async function load(name: Name): Promise<void> {
 onUpdate((u) => {
   // From here on changes are told. What was loaded before may have missed some.
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
+  if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") refresh("tokens")
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })
