@@ -19,7 +19,10 @@ route("chat-make", "POST", "/v1/chats", (c) => {
   let made = false
   const check = () => { if (model) c.models.check(a, model); made = true }
   const chat = c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(model ? { model } : {}), check })
-  if (made) c.pins.used(a, c.chats.modelOf(a, chat.id)) // not when it is asked for again
+  if (made) { // not when it is asked for again
+    c.pins.used(a, c.chats.modelOf(a, chat.id))
+    c.reader.look(a, chat.id) // it should know what they said in the others
+  }
   return { chat }
 })
 /** `memories`: how many its bot has from it. */

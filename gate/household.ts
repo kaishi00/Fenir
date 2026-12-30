@@ -229,7 +229,7 @@ export async function household(t: TestContext) {
   const h = {
     server, house, told, mark, again, ai, canned, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
-    asked: () => [...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
+    asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */
     spaces: [project, ...Object.values(people).map((p) => p.space)],
     /** All that each person can get out of the server, and what each one's computer was told. */

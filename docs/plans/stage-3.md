@@ -339,6 +339,19 @@ The model answers with a list of `{ text, quote, message, applies?, about?, repl
 - [ ] A request for both jobs keeps the same memories as two separate ones, on the cases of B4.
 - [ ] 100 short chats in a day cost less than a set number of background tokens, counted by the test's provider.
 
+**Built, where it differs from the above:**
+
+- The model doesn't name the message. The server looks for the quote, and for `change`, among the person's messages that were in the request and weren't read before, the newest first.
+- "Opens another chat" is a new session with that bot. Going back to an old one isn't, or somebody who goes to and fro between two would have each message read by itself. Until it is read, what was said there is found among the old messages.
+- A message goes along with the end of the answer it follows, since "yes, that one" says nothing alone. Lines that look like a secret are left out.
+- After two requests in a row without a known outcome, a bot's messages wait for something new. That is counted by model, so another model is asked right away.
+- A model for it can also be read, with `GET /v1/reader`. It counts for summaries too, and the chat's own takes its place while it can't be used.
+- Turning a bot's noticing on again marks all that was said as read, by a trigger on the column.
+- If a summary's answer says nothing usable about what to remember, it still counts, and those messages are read by themselves.
+- How the person wants to be talked to comes in the same answer, as `talk`. It becomes a suggestion for the bot's personality, shown at that chat's last answer. The request says how the bot talks already.
+- If the bot forgot something while the model was reading, nothing of the answer counts, and the messages are read again without it.
+- Open: whether one request for both jobs keeps the same memories as two, on B4's cases. Only a real model can show it.
+
 ## C2: Summaries
 
 ```sql

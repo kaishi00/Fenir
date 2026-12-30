@@ -21,15 +21,27 @@ const isReading = (r: AskRequest) => { const last = r.messages.at(-1); return la
 /** A summary, as a model gives it. */
 export const summary = (o: { instructions?: string[]; gone?: number[]; asked?: string; decided?: string; open?: string; facts?: string } = {}) => JSON.stringify({ instructions: [], gone: [], asked: "", decided: "", open: "", facts: "- They talked.", ...o })
 
+/** That question, if it is only about what is worth remembering. */
+const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('"instructions"')
+const text = (r: AskRequest) => { const m = r.messages.at(-1); return m && "text" in m ? m.text : "" }
+type Noticed = { text: string; quote: string; stated?: boolean; applies?: string; about?: string; replaces?: string[]; change?: string }
+type Wish = { line: string; quote: string; replaces?: string }
+/** The same, of how the person wants to be talked to. */
+export const wishing = (...talk: Wish[]) => JSON.stringify({ remember: [], talk })
+/** What a model gives that noticed something, or nothing. */
+export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
+
 /** `small`: how much the small one reads. */
-export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][]; read: AskRequest[]; next: { name: string; input: object }[] } {
-  const asked: AskRequest[] = [], notes: string[][] = [], read: AskRequest[] = [], next: { name: string; input: object }[] = []
+export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][]; read: AskRequest[]; noticed: AskRequest[]; next: { name: string; input: object }[] } {
+  const asked: AskRequest[] = [], notes: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], next: { name: string; input: object }[] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
     asked, notes, next,
     /** What the reader asked, beside the chats. `reads` answers it. */
     read,
+    /** What it asked only to notice what is worth remembering. `notices` answers it. */
+    noticed,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
       { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: o.small ?? 1400 }, ...o.more ?? [],
@@ -38,7 +50,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     signIn: no, signOut: async () => ({ revoked: true }),
     async ask(r) {
       if (isReading(r)) {
-        const text = await (o.reads?.(r, read.push(r)) ?? summary())
+        const n = (isNoticing(r) ? noticed : read).push(r), text = await (isNoticing(r) ? o.notices?.(r, n) ?? noticing() : o.reads?.(r, n) ?? summary())
         r.signal.throwIfAborted()
         return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: "{}" }
       }

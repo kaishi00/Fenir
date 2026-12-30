@@ -346,4 +346,15 @@ CREATE TRIGGER hidden_out AFTER DELETE ON hidden BEGIN
   INSERT INTO to_index (message) SELECT id FROM messages WHERE id = OLD.message AND text <> '' AND state IS NOT 'writing' ON CONFLICT DO NOTHING;
 END;
 ` },
+  // `noticed`: the `created` up to which a chat was read for what is worth remembering. What the person said while their bot
+  // didn't notice anything isn't read once it does again. `bot`: whose chats a request read for that. `reader`: the model
+  // that reads, in one row, if the person chose one.
+  { name: "noticing", sql: `
+ALTER TABLE chats ADD COLUMN noticed INTEGER NOT NULL DEFAULT 0;
+CREATE TRIGGER bots_notices AFTER UPDATE OF notices ON bots WHEN NEW.notices = 1 AND OLD.notices = 0 BEGIN
+  UPDATE chats SET noticed = coalesce((SELECT max(created) FROM messages WHERE chat = chats.id), 0) WHERE bot = NEW.id;
+END;
+ALTER TABLE requests ADD COLUMN bot TEXT;
+CREATE TABLE reader (account TEXT NOT NULL, model TEXT NOT NULL) STRICT;
+` },
 ]

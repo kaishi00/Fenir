@@ -42,8 +42,11 @@ test("nothing a person can get holds another's marker, and the logs hold none", 
 })
 
 test("no model request holds two people's things, and a plan gets only its owner's", { tags: ["household.isolation"] }, async (t) => {
-  const h = await household(t), asked = h.asked()
-  assert.equal(asked.length, 6)
+  const h = await household(t), reads = (r: { text: string }) => r.text.includes("Answer with one JSON object and nothing else")
+  // Ben and Gia each opened another chat, so what they said in the ones before is read beside it.
+  await until("the reader", () => h.asked().filter(reads).length >= 2)
+  const asked = h.asked()
+  assert.equal(asked.filter((r) => !reads(r)).length, 6)
   for (const { token, text } of asked) {
     const owners = [...new Set(h.markers.filter((m) => holds(text, m)).map((m) => m.owner))], plan = h.markers.find((m) => m.text === token)
     assert.equal(owners.length, 1, text)
