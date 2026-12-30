@@ -76,6 +76,7 @@ describe("who waits for whom", { tags: ["task.order"] }, () => {
     const db = await tasks(t, "A", "B", "C", "D")
     for (const [chat, of] of [["B", "A"], ["C", "A"], ["D", "B"], ["D", "C"]] as const) waitFor(db, { chat, of, kind: "start" }, 1)
     waitFor(db, { chat: "D", of: "B", kind: "question" }, 1) // it can wait for the same one in two ways
+    assert.throws(() => waitFor(db, { chat: "D", of: "B", kind: "question" }, 1), /waits for "B" already/)
     assert.equal(count(db), 5)
     assert.throws(() => waitFor(db, { chat: "A", of: "D", kind: "start" }, 1), /for ever/)
   })

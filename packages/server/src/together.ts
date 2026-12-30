@@ -37,6 +37,7 @@ export function waitFor(db: Db, w: Wait, now: number): void {
     const all = way.map((x) => `"${titleOf(db, x)}"`)
     throw new Refused(way.length === 1 ? "A task can't wait for itself." : `They would wait for each other for ever: ${all.slice(1).map((to, i) => `${all[i]} waits for ${to}`).join(", ")}.`)
   }
+  if (db.prepare("SELECT 1 FROM waits WHERE chat = ? AND of = ? AND kind = ? AND over IS NULL").get(w.chat, w.of, w.kind)) throw new Refused(`It waits for "${titleOf(db, w.of)}" already.`)
   const came = endedAs(db, w.of) ?? null
   db.prepare("INSERT INTO waits (chat, of, kind, anyway, message, since, over, came) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(w.chat, w.of, w.kind, Number(w.anyway ?? false), w.message ?? null, now, came && now, came)
 }
