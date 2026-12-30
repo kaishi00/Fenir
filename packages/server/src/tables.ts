@@ -401,6 +401,11 @@ CREATE TABLE pieces (
   heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
 ) STRICT;
 ` },
+  // Where a page or a search leads, which a bot may open next in that chat. They go with it.
+  { name: "links", sql: `
+CREATE TABLE links (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
+CREATE INDEX links_long ON links (long);
+` },
   // Tasks: chats that belong to another chat, `parent`, and go with it. A table that others point to can't be made anew without
   // losing what points there, so the two columns whose values are fixed are.
   // `card`: what kind of thing Fenir itself says in a message, as JSON. `wakes`: it is there for the bot, which answers it as it does a person.
