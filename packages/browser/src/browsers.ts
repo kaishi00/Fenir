@@ -4,14 +4,15 @@
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Page } from "./box.ts"
+import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Frame, type Page } from "./box.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, type Secrets } from "./secrets.ts"
+import { openSites, type Sites } from "./sites.ts"
 import { changed, found, linesOf, piece, type Part } from "./text.ts"
 
-/** `page`: the number that the bot read last. It has to come with everything that changes something, once there is a page. */
-export type Act = { page?: number } & (
+/** `page`: the number that the bot read last. It has to come with everything that changes something, once there is a page. `may`: the hosts where the person said yes. It never comes from the bot. */
+export type Act = { page?: number; may?: string[] } & (
   | { do: "open"; address: string; tab?: "new" }
   | { do: "read"; from?: number }
   | { do: "find"; words: string }
@@ -26,8 +27,8 @@ export type Act = { page?: number } & (
 )
 /** What the bot is given of a page. `number` is its page number. */
 export type Seen = { number: number; text: string }
-/** `unknown`: it may have happened or not, and nothing repeats it. `why` is for the bot. `waits`: the person still has the browser. */
-export type Done = { done: "yes" | "no" | "unknown"; why?: string; waits?: true; page?: Seen }
+/** `unknown`: it may have happened or not, and nothing repeats it. `why` is for the bot. `waits`: the person still has the browser. `site`: nothing was done, because it is signed in to this one and may not act there without a yes. */
+export type Done = { done: "yes" | "no" | "unknown"; why?: string; waits?: true; site?: string; page?: Seen }
 /** What a person does to the page in front. Places are in the page's own pixels. */
 export type Input =
   | { do: "move" | "down" | "up"; x: number; y: number; clicks?: number }
@@ -56,6 +57,8 @@ type Chat = {
   notes: string[]
   /** Something was typed into the field that has the cursor. */
   touched: boolean
+  /** The person did something since they took over, so where they are counts as signed in. */
+  signs: boolean
   /** Its tabs are those of the browser that runs now. */
   open: Promise<void> | undefined; opening: boolean
   /** The page as the bot last read it, to tell it later only what changed. */
@@ -66,7 +69,7 @@ type Chat = {
   under: Map<Promise<unknown>, Page>
   gone: boolean
 }
-type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
+type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; sites: Sites; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
 
 export type Kept = { bot: string; chats: string[] }
 
@@ -127,13 +130,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (!botId.test(bot)) throw new NoBrowser("There is no such bot.")
     return browsers.getOrInsertComputed(bot, () => {
       const own = path.join(place.folder, "browser", bot)
-      return { bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
+      return { bot, own, context: undefined, kept: openKept(own), sites: openSites(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
     })
   }
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), last: undefined, casting: undefined, notes: [], touched: false, signs: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || (c.turn === "person" && Date.now() - b.used < awayMs))
@@ -170,6 +173,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     page.on("framenavigated", (f) => {
       if (f !== page.mainFrame() || !b.context) return
       tab.wants = undefined
+      if (c.signs) b.sites.add(page.url())
       const at = screen(page.url())
       if (at !== tab.at && front(c) === tab) next(b, c)
       else keep(b, c)
@@ -360,7 +364,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     } finally { page.off("request", begin); page.off("requestfinished", end); page.off("requestfailed", end) }
   }
 
-  async function perform(b: Browser, c: Chat, context: BrowserContext, a: Act, signal: AbortSignal): Promise<Pick<Done, "done" | "why">> {
+  async function perform(b: Browser, c: Chat, context: BrowserContext, a: Act, signal: AbortSignal): Promise<Pick<Done, "done" | "why" | "site">> {
     const no = (why: string) => ({ done: "no" as const, why }), yes = { done: "yes" as const }
     if (signal.aborted) return no("This was stopped.")
     if (a.do === "open") {
@@ -389,6 +393,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const options = { timeout: actMs, signal }
     let acted = false
     try {
+      if (a.do === "click" || a.do === "type" || a.do === "choose" || a.do === "key") {
+        const field = "ref" in a ? await page.locator(`aria-ref=${a.ref}`).elementHandle(options) : undefined, frame = field ? await field.ownerFrame() : await focused(page)
+        const site = b.sites.asks(page.url(), a.may) ?? (frame ? b.sites.asks(frame.url(), a.may) : undefined)
+        if (site) return { ...no(`This was not done. The browser is signed in to ${site}, and acting there needs the person's yes.`), site }
+        if (a.do === "type" && field && await field.getAttribute("type") === "password") { b.sites.add(page.url()); if (frame) b.sites.add(frame.url()) }
+      }
+      if (signal.aborted) return no("This was stopped.")
       await settle(page, async () => {
         switch (a.do) {
           case "click": return page.locator(`aria-ref=${a.ref}`).click(options)
@@ -406,6 +417,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       }, signal)
       return yes
     } catch (e) { return wentWrong(e, acted) }
+  }
+
+  /** The frame that gets what is typed. */
+  async function focused(page: Page): Promise<Frame> {
+    for (let frame: Frame = page.mainFrame(); ;) {
+      const inner = await (await frame.evaluateHandle(() => document.activeElement)).asElement()?.contentFrame()
+      if (!inner) return frame
+      frame = inner
+    }
   }
 
   /** Whether the person handed it back in time. */
@@ -440,7 +460,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (had === "person" || c.turn === "person" || c.taken !== before) return afterPerson(notDone)
       const why = refused(a) ?? (a.do !== "open" && !has(b, c) ? "No page is open." : undefined)
       if (why) return { done: "no", why }
-      const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why"> & { page?: Seen }> => {
+      const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why" | "site"> & { page?: Seen }> => {
         const context = await unless(signal, ready(b, c))
         // Starting takes a while, and the person can take over in it.
         if (c.taken !== before) return notDone
@@ -464,7 +484,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           c.acting = c.stop = undefined
         }
       })
-      if (result.page) return result
+      if (result.page || (result.site && c.taken === before)) return result // the same can be asked again after a yes, as long as the page is the same
       // Outside of what a takeover waits for.
       if (c.taken !== before) return afterPerson(result as { done: Done["done"]; why: string })
       if (signal?.aborted) return result
@@ -517,6 +537,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       for (const t of c.tabs) { const d = t.dialog; t.dialog = undefined; await d?.dismiss().catch(() => {}) }
       await quiet(b, c, Promise.all(c.under.keys()), () => c.under.values())
       await remember(b, c)
+      if (c.signs && front(c)) b.sites.add(front(c)!.page.url())
+      c.signs = false
       c.turn = "bot"
       next(b, c)
       c.back.resolve()
@@ -564,6 +586,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const tab = front(c)
       if (!tab) return false
       const { page } = tab
+      if (i.do === "text" || i.do === "key" || i.do === "down") { c.signs = true; b.sites.add(page.url()) }
       if (i.do === "text" || (i.do === "key" && /^[a-zA-Z0-9]$/.test(i.key))) {
         const text = i.do === "text" ? i.text : i.key
         c.typed += text

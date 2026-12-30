@@ -343,3 +343,51 @@ describe("starting and stopping", real, () => {
     assert.match((await b.act("nova", "c1", { do: "read" })).page!.text, /One/)
   })
 })
+
+describe("a site where the browser is signed in", { ...real, tags: ["browser.ask"] }, () => {
+  test("a bot reads there, and clicks or types only with a yes for that very host", async (t) => {
+    const page = `<title>Bank</title><label>Note <input id=n></label><button onclick="fetch('/paid')">Pay</button><script>onkeydown=()=>fetch('/key')</script>`
+    const p = await person(t, { "/": page }), b = p.browsers
+    let d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    assert.equal((await b.act("nova", "c1", { do: "type", ref: ref(d.page!.text, /Note/), text: "before", page: d.page!.number })).done, "yes", "nobody signed in yet")
+    await b.takeOver("nova", "c1")
+    await b.input("nova", "c1", { do: "text", text: "x" })
+    await b.handBack("nova", "c1")
+    p.web.seen.length = 0
+    d = await b.act("nova", "c1", { do: "read" })
+    const { number: at, text } = d.page!, all = [{ do: "click", ref: ref(text, /Pay/) }, { do: "type", ref: ref(text, /Note/), text: "y" }, { do: "key", key: "a" }] as const
+    for (const what of all) for (const may of [undefined, [], ["other.test"], ["www.site.test"]]) {
+      const no = await b.act("nova", "c1", { ...what, page: at, ...(may ? { may } : {}) })
+      assert.deepEqual([no.done, no.site, no.page], ["no", "site.test", undefined], what.do)
+    }
+    assert.deepEqual(p.web.seen, [])
+    assert.equal((await b.act("nova", "c1", { ...all[0], page: at, may: ["site.test"] })).done, "yes", "the same reading still counts")
+    assert.deepEqual(p.web.seen, ["/paid"])
+    // It stays so after a stop, and only for this bot.
+    await b.close()
+    const c = p.open(), again = await c.act("nova", "c2", { do: "open", address: "http://site.test/" }), other = await c.act("vega", "c3", { do: "open", address: "http://site.test/" })
+    assert.equal((await c.act("nova", "c2", { do: "click", ref: ref(again.page!.text, /Pay/), page: again.page!.number })).site, "site.test")
+    assert.equal((await c.act("vega", "c3", { do: "click", ref: ref(other.page!.text, /Pay/), page: other.page!.number })).done, "yes")
+  })
+
+  test("where a sign-in led to counts too, a password that the bot typed, and a frame in another page", async (t) => {
+    const p = await person(t, (q, r) => {
+      if (q.headers.host === "site.test") return void r.end(q.url === "/go" ? `<script>location="http://other.test/"</script>` : `<a href="/go" style="position:fixed;inset:0">Sign in</a>`)
+      if (q.headers.host === "third.test") return void r.end(`<iframe src="http://other.test/frame"></iframe>`)
+      r.end(q.url === "/in" ? "<input type=password aria-label=Secret>" : `<button onclick="fetch('/paid')">Pay</button>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    for (const what of ["down", "up"] as const) await b.input("nova", "c1", { do: what, x: 200, y: 200 })
+    await until("the site after the sign-in", () => p.web.seen.filter((x) => x === "/").length > 1)
+    await b.handBack("nova", "c1")
+    const d = await b.act("nova", "c1", { do: "read" })
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Pay/), page: d.page!.number })).site, "other.test")
+    // Another bot has signed in nowhere, until it types a password.
+    const f = await b.act("vega", "c2", { do: "open", address: "http://other.test/in" })
+    assert.equal((await b.act("vega", "c2", { do: "type", ref: ref(f.page!.text, /Secret/), text: "s3cret", page: f.page!.number })).done, "yes")
+    const g = await b.act("vega", "c2", { do: "open", address: "http://third.test/", page: f.page!.number }).then(() => b.act("vega", "c2", { do: "read" }))
+    assert.equal((await b.act("vega", "c2", { do: "click", ref: ref(g.page!.text, /Pay/), page: g.page!.number })).site, "other.test")
+    assert.ok(!p.web.seen.includes("/paid"))
+  })
+})

@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net"
 import { EngineError, type Asker, type Provider } from "@fenir/engine"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
+import { openApprovals, type Approvals } from "./approvals.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
 import { browserTool } from "./browser-tool.ts"
 import { openChats, type Chats } from "./chats.ts"
@@ -54,7 +55,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; browser: BrowserOf; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -125,8 +126,8 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
-  const browser = openBrowser(chats, commands, runnerAsks)
-  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands)], tools: Tool[] = o.tools?.(own, long) ?? own
+  const browser = openBrowser(chats, commands, runnerAsks), approvals = openApprovals(chats, o.now)
+  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, approvals)], tools: Tool[] = o.tools?.(own, long) ?? own
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
@@ -163,7 +164,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, browser, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, browser, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, approvals, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

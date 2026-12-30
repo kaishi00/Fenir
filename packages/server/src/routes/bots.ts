@@ -57,3 +57,12 @@ route("suggestion", "POST", "/v1/suggestions/:id", (c) => {
   const b = object(c.body, "body")
   return c.profile.answer(account(c), c.params.id!, { add: yes(b.add, "add"), ...maybe(b, "line"), ...(b.anew === undefined ? {} : { anew: yes(b.anew, "anew") }) })
 })
+
+/** The person's answer to what a bot asked before it did it. It counts once. */
+route("approval", "POST", "/v1/approvals/:approval", (c) => ({ approval: c.approvals.answer(account(c), c.params.approval!, oneOf(object(c.body, "body").answer, "answer", ["once", "chat", "always", "declined"])) }))
+/** What a bot may always do, until it is taken back. */
+route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => ({ allowed: c.approvals.always(account(c), c.params.bot!) }))
+route("bot-allowed-remove", "DELETE", "/v1/bots/:bot/allowed", (c) => {
+  const b = object(c.body, "body")
+  c.approvals.takeBack(account(c), c.params.bot!, text(b.of, "of"), text(b.value, "value"))
+})

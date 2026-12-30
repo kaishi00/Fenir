@@ -237,4 +237,9 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "The part that runs Chromium is built and tested on Linux. A bot can use it on Linux, but the app has no switch for it yet.",
   },
+  "browser.ask": {
+    promise: "On a site where a bot's browser is signed in, it clicks and types only after the person said yes, for that chat or always. The person can take that back at any time.",
+    joined: true,
+    open: "The server and the browser keep this, tested on Linux. The app doesn't show the question yet.",
+  },
 }

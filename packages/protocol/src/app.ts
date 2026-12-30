@@ -103,12 +103,15 @@ export type Message = { id: string; chat: string; n: number; created: number; te
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
+const approvable = ["site"] as const, yeses = ["once", "chat", "always"] as const
 export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean }
   | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
   /** It used its browser. */
   | { kind: "browsed" }
+  /** It asks before it does something. `title`: exactly what. `value`: the site, or whatever `of` names. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. */
+  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[] }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
@@ -227,6 +230,10 @@ export function parseDid(x: unknown): Did | undefined {
     case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true }
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "searched": case "browsed": return { kind: d.kind }
+    case "approval": return {
+      kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
+      answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),
+    }
     case "web": return {
       kind: d.kind, searches: list(d.searches, "searches", (x) => { const { words } = object(x, "search"); return { words: words === null ? null : text(words, "words") } }),
       pages: list(d.pages, "pages", (x) => { const p = object(x, "page"); return { title: text(p.title, "title"), address: text(p.address, "address") } }),

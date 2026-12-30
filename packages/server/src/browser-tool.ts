@@ -2,10 +2,12 @@
 // what it read by references, and each time gets what changed.
 import type { Act, BrowserOf, Done } from "./browser.ts"
 import type { Tool } from "./answers.ts"
+import type { Approvals } from "./approvals.ts"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import type { Access, Db } from "./storage.ts"
+import { writingIn } from "./web/pages.ts"
 
 const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll", "back", "tab", "close"] as const
 const longest = 10_000
@@ -51,7 +53,21 @@ function said(d: Done): { text: string; failed?: true } {
 }
 
 /** `there`: whether this person's bots can have a browser at all. */
-export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, commands: Pick<Commands, "platform">): Tool {
+export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, commands: Pick<Commands, "platform">, approvals: Pick<Approvals, "ask" | "allowed">, waitMs = 30 * 60_000): Tool {
+  /** Asks the person before it acts on a site where the browser is signed in. A page asks for one or two at most: its own and that of a frame. */
+  async function acts(a: Access, chat: string, act: Act, signal: AbortSignal): Promise<Done> {
+    for (const may: string[] = []; ;) {
+      const done = await browser.act(a, chat, { ...act, may }, signal), { site } = done
+      if (site === undefined || may.includes(site)) return done
+      if (!approvals.allowed(a, chat, "site", site)) {
+        const db = chats.open(a), { name } = chats.bot(a, chats.get(a, chat).bot)
+        const said = await approvals.ask(a, chat, writingIn(db, chat), { of: "site", value: site, title: `${name} wants to click and type on ${site}, where its browser is signed in.`, may: ["chat", "always"] }, signal, { mostMs: waitMs })
+        if (said === "declined") return { done: "no", why: `The person said no to acting on ${site}. Nothing was done. Don't try it there in another way.` }
+        if (said === "withdrawn") return { done: "no", why: `The person didn't answer whether you may act on ${site}, so nothing was done. Stop here, and say what you would do there.` }
+      }
+      may.push(site)
+    }
+  }
   const can = (a: Access) => commands.platform(a) === "linux"
   return {
     name: "browser", outside: true, rounds: 30,
@@ -77,7 +93,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, comma
       if (!can(a)) throw new Refused("There is no browser for this person here.")
       const act = actOf(input)
       db.prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = (SELECT bot FROM chats WHERE id = ?)").run(chat)
-      try { return { ...said(await browser.act(a, chat, act, signal)), did: { kind: "browsed" } } } catch (e) {
+      try { return { ...said(await acts(a, chat, act, signal)), did: { kind: "browsed" } } } catch (e) {
         if (!(e instanceof OutcomeUnknown)) throw e
         return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, did: { kind: "browsed" } }
       }

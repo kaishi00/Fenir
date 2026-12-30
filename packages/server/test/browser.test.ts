@@ -75,7 +75,7 @@ describe("a person's browser, asked for by the server", real, () => {
   })
 
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
-    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" })
+    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" }, { ask: async () => "withdrawn", allowed: () => undefined })
     const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal)
     await assert.rejects(use({ do: "read" }), Refused)
     chats.changeBot(a, bot, { browser: true })

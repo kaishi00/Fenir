@@ -8,6 +8,8 @@ import type { Chats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
 import { openPairing } from "../src/pairing.ts"
 import { OutcomeUnknown } from "../src/runner-asks.ts"
+import { openAsks } from "../../runner/src/asks.ts"
+import { until } from "../../runner/test/helpers.ts"
 import { app } from "./app.ts"
 
 const page = { number: 3, text: "Page 3\n1 Shop" }
@@ -19,7 +21,7 @@ async function setup(t: TestContext, does: (act: Act) => Promise<Done> | Done = 
   const a = await app(t, { tools: () => {
     // The server isn't there yet when its tools are asked for.
     const late = { open: (x) => a.server.space(x) } as Pick<Chats, "open"> as Chats
-    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) } }, { platform: () => here.platform })]
+    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) } }, { platform: () => here.platform }, { ask: async () => "withdrawn", allowed: () => undefined })]
   } })
   const ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const use = async (input: object) => {
@@ -51,7 +53,7 @@ describe("a bot with a browser", () => {
     assert.deepEqual([names(), acts], [[], []])
     here.platform = "linux"
     await use({ do: "read" })
-    assert.deepEqual([names(), acts], [["browser"], [{ do: "read" }]])
+    assert.deepEqual([names(), acts], [["browser"], [{ do: "read", may: [] }]])
     await allow(false)
     await use({ do: "read" })
     assert.deepEqual([names(), acts.length], [[], 1])
@@ -105,4 +107,80 @@ test("Fenir's own computer has a browser for the owner alone, until everyone els
   assert.equal(await tools(ana), false, "there is no runner yet")
   openPairing(a.server).local(ana.person, "here", "linux")
   assert.deepEqual([await tools(ana), await tools(ben), await tools(cleo)], [true, false, false])
+})
+
+/** Ana's Fenir as it is, with a runner whose browser is signed in to the bank. */
+async function signedIn(t: TestContext) {
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), acts: Act[] = []
+  a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+  const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any) => {
+    if (what.do === "kept") return []
+    acts.push(what.act)
+    return what.act.do === "click" && !what.act.may.includes("bank.test") ? { done: "no", why: "Signed in.", site: "bank.test" } : { done: "yes", page }
+  } } })
+  t.after(() => asks.close())
+  const bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+  await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { browser: true })
+  const card = async (of = chat) => (await a.messages(ana, of)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).findLast((d) => d.kind === "approval")
+  const click = async (of = chat) => { await a.send(ana, of, `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 3 })}`) }
+  const asked = async (of = chat) => { await click(of); await until("the question", async () => (await card(of))?.answer === "open"); return (await card(of))! }
+  const say = (id: string, answer: string) => a.ok(ana, "POST", `/v1/approvals/${id}`, { answer })
+  const result = () => a.db(ana).prepare("SELECT result FROM parts WHERE name = 'browser' ORDER BY rowid DESC LIMIT 1").get()!.result as string
+  const waits = () => a.db(ana).prepare("SELECT why FROM notices").all().length
+  return { a, ana, bot, chat, acts, card, click, asked, say, result, waits }
+}
+
+describe("a bot on a site where its browser is signed in", { tags: ["browser.ask"] }, () => {
+  test("it waits for a yes, which counts for this chat, and no model is asked again meanwhile", async (t) => {
+    const { a, ana, bot, chat, acts, card, click, asked, say, result, waits } = await signedIn(t), q = await asked()
+    assert.deepEqual({ ...q, id: "" }, { kind: "approval", id: "", of: "site", value: "bank.test", title: `${bot.name} wants to click and type on bank.test, where its browser is signed in.`, may: ["chat", "always"], answer: "open" })
+    assert.deepEqual([a.ai.asked.length, acts.length, waits()], [1, 1, 1])
+    assert.equal((await say(q.id, "once")).approval.answer, "open", "that kind of yes wasn't offered")
+    assert.equal((await say(q.id, "chat")).approval.answer, "chat")
+    await a.answered(ana, chat)
+    assert.deepEqual([result(), acts.map((x) => x.may), (await say(q.id, "declined")).approval.answer], [page.text, [[], ["bank.test"]], "chat"])
+    await click()
+    await a.answered(ana, chat)
+    assert.equal(acts.length, 4, "not asked again here")
+    const other = await a.chat(ana, bot.id)
+    await say((await asked(other)).id, "declined")
+    await a.answered(ana, other)
+    assert.match(result(), /said no/)
+    assert.equal((await card(other))!.answer, "declined")
+  })
+
+  test("always counts everywhere, until it is taken back", async (t) => {
+    const { a, ana, bot, chat, click, asked, say, result } = await signedIn(t), at = `/v1/bots/${bot.id}/allowed`
+    await say((await asked()).id, "always")
+    await a.answered(ana, chat)
+    const other = await a.chat(ana, bot.id)
+    await click(other)
+    await a.answered(ana, other)
+    assert.equal(result(), page.text)
+    assert.deepEqual((await a.ok(ana, "GET", at)).allowed.map((x: { value: string }) => x.value), ["bank.test"])
+    await a.ok(ana, "DELETE", at, { of: "site", value: "bank.test" })
+    assert.deepEqual((await a.ok(ana, "GET", at)).allowed, [])
+    await say((await asked(other)).id, "declined")
+    await a.answered(ana, other)
+  })
+
+  test("a message, a stop and a restart take the question back, and nothing is done", async (t) => {
+    const { a, ana, chat, acts, card, asked, say, result, waits } = await signedIn(t), q = await asked()
+    await a.send(ana, chat, "say yes, do it")
+    await until("the end of the question", async () => (await card())!.answer === "withdrawn")
+    await a.answered(ana, chat)
+    assert.match(result(), /didn't answer/)
+    assert.equal((await say(q.id, "always")).approval.answer, "withdrawn")
+    const second = await asked(), m = (await a.messages(ana, chat)).at(-1)!
+    await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: m.id })
+    await until("the end of the question", async () => (await card())!.answer === "withdrawn")
+    assert.equal((await say(second.id, "chat")).approval.answer, "withdrawn")
+    const third = await asked()
+    await a.stop()
+    await a.start()
+    assert.equal((await card())!.answer, "withdrawn")
+    assert.equal((await say(third.id, "always")).approval.answer, "withdrawn")
+    assert.ok(!acts.some((x) => x.may?.length), "nothing was allowed")
+    assert.ok(waits() <= 1)
+  })
 })
