@@ -57,7 +57,7 @@ export function add(db: Db, chat: string, s: Omit<Summary, "text" | "used">, fro
   return true
 }
 
-/** The size of each exchange after `after`, the newest first: what the person said, what was remembered about it, and all that came of it. */
+/** The size of each exchange after `after`, the newest first: what the person or Fenir said, what was remembered about it, and all that came of it. */
 export type Exchange = { from: number; upto: number; size: number }
 export function exchanges(db: Db, chat: string, after: number): Exchange[] {
   const rows = db.prepare(`SELECT created, sender, octet_length(text) + (SELECT total(octet_length(input) + coalesce(octet_length(result), 0)) FROM parts WHERE message = m.id)
@@ -69,7 +69,7 @@ export function exchanges(db: Db, chat: string, after: number): Exchange[] {
     open ??= { from: r.created, upto: r.created, size: 0 }
     open.from = r.created
     open.size += Math.ceil(r.bytes / 4)
-    if (r.sender === "person") { all.push(open); open = undefined }
+    if (r.sender !== "model") { all.push(open); open = undefined }
   }
   if (open) all.push(open)
   return all

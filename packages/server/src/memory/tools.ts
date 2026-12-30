@@ -98,7 +98,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
 
   /** What was said right before and after an old message of this bot. */
   function around(a: Access, chat: string, bot: string, code: string): string {
-    const db = chats.open(a), m = passageOf(db, bot, code), columns = "id AS message, sender AS \"from\", created, text, (SELECT day FROM messages d WHERE d.chat = m.chat AND d.created <= m.created AND d.day IS NOT NULL ORDER BY d.created DESC LIMIT 1) AS day", ended = "chat = ? AND text <> '' AND state IS NOT 'writing'"
+    const db = chats.open(a), m = passageOf(db, bot, code), columns = "id AS message, sender AS \"from\", created, text, (SELECT day FROM messages d WHERE d.chat = m.chat AND d.created <= m.created AND d.day IS NOT NULL ORDER BY d.created DESC LIMIT 1) AS day", ended = "chat = ? AND text <> '' AND state IS NOT 'writing' AND sender <> 'fenir'"
     const all = [
       ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created <= ? ORDER BY created DESC LIMIT ?`).all(m.chat, m.created, beside + 1).reverse(),
       ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created > ? ORDER BY created LIMIT ?`).all(m.chat, m.created, beside),

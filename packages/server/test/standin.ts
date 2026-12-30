@@ -12,7 +12,8 @@
 //   no count <text> an answer without token counts. "slow no count" too
 //   use <tool> <n> <text>  calls the tool with the text, or with all of its input as JSON, <n> times one after the other, and answers with the last
 //                   result. What follows a "/" is said beside each call, and what follows "//" is done after the last result.
-// What is in `next` it does first, whatever the message says: it calls that tool, and answers with what came back.
+// In a task it does what that is to do, and after a message from Fenir it goes on with it: calls it made before count. "%n" in what a tool gets is the number of the call.
+// What is in `next` it does first, but not in a task, whatever the message says: it calls that tool, and answers with what came back.
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Model, type Wait } from "@fenir/engine"
 
@@ -31,8 +32,8 @@ export const wishing = (...talk: Wish[]) => JSON.stringify({ remember: [], talk 
 /** What a model gives that noticed something, or nothing. */
 export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
 
-/** `small`: how much the small one reads. */
-export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][]; read: AskRequest[]; noticed: AskRequest[]; next: { name: string; input: object }[] } {
+/** `small`: how much the small one reads. `uncounted`: it doesn't say how much a request with a tool took. */
+export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean } = {}): Engine & { asked: AskRequest[]; notes: string[][]; read: AskRequest[]; noticed: AskRequest[]; next: { name: string; input: object }[] } {
   const asked: AskRequest[] = [], notes: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], next: { name: string; input: object }[] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
@@ -61,19 +62,23 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     },
   }
   async function answer(r: AskRequest): Promise<Answer | Wait> {
-    const last = r.messages.findLast((m) => m.from === "person")?.text ?? "", { signal } = r
-    const does = r.tools.length ? next.shift() : undefined, came = r.messages.at(-1)
+    let last: string = r.messages.findLast((m) => m.from === "person")?.text ?? ""
+    const { signal } = r, goal = last.startsWith("<from-fenir>") && !last.includes("passes this on") ? /# The task\n\n([^]*?)(?=\n\n# |$)/.exec(r.system)?.[1] : undefined
+    last = goal ?? /passes this on:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? last
+    const does = r.tools.length && !r.system.includes("# The task") ? next.shift() : undefined, came = r.messages.at(-1)
     if (does) return { text: "", calls: [{ id: `n${asked.length}`, name: does.name, input: { ...does.input } }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.name }) }
     if (came?.from === "tool" && !last.startsWith("use ")) { r.write(came.text); return { text: came.text, calls: [], tokens: { input: 30, output: 5, cached: 10 }, cut: false, kept: JSON.stringify({ standin: came.text }) } }
     const uses = /^use (\S+) (\d+) ?([^]*?)(?: ?\/ ([^/]*))?(?: ?\/\/ ([^]*))?$/.exec(last)
     if (uses) {
-      const [, name, times, input, beside = "", then] = uses, results = r.messages.slice(r.messages.findLastIndex((m) => m.from === "person")).filter((m) => m.from === "tool")
-      const calls = r.tools.length && !r.answerNow && results.length < Number(times), text = calls ? beside.trim() : then === undefined ? results.at(-1)?.text ?? "I have no tools." : ""
+      const [, name, times, input, beside = "", then] = uses, results = r.messages.slice(goal === undefined ? r.messages.findLastIndex((m) => m.from === "person") : 0).filter((m) => m.from === "tool").filter((m) => m.name === name)
+      // The older ones can be in a summary. Then the last one says how many there were.
+      const had = (goal !== undefined && input!.includes("%n") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || results.length
+      const calls = r.tools.length && !r.answerNow && had < Number(times), text = calls ? beside.trim() : then === undefined ? results.at(-1)?.text ?? "I have no tools." : ""
       if (!calls && then !== undefined) return answer({ ...r, messages: [...r.messages, { from: "person", text: then }] })
       if (text) r.write(text)
-      const tokens = { input: 20 + 10 * results.length, output: 5, cached: 10 * results.length }
-      r.heard({ id: `standin-${asked.length}`, tokens })
-      return { text, calls: calls ? [{ id: `c${results.length + 1}`, name: name!, input: input!.startsWith("{") ? JSON.parse(input!) : { text: input } }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
+      const tokens = o.uncounted ? null : { input: 20 + 10 * results.length, output: 5, cached: 10 * results.length }
+      r.heard({ id: `standin-${asked.length}`, ...(tokens ? { tokens } : {}) })
+      return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: input!.startsWith("{") ? JSON.parse(input!) : { text: input!.replaceAll("%n", String(had + 1)) } }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
     const [, how = "say", given] = /^(?:(say|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
     if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")

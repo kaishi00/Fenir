@@ -83,6 +83,24 @@ export const behaviors: Record<string, Behavior> = {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],
   },
+  "task.run": {
+    promise: "A bot does long work in a task of its own, up to four of a person's at once, and what comes of it arrives in the chat that it belongs to, once.",
+  },
+  "task.steer": {
+    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it.",
+  },
+  "task.together": {
+    promise: "When a bot starts several tasks for one thing, it goes on once, when all of them have ended.",
+  },
+  "task.wait": {
+    promise: "A task that can't go on says why: it has used up its tokens, or its model is at its limit. It goes on where it was.",
+  },
+  "task.long": {
+    promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
+  },
+  "task.recover": {
+    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again.",
+  },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,

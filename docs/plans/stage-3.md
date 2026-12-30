@@ -20,7 +20,7 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 
 B and C meet in one place: C reads old messages and hands what it noticed to B's `notice()`. Until B has it, C tests against a stand-in. In `tables.ts` each part adds its own steps at the end. C needs the switch between two rounds in `answers.ts`, so A leaves one place for it there: a function that is asked before each round what to send.
 
-**Not here:** files and web search, which have [tasks of their own](stage-3-web-files.md), projects, skills, schedules, workstreams, permissions, a bot's own picture from a file, sharing or copying bots, importing, loading or choosing a memory plugin (stage 6; B6 builds only the boundary for it). Leave no stubs.
+**Not here:** files and web search, which have [tasks of their own](stage-3-web-files.md), projects, skills, schedules, tasks, permissions, a bot's own picture from a file, sharing or copying bots, importing, loading or choosing a memory plugin (stage 6; B6 builds only the boundary for it). Leave no stubs.
 
 ## What goes into a request, in this order
 
@@ -37,7 +37,7 @@ B and C meet in one place: C reads old messages and hands what it noticed to B's
 
 Each request begins with all of the one before it, until something in the "Changes" column happens. So providers can reuse what they read. The existing byte-for-byte test covers it.
 
-A workstream (stage 4) will get its goal and project, and neither the personality, the profile nor any memory. So `context.ts` has one function that says what each kind of conversation carries, and nothing else adds to a request.
+A task (stage 4) will get its goal and project, and neither the personality, the profile nor any memory. So `context.ts` has one function that says what each kind of conversation carries, and nothing else adds to a request.
 
 ---
 

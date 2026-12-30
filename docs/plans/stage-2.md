@@ -27,7 +27,7 @@ For whoever builds a part of stage 2. The [plan](https://claude.ai/artifact/5hK8
 - **No new runtime dependency on the server.** The web app may use React and React DOM. Anything more needs a reason in the pull request.
 - **Nobody waits for what they don't need** (Eric, 2026-12-29). In Conduit the biggest problem was how responsive the app felt, then slow connections, then things people expected at once waiting behind work that mattered less. The bar is Claude's and ChatGPT's apps: a click shows something at once, if only a saved copy that is updated right after. On the server, a request for something saved never waits for a provider, and nothing long runs on the main thread.
 - **Settings are live.** Nothing new is read only at startup, and each kind of setting has a test that changes it while another person's chat is being answered.
-- **Not in stage 2:** making and editing bots, workstreams, memory, files, web search, tools in chats, compaction, projects, guests' end dates, removing a person. Leave no stubs for them.
+- **Not in stage 2:** making and editing bots, tasks, memory, files, web search, tools in chats, compaction, projects, guests' end dates, removing a person. Leave no stubs for them.
 - **Eric's Mac** is used by one thread at a time, and only when GitHub has none free.
 
 ## Easy to miss
@@ -205,13 +205,13 @@ export function loaded(state: AppState, chat: string, messages: Message[], page?
 export function readUpdates(body: AsyncIterable<Uint8Array>): AsyncGenerator<{ place?: string; update: Update }>
 ```
 
-**Bots, Bot Chats and sessions** (Eric, 2026-12-29). A bot is a profile, not a chat. Each account owns its bots, their Bot Chats, sessions, workstreams and memory, and none of it ever belongs to two accounts. The household shares computers and the models its owner allows, never a bot or a conversation, so there are no permissions for sharing one.
+**Bots, Bot Chats and sessions** (Eric, 2026-12-29). A bot is a profile, not a chat. Each account owns its bots, their Bot Chats, sessions, tasks and memory, and none of it ever belongs to two accounts. The household shares computers and the models its owner allows, never a bot or a conversation, so there are no permissions for sharing one.
 
 - Every bot has exactly one Bot Chat, which keeps going, and any number of sessions. The database allows no second Bot Chat. It is made with its bot, and can't be renamed or deleted by itself.
 - Every conversation names its bot when it is made, and keeps it. It is answered as that bot, with that bot's model unless it has one of its own, and with its own messages only. A session never gets the Bot Chat's, or the other way round.
 - Bots, chats and messages are in the person's own space. A shared space can't hold any: `chats.ts` refuses it for everyone.
 - A new account starts with one bot, Fenir. Stage 2 can only change a bot's model. The server can hold several, and the tests and `pnpm dev` have more than one, so apps never count on one.
-- **Later.** Making and editing bots, with an avatar, instructions, tools and permissions, opens stage 3, and memory follows there. Bots don't share memory with each other. Whether a bot may read what is saved about the person themselves is still to be asked. Workstreams are stage 4: conversations of a third kind, which name the one they came from and aren't in the list of sessions. Each of these adds its own columns or kind then.
+- **Later.** Making and editing bots, with an avatar, instructions, tools and permissions, opens stage 3, and memory follows there. Bots don't share memory with each other. Whether a bot may read what is saved about the person themselves is still to be asked. Tasks are stage 4: conversations of a third kind, which name the one they came from and aren't in the list of sessions. Each of these adds its own columns or kind then.
 
 **The list of updates.** It keeps the latest change of each thing, not a history, so it never needs cleaning up and holds no text that was deleted.
 

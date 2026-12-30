@@ -23,14 +23,14 @@ import { standin } from "./standin.ts"
 export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
-/** `memory`: its bots have the tools for that. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. */
-export async function app(t: TestContext, o: { small?: number; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[] | ((long: Long) => Tool[]); memory?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined } = {}) {
+/** `memory`: its bots have all of the server's own tools, and `tasks`: only those for tasks. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. */
+export async function app(t: TestContext, o: { small?: number; uncounted?: boolean; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[] | ((long: Long) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {
     server = openServer(dir)
     people = openPeople(server)
-    web = serve(server, { people, standin: ai, ...o, tools: (own, long) => [...(o.memory ? own : []), ...(typeof o.tools === "function" ? o.tools(long) : o.tools ?? [])] })
+    web = serve(server, { people, standin: ai, ...o, tools: (own, long) => [...(o.memory ? own : []), ...(typeof o.tools === "function" ? o.tools(long) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`

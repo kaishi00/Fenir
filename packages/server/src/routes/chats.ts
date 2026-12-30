@@ -37,13 +37,14 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
 })
 /** `forget`: with what its bot remembers from it. `problem`: what the person should know, though the chat is gone. */
 route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
-  const a = account(c), chat = c.params.chat!, gone = () => c.answers.drop(a, chat)
+  const a = account(c), chat = c.params.chat!, all = [chat, ...c.chats.tasksOf(a, chat)], gone = () => { for (const x of all) c.answers.drop(a, x) }
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone)
     return problem === undefined ? undefined : { problem }
   }
   c.chats.remove(a, chat) // or it is refused, and what is being written goes on
   gone()
+  c.tasks.next(a) // it can be one that others waited for
 })
 route("chat-read", "PUT", "/v1/chats/:chat/read", (c) => ({ chat: c.chats.read(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 /** What the model gets in place of the older part. Null while it gets all of the chat, or its newest messages alone. */
