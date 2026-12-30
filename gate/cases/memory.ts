@@ -1,0 +1,54 @@
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { others, type Cases, type Household } from "../household.ts"
+
+const own = (h: Household) => Object.values(h.people)
+/** The addresses that everyone asks for in the marker search. */
+export const reads = (h: Household): string[] => ["/v1/memory/download?as=json", "/v1/memory/download?as=markdown", ...own(h).flatMap((p) => [`/v1/bots/${p.bot}/memory`, `/v1/bots/${p.bot}/memory?words=mark`])]
+
+/** Every person's bots remember something, with a marker in it. */
+const all = async (h: Household) => JSON.stringify(await Promise.all(own(h).map((p) => h.ok(p.key, "GET", "/v1/memory/download?as=json"))))
+const none = async (h: Household, method: string, rest: string, body?: unknown) => {
+  for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, method, `/v1/bots/${h.people.ana.bot}/memory${rest}`, body)).status, 401)
+}
+
+export const cases: Cases = {
+  "memories": async (h) => {
+    await others(h, async (me, them) => {
+      for (const rest of ["", "?words=mark", `?before=${them.memory}`]) await h.same(me.key, "GET", `/v1/bots/${them.bot}/memory${rest}`, `/v1/bots/${h.madeUp}/memory${rest}`)
+      await h.same(me.key, "GET", `/v1/bots/${me.bot}/memory?before=${them.memory}`, `/v1/bots/${me.bot}/memory?before=${h.madeUp}`)
+    })
+    await none(h, "GET", "")
+  },
+  "memory-add": async (h) => {
+    const before = await all(h), body = () => ({ id: randomUUID(), text: "Something" })
+    await others(h, async (me, them) => {
+      await h.same(me.key, "POST", `/v1/bots/${them.bot}/memory`, `/v1/bots/${h.madeUp}/memory`, body())
+      const [{ id: message }] = (await h.ok(them.key, "GET", `/v1/chats/${them.chat}/messages`)).messages
+      for (const from of [message, h.madeUp]) assert.deepEqual(await h.call(me.key, "POST", `/v1/bots/${me.bot}/memory`, { ...body(), message: from }), { status: 404, body: { error: "not found" } })
+    })
+    await none(h, "POST", "", body())
+    assert.equal(await all(h), before)
+  },
+  "memory-correct": async (h) => {
+    const before = await all(h), body = { id: randomUUID(), text: "Something" }
+    await others(h, async (me, them) => { for (const bot of [me.bot, them.bot]) await h.same(me.key, "PATCH", `/v1/bots/${bot}/memory/${them.memory}`, `/v1/bots/${bot}/memory/${h.madeUp}`, body) })
+    await none(h, "PATCH", `/${h.people.ana.memory}`, body)
+    assert.equal(await all(h), before)
+  },
+  "memory-undo": async (h) => {
+    const before = await all(h)
+    await others(h, async (me, them) => { for (const bot of [me.bot, them.bot]) await h.same(me.key, "POST", `/v1/bots/${bot}/memory/${them.memory}/undo`, `/v1/bots/${bot}/memory/${h.madeUp}/undo`) })
+    await none(h, "POST", `/${h.people.ana.memory}/undo`)
+    assert.equal(await all(h), before)
+  },
+  "memory-download": async (h) => {
+    for (const as of ["json", "markdown"]) {
+      for (const p of own(h)) {
+        const got = JSON.stringify(await h.ok(p.key, "GET", `/v1/memory/download?as=${as}`))
+        for (const m of h.markers.filter((m) => m.where === "memory")) assert.equal(got.includes(m.text), m.owner === p.name)
+      }
+      for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, "GET", `/v1/memory/download?as=${as}`)).status, 401)
+    }
+  },
+}

@@ -257,6 +257,7 @@ CREATE INDEX given_memory ON given (memory) WHERE memory IS NOT NULL;
 CREATE INDEX given_passage ON given (passage) WHERE passage IS NOT NULL;
 CREATE INDEX memories_message ON memories (message) WHERE message IS NOT NULL;
 CREATE TRIGGER memories_given AFTER DELETE ON memories BEGIN DELETE FROM given WHERE memory = OLD.id; END;
+ALTER TABLE forgotten ADD COLUMN undone INTEGER NOT NULL DEFAULT 0; -- the person took back that it was saved
 CREATE TRIGGER messages_given AFTER DELETE ON messages BEGIN DELETE FROM given WHERE passage = OLD.id; END;
 ` },
 ]

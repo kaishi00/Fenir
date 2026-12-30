@@ -54,10 +54,7 @@ function saidIn(db: Db, chat: string, words: string | undefined): string | undef
 
 /** `outside`: whether a tool reads something from outside Fenir. */
 export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string) => boolean): Tool[] {
-  chats.showsDid("remembered", (a, id) => {
-    const m = memory.look(a, id)
-    return { kind: "remembered", memory: id, text: m ? m.text : null, undone: false }
-  })
+  chats.showsDid("remembered", (a, id) => ({ kind: "remembered", memory: id, ...memory.look(a, id) }))
 
   /** What was said right before and after an old message of this bot. */
   function around(a: Access, bot: string, code: string): string {
@@ -110,7 +107,8 @@ export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string
         const m = { text: fact, ...(applies === undefined ? {} : { applies }), chat, ...(message === undefined ? { basis: "noticed" as const } : { basis: "said" as const, message, quote: said === undefined ? change! : quote! }) }
         if (!names.length) {
           if (change !== undefined) throw new Refused('Not saved: "change" only goes with "replaces". Name the memories that aren\'t true any more, or leave it out.')
-          const { memory: saved, similar } = memory.add(a, bot, m)
+          const { memory: saved, known, similar } = memory.add(a, bot, m)
+          if (known) return { text: `This was remembered already: ${memoryLine(saved).slice(2)}` } // so there is nothing to take back
           return { text: `Saved. ${memoryLine(saved).slice(2)}${similar.length ? `\nThese stay as they are. If the person said that one isn't true any more, save this again with "replaces" and "change":\n${similar.map((s) => memoryLine(s)).join("\n")}` : ""}`, did: { kind: "remembered", id: saved.id } }
         }
         if (changed === undefined) throw new Refused('Not saved: "change" has to be words that the person wrote in this chat.')

@@ -3,7 +3,7 @@
 // has. A memory is never changed: a correction is a new one, and the old one
 // becomes its history.
 import { randomUUID } from "node:crypto"
-import { isId } from "@fenir/protocol"
+import { isId, type Memory as Remembered } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
@@ -33,11 +33,12 @@ export type NewMemory = {
 export type Noticed = { text: string; quote: string; message: string; basis?: NewMemory["basis"]; applies?: string; about?: number; replaces?: string[]; change?: string }
 /** One that was replaced, and the person's words that did it. */
 export type Replaced = MemoryRow & { replaced: number; change: string | null }
-export type Added = { memory: MemoryRow; similar: MemoryRow[] }
+/** `known`: it was there already. */
+export type Added = { memory: MemoryRow; known: boolean; similar: MemoryRow[] }
 /** `now`: what replaced something that was said there. */
 export type Found = { memories: MemoryRow[]; passages: (Passage & { now?: MemoryRow })[] }
 
-const longest = 300, mostSimilar = 5, mostFound = 10
+const longest = 300, mostSimilar = 5, mostFound = 10, page = 50
 /** Beside its text, each takes a date and a line of its own. */
 const around = 8
 /** How long everything else goes first between two stretches of indexing. */
@@ -126,12 +127,53 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db) }) // it may have stopped before either was done
   chats.onChange(later)
 
+  /** As an app shows it. */
+  function shownAs(db: Db, m: MemoryRow): Remembered {
+    const { quote: _, ...rest } = m
+    return { ...rest, history: replacedBy(db, m.id).map(({ text, created, replaced }) => ({ text, created, replaced })) }
+  }
+  /** What one replaced, and what that had replaced, the last first. */
+  const replacedBy = (db: Db, id: string): Replaced[] => db.prepare(`WITH RECURSIVE old (id) AS (SELECT id FROM memories WHERE replaced_by = ?1 UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id)
+    SELECT ${columns}, replaced, change FROM memories WHERE id IN old ORDER BY replaced DESC, nr DESC`).all({ 1: id }).map((r) => ({ ...r }) as Replaced)
+
   return {
+    /** A page of what is in use, the newest first, or what has to do with some words. */
+    list(a: Access, bot: string, o: { words?: string | undefined; before?: string | undefined } = {}): { memories: Remembered[]; next: string | null } {
+      const db = open(a, bot)
+      if (o.words !== undefined) return { memories: ranked(db, bot, o.words).slice(0, page).map((m) => shownAs(db, m)), next: null }
+      const from = o.before === undefined ? Number.MAX_SAFE_INTEGER : get(db, bot, o.before)?.nr
+      if (from === undefined) throw new NotFound()
+      const rows = db.prepare(`SELECT nr, ${columns} FROM memories WHERE bot = ? AND replaced_by IS NULL AND nr < ? ORDER BY nr DESC LIMIT ?`).all(bot, from, page + 1) as Kept[], some = rows.slice(0, page)
+      return { memories: some.map((r) => shownAs(db, rowOf(r))), next: rows.length > page ? some.at(-1)!.id : null }
+    },
+    /** One of them, by its ID or one that an app gave it. */
+    one(a: Access, bot: string, id: string): Remembered {
+      const db = open(a, bot), m = get(db, bot, meant(db, id))
+      if (!m) throw new NotFound()
+      const { replaced_by: _, ...row } = m
+      return shownAs(db, rowOf(row))
+    },
+    /** Takes back that one was saved. What it replaced holds again. Asked twice, it does nothing more. */
+    undo(a: Access, bot: string, named: string): void {
+      const db = open(a, bot), id = meant(db, named)
+      if (db.prepare("SELECT 1 FROM forgotten WHERE id = ? AND undone = 1").get(id)) return
+      transaction(db, () => {
+        const m = get(db, bot, id)
+        if (!m) throw new NotFound()
+        if (m.replaced_by !== null) throw new Refused("This was corrected since. Take that back first.")
+        db.prepare("UPDATE memories SET replaced_by = NULL, replaced = NULL, change = NULL, change_chat = NULL WHERE replaced_by = ?").run(id)
+        db.prepare("DELETE FROM memories WHERE id = ?").run(id)
+        db.prepare("UPDATE forgotten SET undone = 1 WHERE id = ?").run(id)
+      })
+      emptyLog(db)
+      changed(a.person)
+    },
     /** Keeps what is there. `similar`: what else is about this, for whoever has to tell a correction from something new. */
     add(a: Access, bot: string, m: NewMemory): Added {
-      const db = open(a, bot), text = check(db, bot, m), memory = transaction(db, () => insert(db, bot, text, m))
+      const db = open(a, bot), text = check(db, bot, m), count = () => Number(db.prepare("SELECT count(*) AS n FROM memories").get()!.n), before = count()
+      const memory = transaction(db, () => insert(db, bot, text, m))
       changed(a.person)
-      return { memory, similar: ranked(db, bot, text).filter((s) => s.id !== memory.id).slice(0, mostSimilar) }
+      return { memory, known: count() === before, similar: ranked(db, bot, text).filter((s) => s.id !== memory.id).slice(0, mostSimilar) }
     },
     /** Puts one in the place of others, which are named one by one. `change`: the person's words that say so. */
     replace(a: Access, bot: string, named: string[], m: NewMemory, change: string): MemoryRow {
@@ -143,8 +185,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     history(a: Access, bot: string, named: string): Replaced[] {
       const db = open(a, bot), id = meant(db, named)
       if (!get(db, bot, id)) throw new NotFound()
-      return db.prepare(`WITH RECURSIVE old (id) AS (SELECT id FROM memories WHERE replaced_by = ?1 UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id)
-        SELECT ${columns}, replaced, change FROM memories WHERE id IN old AND bot = ?2 ORDER BY replaced DESC, nr DESC`).all({ 1: id, 2: bot }).map((r) => ({ ...r }) as Replaced)
+      return replacedBy(db, id)
     },
     /** With their history. How many of those that were named were there. */
     forget(a: Access, bot: string, ids: string[]): number {
@@ -215,9 +256,9 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       return shown(open(a, bot), bot, chat, start)
     },
     /** One of the person's own, whichever bot has it. */
-    look: (a: Access, id: string): MemoryRow | undefined => {
-      const row = chats.open(a).prepare(`SELECT nr, ${columns} FROM memories WHERE id = ?`).get(id) as Kept | undefined
-      return row && rowOf(row)
+    look(a: Access, id: string): { text: string | null; undone: boolean } {
+      const db = chats.open(a)
+      return { text: (db.prepare("SELECT text FROM memories WHERE id = ?").get(id)?.text ?? null) as string | null, undone: db.prepare("SELECT 1 FROM forgotten WHERE id = ? AND undone = 1").get(id) !== undefined }
     },
     async close(): Promise<void> {
       for (const t of timers.values()) clearTimeout(t)

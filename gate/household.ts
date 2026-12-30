@@ -23,6 +23,7 @@ import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
 import * as commands from "./cases/commands.ts"
+import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
 import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
@@ -41,6 +42,8 @@ export type Person = {
   done: string; running: string
   /** A bot, and a session with it. That and its Bot Chat each have a question and its answer. */
   bot: string; botChat: string; chat: string
+  /** Something that bot remembers. */
+  memory: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -48,7 +51,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, memory, notices, tokens, models, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -186,6 +189,7 @@ export async function household(t: TestContext) {
     Object.assign(p, { bot: bot.id, botChat: bot.chat, chat: randomUUID() })
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })
+    p.memory = (await ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Marker: ${mark(p.name, "memory")}` })).memory.id
     for (const chat of [p.botChat, p.chat]) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await until("the answer", async () => (await ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).state === "done")

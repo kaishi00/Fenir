@@ -213,6 +213,8 @@ export interface Memory {                                  // every function tak
 
 `DELETE /v1/chats/:chat` takes `forget=true`, which also forgets what came from that chat. `GET /v1/chats/:chat` says how many there are.
 
+- **Built** with B2: the list, saving, correcting, undo and the download. Those for forgetting come with B5. `PATCH` takes an `id` for the new one too, so that asking again changes nothing twice. A listed memory has its `history`. The download as `markdown` comes as `{ markdown }`.
+
 - [ ] A gate case for each, and the marker search covers the download.
 
 ## B4: Real answers, from the start

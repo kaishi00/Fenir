@@ -213,6 +213,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
       find(db, chat)
       return requestsOf(db, chat, before)
     },
+    /** Which chat a message is in. */
+    chatOf(a: Access, message: string): string {
+      const row = open(a).prepare("SELECT chat FROM messages WHERE id = ?").get(message)
+      if (!row) throw new NotFound()
+      return row.chat as string
+    },
     message(a: Access, chat: string, message: string): Message {
       const db = open(a)
       find(db, chat)
