@@ -154,6 +154,13 @@ test.describe("drawing", { tag: "@chat.drawn" }, () => {
     await expect(last(page).getByText("+1 added")).toBeVisible()
   })
 
+  test("an address in Chinese or Japanese ends where the sentence goes on", async ({ page, open }) => {
+    const server = await open("first-chat", inChat)
+    drawn.says(server, "看https://a.example/b。然后继续（https://a.example/c?d=1）、「https://a.example/水」です。See https://a.example/e, then.")
+    await expect(last(page).getByRole("link")).toHaveText(["https://a.example/b", "https://a.example/c?d=1", "https://a.example/水", "https://a.example/e"])
+    await expect(last(page)).toContainText("然后继续（")
+  })
+
   test("a chart that becomes shorter forgets a place it no longer has", async ({ page, open }) => {
     const server = await open("first-chat", inChat), of = (x: string[]) => "```chart\n" + JSON.stringify({ kind: "bar", title: "Rain", x, series: [{ y: x.map((_, i) => i + 1) }] }) + "\n```"
     drawn.says(server, of(["Mon", "Tue", "Wed"]))

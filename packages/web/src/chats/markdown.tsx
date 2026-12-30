@@ -9,8 +9,8 @@ import { Formula } from "./rich/formula.tsx"
 import { Table, type Cell } from "./rich/table.tsx"
 import { cells, fence, formula, item, rule, sides, splitter, written } from "./split.ts"
 
-// The first four groups are formulas, so the marks of code are the sixth.
-const inline = new RegExp(`${written.source}|${/\\([\\`*_{}[\]()#+\-.!~|>$])|(`+)([^`]|[^`][\s\S]*?[^`])\6(?!`)|!?\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>]*?)>?(?:\s+["'(][^\n]*?["')])?\s*\)|\*\*(?=\S)([\s\S]*?\S)\*\*(?!\*)|(?<!\w)__(?=\S)([\s\S]*?\S)__(?!\w)|\*(?=[^\s*])([^*]*?[^\s*])\*|(?<!\w)_(?=\S)([^_]*?\S)_(?!\w)|~~(?=\S)([\s\S]*?\S)~~|(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]*_])/.source}`, "g")
+// The first four groups are formulas, so the marks of code are the sixth. An address ends before the punctuation of Chinese and Japanese, which has no space after it.
+const inline = new RegExp(`${written.source}|${/\\([\\`*_{}[\]()#+\-.!~|>$])|(`+)([^`]|[^`][\s\S]*?[^`])\6(?!`)|!?\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>]*?)>?(?:\s+["'(][^\n]*?["')])?\s*\)|\*\*(?=\S)([\s\S]*?\S)\*\*(?!\*)|(?<!\w)__(?=\S)([\s\S]*?\S)__(?!\w)|\*(?=[^\s*])([^*]*?[^\s*])\*|(?<!\w)_(?=\S)([^_]*?\S)_(?!\w)|~~(?=\S)([\s\S]*?\S)~~|(https?:\/\/[^\s<>"'`。，、；：！？（）「」『』【】〔〕《》〈〉“”‘’…｡､｢｣]*[^\s<>"'`。，、；：！？（）「」『』【】〔〕《》〈〉“”‘’…｡､｢｣.,;:!?)\]*_])/.source}`, "g")
 /** Only addresses that open a page or a mail. */
 const safe = (url: string) => (/^(https?:\/\/|mailto:)/i.test(url) ? url : undefined)
 const link = (url: string, words: ReactNode, key: number) => { const to = safe(url); return to ? <a key={key} href={to} target="_blank" rel="noopener noreferrer">{words}</a> : <span key={key}>{words}</span> }
