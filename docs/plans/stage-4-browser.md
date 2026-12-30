@@ -23,7 +23,8 @@ what a bot was doing is told as unknown, and a new one has to be started.
   over or gives back, or the browser was stopped. A bot gives the number it read with everything it does. An older one
   is refused, and the bot gets the page as it is now.
 - **One gate.** During a takeover nothing of the page is read. What waited is never done afterwards. What was under
-  way is given up after 0.7 seconds, and is told as unknown if it could have happened.
+  way is given up after 0.7 seconds, and is told as unknown if it could have happened. A page that doesn't answer
+  anymore is closed and opened again, on both sides of a takeover, so nothing of it comes later.
 - **Text without secrets.** Fields for passwords, codes and cards, and all that was typed during a takeover, are taken
   out before a page is cut, searched or compared. They are kept in memory only. After a restart of the process, only
   the fields themselves are still known. A site can show a secret in another form, and nothing catches that.
