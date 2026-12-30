@@ -163,7 +163,7 @@ describe("another model for a long chat", { tags: ["chat.long", "chat.switch-mod
   })
 
   test("a summary that was under way for another model decides nothing about the one chosen since", async (t) => {
-    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { reads: (_, n) => (n === 1 ? go.promise : summary()) })
+    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { small: 1600, reads: (_, n) => (n === 1 ? go.promise : summary()) })
     await talk(a, ana, chat, 1, 8, 1000)
     await until("the question", () => a.ai.read.length)
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } }).catch(() => {}) // too small for the last exchange

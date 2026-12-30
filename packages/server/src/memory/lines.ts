@@ -24,7 +24,7 @@ export function passageLine(p: OldMessage): string {
   return `- [${codeOf("p", p.message)}] ${dayOf(p.created)}, ${p.from === "person" ? "the person" : "you"}: ${plain(p.text)}${p.now ? ` (This changed since: ${plain(p.now.text)})` : ""}`
 }
 
-const headings = { memories: "What you remember:", passages: "From your other chats with them:" }
+const headings = { memories: "What you remember:", passages: "From before, in your chats with them:" }
 type Line = { memory: string | null; text: string }
 /** All that went with one message. */
 export function noteOf(lines: Line[]): string {
