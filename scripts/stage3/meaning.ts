@@ -30,8 +30,9 @@ meaning.onReady(ready.resolve)
 await meaning.allow(person, true)
 await ready.promise
 clearInterval(look)
-if (!had) fs.cpSync(path.join(dir, "meaning"), kept, { recursive: true })
-console.log(`${had ? "Started" : "Downloaded and started"} in ${Math.round(performance.now() - began)} ms. ${mb(meaning.state().size)} MB on disk, ${mb(process.memoryUsage().rss - without)} MB of memory once started.`)
+const [now] = fs.readdirSync(path.join(dir, "meaning")), same = had && fs.existsSync(path.join(kept, now!)) // another model's download makes place for this one's
+if (!same) { fs.rmSync(kept, { recursive: true, force: true }); fs.cpSync(path.join(dir, "meaning"), `${kept}.part`, { recursive: true, force: true }); fs.renameSync(`${kept}.part`, kept) }
+console.log(`${same ? "Started" : "Downloaded and started"} in ${Math.round(performance.now() - began)} ms. ${mb(meaning.state().size)} MB on disk, ${mb(process.memoryUsage().rss - without)} MB of memory once started.`)
 
 /** What of these goes along with a message. */
 function fits(all: MemoryRow[]): MemoryRow[] {
@@ -52,7 +53,7 @@ for (const [name, rest] of [["small", alsoTold], ["large", [...alsoTold, ...pool
   await fill()
   filling.push((performance.now() - start) / new Set(rest).size)
   async function both(text: string): Promise<MemoryRow[]> {
-    const from = performance.now(), all = ranked(db, bot, text, await meaning.of(text, "asked", AbortSignal.timeout(10_000)))
+    const from = performance.now(), all = ranked(db, bot, text, await meaning.of(text, AbortSignal.timeout(10_000)))
     took.push(performance.now() - from)
     return all
   }

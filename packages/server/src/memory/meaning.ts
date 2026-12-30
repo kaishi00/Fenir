@@ -8,9 +8,9 @@ import { Worker } from "node:worker_threads"
 import type { MeaningState } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
 import type { Server } from "../storage.ts"
-import { files, model, type File, type Kind } from "./model.ts"
+import { files, model, type File } from "./model.ts"
 
-export type Asked = { nr: number; text: string; kind: Kind }
+export type Asked = { nr: number; text: string }
 export type Answered = { nr: number; vector: Float32Array } | { nr: number; failed: string }
 
 /** More of a text says little more about what it means, and takes longer. */
@@ -79,7 +79,7 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
       await out.sync()
       if (n !== f.size || hash.digest("hex") !== f.sha256) throw new Error("not the right file")
       signal.throwIfAborted()
-    } catch (e) { await out.close(); fs.rmSync(part, { force: true }); throw e } finally { clearTimeout(timer) }
+    } catch (e) { await out.close().catch(() => {}); fs.rmSync(part, { force: true }); throw e } finally { clearTimeout(timer) }
     await out.close()
     fs.renameSync(part, to)
   }
@@ -91,6 +91,7 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
     got = 0
     try {
       fs.mkdirSync(dir, { recursive: true })
+      for (const old of fs.readdirSync(all)) if (old !== path.basename(dir)) fs.rmSync(path.join(all, old), { recursive: true, force: true }) // what another model needed
       for (const f of needed) await fetchOne(f, mine.signal)
       if (!mine.signal.aborted) { failed = 0; start() }
     } catch (e) {
@@ -130,12 +131,12 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
     stuck: (): void => { if (worker) broke() },
     onReady(f: () => void): void { whenReady.push(f) },
     /** What a text means, as numbers. */
-    of(text: string, kind: Kind, signal?: AbortSignal): Promise<Float32Array> {
+    of(text: string, signal?: AbortSignal): Promise<Float32Array> {
       if (!worker || !ready) return Promise.reject(new Error("It isn't there"))
       const p = Promise.withResolvers<Float32Array>(), nr = ++last
       waiting.set(nr, p)
       signal?.addEventListener("abort", () => { waiting.delete(nr); p.reject(signal.reason) }, { once: true })
-      worker.postMessage({ nr, text: text.slice(0, longest), kind } satisfies Asked)
+      worker.postMessage({ nr, text: text.slice(0, longest) } satisfies Asked)
       return p.promise
     },
     async close(): Promise<void> { closed = true; clearTimeout(again); loading?.abort(); end("Fenir is stopping"); await Promise.all([ending, downloading]) },

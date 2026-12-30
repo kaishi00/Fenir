@@ -15,7 +15,7 @@ export function Meaning() {
   }, [waits])
   if (!m) return null
   return <section className="part"><h2>Memory</h2>
-    <Allow name="Find memories by meaning" note={`Bots then also find what was said in other words: that you’re allergic to nuts, when you ask about pesto. This needs a small model, a download of ${mb(m.size)} MB. It runs on Fenir’s computer, so nothing you say goes elsewhere for it. It knows English best.`} on={m.on} path="/v1/meaning"
+    <Allow name="Find memories by meaning" note={`Bots then also find what was said in other words: that you’re allergic to nuts, when you ask about pesto. This needs a small model, a download of ${mb(m.size)} MB. It runs on Fenir’s computer, so nothing you say goes elsewhere for it. It knows many languages.`} on={m.on} path="/v1/meaning"
       onLost={() => refresh("meaning")} onDone={(on) => { put("meaning", (now) => ({ on, ready: false, size: now.size, got: 0 })); refresh("meaning") }} />
     {waits && <p className="small muted">{m.got < m.size ? `Downloading, ${mb(m.got)} of ${mb(m.size)} MB. Until it’s here, bots find memories by their words.` : "Starting."}</p>}
     {m.on && m.problem && <p className="small problem" role="alert">{m.problem} Until then, bots find memories by their words.</p>}

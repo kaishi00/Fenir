@@ -15,7 +15,7 @@ import { indexFirst, indexSome } from "./queue.ts"
 import { about, factOf, placesIn, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import type { Meaning } from "./meaning.ts"
-import { hasMeanings, keepMeaning, unmeant } from "./near.ts"
+import { hasMeanings, keepMeaning, likeness, sameFrom, unmeant, searchedNear } from "./near.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
 import { openSearch, type Passage } from "./search.ts"
@@ -146,7 +146,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         const m = unmeant(db, failed)
         if (!m) return
         try {
-          const vector = await meaning.of(m.text, "kept", AbortSignal.timeout(stuckMs))
+          const vector = await meaning.of(m.text, AbortSignal.timeout(stuckMs))
           if (db.isOpen) keepMeaning(db, m, vector)
         } catch (e) {
           failed.push(m.nr)
@@ -159,9 +159,9 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   meaning?.onReady(() => { for (const space of dbs.keys()) void fill(space) })
   const kept = (a: Access) => { changed(a.person); setImmediate(() => void fill(a.space)) } // a caller's transaction can still be open
   /** What is found by words and by meaning, or by words alone if the meaning isn't there in time. */
-  async function foundBy(a: Access, bot: string, text: string, waitMs: number): Promise<MemoryRow[]> {
-    const vector = await meaning!.of(text, "asked", AbortSignal.timeout(waitMs)).catch(() => undefined)
-    return ranked(open(a, bot), bot, text, vector)
+  async function foundBy(a: Access, bot: string, text: string, waitMs: number, most?: number): Promise<MemoryRow[]> {
+    const vector = await meaning!.of(text, AbortSignal.timeout(waitMs)).catch(() => undefined)
+    return ranked(open(a, bot), bot, text, vector, most)
   }
   chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db); setImmediate(() => void fill(space)) }) // it may have stopped before either was done
   chats.onChange(later)
@@ -170,10 +170,10 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   const forgets = new Map<string, Forgotten & { space: string; until: number; timer: NodeJS.Timeout }>()
   const until = (space: string, id: string): number | null => { const f = forgets.get(id); return f && f.space === space && f.until > now() ? f.until : null }
   const forgot = (db: Db, bot: string) => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot ?? 0)
-  type Asked = { text?: string | undefined; asked?: string | undefined; keep?: Place[] | undefined; elsewhere?: MemoryRow[] | undefined }
+  type Asked = { text?: string | undefined; messages?: string[] | undefined; asked?: string | undefined; keep?: Place[] | undefined; elsewhere?: MemoryRow[] | undefined }
   /** In the caller's transaction. Gives what to do once that is saved. */
-  function forgetting(a: Access, db: Db, bot: string, memories: string[], { text, elsewhere, ...o }: Asked): (() => { forget: string; until: number | null }) | undefined {
-    const f = forget(db, { bot, memories, text, elsewhere }, { at: now(), ...o })
+  function forgetting(a: Access, db: Db, bot: string, memories: string[], { text, messages, elsewhere, ...o }: Asked): (() => { forget: string; until: number | null }) | undefined {
+    const f = forget(db, { bot, memories, messages, text, elsewhere }, { at: now(), ...o })
     return f && (() => {
       forgets.set(f.id, { ...f, space: a.space, until: now() + undoMs, timer: setTimeout(() => forgets.delete(f.id), undoMs).unref() })
       emptyLog(db)
@@ -266,7 +266,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       return replacedBy(db, id)
     },
     /**
-     * Those that are named, with their history and all that says the same. `text`: something that no memory may have.
+     * Those that are named, with their history and all that says the same. `text`: something that no memory may have. `messages`: old ones that go too.
      * `asked`: the chat it was asked for in. `keep`: places that aren't about it. `elsewhere`: what another memory has of it, which deletes that itself. Asked again,
      * it says the same.
      */
@@ -319,6 +319,13 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     /** An answer has ended. In the caller's transaction. */
     ended: (a: Access, message: string): void => ended(chats.open(a), message, (id) => { const f = forgets.get(id); return f?.space === a.space ? f : undefined }),
     /** Goes up with each forget. Whoever sends a bot's messages to a model notes it before, and gives it with what came back. */
+    /** Which of these mean much the same as one of the texts. All of them, if what they mean isn't there in time. */
+    async sameThing(texts: string[], these: string[]): Promise<boolean[]> {
+      if (!these.length || !meaning?.ready()) return these.map(() => true)
+      const signal = AbortSignal.timeout(searchMs), of = (all: string[]) => Promise.all(all.map((x) => meaning.of(x, signal)))
+      const all = await Promise.all([of(texts), of(these)]).catch(() => undefined)
+      return all ? all[1].map((v) => all[0].some((x) => likeness(x, v) >= sameFrom)) : these.map(() => true)
+    },
     forgot: (a: Access, bot: string): number => forgot(open(a, bot), bot),
     lookForgot(a: Access, id: string): { count: number; until: number | null; undone: boolean } { const db = chats.open(a); return { count: countOf(db, id), until: until(a.space, id), undone: !!db.prepare("SELECT undone FROM forgets WHERE id = ?").get(id)?.undone } },
     /** What is remembered about a text, for `give`. Undefined if words alone find it, since `give` does that itself. */
@@ -344,7 +351,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         transaction(db, () => indexFirst(db, bot)) // what was said just now. The rest follows by itself
         before = forgot(db, bot)
         passages = words.length ? await search.passages(server.fileOf(a), bot, words) : []
-        memories = (meaning?.ready() ? await foundBy(a, bot, text, searchMs) : ranked(open(a, bot), bot, text)).slice(0, mostFound)
+        memories = (meaning?.ready() ? await foundBy(a, bot, text, searchMs, searchedNear) : ranked(open(a, bot), bot, text)).slice(0, mostFound)
         db = open(a, bot) // meanwhile the person may have lost access
       } while (forgot(db, bot) !== before) // or forgotten something that this has found
       const there = db.prepare("SELECT 1 FROM indexed i JOIN messages m ON m.id = i.message WHERE i.message = ? AND m.chat = ?")

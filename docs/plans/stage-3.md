@@ -280,6 +280,7 @@ ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;   -- goes up with
 - **Built** in `memory/{forget,places,readable}.ts`, with a few lines in `reader/`. What differs from the above:
   - A sentence has to share two telling words. Words that memories are only phrased with, such as "likes", "lives" and "prefers", don't count. In the message that asked for it, and in an answer that was being written, one is enough.
   - Another memory goes too if it is from the same words, or has all of the telling words. One that is only similar stays, also if it is from the same message. A bot that forgets something hears of up to three that stay and are like it, and asks whether those should go too.
+  - A sentence of the person that shares only one telling word stays readable, since most of those are about something else. If at most five have that word, the bot that forgets hears of up to three and asks about them too. It can then forget them by their codes, all of each message with the bot's answer to it. Until the person says yes, they stay. The bot's question can be hidden with what it names, so the next message tells it which codes it had asked about. After that they are like any other. The dialog in the app doesn't show them.
   - All of the bot's answer to a message that said it goes, whatever else that message asked. With a real model, a packing list for an operation gave the operation away without one of its words. The person still sees the answer, and can keep it in the dialog.
   - From the first message on that has the fact or was given it, every answer of that chat loses its `kept` and its `parts`, since a model's hidden thoughts can hold the fact without a word of it on screen.
   - The bot can also forget what no memory has: `forget` is an empty list then, and `text` says what. A call that a model asked for before a forget isn't run after it. The model is asked anew.
@@ -608,19 +609,18 @@ If "asked in other words" stays under 90% and the misses are "not found", build 
 
 **Built** in `memory/{meaning,meaning-worker,model,near}.ts`, as a switch in Settings, Models that only the owner has. It is on from the start (Eric, 2026-12-30): Fenir downloads it by itself, and tries again if that fails. `serve --no-downloads` starts with it off.
 
-- The model is snowflake-arctic-embed-xs (Apache 2.0), run by onnxruntime-web (MIT) in one worker thread. Five files, 39 MB, from Hugging Face and jsDelivr, each at a fixed version and checked by its SHA-256. No package is added. It knows English best.
+- The model is bekko-embedding-v1-a25m (MIT), made smaller, run by onnxruntime-web (MIT) in one worker thread. It knows many languages, and finds what was told in one with a question in another. Five files, 173 MB, from Hugging Face and jsDelivr, each at a fixed version and checked by its SHA-256. No package is added. Eric chose it for every server (2026-12-30) over snowflake-arctic-embed-xs, 39 MB, which hardly helped in Chinese. How they compare is in docs/stage-3-results.md.
 - A text and a question never leave Fenir's computer for it. What a memory means is kept beside it in its person's own database and goes when it goes.
-- At most 3 memories count as near, from a likeness of 0.5 on. Their list and the one by words become one by rank.
+- At most 3 memories count as near, from a likeness of 0.18 on, which is on this model's own scale. A search that the bot asks for itself takes up to 10. Their list and the one by words become one by rank.
 - An answer waits at most 150 ms for it, a bot's own search 2 seconds. After that, or if it fails, words alone find.
 - Tried without a chat model, `node scripts/stage3/meaning.ts`, on the 98 questions of B4 that need something remembered:
 
 | | 40 other memories: words, with meaning | 193 others: words, with meaning |
 | --- | --- | --- |
-| Found within the 300 tokens | 68, 86 | 68, 80 |
-| Of the 25 asked in other words | 2, 17 | 2, 12 |
-| Tokens with such a question | 23, 51 | 59, 82 |
-| Tokens with a message about nothing remembered | 6, 51 | 19, 62 |
+| Found within the 300 tokens | 68, 85 | 68, 80 |
+| Of the 25 asked in other words | 2, 16 | 2, 12 |
+| Tokens with such a question | 23, 53 | 58, 83 |
+| Tokens with a message about nothing remembered | 6, 34 | 19, 53 |
 
-- Others on the same cases, with 193 others and as many near ones as fit: bge-small-en 83, multilingual-e5-small 81 at 118 MB, this one 85.
-- A question takes 12 to 14 ms, a new memory about 10 ms beside everything else. It takes about 220 MB of memory while it is on.
-- Upkeep: two fixed addresses, and our own code that splits text as the model expects (compared with the original on 609 texts). Another model means new numbers for every memory, which happens by itself.
+- A question takes 21 to 27 ms, 43 ms at the 95th of 100. A new memory takes about 25 ms beside everything else. It takes about 550 MB of memory once started and about 650 MB in use.
+- Upkeep: two fixed addresses, and our own code that splits text as the model expects (compared with the original on 1,477 texts in many languages). Another model means new numbers for every memory and deletes the files of the one before, which happens by itself.

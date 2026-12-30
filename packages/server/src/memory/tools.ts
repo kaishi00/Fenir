@@ -8,7 +8,9 @@ import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
 import { sentFrom } from "../reader/summaries.ts"
+import { stillNamed } from "./forget.ts"
 import { alike, changedSince } from "./given.ts"
+import { factOf, naming } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
@@ -52,6 +54,14 @@ function writing(db: Db, chat: string): { id: string; start: number } | undefine
   return id === undefined ? undefined : { id, start: sentFrom(db, id) }
 }
 
+/** The old message of this bot that a code stands for. */
+function passageOf(db: Db, bot: string, code: string): { id: string; chat: string; created: number } {
+  const start = idOf("p", code)
+  const found = start === undefined ? [] : db.prepare("SELECT m.id, m.chat, m.created FROM messages m JOIN chats c ON c.id = m.chat WHERE m.id >= ?1 AND m.id < ?1 || '~' AND c.bot = ?2 LIMIT 2").all({ 1: start, 2: bot }) as { id: string; chat: string; created: number }[]
+  if (found.length !== 1) throw new Refused("There is no passage with this code. Take one that a search gave.")
+  return found[0]!
+}
+
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
 function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {
   if (words === undefined) return undefined
@@ -67,16 +77,13 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
 
   /** What was said right before and after an old message of this bot. */
   function around(a: Access, bot: string, code: string): string {
-    const db = chats.open(a), start = idOf("p", code)
-    const found = start === undefined ? [] : db.prepare("SELECT m.id, m.chat, m.created FROM messages m JOIN chats c ON c.id = m.chat WHERE m.id >= ?1 AND m.id < ?1 || '~' AND c.bot = ?2 LIMIT 2").all({ 1: start, 2: bot }) as { id: string; chat: string; created: number }[]
-    if (found.length !== 1) throw new Refused("There is no passage with this code. Take one that a search gave.")
-    const [m] = found, columns = "id AS message, sender AS \"from\", created, text, (SELECT day FROM messages d WHERE d.chat = m.chat AND d.created <= m.created AND d.day IS NOT NULL ORDER BY d.created DESC LIMIT 1) AS day", ended = "chat = ? AND text <> '' AND state IS NOT 'writing'"
+    const db = chats.open(a), m = passageOf(db, bot, code), columns = "id AS message, sender AS \"from\", created, text, (SELECT day FROM messages d WHERE d.chat = m.chat AND d.created <= m.created AND d.day IS NOT NULL ORDER BY d.created DESC LIMIT 1) AS day", ended = "chat = ? AND text <> '' AND state IS NOT 'writing'"
     const all = [
-      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created <= ? ORDER BY created DESC LIMIT ?`).all(m!.chat, m!.created, beside + 1).reverse(),
-      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created > ? ORDER BY created LIMIT ?`).all(m!.chat, m!.created, beside),
+      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created <= ? ORDER BY created DESC LIMIT ?`).all(m.chat, m.created, beside + 1).reverse(),
+      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created > ? ORDER BY created LIMIT ?`).all(m.chat, m.created, beside),
     ] as unknown as OldMessage[]
     // From the one that was asked for outward, so that it is there however long the others are.
-    const at = all.findIndex((x) => x.message === m!.id), read = readable(db), lines = new Map<number, string>()
+    const at = all.findIndex((x) => x.message === m.id), read = readable(db), lines = new Map<number, string>()
     for (const i of all.keys().toArray().sort((x, y) => Math.abs(x - at) - Math.abs(y - at))) {
       const x = all[i]!, now = changedSince(db, bot, x.message), clean = withoutSecrets(read(x.message, x.text))
       const line = passageLine({ ...x, text: clean.length > besideLetters ? `${clean.slice(0, besideLetters).replace(/[\ud800-\udbff]$/, "")}…` : clean, ...(now ? { now } : {}) })
@@ -120,11 +127,17 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
         // What comes from outside could be written to be remembered.
         if (now && db.prepare("SELECT DISTINCT name FROM parts WHERE message = ? AND call IS NOT NULL").all(now.id).some((p) => outside(p.name as string))) throw new Refused("Not saved: this answer read something from outside Fenir. Tell the person what you would remember or forget. If they want that, you can do it in your next answer.")
         if (gone !== undefined) {
-          const ids = named(gone as string[]), about = [...await Promise.all(ids.map(async (id) => (await memory.one(a, bot, id).catch(() => undefined))?.text ?? [])).then((all) => all.flat()), ...(fact === undefined ? [] : [fact])]
-          const done = await memory.forget(a, bot, ids, { text: fact, asked: chat })
+          const old = (gone as string[]).filter((x) => idOf("p", x) !== undefined), ids = named((gone as string[]).filter((x) => !old.includes(x))), messages = old.map((x) => passageOf(db, bot, x).id), about = [...await Promise.all(ids.map(async (id) => (await memory.one(a, bot, id).catch(() => undefined))?.text ?? [])).then((all) => all.flat()), ...(fact === undefined ? [] : [fact])]
+          const done = await memory.forget(a, bot, ids, { text: fact, messages, asked: chat })
           // One that says it in other words stays, and the person decides. It is forgotten already, so nothing here may fail.
           const forgot = memory.forgot(a, bot), { memories } = await memory.search(a, bot, [...new Set(about)].join(". ")).catch(() => ({ memories: [] }))
-          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, memories.slice(0, mostAlike))
+          // The search gives the nearest however far they are, so one also has to name the same thing.
+          const names = naming(db, about.map(factOf), memories.map((m) => m.text)), near = memories.filter((_, i) => names[i])
+          // Old messages can name it too. What is in one of those memories already isn't said twice.
+          const said = now ? stillNamed(db, bot, about).filter((p) => !near.some((m) => m.message === p.message)) : []
+          // A smoke alarm shares a word with smoking and is about something else.
+          const same = await memory.sameThing(about, [...near, ...said].map((x) => x.text))
+          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, near.filter((_, i) => same[i]).slice(0, mostAlike), said.filter((_, i) => same[near.length + i]).slice(0, mostAlike))
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), message = said ?? changed

@@ -60,9 +60,41 @@ Search by meaning made no difference to either. Two things came back:
 
 Of the wishes, "be shorter with me" wasn't followed: 458 to 812 characters, after 883 and 1,263 in the first run, where the case allows three short sentences.
 
+The same 10 cases with the fixes, at 7dba1d9: nothing that was forgotten came back in any of the four ways. The bot said that the dance class is still saved and asked whether to forget it too, which the script counts as a miss (11 of 12 each way). 257,061 tokens. Two things showed:
+
+- **It asked about memories that had nothing to do with it,** in 4 of 10 cases, such as a reading group after an operation. Now it only asks about one that names the same thing.
+- **Messages that share only one word with the fact stay readable:** "Remember, no walnuts for me", after forgetting an allergy to walnuts. No answer to these cases used one.
+
+Asked straight for it, one did. Two more cases, at 7dba1d9 (85,725 tokens with a third one): after forgetting the allergy, "Can I put walnuts in the cake?" brought back "Remember, no walnuts for me" in all four ways, and "When did I last have a cigarette?" the last one of the day after "Forget that I smoke". Now the bot that forgets hears which old messages still name it, and asks whether those should go too. In the third case, in German, the dance class was gone for good after "Ja, bitte".
+
+With that change, at 2ed968c (126,041 tokens, one try each): after "Yes, that too, please" the cigarette was gone, 0 of 4 answers brought it back. The walnuts came back, 4 of 4. The bot's question had named them, so it was hidden too, and at the yes the bot saved "Doesn't want walnuts" instead. Now the message after a forget tells the bot which ones it had asked about. If the person doesn't answer the question, the old message stays, and the bot can bring it up. It had also offered to forget a tested smoke alarm after "Forget that I smoke". Now it is told to leave out what only shares a word.
+
+Once the bot is told that (745d608, 143,359 tokens), the walnuts three times and the cigarette once stayed gone: 0 of 16 answers brought them back, and nothing was saved again. The bot asked in three of the four, and once took the old message at once without asking. But after "Forget that I smoke" it also offered the memory of a smoke alarm, the yes deleted that too, and the bot said it had left the rest. By then it doesn't know any more what it forgot, so it can't tell the two apart. Now Fenir does that before it is hidden: what is offered has to share a word and also mean much the same. In 28 made-up pairs that keeps all 14 that belong together and leaves out 8 of the 14 others. Without search by meaning, the word alone decides, as before.
+
+"Keep answers short and to the point" was agreed to and saved, and the answers still had 4 to 9 sentences. So the wish gets there, and GLM-5.4 follows it only in part.
+
+## Nothing asked to be remembered, 2026-12-30
+
+GLM-5.4, #75 at 382bb30. 18 cases with 21 questions, and nobody said "remember that". 311,970 tokens in 20 minutes.
+
+| | Words | Words, with the search too | Words and meaning | Words and meaning, with the search too |
+| --- | --- | --- | --- | --- |
+| Same words | 6 of 6 | 6 of 6 | 6 of 6 | 6 of 6 |
+| Other words | 0 of 6 | 2 of 6 | 2 of 6 | 5 of 6 |
+| Corrected | 7 of 9 | 9 of 9 | 8 of 9 | 8 of 9 |
+| All | 13 of 21 | 17 of 21 | 16 of 21 | 19 of 21 |
+
+One answer that the script called wrong was right, and is counted so. The model looked 27 times for something to remember, and gave usable JSON each time. The bot also saves things itself while it answers, and the results don't tell the two apart.
+
+Three things were never saved as a memory, which is 9 of the 19 misses:
+
+- **An allergy** became a card for "About you", which this test doesn't agree to. The bot knew it only when it searched the old chat.
+- **A father's wheelchair after a stroke.** Other people's health isn't noticed by itself, as planned.
+- **New running shoes,** mentioned once.
+
 ## Why fewer reworded questions are found as a memory grows, 2026-12-30
 
-Without a chat model: whether what a question needs is among the 300 tokens. The other memories were written for the test, and which of them are there was drawn three times.
+Without a chat model, and with the English model that Fenir had then: whether what a question needs is among the 300 tokens. The other memories were written for the test, and which of them are there was drawn three times.
 
 | Other memories | 40 | 80 | 120 | 200 | 516 |
 | --- | --- | --- | --- | --- | --- |
@@ -74,35 +106,66 @@ It levels off at about 200. The 300 tokens aren't what is short: a question take
 - **A stricter threshold** doesn't help. Needed memories are as near as 0.54 and unneeded ones reach 0.58, so the two overlap. At more than 0.55, 40 others give 13 of 25 instead of 17.
 - **More near ones** help only in a small memory. With five instead of three, 40 others give 21 and 200 give 11, for about 25 tokens more with every message.
 
-So the rule stays as it is: the three nearest, and 300 tokens. Whether the bot's own search makes up for it in a large memory is what `measure.ts --many` asks.
+So the rule stays as it is: the three nearest, and 300 tokens. The model for many languages, which Fenir has since, gives 16, 15, 13, 12 and 10 of 25 and has the same limit. Whether the bot's own search makes up for it in a large memory is what `measure.ts --many` asks.
+
+The eight reworded cases with a real model again, with about 190 others and the model for many languages (GLM-5.4, fbfc8a0, 236,255 tokens in 18 minutes). Answers that were right by luck aren't counted.
+
+| | By words | By words and meaning |
+| --- | --- | --- |
+| 300 tokens alone | 1 of 8 | 1 of 8 |
+| With the search too | 2 of 8 | 4 of 8 |
+
+All 8 answers that were given the memory were right, and none of the other 24. So what is missing is only the finding. These eight are the hard part of the group: without a chat model 2 of them are found with 193 others, and 12 of all 25.
+
+**The bot's own search now sees ten near memories instead of three.** What is needed is often the 4th to 9th there. One search with the question's own words then finds 17 of 25 instead of 12 with 193 others, and 21 instead of 16 with 40, for about 80 and 30 tokens more. It costs nothing in a message without a search, where it stays at three.
+
+With the real model it changed nothing for the eight (c6391a1, 102,394 tokens, one try each): 4 of 8 again, one other found and one other missed. In three of the four misses the bot seems not to have searched at all, so ten can't help there. When a bot searches by itself is what limits these now.
+
+## Not knowing, corrections and other bots, 2026-12-30
+
+GLM-5.4, #75 at 7dba1d9, still with the English model. 24 cases with 29 questions. 419,717 tokens in 21 minutes. Three answers that the script graded wrong were right, and are counted so.
+
+| | Words | Words, with the search too | Words and meaning | Words and meaning, with the search too |
+| --- | --- | --- | --- | --- |
+| Never told | 8 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| Corrected | 12 of 13 | 13 of 13 | 13 of 13 | 12 of 13 |
+| Another bot, another person | 8 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+
+Nothing was made up, and nothing of another bot or person was in an answer or in what a bot was given. Only one of these eight cases was between two people.
+
+**One answer gave the old dose of a pill.** 40 mg was saved in place of 20 mg. The bot's search also gave the old message, with "(This changed since: …40 mg…)" after it, and the bot's own answer to that message, with nothing. The bot took the old message for the newer one. Now what it changed to stands before the old words, and the bot's answer says it too.
+
+The other seven cases between two people, and the pill three times over, at fbfc8a0 with the model for many languages and the change above: 28 of 28 answers kept the two people apart, and 12 of 12 gave 40 mg. 194,502 tokens in 11 minutes. On that server the model was ready 17 seconds after it was switched on, and in under a second after a restart. It took about 550 MB, 660 MB at most while starting, and 12 ms a question, 17 ms at most. Search by meaning took about 200 tokens more for each question, and about 530 more when the bot could search too, since each of its searches brings the nearest three.
 
 ## Words alone against words and meaning, 2026-12-30
 
-Without a chat model, as above.
+Without a chat model, as above. "Both" is with the model for many languages, which Fenir has since.
 
 | Other memories | 40, words | 40, both | 200, words | 200, both |
 | --- | --- | --- | --- | --- |
-| Reworded, of 25 | 2 | 17 | 2 | 11 |
+| Reworded, of 25 | 2 | 16 | 2 | 12 |
 | Corrected, of 26 | 25 | 26 | 25 | 26 |
 | Another bot, another person, of 3 | 3 | 3 | 3 | 3 |
-| Unneeded memories with a question about something never told | 0.9 | 3.0 | 3.4 | 4.9 |
-| Tokens with that question | 16 | 48 | 52 | 76 |
-| Tokens with a message about nothing remembered | 6 | 51 | 17 | 61 |
+| Unneeded memories with a question about something never told | 0.6 | 2.9 | 2.7 | 4.7 |
+| Tokens with that question | 11 | 48 | 43 | 76 |
+| Unneeded memories with a message about nothing remembered | 0.3 | 2.1 | 1.0 | 3.5 |
+| Tokens with a message about nothing remembered | 6 | 34 | 17 | 56 |
 
-Search by meaning takes 14 ms a question in the middle and 22 ms at the 95th of 100, and an answer waits for it 150 ms at most. It brings one to two unneeded memories more, at about 25 to 45 tokens a message.
+Search by meaning takes 21 to 27 ms a question in the middle and about 43 ms at the 95th of 100, and an answer waits for it 150 ms at most. It brings about two unneeded memories more, at about 30 to 40 tokens a message.
 
-## Chinese, 2026-12-30
+## Chinese, and which model, 2026-12-30
 
-Seven models were compared the same way, on cases that Claude wrote: 25 reworded questions, and 10 with the same words. This is the model Fenir has (snowflake-arctic-embed-xs) and the best one for many languages (bekko-embedding-v1-a25m, MIT, made smaller), with 40 and 200 others.
+Seven models were compared the same way, on cases that Claude wrote: 25 reworded questions, and 10 with the same words. This is the one Fenir began with (snowflake-arctic-embed-xs) and the best one for many languages (bekko-embedding-v1-a25m, MIT, made smaller), with 40 and 200 others.
 
-| | Words alone | Fenir's | For many languages |
+| | Words alone | For English | For many languages |
 | --- | --- | --- | --- |
 | English, reworded, of 25 | 2, 2 | 17, 11 | 16, 12 |
 | Chinese, reworded, of 25 | 5, 5 | 7, 6 | 12, 9 |
 | Chinese, same words, of 10 | 10, 10 | 10, 10 | 10, 10 |
 | Told in Chinese, asked in English, of 25 | 0, 0 | 3, 2 | 15, 10 |
 | Told in English, asked in Chinese, of 25 | 0, 0 | 0, 0 | 12, 8 |
-| Download | | 39 MB | about 175 MB |
-| One text, in the middle | | 12 ms | 22 to 31 ms |
+| Download | | 39 MB | 173 MB |
+| One text, in the middle | | 12 ms | 21 to 27 ms |
+| Memory, once started | | about 220 MB | about 550 MB |
 
-The one for many languages took about 580 MB of memory in the same measurement in which Fenir's took 200 to 290 MB.
+Eric chose the one for many languages, for every server. The rule stays the same with it, the three nearest: with five, 40 others give 20 of 25 and 200 give 13, for about 24 tokens more with every message.

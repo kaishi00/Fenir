@@ -58,9 +58,13 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
   })
   test("three of many", async (t) => {
     const h = await home(t)
-    for (let i = 0; i < 6; i++) await h.add(`Canoe number ${i}`)
-    await h.has(6)
+    for (let i = 0; i < 8; i++) await h.add(`Canoe number ${i}`)
+    await h.has(8)
     assert.equal([...(await h.note("What is my vessel?")).matchAll(/Canoe number/g)].length, 3)
+    h.a.ai.next.push({ name: "search_memory", input: { words: "vessel" } }) // the bot asked for these, so it gets more
+    await h.a.send(h.ana, await h.open(), "Look for it")
+    await until("the search", () => /Canoe number/.test(JSON.stringify(h.a.ai.asked.at(-1))))
+    assert.equal(new Set(JSON.stringify(h.a.ai.asked.at(-1)!.messages.filter((m) => m.from === "tool")).match(/Canoe number \d/g)).size, 8)
   })
 
   for (const [how, word] of [["never answers", "hang"], ["fails", "fail"], ["breaks", "break"]] as const) test(`if it ${how}, the answer goes by words alone`, async (t) => {
@@ -159,9 +163,40 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     assert.deepEqual(h.files.asked, ["one.mjs", "two.onnx", "two.onnx"])
   })
 
+  test("after forgetting, the bot asks only about what means much the same, not about all that shares a word", async (t) => {
+    const h = await home(t), one = await h.open()
+    await h.say(one, "say The night bus is red")
+    await h.say(one, "say My trumpet needs oil at night")
+    await h.add("Plays the brass at night")
+    await h.add("Practises the trumpet at night")
+    await h.add("Works at night")
+    await h.has(3)
+    const { id } = h.a.db(h.ana).prepare("SELECT id FROM memories WHERE text LIKE '%brass%'").get()!
+    h.a.ai.next.push({ name: "remember", input: { forget: [`m-${(id as string).slice(0, 8)}`], text: "Plays the brass at night" } })
+    await h.say(await h.open(), "Forget the brass")
+    const marked = h.a.ai.notes.at(-1)!.join("\n").split("\n").filter((l) => l.endsWith("like what you just forgot"))
+    assert.deepEqual([marked.length, marked.some((l) => l.includes("Practises the trumpet")), marked.some((l) => l.includes("trumpet needs oil"))], [2, true, true])
+  })
+
+  test("what another model needed goes, and every memory gets the numbers of this one", async (t) => {
+    const h = await home(t), old = path.join(h.folder, "0123456789abcdef"), db = () => h.a.db(h.ana)
+    await h.add("Has a canoe")
+    await h.has(1)
+    db().exec("UPDATE meanings SET model = 'another', vector = x'00000000'")
+    fs.mkdirSync(old)
+    fs.writeFileSync(path.join(old, "model.onnx"), "x")
+    await h.a.stop(); await h.a.start()
+    await until("the new numbers", async () => { await h.state(); await h.a.ok(h.ana, "GET", "/v1/bots"); return db().prepare("SELECT 1 FROM meanings WHERE model <> 'another'").get() !== undefined })
+    assert.equal(h.count(), 1)
+    assert.deepEqual([fs.existsSync(old), fs.readdirSync(h.folder).length], [false, 1])
+    assert.match(await h.note("What is my vessel?"), /canoe/)
+  })
+
   test("a text is taken apart as the model learned it", () => {
-    const words = new Map(["[CLS]", "[SEP]", "[UNK]", "cafe", "un", "##want", "##ed", ",", "東", "!"].map((w, i) => [w, i]))
-    assert.deepEqual(piecesOf(words, "Café, unwanted! 東 qqq"), [0, 3, 7, 4, 5, 6, 9, 8, 2, 1])
-    assert.equal(piecesOf(words, "cafe ".repeat(1000)).length, 512)
+    // What was learned first has the lower number, so "ab" and "c" win over "a" and "bc".
+    const words = new Map(["<bos>", "<eos>", "<unk>", "\u2581", "a", "b", "c", "ab", "bc", "abc", "\u2581abc", "\u6771", "<0xC3>", "<0xA9>"].map((w, i) => [w, i]))
+    assert.deepEqual(piecesOf(words, " abc \n ab\u6771"), [0, 10, 3, 7, 11, 1])
+    assert.deepEqual(piecesOf(words, "\u00e9 z"), [0, 3, 12, 13, 3, 2, 1])
+    assert.equal(piecesOf(words, "a ".repeat(1000)).length, 512)
   })
 })

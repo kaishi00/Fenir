@@ -3,7 +3,7 @@
 // in another chat with that bot.
 import type { Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
-import { memoryLine, noteOf, passageLine, type OldMessage } from "./lines.ts"
+import { codeOf, memoryLine, noteOf, passageLine, type OldMessage } from "./lines.ts"
 import { best, columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
 import { excerpt } from "./search.ts"
@@ -21,9 +21,11 @@ function nowOf(db: Db, bot: string, id: string): MemoryRow | undefined {
     SELECT nr, ${columns} FROM memories WHERE id IN next AND bot = ?2 AND replaced_by IS NULL`).get({ 1: id, 2: bot }) as Kept | undefined
   return row && rowOf(row)
 }
-/** What replaced something that a message said, if that happened. */
+/** What replaced something that a message said, if that happened. A bot's answer to it often says the same again, but not one that it gave after the change. */
 export function changedSince(db: Db, bot: string, message: string): MemoryRow | undefined {
-  const old = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ? AND replaced_by IS NOT NULL ORDER BY replaced DESC LIMIT 1").get(message, bot)
+  const from = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ? AND replaced_by IS NOT NULL AND replaced > ? ORDER BY replaced DESC LIMIT 1")
+  const before = db.prepare("SELECT p.id, m.created FROM messages m JOIN messages p ON p.chat = m.chat AND p.sender = 'person' AND p.created < m.created WHERE m.id = ? AND m.sender = 'model' ORDER BY p.created DESC LIMIT 1").get(message)
+  const old = from.get(message, bot, -1) ?? (before && from.get(before.id!, bot, before.created!))
   return old && nowOf(db, bot, old.id as string)
 }
 
@@ -100,10 +102,22 @@ export function give(db: Db, asked: Asked): void {
   for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text)
 }
 
-/** Memories that are like one the bot forgot while it writes this answer. They go along with what it answers, so that it can ask about them. */
-export function alike(db: Db, answer: string, memories: MemoryRow[]): void {
+const likeIt = ", like what you just forgot"
+/** Memories and old messages that are like what the bot forgot while it writes this answer. They go along with what it answers, so that it can ask about them. */
+export function alike(db: Db, answer: string, memories: MemoryRow[], passages: OldMessage[]): void {
   const asked = db.prepare("SELECT m.id FROM messages m JOIN messages a ON a.chat = m.chat WHERE a.id = ? AND m.sender = 'person' AND m.created < a.created ORDER BY m.created DESC LIMIT 1").get(answer)?.id as string | undefined
   if (asked === undefined) return
-  const gone = db.prepare("DELETE FROM given WHERE message = ? AND memory = ?"), save = db.prepare("INSERT INTO given (message, nr, memory, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3)")
-  for (const m of memories) { gone.run(asked, m.id); save.run(asked, m.id, `${memoryLine(m)}, like what you just forgot`) }
+  const gone = db.prepare("DELETE FROM given WHERE message = ? AND (memory = ? OR passage = ?)"), save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3, ?4)")
+  for (const m of memories) { gone.run(asked, m.id, null); save.run(asked, m.id, null, `${memoryLine(m)}${likeIt}`) }
+  for (const m of new Set(passages.map((p) => p.message))) gone.run(asked, null, m)
+  for (const p of passages) save.run(asked, null, p.message, `${passageLine({ ...p, text: excerpt(p.text, p.text, passageLetters) })}${likeIt}`)
 }
+/** The codes of those that went along with the person's message before this one. */
+export function askedAbout(db: Db, message: string): string[] {
+  const before = db.prepare("SELECT p.id FROM messages m JOIN messages p ON p.chat = m.chat AND p.sender = 'person' AND p.created < m.created WHERE m.id = ? ORDER BY p.created DESC LIMIT 1").get(message)
+  return before === undefined ? [] : db.prepare("SELECT memory, passage FROM given WHERE message = ?1 AND substr(text, -length(?2)) = ?2 ORDER BY nr").all({ 1: before.id!, 2: likeIt }).map((r) => (r.memory === null ? codeOf("p", r.passage as string) : codeOf("m", r.memory as string)))
+}
+/** Once the person's answer to that is over, they are like any other too. */
+export const withoutLike = (note: string): string => note.split("\n").map((l) => (l.endsWith(likeIt) ? l.slice(0, -likeIt.length) : l)).join("\n")
+/** Once that forget is taken back, they are like any other. */
+export const notAlike = (db: Db, bot: string): void => { db.prepare("UPDATE given SET text = substr(text, 1, length(text) - length(?1)) WHERE substr(text, -length(?1)) = ?1 AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?2)").run({ 1: likeIt, 2: bot }) }

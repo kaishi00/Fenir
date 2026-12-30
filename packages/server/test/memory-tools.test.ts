@@ -165,6 +165,32 @@ describe("corrections", { tags: ["memory.correct"] }, () => {
     assert.match(h.note(), /Lives in Lyon/)
   })
 
+  test("an old message says first that it changed, and so does the bot's answer to it", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, "say I take 20 mg of my blood pressure pill with porridge")
+    const old = await h.remember(chat, { text: "Takes 20 mg of their blood pressure pill", quote: "I take 20 mg of my blood pressure pill" })
+    await h.say(chat, "say The doctor raised my blood pressure pill to 40 mg")
+    await h.remember(chat, { text: "Takes 40 mg of their blood pressure pill", replaces: [h.code(old.text)], change: "raised my blood pressure pill to 40 mg" })
+    // Only these two have that word. Of a chat, a search gives the best two.
+    const lines = (await h.search(await h.open(), { words: "porridge" })).split("\n").filter((l) => /\[p-.*20 mg/.test(l)), changed = 'before this changed to "Takes 40 mg of their blood pressure pill": '
+    assert.deepEqual(lines.map((l) => l.slice(l.indexOf(", ") + 2)).sort(), [`the person, ${changed}say I take 20 mg of my blood pressure pill with porridge`, `you, ${changed}I take 20 mg of my blood pressure pill with porridge`])
+  })
+
+  test("a bot's answer is marked by what was saved from itself, and only if it is older than the change", async (t) => {
+    const h = await home(t), chat = await h.open(), db = h.a.db(h.ana), { changedSince } = await import("../src/memory/given.ts")
+    const answer = await h.say(chat, "say The ferry leaves at nine")
+    const old = await h.remember(chat, { text: "The ferry leaves at nine", quote: "The ferry leaves at nine" })
+    await h.say(chat, "say It leaves at ten now")
+    await h.remember(chat, { text: "The ferry leaves at ten", replaces: [h.code(old.text)], change: "It leaves at ten now" })
+    const now = () => changedSince(db, h.bot.id, answer.id)?.text
+    assert.equal(now(), "The ferry leaves at ten")
+    const [said] = await h.a.messages(h.ana, chat), { created } = db.prepare("SELECT created FROM messages WHERE id = ?").get(answer.id)!, at = (x: number) => db.prepare("UPDATE memories SET replaced = ? WHERE replaced IS NOT NULL").run(x)
+    at((created as number) - 1) // it was written after the change, so it can say what holds now
+    assert.equal(now(), undefined)
+    db.prepare("UPDATE memories SET message = ? WHERE message = ?").run(answer.id, said!.id) // saved with the button on the answer
+    assert.equal(now(), "The ferry leaves at ten")
+  })
+
   test("a search says what changed, and gives an old message only with its correction", async (t) => {
     const h = await home(t), one = await h.open(), two = await h.open()
     await h.say(one, "say The dentist appointment is on Monday at nine")
@@ -174,7 +200,7 @@ describe("corrections", { tags: ["memory.correct"] }, () => {
     await h.remember(two, { text: "Dentist appointment on Friday", replaces: [old], change: "They moved it to Friday" })
     const found = await h.search(await h.open(), { words: "dentist appointment" })
     assert.match(found, /Dentist appointment on Friday[^\n]*[Rr]eplaces "Dentist appointment on Monday"/)
-    assert.match(found, /at nine[^\n]*changed[^\n]*Dentist appointment on Friday/)
+    assert.match(found, /changed to "Dentist appointment on Friday[^\n]*at nine/)
   })
 })
 
