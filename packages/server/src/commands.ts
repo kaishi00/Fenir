@@ -8,6 +8,7 @@ import fs from "node:fs"
 import path from "node:path"
 import type { Command, Outcome, Output, Report, SyncRequest, SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
+import { householdWanted } from "./pairing.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
 export type State = "queued" | "sent" | "received" | "running" | "settled"
@@ -67,7 +68,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   }
 
   /** The household's runner only runs while someone needs it. The system starts it when this file is there (scripts/setup/server.sh). */
-  const wanted = path.join(server.dir, "household-wanted")
+  const wanted = path.join(server.dir, householdWanted)
   const want = (runner: string) => { if (kindOf(runner) === "household") fs.writeFileSync(wanted, "") }
 
   return {
@@ -91,9 +92,9 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const why = refusal(server, a.person, c)
       if (why) throw new Refused(why)
       const command: Command = { ...c, id: randomUUID(), space: a.space }
+      want(runner) // first, so that a command isn't saved if this fails and the person tries again
       s.prepare("INSERT INTO commands (id, runner, person, created, command) VALUES (?, ?, ?, ?, ?)")
         .run(command.id, runner, a.person, now(), JSON.stringify(command))
-      want(runner)
       wake(runner)
       return command.id
     },
@@ -102,8 +103,9 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const s = server.space(a)
       const row = find(s, id)
       if (!row) throw new NotFound()
-      if (row.state === "queued") settle(s, id, { kind: "stopped", by: "person" })
-      else if (row.state !== "settled") s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id)
+      if (row.state === "settled") return
+      if (row.state === "queued") return void settle(s, id, { kind: "stopped", by: "person" })
+      s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id)
       want(row.runner)
       wake(row.runner)
     },

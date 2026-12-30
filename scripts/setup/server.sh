@@ -11,6 +11,7 @@ node=${1:-} owner=${SUDO_USER:-} system=$(uname -s)
 [ "$(id -u)" -eq 0 ] || fail "Run this with sudo."
 [ -n "$node" ] || fail 'Usage: sudo sh scripts/setup/server.sh "$(command -v node)"'
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
+home=$(sudo -H -u "$owner" sh -c 'echo "$HOME"')
 from=$(cd "$(dirname "$0")/../.." && pwd) app=/opt/fenir at=http://127.0.0.1:8420
 [ -d "$from/node_modules" ] || fail "Run pnpm install first."
 "$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
@@ -59,6 +60,7 @@ else
     while launchctl print "system/dev.fenir.$name" >/dev/null 2>&1; do sleep 1; done
   done
 fi
+"$app.new/node" -e 'require("node:net").connect(8420, "127.0.0.1").on("connect", () => process.exit(1)).on("error", () => process.exit(0))' || fail "Another program already answers at $at. End it, then run this again."
 rm -rf "$app"
 mv "$app.new" "$app"
 
@@ -94,6 +96,7 @@ RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths="-$home"
 PrivateTmp=yes
 ReadWritePaths=$data
 
@@ -150,6 +153,7 @@ TasksMax=2048
 CPUWeight=50
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths="-$home"
 PrivateTmp=yes
 ReadWritePaths=$others
 UNIT

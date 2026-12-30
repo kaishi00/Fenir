@@ -14,12 +14,12 @@ async function listen(t: TestContext, s: http.Server): Promise<number> {
   return (s.address() as AddressInfo).port
 }
 /** A site at 127.0.0.1, which counts as outside here, while everything else is home. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext, ms?: number) {
   const asked: http.IncomingMessage[] = []
   const site = await listen(t, http.createServer((req, res) => { asked.push(req); req.pipe(res) }))
   const looked: string[] = []
-  const names: Record<string, string[]> = { "site.example": ["127.0.0.1"], "nas.example": ["192.168.1.5"], "both.example": ["127.0.0.1", "192.168.1.5"], "none.example": [] }
-  const out = openWayOut({ has: async (ip) => ip !== "127.0.0.1" }, { resolve: async (name) => { looked.push(name); if (!names[name]) throw new Error("ENOTFOUND"); return names[name].map((address) => ({ address, family: 4 })) } })
+  const names: Record<string, string[]> = { "site.example": ["127.0.0.1"], "nas.example": ["192.168.1.5"], "both.example": ["127.0.0.1", "192.168.1.5"], "none.example": [], "slow.example": [] }
+  const out = openWayOut({ has: async (ip) => ip !== "127.0.0.1" }, { resolve: async (name) => { looked.push(name); if (!names[name]) throw new Error("ENOTFOUND"); if (name === "slow.example") await new Promise(() => {}); return names[name].map((address) => ({ address, family: 4 })) }, ...(ms ? { ms } : {}) })
   const port = await listen(t, out)
   return {
     asked, looked, site,
@@ -42,7 +42,7 @@ async function setup(t: TestContext) {
     },
   }
 }
-const inside = ["nas.example", "both.example", "none.example", "unknown.example", "192.168.1.5", "[::1]", "10.0.0.1"]
+const inside = ["nas.example", "none.example", "unknown.example", "192.168.1.5", "[::1]", "10.0.0.1"]
 
 test("a site outside is reached, plain and through a tunnel", { tags }, async (t) => {
   const { plain, tunnel, site, asked } = await setup(t)
@@ -77,4 +77,38 @@ test("what isn't a request to pass on is refused, and a site that doesn't answer
   for (const to of ["site.example", "site.example:0", "site.example:99999", ":80"]) assert.match(await tunnel(to), /^HTTP\/1\.1 400 /, to)
   assert.equal((await plain("http://site.example:1/")).status, 502)
   assert.match(await tunnel("site.example:1"), /^HTTP\/1\.1 502 /)
+})
+
+test("of a site with several addresses, only those outside are used", { tags }, async (t) => {
+  const { plain, tunnel, site } = await setup(t)
+  assert.equal((await plain(`http://both.example:${site}/`)).status, 200)
+  assert.match(await tunnel(`both.example:${site}`, "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), /^HTTP\/1\.1 200 OK/)
+})
+
+test("a body sent in pieces arrives whole, whatever the method, and a name in the address that can't be read ends nothing", async (t) => {
+  const { plain, site } = await setup(t)
+  for (const method of ["DELETE", "OPTIONS", "POST"]) assert.deepEqual(await plain(`http://site.example:${site}/`, { method, headers: { "transfer-encoding": "chunked" } }, "hello"), { status: 200, text: "hello" }, method)
+  assert.equal((await plain(`http://%zz@site.example:${site}/`)).status, 200)
+})
+
+test("a name that nobody answers for is given up on", async (t) => {
+  const { plain, tunnel } = await setup(t, 200)
+  assert.equal((await plain("http://slow.example/")).status, 502)
+  assert.match(await tunnel("slow.example:443"), /^HTTP\/1\.1 502 /)
+})
+
+test("who reads slowly still gets all of it", async (t) => {
+  const whole = 20 * 2 ** 20, site = await listen(t, http.createServer((_req, res) => res.end(Buffer.alloc(whole))))
+  const port = await listen(t, openWayOut({ has: async () => false }))
+  const s = net.connect(port, "127.0.0.1")
+  s.write(`CONNECT 127.0.0.1:${site} HTTP/1.1\r\n\r\n`)
+  await once(s, "data")
+  s.pause()
+  s.write("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+  await new Promise((r) => setTimeout(r, 300))
+  let bytes = 0
+  s.on("data", (d) => { bytes += d.length })
+  s.resume()
+  await once(s, "close")
+  assert.ok(bytes > whole, `${bytes} of ${whole}`)
 })

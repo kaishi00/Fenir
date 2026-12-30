@@ -167,6 +167,7 @@ async function linkAppleFolders(name: string, temporary: string, links: string[]
 const literal = (p: string) => ({ path: p, literal: true as const })
 
 export async function contain(command: string, shell: Command["shell"], l: Limits): Promise<Contained> {
+  if (l.homeClosed && !l.hosts.every(hasPublicName)) throw new Error("Here, a command can only reach sites with a public name")
   for (const dir of [l.work, l.home, l.temporary]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   // Links in the way would name a place twice, once closed and once open.
   const [work, home, temporary, runner] = [l.work, l.home, l.temporary, l.runner].map((p) => fs.realpathSync.native(p)) as [string, string, string, string]
@@ -195,7 +196,6 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   }
   const links: string[] = [], name = `fenir-${id}`
   // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
-  if (l.homeClosed && !l.hosts.every(hasPublicName)) throw new Error("Here, a command can only reach sites with a public name")
   const filter = l.homeClosed ? openWayOut(openHome()) : undefined
   const close = async () => {
     filter?.close()

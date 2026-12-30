@@ -215,5 +215,13 @@ test("whoever needs Fenir's own computer gets the runner that works for them the
   assert.equal(fs.existsSync(wanted), false)
   assert.equal(commands.ready(bens), household)
   assert.equal(fs.existsSync(wanted), true)
+  // Stopping one that never got there needs nobody there, and neither does a server that runs nothing.
+  const id = commands.queue(bens, undefined, { job: "j1", command: "echo x", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 })
+  fs.rmSync(wanted)
+  for (const _ of [1, 2]) commands.requestStop(bens, id)
+  assert.equal(fs.existsSync(wanted), false)
+  commands.ready(bens)
+  pairing.localOff()
+  assert.equal(fs.existsSync(wanted), false)
   assert.throws(() => commands.ready(server.access(ben, server.addProject("p", [ben]))), Refused)
 })

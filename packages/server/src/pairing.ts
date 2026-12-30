@@ -1,5 +1,7 @@
 // Runners: the code that pairs one, and the secret it got for that. People are in people.ts.
 import { randomInt, randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
 import { fingerprint, newSecret, NotFound, transaction, type Server } from "./storage.ts"
 
 const letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // none that look alike
@@ -15,6 +17,9 @@ export class WrongCode extends Error {
 
 /** On the server's own computer: the owner's, and the one for everyone else. */
 export type Own = "local" | "household"
+
+/** The file that asks the system to start the household's runner. */
+export const householdWanted = "household-wanted"
 
 export function openPairing(server: Server, now: () => number = Date.now) {
   const { db } = server
@@ -68,7 +73,10 @@ export function openPairing(server: Server, now: () => number = Date.now) {
     /** Whether that runner was handed its secret. */
     handed: (kind: Own) => handed(kind) !== undefined,
     /** For a server that runs nothing on its own computer. `local` turns it on again. */
-    localOff(): void { db.prepare("UPDATE runners SET fingerprint = NULL WHERE kind <> 'remote'").run() },
+    localOff(): void {
+      db.prepare("UPDATE runners SET fingerprint = NULL WHERE kind <> 'remote'").run()
+      fs.rmSync(path.join(server.dir, householdWanted), { force: true })
+    },
     checkSecret(secret: string): string | undefined {
       return db.prepare("SELECT id FROM runners WHERE fingerprint = ?").get(fingerprint(secret))?.id as string | undefined
     },

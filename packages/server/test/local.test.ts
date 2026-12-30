@@ -131,6 +131,7 @@ describe("the server's own computer", { concurrency: 2 }, () => {
       const { id } = (await ask()).body
       assert.ok(fs.existsSync(wanted))
       const runner = spawn(process.execPath, [path.join(import.meta.dirname, "..", "..", "runner", "src", "main.ts"), "run", "--dir", at], { stdio: "ignore" }), ended = once(runner, "exit")
+      t.after(() => { runner.kill("SIGKILL") })
       let v: any
       await until("Ben's command", async () => (v = await see(id)).state === "settled", 120_000)
       assert.deepEqual([v.outcome, v.output.head.trim()], [{ kind: "ended", exitCode: 0 }, "hello"])
