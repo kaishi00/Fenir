@@ -119,7 +119,7 @@ test("Ana allows Claude plans, signs in to hers from her browser, and her bot an
   await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("You’re signed in to your Claude plan.")).toBeVisible()
   await page.getByRole("link", { name: "Home", exact: true }).click()
-  await choose(page, "Sonnet")
+  await choose(page, "Sonnet 5.6")
   await write(page, "say Good morning, Ana")
   await expect(answers(page)).toContainText("Good morning, Ana")
 })

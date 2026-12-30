@@ -45,7 +45,7 @@ if (args[0] === "auth") {
   if (given.type === "control_request") {
     note({ list: true })
     if (fs.existsSync(`${log}.no-list`)) process.exit(1)
-    say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] }, { value: "opus", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsFastMode: true }] } } })
+    say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5-6", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] }, { value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsFastMode: true }] } } })
   } else {
     const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { text: string }) => b.text) as string[]
     note({ asked: blocks, system: fs.readFileSync(file, "utf8"), env: process.env, cwd: process.cwd() })

@@ -68,11 +68,21 @@ const intro = "This is a conversation between a person and you. What each of you
 /** Windows can hold a file for a moment after the program that wrote it ended. */
 const gone = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }
 
+/** Claude Code calls a model "Opus" or "Default (recommended)". With what that is today, claude-opus-5-6: "Opus 5.6" and "Default (Opus 5.6)". */
+export function nameOf(said: string, is: string | undefined): string {
+  const [, family, major, minor] = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(is ?? "") ?? []
+  if (!family) return said
+  const name = `${family[0]!.toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`
+  if (said.includes(name)) return said
+  const word = new RegExp(`\\b${family}\\b`, "i")
+  return word.test(said) ? said.replace(word, name) : `${said.replace(/ *\(recommended\)$/, "")} (${name})`
+}
+
 /** One line of what Claude Code prints. */
 type Line = {
   type: string; is_error?: boolean; api_error_status?: number | null; result?: string; error?: string
   event?: { type: string; message?: { id?: string; usage?: Usage }; delta?: { type?: string; text?: string; stop_reason?: string | null }; usage?: Usage }
-  response?: { response?: { models?: { value: string; displayName?: string; supportedEffortLevels?: string[]; supportsFastMode?: boolean }[] } }
+  response?: { response?: { models?: { value: string; displayName?: string; resolvedModel?: string; supportedEffortLevels?: string[]; supportsFastMode?: boolean }[] } }
 }
 type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }
 
@@ -272,7 +282,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       // It says so without asking a model anything.
       await run(a, plain, signal, "pipe", `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, (line) => {
         found = parse(line)?.response?.response?.models?.map((m) => ({
-          id: m.value, name: m.displayName ?? m.value, context: smallest,
+          id: m.value, name: nameOf(m.displayName ?? m.value, m.resolvedModel), context: smallest,
           ...(m.supportedEffortLevels?.length ? { efforts: efforts.filter((e) => m.supportedEffortLevels!.includes(e)) } : {}), ...(m.supportsFastMode ? { fast: { costs: "credits" as const } } : {}),
         })) ?? found
       })
