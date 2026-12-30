@@ -27,12 +27,16 @@ export const html = new URL("./html.ts", import.meta.url)
 /** Without its texts, and how many there are. */
 type Head = Omit<Read, "texts"> & { texts: number }
 
+const damaged = "It couldn't be read. It may be damaged."
+/** A line that a reader gave. One that isn't what it should be is the reader's fault. */
+function parsed(line: string): unknown { try { return JSON.parse(line) } catch { throw new Refused(damaged) } }
+
 /** `reader`: the file that has `read`. It can load no other. Stopping it ends the process. */
 export async function readApart(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Read> {
   const all: Buffer[] = []
   await run(reader, bytes, about, signal, o, (c) => { all.push(c) })
   const [head, ...texts] = Buffer.concat(all).toString().split("\n")
-  return { ...JSON.parse(head!) as Head, texts: texts.map((t) => JSON.parse(t) as Read["texts"][number]) }
+  return { ...parsed(head!) as Head, texts: texts.map((t) => parsed(t) as Read["texts"][number]) }
 }
 /** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. */
 export async function readInto(file: string, reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
@@ -59,12 +63,12 @@ function* jsonLines(file: string): Generator<unknown, void, undefined> {
     for (let n; (n = fs.readSync(from, some));) {
       let at = 0
       for (let end; (end = some.subarray(0, n).indexOf(10, at)) >= 0; at = end + 1) {
-        yield JSON.parse(Buffer.concat([...line, some.subarray(at, end)]).toString())
+        yield parsed(Buffer.concat([...line, some.subarray(at, end)]).toString())
         line = []
       }
       line.push(Buffer.from(some.subarray(at, n)))
     }
-    if (line.some((l) => l.length)) yield JSON.parse(Buffer.concat(line).toString())
+    if (line.some((l) => l.length)) yield parsed(Buffer.concat(line).toString())
   } finally { fs.closeSync(from) }
 }
 
@@ -91,7 +95,7 @@ function run(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, 
     signal.removeEventListener("abort", stop)
     if (why) return reject(why)
     if (status === tooMuch) return reject(new Refused("It couldn't be read: it takes too much memory."))
-    if (status !== 0) return reject(new Refused("It couldn't be read. It may be damaged."))
+    if (status !== 0) return reject(new Refused(damaged))
     resolve()
   })
   child.stdin.on("error", () => {}) // it ended before it had everything, and `close` says why
