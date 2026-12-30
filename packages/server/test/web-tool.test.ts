@@ -237,3 +237,38 @@ test("two changes at once: the second says so, and every open app hears of the f
   await until("the change", () => f.got.some((u) => u.kind === "changed" && u.what === "web"))
   await f.cut()
 })
+
+test("another service, a new key and turning it on count from the next search of the same answer", { tags: ["web.search", "settings.live"] }, async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana), key = "a-long-key-for-parallel-1234", waiting: (() => void)[] = []
+  await h.set({ on: true })
+  const began = h.s.asked.length, own = () => h.s.asked.slice(began).filter((x) => !x.raw.includes("weather") && !x.path.includes("weather"))
+  // Each of the bot's searches waits until something was changed.
+  const hold = (says: typeof parallelSays): typeof parallelSays => (r, res) => { if (/weather/.test(r.raw + r.path)) return says(r, res); waiting.push(() => void says(r, res)) }
+  h.s.parallel = hold(h.s.parallel); h.s.searxng = hold(h.s.searxng)
+  for (let i = 0; i < 4; i++) h.a.ai.next.push({ name: "search_web", input: q })
+  await h.a.send(h.ana, chat, "When do I sow beans?")
+  for (const [i, body] of [{ service: "searxng", searxng: `${h.s.base}/searx` }, { service: "parallel", key }, { on: false }].entries()) {
+    await until("the search", () => waiting.length === i + 1)
+    await h.set(body)
+    if (body.on === undefined) waiting[i]!()
+  }
+  await h.a.answered(h.ana, chat)
+  assert.deepEqual(own().map((x) => [x.path.split("?")[0], x.headers.authorization]), [["/mcp", undefined], ["/searx/search", undefined], ["/mcp", `Bearer ${key}`]])
+  // On again while an answer is being written that began without it.
+  h.a.ai.next.length = 0
+  const free = Promise.withResolvers<void>(), at = `${h.s.base}/app`
+  h.s.page = "<p>A page"
+  h.s.firecrawl = async (r, res) => { if (r.body.url === at) await free.promise; json(res, 200, { data: { markdown: "A page", metadata: { url: r.body.url } } }) }
+  await h.set({ firecrawl: h.s.base, outside: true })
+  h.a.ai.next.push({ name: "read", input: { what: at } }, { name: "search_web", input: q })
+  const before = own().length
+  await h.a.send(h.ana, chat, `Read ${at}`)
+  await until("the page", () => h.last().body?.url === at)
+  await h.set({ on: true })
+  free.resolve()
+  await until("the search", () => waiting.length === 4)
+  waiting[3]!()
+  assert.match((await h.a.answered(h.ana, chat)).text, /When to sow beans/)
+  assert.equal(own().filter((x) => x.path.startsWith("/mcp")).length, 3)
+  assert.ok(before < own().length)
+})
