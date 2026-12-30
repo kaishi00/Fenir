@@ -117,6 +117,37 @@ test("a ChatGPT plan is signed in to on OpenAI's own page, and its address broug
   await expect(page.getByRole("listitem").filter({ hasText: "ChatGPT plan" })).toContainText("Only your own chats can use it.")
 })
 
+test("finishing a sign-in again after a lost answer says that it worked", async ({ page, open }) => {
+  let tries = 0
+  const plan = (signedIn: boolean) => ({ json: { allowed: true, signedIn, others: false, note: "Each person signs in to their own." } })
+  await page.route("**/v1/chatgpt", (r) => r.fulfill(plan(tries > 0)))
+  await page.route("**/v1/chatgpt/sign-in", (r) => r.fulfill({ json: { url: "https://auth.openai.com/authorize?x=1" } }))
+  await page.route("**/v1/chatgpt/sign-in/finish", (r) => (tries++ ? r.fulfill({ status: 409, json: { error: "No sign-in is running. Start again." } }) : r.abort()))
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  await page.getByRole("button", { name: /^ChatGPT plan/ }).click()
+  await button(page, "Sign in at OpenAI").click()
+  await page.getByLabel("The address you ended up at").fill("http://localhost:1455/auth/callback?code=1")
+  await button(page, "Finish").click()
+  await expect(problem(page).first()).toContainText("isn’t known yet")
+  await button(page, "Finish").click()
+  await expect(page.getByText("Your ChatGPT plan works.")).toBeVisible()
+})
+
+test("the owner decides whether others may use plans of their own", async ({ page, open }) => {
+  const asked: unknown[] = []
+  let answers = false
+  await page.route("**/v1/chatgpt/others", (r) => { asked.push(r.request().postDataJSON()); return answers ? r.fulfill({ json: {} }) : r.abort() })
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  const others = page.getByRole("switch", { name: "Others may use their own ChatGPT plan" })
+  await others.click()
+  await expect(page.getByText("Whether it changed isn’t known yet.")).toBeVisible()
+  await expect(others).not.toBeChecked()
+  answers = true
+  await others.click()
+  await expect(others).toBeChecked()
+  expect(asked).toEqual([{ on: true }, { on: true }])
+})
+
 test("someone who isn't the owner can't add an address, or decide for others", async ({ page, open }) => {
   await open("invite-and-join", { signedIn: true, after: "POST /v1/join #2", path: "/settings/models" })
   await expect(page.getByRole("button", { name: /^OpenRouter/ })).toBeVisible()
@@ -141,6 +172,9 @@ test("with hundreds of models, one finds the right one by typing", async ({ page
   await find.fill("model 39")
   await page.keyboard.press("ArrowUp")
   await expect(page.getByRole("menuitemradio").last()).toBeFocused()
+  await find.focus()
+  await page.keyboard.press("Escape")
+  await expect(find).toHaveValue("")
   await page.keyboard.press("Escape")
   await expect(page.getByRole("button", { name: /model$/ })).toBeFocused()
 })

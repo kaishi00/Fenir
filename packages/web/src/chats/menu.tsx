@@ -47,6 +47,7 @@ export function Menu({ button, label, items, chosen, onChoose, side, title, chil
     if (e.nativeEvent.isComposing) return // the keys belong to what helps with typing, as for Japanese
     const all = [...pop.current!.querySelectorAll<HTMLElement>("button")], at = all.indexOf(document.activeElement as HTMLElement), typing = document.activeElement instanceof HTMLInputElement
     if (typing && ["Home", "End"].includes(e.key)) return
+    if (typing && find && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setFind(""); return }
     if (typing && e.key === "Enter") { e.preventDefault(); all[0]?.click(); return }
     if (!all.length && e.key.startsWith("Arrow")) return
     const to = e.key === "ArrowDown" ? (at + 1) % all.length : e.key === "ArrowUp" ? (Math.max(at, 0) - 1 + all.length) % all.length : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : undefined
