@@ -225,9 +225,11 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (await ended()) return
     for (const page of new Set(pages())) {
       const tab = c.tabs.find((x) => x.page === page), { context } = b, inFront = front(c) === tab
-      if (!tab || !context || ![...pages()].includes(page)) continue // it can have answered while another was replaced
+      if (!tab || !context) continue
       const address = webAddress(tab.wants ?? page.url()), again = await context.then((x) => x.newPage()).catch(() => undefined)
       if (!again) continue
+      // It can have answered meanwhile.
+      if (![...pages()].includes(page)) { await again.close().catch(() => {}); continue }
       lose(b, c, tab)
       c.notes.push("A page didn't answer anymore and was opened again. What was typed but not sent is gone.")
       await adopt(b, c, again, inFront, address)
