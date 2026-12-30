@@ -13,14 +13,14 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 | Part | Starts | Its own files |
 | --- | --- | --- |
 | A. Base | When PRs 46 and 47 are merged, alone | `packages/server/src/{answers,context,tables}.ts`, `routes/chats.ts` (the `zone`, and the bot routes move to `routes/bots.ts`, listed in `routes.ts` in the same PR, so that B and D don't share a file), `packages/protocol`, `packages/engine/src/{loop,pi}.ts` |
-| B. Memory | B1 and the cases of B4 at once. B2, B3, B5 and running B4 after A. B4's noticed cases after C1, its forgotten ones after B5 and C2 | `packages/server/src/memory/`, `routes/{memory,chats}.ts`, `answers.ts` from A on, `gate/cases/memory.ts`, `scripts/stage3/` |
+| B. Memory | B1 and the cases of B4 at once. B2, B3, B5 and running B4 after A. B6 after B5. B4's noticed cases after C1, its forgotten ones after B5 and C2 | `packages/server/src/memory/`, `routes/{memory,chats}.ts`, `answers.ts` from A on, `gate/cases/memory.ts`, `scripts/stage3/` |
 | C. Long chats | After A. C2's cases about forgetting after B5 | `packages/server/src/reader/`, and from A on `context.ts`, `tokens.ts` and `shares.ts` with its call in `models.ts` |
 | D. Bots and screens | D1 after A. D2 to D4 after stage 2's F4 too | `packages/server/src/{bots,profile}.ts`, their routes and gate cases, `packages/web`. |
 | E. Joining and measuring | After B, C, D and stage 2's part E | `e2e/memory.test.ts` |
 
 B and C meet in one place: C reads old messages and hands what it noticed to B's `notice()`. Until B has it, C tests against a stand-in. In `tables.ts` each part adds its own steps at the end. C needs the switch between two rounds in `answers.ts`, so A leaves one place for it there: a function that is asked before each round what to send.
 
-**Not here:** files, web search, projects, skills, schedules, workstreams, permissions, search by meaning (E3), a bot's own picture from a file, sharing or copying bots, importing, outside memory providers. Leave no stubs.
+**Not here:** files, web search, projects, skills, schedules, workstreams, permissions, search by meaning (E3), a bot's own picture from a file, sharing or copying bots, importing, loading or choosing a memory plugin (stage 6; B6 builds only the boundary for it). Leave no stubs.
 
 ## What goes into a request, in this order
 
@@ -302,6 +302,47 @@ Each of these also after a server stop, right after the forget. In all of them t
 - [ ] A fact that is only in a tool's input or result.
 - [ ] The words are in `messages.text` and nowhere else in the database: every other column of every table is searched, summaries, `parts` and the index included.
 
+## B6: A boundary for other memories
+
+A person can use a memory plugin instead of Fenir's own memory (Eric, 2026-12-30). Add-ons have no API before stage 6, so nothing is loaded and nothing can be chosen yet. What has to be right now is where the line runs, so that a plugin takes the place of our store without a change to answers, tools, routes or the reader.
+
+**A memory keeps facts.** Fenir's own is the first one behind the boundary and gets no other way in. Every call is async, is for one bot of one person, and takes that from the server, never from a model.
+
+| Call | What it does | Needed |
+| --- | --- | --- |
+| find | Memories for a text, the best first, with a signal that ends it | yes |
+| save | One memory with its source. The same call twice saves once | yes |
+| list | All of them, in pages | yes |
+| forget | Deletes memories, and answers with their texts and sources when they are gone | yes, or it is emptied and filled again |
+| empty | Deletes all of one bot's, also when the bot or the person goes | yes |
+| correct | Replaces one. Without it: save, then forget | no |
+| history, undo | As in B1 | no |
+| notice | Takes new messages and decides itself what to keep | no: without it Fenir's reader does, and saves |
+
+**Fenir keeps, whichever memory is used:** the chats and searching them (passages, `lately`), `hidden` and `readable`, summaries, the profile, the 300 tokens and `given`, the check for secrets, and which messages are due.
+
+- **Finding is done before the transaction that begins an answer.** It gets 300 ms, then the answer goes without memories. `forgot` is compared again inside the transaction, so nothing forgotten in between goes along.
+- **Forgetting has two halves.** Fenir's own (hide the places, drop summaries, raise `forgot`) is saved first and doesn't depend on the memory. Our store is in the same database, so there both halves stay one transaction, as in B5. That is its only shortcut. With any other, a forget that isn't confirmed is kept and sent again, also after a restart, and nothing found for that bot is used until it is confirmed. A memory that can't delete one fact is emptied for that bot and gets its readable messages again.
+- **Our own table is always covered by a forget,** also while another memory is in use, so switching back doesn't bring a fact back.
+- **What a memory returns is text from outside.** Tags are removed, IDs of another bot or person are dropped, and the length is cut before it is counted.
+- `given` and `shown` keep the memory's ID and the text as sent. They join no table of the store.
+- `remember`, `search_memory`, the routes and the reader call the boundary, never the store. When saving fails, the bot and the person are told so. Nothing goes to another memory instead.
+- In `reader/`, asking what is worth remembering is one function that gets messages and says when they are done. `chats.noticed` moves only then. A memory with its own `notice` takes the place of that function, and a summary then doesn't notice.
+- Search by meaning (E3) is part of our store, not of the boundary.
+
+**Stage 6 adds:** loading an add-on as a memory, a separate copy for each person, the choice for each person, copying memories over on a switch, saying where memories are sent before it is turned on, and showing on the memory page which memory is in use and only what it can do.
+
+The cases run against our store and against a made-up second one in the tests:
+
+- [ ] Finding answers late, never, or with an error: the answer starts within the limit and without memories.
+- [ ] It returns another bot's and another person's IDs, a `</from-fenir>` tag, and a text of 10,000 words: none of that reaches the model.
+- [ ] A forget that the memory doesn't confirm, with a restart in between: the marker is in no later request.
+- [ ] A memory without delete: it is emptied, gets no hidden message, and other bots' memories stay.
+- [ ] Saving fails: the chat doesn't say "Remembered".
+- [ ] Notice stops halfway: no message is lost, and none is marked as read.
+- [ ] Forgotten while the second memory was in use, then back to ours: it stays forgotten.
+- [ ] No file outside `memory/` imports the store or reads its tables. A test checks it.
+
 ---
 
 # Part C: Long chats
@@ -470,6 +511,7 @@ A page `/bot/new` with name, personality (a starting point that can be written o
 - "Remember this" in a message's menu.
 - A bot's memory page: search, the newest first, noticed ones marked, the way to its source, correct, forget, history, the switch for noticing, download.
 - Forgetting shows the other places first, ticked, with a way to each one, and says what can be missed (B5). If there are none, it asks nothing more.
+- The page and the lines get everything through the routes and assume nothing about the store, so that another memory (B6) can stand behind them. No choice of memory on screen before stage 6.
 - A line in the chat where the summary ends: "Fenir reads a summary of what is above", which opens it.
 - When deleting a chat with memories: "Also forget the 3 things Fenir remembered from it".
 
