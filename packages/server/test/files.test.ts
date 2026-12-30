@@ -139,6 +139,9 @@ describe("adding", { tags: ["file.add"] }, () => {
     const all = parseSpaces(await h.a.ok(h.ana, "GET", "/v1/space"))
     assert.deepEqual(all, [{ person: h.ana.person, name: "Ana", used: 0, limit: null }, { person: ben.person, name: "Ben", used: 8, limit: 10 }])
     assert.deepEqual(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")), all.slice(1))
+    const cleo = h.a.server.addPerson("Cleo", "member"), at = h.a.server.access(cleo, h.a.server.personalSpace(cleo)!)
+    await h.a.ok(h.ana, "GET", "/v1/space")
+    assert.equal(h.a.server.space(at).prepare("SELECT count(*) AS n FROM bots").get()!.n, 0) // looking begins nothing for someone who was never here
     assert.match((await h.a.call(ben, "POST", "/v1/files", { id: randomUUID(), name: "x", size: 3 })).body.error, /no room/)
     await limit(h.ana, ben.person, null)
     await h.begin("x", 3, undefined, ben)

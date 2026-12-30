@@ -189,10 +189,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND created < ?").all(now() - day).map((r) => r.id as string)
     if (old.length) transaction(db, () => remove(db, a, old))()
   }
+  /** Those who were here. `chats.open` would make the first bot of anyone else. */
   const everyoneBut = async (what: string, f: (a: Access) => void): Promise<void> => {
     for (const a of everyone()) {
       if (signal.aborted) return
-      try { f(a) } catch (e) { console.error(`${what}: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
+      try { if (server.space(a).prepare("SELECT 1 FROM bots").get()) f(a) } catch (e) { console.error(`${what}: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
       await new Promise((r) => setImmediate(r)) // so that a person who is already there goes first
     }
   }
@@ -303,7 +304,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** How much everyone's files take, for the owner. Anyone else sees their own. */
     space(a: Access): Space[] {
       const all = roleAtHome(server, a) === "owner" ? everyone() : [a]
-      return all.map((b) => ({ person: b.person, name: server.db.prepare("SELECT name FROM people WHERE id = ?").get(b.person)!.name as string, used: usedBy(chats.open(b)), limit: limitOf(b.person) }))
+      return all.map((b) => ({ person: b.person, name: server.db.prepare("SELECT name FROM people WHERE id = ?").get(b.person)!.name as string, used: usedBy(server.space(b)), limit: limitOf(b.person) }))
     },
     /** Null: none. It holds for files that are added from now on. */
     limit(a: Access, person: string, bytes: number | null): void {
