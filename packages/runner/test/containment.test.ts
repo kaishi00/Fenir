@@ -87,7 +87,8 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     const open = await list()
     fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ server: "/usr/share" }))
     const closed = await list()
-    assert.deepEqual([open.split("\n").length > 5, closed.split("\n").length > 5], [true, false], closed)
+    // A refusal can be several lines, so it is the folder's own content that counts.
+    assert.deepEqual([/^man$/m.test(open), /^man$/m.test(closed)], [true, false], `${open}\n${closed}`)
   })
 
   test("reading what another person's command left", async (t) => {
