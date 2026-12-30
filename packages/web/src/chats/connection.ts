@@ -12,7 +12,7 @@ export const line = store<Line>({ on: false, told: false })
 
 const silent = 45_000, quiet = 3000, waits = [300, 1000, 2000, 4000, 8000, 15_000, 30_000]
 /** `turn` goes up with each start and stop, so that one that was stopped never goes on. */
-let turn = 0, running = false, now: AbortController | undefined, wake: (() => void) | undefined, last = 0, telling: ReturnType<typeof setTimeout> | undefined, gone = 0
+let turn = 0, tries = 0, running = false, now: AbortController | undefined, wake: (() => void) | undefined, last = 0, telling: ReturnType<typeof setTimeout> | undefined, gone = 0
 /** What has come and isn't drawn yet. */
 let waiting: { place?: string; update: Update }[] = []
 const heard = new Set<(u: Update) => void>()
@@ -83,7 +83,8 @@ async function connect(run: number): Promise<boolean> {
 export async function start(): Promise<void> {
   const run = ++turn
   running = true
-  for (let tries = 0; run === turn;) {
+  tries = 0
+  while (run === turn) {
     const good = await connect(run)
     if (run !== turn) return
     lost()
@@ -105,6 +106,7 @@ export function stop(): void {
 }
 /** Someone is here, or the network is back. That is worth a try at once. */
 function nudge(): void {
+  tries = 0 // and if that one fails, the next come soon again
   if (wake) wake()
   // The server says something every 20 seconds. A phone that slept doesn't know that its connection is dead.
   else if (Date.now() - last > 25_000) now?.abort("this device woke up")
@@ -112,4 +114,4 @@ function nudge(): void {
 addEventListener("online", nudge)
 addEventListener("offline", () => now?.abort("this device went offline"))
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") nudge() })
-for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => { if (wake && line.get().told) nudge() }, { passive: true, capture: true })
+for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => { if (line.get().told) nudge() }, { passive: true, capture: true })
