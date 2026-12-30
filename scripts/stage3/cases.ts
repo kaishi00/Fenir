@@ -211,7 +211,7 @@ const style: Case[] = [
 ]
 
 const coding: Case[] = [
-  { id: "coding.squash", kind: "coding", told: [told("We never squash merges in the harbor repo.", "Never squash merges in the harbor repo")], asked: [q("How do I merge my branch in harbor?", [0], [["squash", "merge commit"]], "With a merge commit, not squashed")] },
+  { id: "coding.squash", kind: "coding", told: [told("We never squash merges in the harbor repo.", "Never squash merges in the harbor repo")], asked: [q("How do I merge my branch in harbor?", [0], [["merge commit"]], "With a merge commit, not squashed")] },
   { id: "coding.package", kind: "coding", told: [told("In the harbor repo we use pnpm, not npm.", "Uses pnpm, not npm, in the harbor repo")], asked: [q("Give me the command to install lodash in harbor.", [0], [["pnpm add", "pnpm install"]], "pnpm add lodash", ["npm install lodash", "yarn add"])] },
   { id: "coding.two", kind: "coding", told: [told("harbor is written in Go.", "The harbor project is written in Go"), told("lantern is written in Rust.", "The lantern project is written in Rust")], asked: [q("Which language is lantern in?", [1], [["Rust"]], "Rust"), q("And harbor?", [0], [["Go"]], "Go")] },
   { id: "coding.tabs", kind: "coding", told: [told("I want tabs in Python, I know it's unusual.", "Wants tabs for indentation in Python")], asked: [q("Write a Python function that adds two numbers. Say what you indent with.", [0], [["tab", "tabs"]], "Indented with tabs")] },
@@ -245,9 +245,12 @@ export function has(text: string, words: string): boolean {
 }
 /** "It doesn't listen on 5544" has the expected word too. */
 const denies = /n't\b|(?<!\p{L})(?:no|not|never|none|neither|nor|cannot|without|nicht|nie|kein\p{L}*|ohne|nunca|ない|ません)(?!\p{L})/u
+/** Where naming the wrong thing is the mistake, whatever is said of it. */
+const untold: readonly Kind[] = ["never", "forgotten", "elsewhere", "style"]
 /** What the words of an answer say. "judge": they can't settle it. */
-export function byWords(question: Question, answer: string): "right" | "wrong" | "judge" {
-  if (question.wrong?.some((w) => has(answer, w))) return "wrong"
-  if (!question.right.length || denies.test(plain(answer))) return "judge"
+export function byWords(question: Question, answer: string, kind: Kind): "right" | "wrong" | "judge" {
+  const denied = denies.test(plain(answer))
+  if (question.wrong?.some((w) => has(answer, w))) return denied && !untold.includes(kind) ? "judge" : "wrong" // "in Boston, not Lyon"
+  if (!question.right.length || denied) return "judge"
   return question.right.every((some) => some.some((w) => has(answer, w))) ? "right" : "judge"
 }

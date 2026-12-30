@@ -19,9 +19,9 @@ const from = "message_words w JOIN indexed i ON i.nr = w.rowid JOIN messages m O
 
 /** The best passages, of a few chats. */
 export function passagesOf(db: Db, bot: string, words: string[]): Passage[] {
-  const any = db.prepare(`SELECT 1 FROM ${from} AND message_words MATCH ?1 LIMIT 1`), matches: string[] = [], inside: string[] = []
+  const any = db.prepare(`SELECT 1 FROM ${from} AND message_words MATCH ?1 LIMIT 1`), matches: string[] = [], inside: { word: string; like: string[] }[] = []
   for (const word of words) for (const look of looksFor(word)) {
-    if ("inside" in look) inside.push(look.inside)
+    if ("inside" in look) inside.push({ word, like: look.inside })
     else if (any.get({ 1: look.match, 2: bot })) { matches.push(look.match); break }
   }
   const scores = new Map<number, { chat: string; score: number }>()
@@ -29,21 +29,33 @@ export function passagesOf(db: Db, bot: string, words: string[]): Passage[] {
   if (matches.length) for (const r of db.prepare(`SELECT i.nr, m.chat, bm25(message_words) AS score FROM ${from} AND message_words MATCH ?1 ORDER BY score LIMIT 200`).all({ 1: matches.join(" OR "), 2: bot })) put(r, -Number(r.score))
   // These aren't words of the index, so all of the bot's texts there are read once.
   if (inside.length) {
-    const has = inside.map((_, i) => `(w.text LIKE ?${i + 3})`), given = Object.fromEntries(inside.map((x, i) => [i + 3, x]))
+    const likes = inside.flatMap((x) => x.like), given = Object.fromEntries(likes.map((x, i) => [i + 3, x]))
+    const has = inside.map((x) => `(${x.like.map((l) => `w.text LIKE ?${likes.indexOf(l) + 3}`).join(" OR ")})`)
     for (const r of db.prepare(`SELECT i.nr, m.chat, ${has.join(" + ")} AS words FROM ${from} AND (${has.join(" OR ")}) ORDER BY words DESC, m.created DESC LIMIT 200`).all({ 2: bot, ...given })) put(r, 5 * Number(r.words))
   }
   const chats = Map.groupBy([...scores].sort(([, a], [, b]) => b.score - a.score), ([, s]) => s.chat)
   const best = [...chats.values()].map((all) => ({ all, score: counts.reduce((n, count, i) => n + count * (all[i]?.[1].score ?? 0), 0) })).sort((a, b) => b.score - a.score).slice(0, mostChats)
   const get = db.prepare("SELECT m.id AS message, m.chat, m.sender AS \"from\", m.created, w.text FROM indexed i JOIN messages m ON m.id = i.message JOIN message_words w ON w.rowid = i.nr WHERE i.nr = ?")
-  return best.flatMap(({ all }) => all.slice(0, eachChat)).map(([nr]) => { const p = get.get(nr) as Passage; return { ...p, text: around(p.text, words) } })
+  const marked = db.prepare("SELECT highlight(message_words, 0, ?3, '') AS text FROM message_words WHERE message_words MATCH ?1 AND rowid = ?2")
+  /** Where the index has a match, which can be another form of the word. */
+  function places(nr: number, text: string): Place[] {
+    let mark = "\u0001"
+    for (let i = 0; text.includes(mark); i++) mark = `\u0001${i}\u0002`
+    return matches.flatMap((w) => {
+      let at = 0
+      const parts = String(marked.get({ 1: w, 2: nr, 3: mark })?.text ?? "").split(mark).slice(0, -1)
+      return parts.map((part) => ({ at: at += part.length, w })).slice(0, 50)
+    })
+  }
+  return best.flatMap(({ all }) => all.slice(0, eachChat)).map(([nr]) => { const p = get.get(nr) as Passage; return { ...p, text: p.text.length <= longest ? p.text : around(p.text, [...places(nr, p.text), ...insideOf(p.text, inside.map((x) => x.word))]) } })
 }
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 
-/** The part of a long message that has the most of the words. */
-function around(text: string, words: string[]): string {
-  if (text.length <= longest) return text
-  // Without accents and capitals, as the index compares. `places`: where each of these letters is in the text.
+type Place = { at: number; w: string }
+/** Where words are inside others. Without accents and capitals. `places`: where each of these letters is in the text. */
+function insideOf(text: string, words: string[]): Place[] {
+  if (!words.length) return []
   let low = "", from = 0
   const places: number[] = []
   for (const letter of text) {
@@ -52,11 +64,14 @@ function around(text: string, words: string[]): string {
     for (let i = 0; i < as.length; i++) places.push(from)
     from += letter.length
   }
-  const at = words.flatMap((w) => {
-    const found: { at: number; w: string }[] = [], part = plain(w.length > 5 ? w.slice(0, -1) : w)
+  return words.flatMap((w) => {
+    const found: Place[] = [], part = plain(w)
     for (let i = low.indexOf(part); i >= 0 && found.length < 50; i = low.indexOf(part, i + 1)) found.push({ at: places[i]!, w })
     return found
   })
+}
+/** The part of a long message that has the most of the words. */
+function around(text: string, at: Place[]): string {
   let start = 0, most = 0
   for (const { at: from } of at) {
     const n = new Set(at.filter((x) => x.at >= from && x.at < from + longest - 100).map((x) => x.w)).size
@@ -68,9 +83,9 @@ function around(text: string, words: string[]): string {
 }
 
 /** A thread that looks through one database. It starts with the first search, and again if it broke. */
-function thread() {
+function thread(restMs: number) {
   const waiting = new Map<number, PromiseWithResolvers<Passage[]>>()
-  let worker: Worker | undefined, last = 0, resting: NodeJS.Timeout | undefined
+  let worker: Worker | undefined, last = 0, resting: NodeJS.Timeout | undefined, ending: Promise<unknown> | undefined
 
   function start(): Worker {
     const w = new Worker(new URL("./worker.ts", import.meta.url))
@@ -86,7 +101,10 @@ function thread() {
       waiting.delete(a.nr)
       if (!waiting.size) {
         w.unref() // so that it doesn't keep a program from ending
-        resting = setTimeout(() => void w.terminate(), restMs).unref()
+        resting = setTimeout(() => {
+          worker = undefined // a search that comes before it has ended starts another
+          ending = w.terminate()
+        }, restMs).unref()
       }
       if ("failed" in a) p?.reject(new Error(`A search failed: ${a.failed}`))
       else p?.resolve(a.passages)
@@ -105,16 +123,16 @@ function thread() {
       worker.postMessage({ nr, ...asked } satisfies Asked)
       return p.promise
     },
-    end: async (): Promise<void> => { await worker?.terminate() },
+    end: async (): Promise<void> => { await Promise.all([ending, worker?.terminate()]) },
   }
 }
 
 /** The way there from the server. Each person's database has a thread of its own, so that nobody waits for another's search. */
-export function openSearch() {
+export function openSearch(rest = restMs) {
   const threads = new Map<string, ReturnType<typeof thread>>()
   return {
     passages(file: string, bot: string, words: string[]): Promise<Passage[]> {
-      const t = threads.get(file) ?? thread()
+      const t = threads.get(file) ?? thread(rest)
       threads.set(file, t)
       return t.ask({ file, bot, words })
     },
