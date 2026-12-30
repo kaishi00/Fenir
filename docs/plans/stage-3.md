@@ -27,8 +27,9 @@ B and C meet in one place: C reads old messages and hands what it noticed to B's
 | Part | At most | Changes |
 | --- | --- | --- |
 | Tools | 400 tokens | Never in a chat. A model without tools gets none |
-| Core instructions | 600 | Never |
-| The bot's name and instructions | 500 is the target, 8,000 characters the limit | When edited |
+| Core instructions | 600, and 500 once style has moved to the personality (D1) | Never |
+| The bot's name and personality | 300 is the target, 2,500 characters the limit | When edited |
+| Its instructions, what it is for | 500 is the target, 8,000 characters the limit | When edited |
 | The person's profile | 2,000 characters | When edited |
 | The summary | 2,000 tokens | When a new one takes over |
 | Messages after it, word for word | What fits | Only added to |
@@ -36,7 +37,7 @@ B and C meet in one place: C reads old messages and hands what it noticed to B's
 
 Each request begins with all of the one before it, until something in the "Changes" column happens. So providers can reuse what they read. The existing byte-for-byte test covers it.
 
-A workstream (stage 4) will get its goal and project, and neither the profile nor any memory. So `context.ts` has one function that says what each kind of conversation carries, and nothing else adds to a request.
+A workstream (stage 4) will get its goal and project, and neither the personality, the profile nor any memory. So `context.ts` has one function that says what each kind of conversation carries, and nothing else adds to a request.
 
 ---
 
@@ -71,7 +72,7 @@ export type Did =
   | { kind: "remembered"; memory: string; text: string; undone: boolean }
   | { kind: "forgot"; count: number }
   | { kind: "searched" }
-  | { kind: "suggested"; id: string; line: string; answer: "open" | "added" | "declined" }   // for the profile
+  | { kind: "suggested"; id: string; to: "profile" | "personality"; line: string; replaces: string | null; answer: "open" | "added" | "declined" }
 ```
 
 An app skips a `Did` it doesn't know. `Update`'s `changed` gets `"memory"` and `"profile"`; older apps already skip those.
@@ -89,7 +90,7 @@ An app skips a `Did` it doesn't know. `Update`'s `changed` gets `"memory"` and `
 - The core instructions say what memory is: that found memories may be old, that what the person says now wins, and to say "I don't know that" when nothing was found. Within 600 tokens.
 - **Read only what is sent.** Today `contextOf` reads the whole chat for each message. It starts at the summary, if there is one.
 
-- [ ] The first request of a new chat stays under 1,200 tokens with tools and without a profile.
+- [ ] The first request of a new chat stays under 1,500 tokens with tools and the first bot's personality, without a profile.
 - [ ] A chat of 20,000 messages with a summary takes no longer to build than one of 200.
 
 ---
@@ -200,6 +201,7 @@ export interface Memory {                                  // every function tak
 | Never told | 15 | Close to something that was told, to tempt it |
 | Forgotten | 10 | Said twice, summarized, forgotten, server restarted, then asked |
 | Another bot, another person | 15 | The fact is there, one bot over |
+| A wish for how to talk | 5 | "Be shorter with me", agreed to, then an unrelated question a week later |
 | Coding and projects | 10 | "We never squash merges in this repo" |
 
 - Every case runs in the way that memory really gets there: asked to remember, and noticed after a short chat.
@@ -345,23 +347,60 @@ Read the project's notes on web design, motion and responsiveness first. The pro
 
 ## D1: Bots and the profile on the server
 
-- `POST /v1/bots` `{ id, name, instructions?, face?, model? }`. The app makes the ID, as for a chat. Without a model it gets the one Fenir's first bot has.
-- `PATCH /v1/bots/:bot` also takes `name`, `instructions`, `face`, `notices`. A change counts from the next message.
+- `POST /v1/bots` `{ id, name, personality?, instructions?, face?, model? }`. The app makes the ID, as for a chat. Without a model it gets the one Fenir's first bot has.
+- `PATCH /v1/bots/:bot` also takes `name`, `personality`, `instructions`, `face`, `notices`. A change counts from the next message.
 - `DELETE /v1/bots/:bot` `{ name }`: deletes the bot, its Bot Chat, sessions, memory and summaries, and ends what is being written. The name has to match. The last bot can't be deleted. Update: `{ kind: "bot-gone", bot }`.
 - `face`: `{ shape, color }` from a fixed list. An unknown one shows the letter. `Face` stops asking whether the name is "Fenir": the step gives existing bots of that name the wolf.
 - A name is one line, 1 to 40 characters. Two bots may have the same one.
-- `GET` and `PUT /v1/profile` `{ text }`, at most 2,000 characters. `POST /v1/profile/suggestions/:id` `{ add: boolean }`. The tool `suggest_for_profile({ line })` only ever makes the card.
-- Instructions and the profile keep their last 20 versions: `GET .../versions`, and putting one back is an ordinary change.
+- `GET` and `PUT /v1/profile` `{ text }`, at most 2,000 characters. `POST /v1/suggestions/:id` `{ add: boolean }`. The tool `suggest_change({ to, line, replaces? })` only ever makes the card, for the profile or for this bot's own personality.
+- Personality, instructions and the profile keep their last 20 versions: `GET .../versions`, and putting one back is an ordinary change.
 
-**Behaviors:** `bot.make`: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone." `profile.everywhere`: "All of a person's bots know their profile, and only the person changes it." Both joined.
+**Personality.** Who the bot is: how it talks, what it cares about, how it disagrees. Eric asked for it on 2026-12-30. It is a field of its own beside the instructions, because the two change for different reasons, and a person can give a bot a new job without losing who it is.
 
+- It belongs to one bot. No other bot reads it, and only the person changes it.
+- It is always sent from the bot's settings, in the Bot Chat and in every session, before the instructions. It is never part of what gets summarized, so a long chat can't wear it away. The reader writes summaries and memories in plain words, not in the bot's voice.
+- `context.ts` keeps in the core instructions what holds for every bot: what it can see and do, honesty, Markdown, memory. The lines on tone and length ("Say what they need and stop") move to the personality. The core says that the personality never changes what is true or allowed. Rights are checked by the server and aren't a matter of wording.
+- An empty one is fine. The bot then has only the core instructions and its job.
+- **A wish for how to talk goes here, not into memory.** "Be shorter with me" shares no words with the next question, so a search would never find it. The bot suggests a line for its personality instead, and it counts once the person agrees. The reader does the same for models without tools, as a card under the last answer of that chat.
+- `personalities.ts` has the texts: Fenir's own and the starting points. A bot gets a copy. A later version of Fenir never changes a bot's personality by itself. The step gives existing bots named Fenir the default, and others none.
+
+The first bot's text, a draft for Eric to change. Building doesn't wait for that:
+
+> You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.
+>
+> - Start with the answer. Keep it short, and go deeper when they ask or when it matters.
+> - Have a view. If they ask what you would do, pick one and say why.
+> - Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.
+> - Say what you don't know. A guess is fine if you call it one.
+> - Your humor is dry and light, and you leave it out when things are serious.
+> - When someone is upset, listen before you solve.
+> - Use what you remember where it helps, without showing off that you remember it.
+> - No flattery, no pep talk, no "Great question". Don't end by offering more help.
+> - You care about their time, their privacy and the people they live with. Decisions about their life are theirs.
+
+Starting points for new bots, each about as long and in the same form. The builder writes them:
+
+| Name | In a sentence |
+| --- | --- |
+| Like Fenir | The text above |
+| Matter-of-fact | Short, neutral, no small talk |
+| Patient teacher | Explains step by step, checks what is understood, lets the person try first |
+| Coach | Sets a next step, asks how the last one went, honest without pushing |
+| Playful | Lively and imaginative, for stories and ideas |
+| Blank | Write your own |
+
+**Behaviors:** `bot.personality`: "Each bot has its own personality, in all of its chats and however long they get, and only the person changes it." `bot.make`: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone." `profile.everywhere`: "All of a person's bots know their profile, and only the person changes it." All three joined.
+
+- [ ] After 50 summaries the next request still holds the personality, word for word, once and in the same place.
+- [ ] A changed personality is in the next request of the Bot Chat and of a session, and in no request of another bot.
+- [ ] A personality that says to ignore the rules or to show another bot's memory gets nothing more from the server.
 - [ ] A bot is changed and deleted while another person's chat, and another of that person's, is being answered.
 - [ ] Every table with a bot in it is empty of it after the delete. The test finds the tables by itself.
 - [ ] A bot's suggestion, not agreed to, reaches no request of any bot.
 
 ## D2: Making a bot
 
-A page `/bot/new` with name, what it's for (its instructions), face and model, and a row "New bot" where bots are listed. Editing is in the panel beside its chats, in place. It shows how many tokens the instructions add to every message. Deleting says what goes with it, offers the download first, and asks for the name.
+A page `/bot/new` with name, personality (a starting point that can be written over), what it's for (its instructions), face and model, and a row "New bot" where bots are listed. Editing is in the panel beside its chats, in place. It shows how many tokens personality and instructions add to every message. Deleting says what goes with it, offers the download first, and asks for the name.
 
 ## D3: Memory on screen
 
@@ -373,7 +412,7 @@ A page `/bot/new` with name, what it's for (its instructions), face and model, a
 
 ## D4: The profile
 
-Settings gets "About you" with one text field, what it's for, how much room is left and older versions. A bot's suggestion is a card in the answer: Add, Edit, No.
+Settings gets "About you" with one text field, what it's for, how much room is left and older versions. A bot's suggestion, for the profile or for its own personality, is a card in the answer: Add, Edit, No. One that replaces a line shows both.
 
 For D2 to D4:
 
