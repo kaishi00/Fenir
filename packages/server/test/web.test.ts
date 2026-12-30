@@ -84,7 +84,7 @@ test("what is long comes packed to those who can read that, and stays the same",
   const get = async (at: string, accept?: string, method = "GET") => {
     const res = await new Promise<http.IncomingMessage>((resolve, reject) => { http.request(base + at, { method, agent: false, headers: accept === undefined ? {} : { "accept-encoding": accept } }, resolve).on("error", reject).end() })
     const data = Buffer.concat(await res.toArray())
-    assert.equal(Number(res.headers["content-length"]), method === "HEAD" ? Number(res.headers["content-length"]) : data.length)
+    if (method !== "HEAD") assert.equal(Number(res.headers["content-length"]), data.length)
     return { how: res.headers["content-encoding"], data, headers: res.headers }
   }
   for (const accept of ["gzip", "br, gzip;q=0.5", "GZIP"]) {
@@ -94,7 +94,8 @@ test("what is long comes packed to those who can read that, and stays the same",
   }
   for (const accept of [undefined, "br", "gzip;q=0", "gzip; q=0.0, br"]) assert.deepEqual([(await get("/assets/long-1.js", accept)).how, (await get("/assets/long-1.js", accept)).data.toString()], [undefined, long], accept)
   assert.equal((await get("/", "gzip")).how, undefined) // too short to be worth it
-  assert.deepEqual([(await get("/assets/long-1.js", "gzip", "HEAD")).how, (await get("/assets/long-1.js", "gzip", "HEAD")).data.length], ["gzip", 0])
+  const [whole, head] = [await get("/assets/long-1.js", "gzip"), await get("/assets/long-1.js", "gzip", "HEAD")]
+  assert.deepEqual([head.how, head.data.length, head.headers["content-length"]], ["gzip", 0, whole.headers["content-length"]])
 })
 
 test("without a folder the server has only its API", async (t) => {
