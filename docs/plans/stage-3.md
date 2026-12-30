@@ -75,7 +75,7 @@ ALTER TABLE messages ADD COLUMN did TEXT; -- what its tools did for the person t
 ```typescript
 export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean }   // null once forgotten
-  | { kind: "forgot"; forget: string; count: number; until: number | null }        // until: how long it can be undone. Null: not any more
+  | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }        // until: how long it can be undone. Null: not any more
   | { kind: "searched" }
   | { kind: "suggested"; id: string; to: "profile" | "personality"; line: string; replaces: string | null; answer: "open" | "added" | "declined" }
 ```
@@ -205,7 +205,7 @@ export interface Memory {                                  // every function tak
 | `GET /v1/bots/:bot/memory?words=&before=` | A page of them, the newest first, or what matches |
 | `POST /v1/bots/:bot/memory` `{ id, text, message? }` | Saves one, by hand or with the button on a message |
 | `PATCH /v1/bots/:bot/memory/:memory` `{ text }` | Corrects it. The old text becomes its history |
-| `GET /v1/bots/:bot/memory/:memory/places` | What forgetting it would hide besides its own words: `{ places: { message, start, length, text }[] }` (B5) |
+| `GET /v1/bots/:bot/memory/:memory/places` | What forgetting it would hide besides its own words: `{ places: { chat, message, start, length, text }[], texts }` (B5). `texts`: which of the person's own texts say it too, of `profile`, `personality` and `instructions`. Those stay as they are |
 | `DELETE /v1/bots/:bot/memory/:memory` `{ keep?: places }` | Forgets it with its history (B5), except the places the person wants to keep. Gives `{ forget, until }` |
 | `POST /v1/bots/:bot/memory/:memory/undo` | Takes back what a bot just saved or corrected |
 | `POST /v1/bots/:bot/forgets/:forget/undo` | Takes back a forget. Within 10 minutes and until the server stops, because what was forgotten is kept in the server's memory only. After that it says that it can't any more |

@@ -249,6 +249,21 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     h.clean(from + 1)
   })
 
+  test("a call that doesn't say what to forget is refused, also while another chat is getting an answer", async (t) => {
+    const h = await home(t), [one, two] = [await h.open(), await h.open()], go = Promise.withResolvers<void>(), ask = h.a.ai.ask
+    let held = false
+    h.a.ai.ask = async (r) => { if (!held) { held = true; await go.promise } return ask(r) }
+    await h.a.send(h.ana, one, "Hello")
+    await until("the first answer to be on its way", () => held)
+    for (const input of [{ forget: [] }, { forget: [], text: "?" }]) {
+      const m = await h.uses(two, "remember", input)
+      assert.match(m.text, /nothing about this/i)
+      assert.ok(!m.did?.length)
+    }
+    go.resolve()
+    await h.a.answered(h.ana, one)
+  })
+
   test("it is only in an answer that another chat is getting just now", async (t) => {
     const h = await home(t), [one, two] = [await h.open(), await h.open()], go = Promise.withResolvers<void>(), ask = h.a.ai.ask
     let held = false
