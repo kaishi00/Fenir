@@ -1,8 +1,9 @@
 // The models a person can choose from, and where they come from.
 import { providerIds } from "@fenir/engine"
-import { bad, id, integer, list, object, oneOf, parseLimits, text } from "@fenir/protocol"
+import { bad, id, integer, list, object, oneOf, parseChoice, parseLimits, text } from "@fenir/protocol"
 import type { Given } from "../accounts.ts"
 import { BadRequest, route, type Context } from "../http.ts"
+import { Refused } from "../commands.ts"
 import type { Access } from "../storage.ts"
 
 const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
@@ -17,7 +18,16 @@ function given(x: unknown): Given {
   }
 }
 
-route("models", "GET", "/v1/models", (c) => c.models.list(own(c)))
+route("models", "GET", "/v1/models", async (c) => { const a = own(c); return { ...await c.models.list(a), pins: c.pins.list(a) } })
+route("model-pin", "PUT", "/v1/models/pins", (c) => {
+  const a = own(c), b = object(c.body, "body"), model = parseChoice(b.model)
+  if (typeof b.on !== "boolean") throw new BadRequest("on has to be true or false")
+  if (b.on) {
+    if (!c.models.find(a, model)) throw new Refused("This model isn't there any more. Choose another one.")
+    c.models.check(a, model)
+  }
+  return { pins: c.pins.set(a, model, b.on) }
+})
 route("accounts", "GET", "/v1/accounts", (c) => ({ accounts: c.accounts.list(own(c)) }))
 route("account-add", "POST", "/v1/accounts", async (c) => {
   const a = own(c), b = object(c.body, "body")
@@ -34,11 +44,12 @@ route("account-remove", "DELETE", "/v1/accounts/:account", (c) => {
   const a = own(c), account = c.params.account!, shared = c.shares.of(a, account) !== null
   c.accounts.remove(a, account)
   c.shares.forget(a, account)
+  c.pins.forget(a, account)
   c.models.changed(a, account, shared)
 })
 route("account-share", "PUT", "/v1/accounts/:account/share", (c) => {
   const a = own(c), account = c.accounts.get(a, c.params.account!).id, { on, limits, fast } = object(c.body, "body")
-  if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
+  if (typeof on !== "boolean" && (on !== undefined || (limits === undefined && fast === undefined))) throw new BadRequest("on has to be true or false")
   if (fast !== undefined && typeof fast !== "boolean") throw new BadRequest("fast has to be true or false")
   c.shares.set(a, account, on, { ...(limits === undefined ? {} : { limits: parseLimits(limits) }), ...(fast === undefined ? {} : { fast }) })
   c.updates.tell("models")

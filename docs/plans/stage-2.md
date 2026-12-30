@@ -426,7 +426,7 @@ Anyone in the house can add a key, in their own space. A provider says no to a k
 
 No limit unless the owner sets one. At the limit, the next request is refused with when it opens again. The one that crosses it finishes. Estimated and unknown ones count with their estimates, and the owner sees the three apart as well. A count that is looked up later corrects it. ChatGPT and Claude plans can't be shared.
 
-A use is only of someone else's account, and names no chat and no model. `counted(request, count)` says what a request came to, at its end and when a count is looked up later. A limit is for one person, in the last so many days, and is part of the share: `PUT .../share` takes `{ on, limits?, fast? }`, and `Account.share` shows it. `GET .../uses` gives the last 30 days unless `since` says otherwise. Turning sharing off keeps the limits and what was used. Removing the account removes both. `Offered.from` names who shares a model. A member never hears why a shared one doesn't work, only that it doesn't. Others can ask only the models on the owner's list, and an account without a name of its own never shows them its address. Fenir shows the owner nothing of what others said, but whoever runs the model's address gets what is sent there, so an owner who runs it themselves could read it. The recordings are `sharing` (the owner's side) and `shared-limit` (the other one's).
+A use is only of someone else's account, and names no chat and no model. `counted(request, count)` says what a request came to, at its end and when a count is looked up later. A limit is for one person, in the last so many days, and is part of the share: `PUT .../share` takes `{ on?, limits?, fast? }`, and `Account.share` shows it. Without `on` it has to be shared already, so a change made on a page that is out of date never shares it again. `GET .../uses` gives the last 30 days unless `since` says otherwise. Turning sharing off keeps the limits and what was used. Removing the account removes both. `Offered.from` names who shares a model. A member never hears why a shared one doesn't work, only that it doesn't. Others can ask only the models on the owner's list, and an account without a name of its own never shows them its address. Fenir shows the owner nothing of what others said, but whoever runs the model's address gets what is sent there, so an owner who runs it themselves could read it. The recordings are `sharing` (the owner's side) and `shared-limit` (the other one's).
 
 **Behaviors:** `models.shared`, `settings.live`, both joined.
 
@@ -520,10 +520,13 @@ A choice that the model doesn't have is refused. One that it had and lost is lef
 
 The two tables in `pi.ts`, what each Claude does by itself and what is fast at each provider, are read again when the library is updated. A new model that isn't in them has no fast mode, and its default isn't shown.
 
-**Behavior:** `models.effort`.
+The picker shows, from the top: a search, the chosen model with its effort and fast mode, the pinned models, and then each provider as a drop down, OpenRouter's by who made them. Pins are the person's, in their own space: `PUT /v1/models/pins` with `{ model, on }` answers with all of them, `GET /v1/models` has them as `pins`, and an update of the kind `pins` tells their other devices. A pin keeps the choice that was last used with its model, in a chat or for a bot, and picking the model from anywhere brings that back. It goes with its account.
+
+**Behaviors:** `models.effort`, `models.pins`.
 
 - [ ] For every provider: no effort asks for none, a chosen one is what the provider gets, and only what its list allows is offered.
 - [ ] A choice counts from the next message, for the bot or for one chat, on all of the person's devices.
+- [ ] A model pinned on one device is first on the other, with the effort used last, and nobody else sees it.
 - [ ] Someone a model is shared with can't use fast mode until its owner allows it, and not after they take it back.
 
 ## E1: The rest of the joined tests

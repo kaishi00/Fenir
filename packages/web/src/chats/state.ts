@@ -1,6 +1,6 @@
 // What the app knows of a person's bots and chats. Everything shown comes from here, never straight from an
 // answer, so a slow or lost connection changes how new it is and not whether it's there.
-import { apply, emptyState, loaded, type AppState, type Bot, type Chat, type Message, type Models, type ModelRef, type Offered, type Update } from "@fenir/protocol"
+import { apply, emptyState, loaded, parseModels, type AppState, type Bot, type Chat, type Choice, type Message, type Models, type ModelRef, type Offered, type Update } from "@fenir/protocol"
 import { ask } from "../server.ts"
 import { store } from "../store.ts"
 import * as saves from "./saves.ts"
@@ -20,21 +20,28 @@ export type App = {
   unsent: Unsent[]
   /** For each chat, the last answer that was read here and that the server doesn't know of yet. */
   reads: Record<string, Read>
+  /** Pins that were pressed and that the server hasn't answered yet, on top of what it said last. So one that it refuses leaves that as it is. */
+  presses: Press[]
 }
-const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], reads: {} }
+export type Press = { model: Choice; on: boolean }
+const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], reads: {}, presses: [] }
 export const app = store<App>(nothing)
 /** The chat on the screen. */
 export const shown = { chat: undefined as string | undefined }
 
 /** Someone else is here by now, and the answer isn't theirs. */
 export class Over extends Error {}
-/** Asks for whoever is here, and gives nothing to anyone who comes after. */
-export async function askMine(...what: Parameters<typeof ask>): Promise<unknown> {
+/** Asks for whoever is here now, also when that is only sent later, and gives nothing to anyone who comes after. */
+export function asMe(): (...what: Parameters<typeof ask>) => Promise<unknown> {
   const { person } = app.get(), here = () => { if (app.get().person !== person) throw new Over() }
-  const answer = await ask(...what).catch((e) => { here(); throw e })
-  here()
-  return answer
+  return async (...what) => {
+    here()
+    const answer = await ask(...what).catch((e) => { here(); throw e })
+    here()
+    return answer
+  }
 }
+export const askMine = (...what: Parameters<typeof ask>): Promise<unknown> => asMe()(...what)
 
 const onTheirWay = (all: Unsent[]): Unsent[] => all.map((u) => (u.how === "sending" ? { ...u, how: "unsure" } : u))
 /** Puts the saved copy on the screen, `still` saying whose turn it is. An app without one starts empty, and says so by `listed`. `late`: what wasn't sent or told came after all. */
@@ -54,7 +61,7 @@ export async function open(person: string, still: () => boolean, late: () => voi
   try {
     // A copy from an older version of the app, or half a one. Loading again costs less than an app that won't open.
     for (const c of Object.values(chats)) if (typeof c.active !== "number" || !Object.hasOwn(bots, c.bot)) throw new Error("not whole")
-    app.set({ ...nothing, ...head, person, data: { bots, chats, messages, reload, old, gone }, unsent: onTheirWay(unsent) })
+    app.set({ ...nothing, ...head, models: head.models && parseModels(head.models), person, data: { bots, chats, messages, reload, old, gone }, unsent: onTheirWay(unsent) })
   } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent) }) }
 }
 /** Nothing of this person stays on the device. */
@@ -81,7 +88,7 @@ function saveNow(): void {
   if (!mine || (saving === undefined && !dirty.size)) return // what couldn't be saved before is tried once more when the page goes
   clearTimeout(saving)
   saving = undefined
-  const { person, data: { messages, ...data }, unsent: _, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
+  const { person, data: { messages, ...data }, unsent: _, presses: _p, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
   if (!person) return
   const changed = [...dirty].map((c) => [c, messages[c]] as [string, Message[] | undefined])
   dirty.clear()
@@ -172,6 +179,12 @@ export const told = (chat: string, read: Read, known: boolean): void => change((
   return { ...a, reads, data: known && c && (c.read ?? 0) < read.created ? { ...a.data, chats: { ...a.data.chats, [chat]: { ...c, read: read.created } } } : a.data }
 })
 
+/** How often the server has said what is pinned. What was asked for before the last time is older than that. */
+export const heard = { pins: 0 }
+export const putPins = (pins: Choice[]): void => { heard.pins++; change((a) => (a.models ? { ...a, models: { ...a.models, pins } } : a)) }
+/** With what was pressed since. */
+export const pinned = (pins: Choice[], presses: Press[]): Choice[] => presses.reduce((all, { model, on }) => (!on ? all.filter((p) => !same(p, model)) : all.some((p) => same(p, model)) ? all : [...all, model]), pins)
+
 /** A chat, also one that is only here so far. */
 export function chatIn(a: App, id: string): Chat | undefined {
   const have = Object.hasOwn(a.data.chats, id) ? a.data.chats[id] : undefined
@@ -198,8 +211,11 @@ export function sessions(a: App): Chat[] {
 }
 const noMessages: Message[] = []
 export const messagesIn = (a: App, chat: string): Message[] => (Object.hasOwn(a.data.messages, chat) ? a.data.messages[chat]! : noMessages)
-export const modelFor = (a: App, chat: Chat | undefined, bot: Bot | undefined): ModelRef | null => chat?.model ?? bot?.model ?? null
+export const modelFor = (a: App, chat: Chat | undefined, bot: Bot | undefined): Choice | null => chat?.model ?? bot?.model ?? null
 export const same = (x: ModelRef | null | undefined, y: ModelRef | null | undefined): boolean => x?.account === y?.account && x?.model === y?.model
+export const sameChoice = (x: Choice | null | undefined, y: Choice | null | undefined): boolean => same(x, y) && x?.effort === y?.effort && !!x?.fast === !!y?.fast
 /** Whose account a model is on: "Home server", or "Home server, from Ana". */
 export const accountOf = (m: Offered): string => (m.from === null ? m.accountName : `${m.accountName}, from ${m.from}`)
-export const nameOf = (models: Models | undefined, ref: ModelRef): string => models?.models.find((m) => same(m.ref, ref))?.name ?? ref.model
+export const nameOf = (models: Models | undefined, ref: ModelRef): string => { const m = models?.models.find((m) => same(m.ref, ref)); return m ? madeBy(m).name : ref.model }
+/** OpenRouter's names begin with who made the model: "DeepSeek: DeepSeek V4". */
+export const madeBy = (m: Offered): { name: string; maker: string } => { const [, maker = "", name = m.name] = /^([^:]{1,40}): (.+)$/.exec(m.name) ?? []; return { name, maker } }

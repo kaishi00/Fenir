@@ -56,6 +56,11 @@ export function openUpdates(server: Server, people: People, chats: Chats, o: { l
     for (const c of connections) if (person === undefined || c.session.person === person) write(c, { kind: "changed", what })
   }
 
+  /** What isn't in the list of changes, so an app that misses it asks for it when it connects again. */
+  function say(person: string, u: Update): void {
+    for (const c of connections) if (c.session.person === person) write(c, u)
+  }
+
   const looking = setInterval(() => {
     for (const c of connections) {
       // Another program can have ended the session.
@@ -68,7 +73,7 @@ export function openUpdates(server: Server, people: People, chats: Chats, o: { l
   looking.unref()
 
   return {
-    tell,
+    tell, say,
     /** The next piece of an answer that is being written. */
     text(space: string, u: Extract<Update, { kind: "text" }>): void {
       for (const c of connections) {

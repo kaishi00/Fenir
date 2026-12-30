@@ -1,5 +1,5 @@
 // Bots, sessions and answers, against what a real server was recorded saying.
-import { answers, box, button, chat, expect, lists, pick, test, write } from "./app.ts"
+import { answers, box, button, chat, expect, lists, pick, pickModel, test, write } from "./app.ts"
 
 test("each bot has its one Bot Chat and any number of sessions, and says which is which", { tag: "@bot.conversations" }, async ({ page, open }) => {
   await open("bots", { signedIn: true })
@@ -7,11 +7,11 @@ test("each bot has its one Bot Chat and any number of sessions, and says which i
   await write(page, "say Not yet")
   await expect(page.getByRole("alert").filter({ visible: true })).toHaveText("Choose a model for Fenir first.")
   await expect(box(page)).toHaveValue("say Not yet") // nothing that was written goes away
-  await pick(page, /model$/, /^Stand-in/)
-  await expect(page.getByRole("button", { name: "Stand-in, model" })).toBeVisible()
+  await pickModel(page, /^Stand-in/)
+  await expect(page.getByRole("button", { name: /^Stand-in, .*model$/ })).toBeVisible()
   await pick(page, /, bot$/, /^Kiko/)
-  await pick(page, /model$/, /^Stand-in/)
-  await expect(page.getByRole("button", { name: "Stand-in, model" })).toBeVisible()
+  await pickModel(page, /^Stand-in/)
+  await expect(page.getByRole("button", { name: /^Stand-in, .*model$/ })).toBeVisible()
 
   await pick(page, /, bot$/, /^Fenir/)
   await write(page, "say This is Fenir's Bot Chat")
@@ -119,7 +119,7 @@ test("on Home, another model for the Bot Chat shows once it is saved", async ({ 
   await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" })
   const chats = await page.evaluate(async () => (await (await fetch("/v1/chats")).json()).chats as { id: string }[])
   await page.route("**/v1/chats/*", (r) => (r.request().method() === "PATCH" ? r.fulfill({ json: { chat: { ...chats.find((c) => r.request().url().endsWith(c.id)), ...r.request().postDataJSON(), n: 9000 } } }) : r.fallback()))
-  await pick(page, /model$/, /^Another stand-in/)
+  await pickModel(page, /^Another stand-in/)
   await expect(page.getByRole("button", { name: "Another stand-in, model" })).toBeVisible()
 })
 

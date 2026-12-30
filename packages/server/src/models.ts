@@ -11,7 +11,7 @@ import type { Access, Server } from "./storage.ts"
 
 export interface Models {
   /** What the person of `a` can use, from the lists saved last. */
-  list(a: Access): Promise<Listed>
+  list(a: Access): Promise<Omit<Listed, "pins">>
   /** One of them, from the same lists. Undefined if it isn't there, or no list has come yet. */
   find(a: Access, ref: ModelRef): Offered | undefined
   /** Whether it can use Fenir's tools, as far as anybody knows. */
@@ -146,7 +146,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       if (choice.fast && !m?.fast) throw new Refused(`${name} can't be used in fast mode.`)
     },
     async list(a) {
-      const all: Listed = { models: [], problems: [], loading: [] }
+      const all: Omit<Listed, "pins"> = { models: [], problems: [], loading: [] }
       if (o.standin) all.models.push(...(await o.standin.models(closing.signal)).map((m) => offered(standing, m)))
       for (const s of sources(a)) {
         const saved = savedList(server.space(s.at), s.account), why = looks.get(key(s.at, s.account))?.problem

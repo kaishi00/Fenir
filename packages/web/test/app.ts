@@ -55,10 +55,22 @@ export async function lists(page: Page) {
   else if (new URL(page.url()).pathname !== "/chats") await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click()
   return page.getByRole("main")
 }
-/** Picks from a menu, such as the one for the model. */
+/** Picks from a menu, such as the one for the bot. */
 export async function pick(page: Page, menu: RegExp, what: RegExp): Promise<void> {
   await page.getByRole("button", { name: menu }).click()
   await page.getByRole("menuitemradio", { name: what }).click()
+}
+/** Opens the picker for a model, and gives it and the models in it. */
+export async function models(page: Page) {
+  await page.getByRole("button", { name: /model$/ }).click()
+  const picker = page.getByRole("dialog", { name: "Model" })
+  return { picker, model: (name: string | RegExp) => picker.getByRole("listitem").getByRole("button", { name, exact: true }) }
+}
+export async function pickModel(page: Page, name: RegExp): Promise<void> {
+  const { picker, model } = await models(page)
+  await model(name).first().click()
+  await page.keyboard.press("Escape")
+  await expect(picker).toHaveCount(0)
 }
 /** On the page for people. */
 export async function invite(page: Page, name: string, role = "Member"): Promise<void> {

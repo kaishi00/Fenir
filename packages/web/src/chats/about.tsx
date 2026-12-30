@@ -1,14 +1,13 @@
 // Beside a chat: its bot, the bot's model, and what can be done with this session.
-import { parseBot, parseChat, type Bot, type Chat } from "@fenir/protocol"
+import { parseChat, type Bot, type Chat } from "@fenir/protocol"
 import { useState } from "react"
 import { Icon } from "../icon.tsx"
 import { go, linkTo, place } from "../places.ts"
 import { Refused } from "../server.ts"
-import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { Rows } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
-import { accountOf, app, askMine, putBots, putChat, same, take } from "./state.ts"
+import { askMine, putChat, take } from "./state.ts"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
@@ -21,23 +20,11 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   </div>
 }
 function Default({ bot }: { bot: Bot }) {
-  const models = useStore(app, (a) => a.models), [asked, setAsked] = useState<string>(), [problem, setProblem] = useState("")
-  if ((models?.models.length ?? 0) > 8) return <section><h2 className="label">Default model</h2>
+  const [problem, setProblem] = useState("")
+  return <section><h2 className="label">Default model</h2>
     <div className="all-models"><ModelMenu bot={bot} chat={undefined} everywhere onProblem={setProblem} /></div>
     <p className="problem small" role="alert">{problem}</p>
     <p className="small muted">Every chat with {bot.name} uses it, unless you pick another one there.</p>
-  </section>
-  return <section><h2 className="label">Default model</h2>
-    <ul className="models">{models?.models.map((m) => {
-      const key = `${m.ref.account} ${m.ref.model}`, on = asked ? asked === key : same(m.ref, bot.model)
-      return <li key={key}><button className="pick" aria-pressed={on} {...(on ? { "data-chosen": "" } : {})} onClick={async () => {
-        setAsked(key)
-        setProblem("")
-        try { putBots([parseBot((await askMine("PATCH", `/v1/bots/${bot.id}`, { model: m.ref }) as { bot: unknown }).bot)]) } catch (e) { setProblem(`${(e as Error).message} The model stays as it was.`) } finally { setAsked(undefined) }
-      }}><span>{m.name}</span><span className="small muted">{asked === key ? "Saving" : accountOf(m)}</span></button></li>
-    })}</ul>
-    <p className="problem small" role="alert">{problem}</p>
-    <p className="small muted">{models && !models.models.length ? "Fenir has no model yet." : `Every chat with ${bot.name} uses it, unless you pick another one there.`}</p>
   </section>
 }
 function Session({ chat }: { chat: Chat }) {
