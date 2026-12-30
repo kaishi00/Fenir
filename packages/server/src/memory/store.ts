@@ -318,7 +318,6 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     },
     /** An answer has ended. In the caller's transaction. */
     ended: (a: Access, message: string): void => ended(chats.open(a), message, (id) => { const f = forgets.get(id); return f?.space === a.space ? f : undefined }),
-    /** Goes up with each forget. Whoever sends a bot's messages to a model notes it before, and gives it with what came back. */
     /** Which of these mean much the same as one of the texts. All of them, if what they mean isn't there in time. */
     async sameThing(texts: string[], these: string[]): Promise<boolean[]> {
       if (!these.length || !meaning?.ready()) return these.map(() => true)
@@ -326,6 +325,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const all = await Promise.all([of(texts), of(these)]).catch(() => undefined)
       return all ? all[1].map((v) => all[0].some((x) => likeness(x, v) >= sameFrom)) : these.map(() => true)
     },
+    /** Goes up with each forget. Whoever sends a bot's messages to a model notes it before, and gives it with what came back. */
     forgot: (a: Access, bot: string): number => forgot(open(a, bot), bot),
     lookForgot(a: Access, id: string): { count: number; until: number | null; undone: boolean } { const db = chats.open(a); return { count: countOf(db, id), until: until(a.space, id), undone: !!db.prepare("SELECT undone FROM forgets WHERE id = ?").get(id)?.undone } },
     /** What is remembered about a text, for `give`. Undefined if words alone find it, since `give` does that itself. */

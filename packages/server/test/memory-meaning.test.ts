@@ -178,6 +178,18 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     assert.deepEqual([marked.length, marked.some((l) => l.includes("Practises the trumpet")), marked.some((l) => l.includes("trumpet needs oil"))], [2, true, true])
   })
 
+  test("what the bot calls it doesn't count when a memory says it", async (t) => {
+    const h = await home(t)
+    await h.add("Plays the brass at night")
+    await h.add("Keeps the canoe locked at night")
+    await h.add("Works at night")
+    await h.has(3)
+    const { id } = h.a.db(h.ana).prepare("SELECT id FROM memories WHERE text LIKE '%brass%'").get()!
+    h.a.ai.next.push({ name: "remember", input: { forget: [`m-${(id as string).slice(0, 8)}`], text: "Asked to forget the vessel at night" } })
+    await h.say(await h.open(), "Forget the brass")
+    assert.ok(!h.a.ai.notes.at(-1)!.join("\n").includes("like what you just forgot"))
+  })
+
   test("what another model needed goes, and every memory gets the numbers of this one", async (t) => {
     const h = await home(t), old = path.join(h.folder, "0123456789abcdef"), db = () => h.a.db(h.ana)
     await h.add("Has a canoe")
