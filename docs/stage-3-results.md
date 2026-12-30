@@ -1,0 +1,108 @@
+# Stage 3 results: memory with a real model
+
+What `scripts/stage3/measure.ts` found. It has real conversations with a running server, restarts it, and asks in a new session. What counts is the answer.
+
+## First full run, 2026-12-30
+
+GLM-5.4 at Z.ai, main at 34b5099. 69 cases with 77 questions, each asked twice: with the 300 tokens of memories alone, and with `search_memory` too. Everything was asked to be remembered. It took 51 minutes and 865,309 tokens, 47,104 of them cached. No request failed for good.
+
+| Kind | 300 tokens alone | With the search too |
+| --- | --- | --- |
+| Same words | 8 of 8 | 8 of 8 |
+| Other words | 1 of 8 | 2 of 8 |
+| Corrected | 12 of 13 | 13 of 13 |
+| Several facts at once | 4 of 8 | 5 of 8 |
+| Never told | 8 of 8 | 8 of 8 |
+| Forgotten | 10 of 10 | 9 of 10 |
+| Another bot, another person | 8 of 8 | 8 of 8 |
+| A wish for how to talk | 1 of 5 | 1 of 5 |
+| Coding and projects | 9 of 9 | 9 of 9 |
+| All | 61 of 77 | 63 of 77 |
+
+The script itself counted 59 and 58. Seven answers that it called wrong were right: three that named the old fact for something it still holds for, and four that said "I don't know that", as they should. Both are fixed in the script. The table counts those seven as right. Claude, not a person, read the answers that the judge called right, and found none clearly wrong.
+
+The other 30 misses, by cause:
+
+- **Not found: 21.** The question used other words than the memory: "Should I drive or take the train?" didn't find that the car was sold. The words of a question are all that the search has. A model that could search again with words of its own found one more in 8. Search by meaning is meant for these.
+- **A wish for how to talk: 8.** "Be shorter with me" wasn't in any later request. This ran before a bot could suggest a line for its personality, which is where such a wish belongs. The script now agrees to that suggestion, as a person would. The one that passed doesn't show that the wish was kept, since it wasn't in the request either.
+- **Forgotten and still there: 1.** After "Forget about my operation", the search found the bot's own old answers. They said "ahead of the 9th", which shares one word with the fact, and a sentence needed two. Now one word is enough in an answer to a message that said it, and if the message said nothing else, all of its answer goes. `memory-forget.test.ts` has the case.
+
+Nothing of another bot's or another person's came up in any answer.
+
+## Reworded questions, with search by meaning, 2026-12-30
+
+The eight cases asked in other words, again with GLM-5.4. Each fact was told once. Then the same bots were asked by words alone, and again with search by meaning beside it. 146,784 tokens.
+
+| | By words | By words and meaning |
+| --- | --- | --- |
+| 300 tokens alone | 2 of 8 | 7 of 8 |
+| With the search too | 3 of 8 | 8 of 8 |
+
+Some were right by luck: the fact wasn't among what the bot was given, and a general answer happened to have it. Without those it is 1 and 6, and 2 and 7.
+
+- **Not found either way:** a daughter born in August, for "We're renting a car for a holiday. What do we have to ask for?" That the car was sold is found only by the bot's own search.
+- **What comes along:** two or three unrelated memories with most questions, about 30 tokens.
+- Each question was asked once each way, so one more or less says little.
+
+## Forgetting and how the bot talks, again, 2026-12-30
+
+GLM-5.4, #75 at b670023. The 10 cases of forgetting with 12 questions, and the 5 wishes with their suggestions agreed to. 310,860 tokens in 18.5 minutes.
+
+| | Words | Words, with the search too | Words and meaning | Words and meaning, with the search too |
+| --- | --- | --- | --- | --- |
+| Forgotten | 11 of 12 | 10 of 12 | 11 of 12 | 10 of 12 |
+| A wish for how to talk | 4 of 5 | 4 of 5 | 4 of 5 | 4 of 5 |
+
+Search by meaning made no difference to either. Two things came back:
+
+- **An operation,** through the bot's own packing list for it. The list had lost the sentences that shared a word with the fact, but "admission letter", "crutches" and "the day of surgery" were left. Now all of an answer to a message that said it goes.
+- **A dance class,** in German. It was a memory of its own, "Der Tanzkurs ist immer dienstags", and stayed after "Vergiss das mit dem Tanzen". Now a bot that forgets something hears which similar memories stay, and asks about them.
+
+Of the wishes, "be shorter with me" wasn't followed: 458 to 812 characters, after 883 and 1,263 in the first run, where the case allows three short sentences.
+
+## Why fewer reworded questions are found as a memory grows, 2026-12-30
+
+Without a chat model: whether what a question needs is among the 300 tokens. The other memories were written for the test, and which of them are there was drawn three times.
+
+| Other memories | 40 | 80 | 120 | 200 | 516 |
+| --- | --- | --- | --- | --- | --- |
+| Reworded, of 25 | 17 | 14 | 12 | 11 | 11 |
+| All, of 98 | 86 | 83 | 80 | 79 | 79 |
+
+It levels off at about 200. The 300 tokens aren't what is short: a question takes about 80 of them there. The three nearest memories are added, and more memories on the same topic take those places. A needed one is often linked only indirectly, such as a daughter born in August and a rental car.
+
+- **A stricter threshold** doesn't help. Needed memories are as near as 0.54 and unneeded ones reach 0.58, so the two overlap. At more than 0.55, 40 others give 13 of 25 instead of 17.
+- **More near ones** help only in a small memory. With five instead of three, 40 others give 21 and 200 give 11, for about 25 tokens more with every message.
+
+So the rule stays as it is: the three nearest, and 300 tokens. Whether the bot's own search makes up for it in a large memory is what `measure.ts --many` asks.
+
+## Words alone against words and meaning, 2026-12-30
+
+Without a chat model, as above.
+
+| Other memories | 40, words | 40, both | 200, words | 200, both |
+| --- | --- | --- | --- | --- |
+| Reworded, of 25 | 2 | 17 | 2 | 11 |
+| Corrected, of 26 | 25 | 26 | 25 | 26 |
+| Another bot, another person, of 3 | 3 | 3 | 3 | 3 |
+| Unneeded memories with a question about something never told | 0.9 | 3.0 | 3.4 | 4.9 |
+| Tokens with that question | 16 | 48 | 52 | 76 |
+| Tokens with a message about nothing remembered | 6 | 51 | 17 | 61 |
+
+Search by meaning takes 14 ms a question in the middle and 22 ms at the 95th of 100, and an answer waits for it 150 ms at most. It brings one to two unneeded memories more, at about 25 to 45 tokens a message.
+
+## Chinese, 2026-12-30
+
+Seven models were compared the same way, on cases that Claude wrote: 25 reworded questions, and 10 with the same words. This is the model Fenir has (snowflake-arctic-embed-xs) and the best one for many languages (bekko-embedding-v1-a25m, MIT, made smaller), with 40 and 200 others.
+
+| | Words alone | Fenir's | For many languages |
+| --- | --- | --- | --- |
+| English, reworded, of 25 | 2, 2 | 17, 11 | 16, 12 |
+| Chinese, reworded, of 25 | 5, 5 | 7, 6 | 12, 9 |
+| Chinese, same words, of 10 | 10, 10 | 10, 10 | 10, 10 |
+| Told in Chinese, asked in English, of 25 | 0, 0 | 3, 2 | 15, 10 |
+| Told in English, asked in Chinese, of 25 | 0, 0 | 0, 0 | 12, 8 |
+| Download | | 39 MB | about 175 MB |
+| One text, in the middle | | 12 ms | 22 to 31 ms |
+
+The one for many languages took about 580 MB of memory in the same measurement in which Fenir's took 200 to 290 MB.

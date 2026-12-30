@@ -21,7 +21,7 @@ const between = new Intl.Segmenter("und", { granularity: "sentence" })
 type Sentence = { start: number; length: number; text: string; lead?: string }
 const inList = /^\s*(?:[-*•–]|\d+[.)])\s/
 /** A line ends one too, as in a list. */
-export function sentencesOf(text: string): Sentence[] {
+function sentencesOf(text: string): Sentence[] {
   const found: Sentence[] = []
   let lead: string | undefined
   for (const line of text.matchAll(/[^\r\n]+/g)) {

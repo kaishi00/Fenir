@@ -15,7 +15,13 @@ stopped. The script works on a copy of its own, and deletes it.
     node scripts/stage3/measure.ts --dir ~/fenir-stage3-data --account Z.ai --model glm --out first-run
 
 `--each 1` tries one case of each kind, to see that it works. `--kinds
-same,corrected` tries only those. It stops at `--most` tokens, a million unless
-it says otherwise. The report goes into the pull request.
+same,corrected` tries only those. With `--noticed`, nobody asks for anything to
+be remembered, and the bot has to notice it by itself. With `--meaning`, the same
+bots are asked everything once more with search by meaning on, which it downloads
+into its copy. It stops at `--most`
+tokens, a million unless it says otherwise. When a provider says that this was
+too often, it waits and asks again, for a few minutes. `--together 1` runs one
+case after the other, which a small plan needs: with four at once, Z.ai refused
+most. The report goes into the pull request.
 
 [words.ts](words.ts) is about finding alone, without a model, on LongMemEval.

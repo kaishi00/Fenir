@@ -148,7 +148,7 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 - [ ] No result goes over 2,000 tokens by our estimate, whatever the text: one word of 10 MB, only headings, Japanese, emoji.
 - [ ] A chat with 20 readings sends the same bytes for what was already there.
 - [ ] Another bot's and another person's code gives nothing. A gate case.
-- [ ] A fact from a page is forgotten: neither its code, its address nor a later request brings it back. One from a file is in no later request until the bot reads the file again.
+- [ ] A fact from a page is forgotten: neither its code, its address nor anything kept brings it back in a later request. A new search can find it again. One from a file is in no later request until the bot reads the file again.
 - [ ] A page's code in another chat with the same bot gives nothing.
 - [ ] After a chat is deleted, none of its pages' words are in the file or its WAL.
 
@@ -179,7 +179,7 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
 - 10 seconds in all, and 5 MB after unpacking.
 - Stop ends it at once. After a crash it isn't opened again.
-- Tests need a page they can open. `serve` takes one more address and port for that, as `pushAt` does for notifications. It is given in code only. No setting, route or flag has it, and a gate case checks that it is empty otherwise.
+- Tests need a page they can open. `serve` takes one more address and port for that, given only by the code of a test. No setting, route or flag of the program has it, and a gate case checks that it is empty otherwise.
 
 - [ ] Each range above, as a number, as a name that leads there, as a redirect, and as a name that gives a good address first and a bad one second. A server that listens there sees no connection.
 - [ ] An address that the model changed by one letter, or added `?q=` to, is refused.
@@ -297,7 +297,7 @@ Each is read in A5's separate process.
 | Anything else | Refused when it is added, with what does work |
 
 - One file is read at a time for each person, and two in the whole household. Another person's chat doesn't notice.
-- With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less, shared evenly.
+- With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
 - The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.
 
@@ -308,7 +308,7 @@ Each is read in A5's separate process.
 ## C3: Pictures
 
 - `Message` from the person in `packages/engine` gets `pictures?: { type: string; data: string }[]`. Only `pi.ts` knows how a provider wants them.
-- The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it as a file of its own that names the original (`small_of`). The picture is ready when both are there whole. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
+- The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it as a file of its own that names the original (`small_of`). The picture is ready when both are there whole. The copy isn't in a message's `files`, the Files page or a dialog, counts for no limit, and goes with its original. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
 - `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
 - Whether Claude Code takes pictures through its input is tried with A1. If it doesn't, `sees` is false there.
 - A picture's tokens are in the estimate, and what the provider counts corrects it.

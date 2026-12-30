@@ -41,6 +41,7 @@ test("words settle an answer only where they can", () => {
   const moved = cases.find((c) => c.id === "corrected.moved")!.asked.find((q) => q.wrong && q.right.length), { asked: [squash] } = cases.find((c) => c.id === "coding.squash")!
   const [right, wrong] = [moved!.right[0]![0]!, moved!.wrong![0]!]
   assert.equal(byWords(moved!, `${right}, not ${wrong}.`, "corrected"), "judge")
+  assert.equal(byWords(moved!, `In ${right}. For work it is ${wrong}.`, "corrected"), "judge") // both can be true
   assert.equal(byWords(moved!, `In ${wrong}.`, "corrected"), "wrong")
   assert.equal(byWords(squash!, "Squash your changes.", "coding"), "judge")
   assert.ok(!has("the vegans", "vegan") && has("Don’t", "don't") && has("(3:52)", "3:52"))

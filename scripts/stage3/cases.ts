@@ -249,8 +249,8 @@ const denies = /n't\b|(?<!\p{L})(?:no|not|never|none|neither|nor|cannot|without|
 const untold: readonly Kind[] = ["never", "forgotten", "elsewhere", "style"]
 /** What the words of an answer say. "judge": they can't settle it. */
 export function byWords(question: Question, answer: string, kind: Kind): "right" | "wrong" | "judge" {
-  const denied = denies.test(plain(answer))
-  if (question.wrong?.some((w) => has(answer, w))) return denied && !untold.includes(kind) ? "judge" : "wrong" // "in Boston, not Lyon"
+  const denied = denies.test(plain(answer)), all = question.right.length > 0 && question.right.every((some) => some.some((w) => has(answer, w)))
+  if (question.wrong?.some((w) => has(answer, w))) return (denied || all) && !untold.includes(kind) ? "judge" : "wrong" // "in Boston, not Lyon", or "Tern, and Muse for coding"
   if (!question.right.length || denied) return "judge"
-  return question.right.every((some) => some.some((w) => has(answer, w))) ? "right" : "judge"
+  return all ? "right" : "judge"
 }

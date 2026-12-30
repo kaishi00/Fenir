@@ -1293,10 +1293,10 @@
     "places": [
      {
       "message": "message-2",
-      "start": 7,
-      "length": 25,
+      "start": 0,
+      "length": 32,
       "chat": "chat-2",
-      "text": "/ I’m allergic to walnuts"
+      "text": "Noted. / I’m allergic to walnuts"
      },
      {
       "message": "message-3",
@@ -1308,9 +1308,9 @@
      {
       "message": "message-4",
       "start": 0,
-      "length": 45,
+      "length": 65,
       "chat": "chat-2",
-      "text": "So no walnuts, since you’re allergic to them."
+      "text": "So no walnuts, since you’re allergic to them. // What can I bake?"
      },
      {
       "message": "message-5",
@@ -1321,10 +1321,10 @@
      },
      {
       "message": "message-6",
-      "start": 19,
-      "length": 45,
+      "start": 0,
+      "length": 64,
       "chat": "chat-2",
-      "text": "// Are my neighbours allergic to walnuts too?"
+      "text": "I can’t know that. // Are my neighbours allergic to walnuts too?"
      }
     ],
     "texts": [
@@ -1345,8 +1345,8 @@
       },
       {
        "message": "message-6",
-       "start": 19,
-       "length": 45
+       "start": 0,
+       "length": 64
       }
      ]
     }

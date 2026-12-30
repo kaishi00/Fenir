@@ -10,6 +10,7 @@ import { ask, NoAnswer, Refused } from "../server.ts"
 import { useStore } from "../store.ts"
 import { AddressForm, Adder, offer, unfolds, unknown } from "./adder.tsx"
 import { put, refresh, useList } from "./lists.ts"
+import { Meaning } from "./meaning.tsx"
 import { Beside } from "./reader.tsx"
 import { Said } from "./settings.tsx"
 import { Share } from "./share.tsx"
@@ -70,6 +71,7 @@ export function ModelsPage({ me }: { me: Me }) {
       {plan && <Allow name="Others may use their own ChatGPT plan" note={plan.note} on={plan.others} path="/v1/chatgpt/others" onLost={() => refresh("chatgpt")} onDone={(on) => put("chatgpt", (p) => ({ ...p, others: on }))} />}
       {claude && <Allow name="People here may use their own Claude plan" note={claude.note} on={claude.on} path="/v1/claude/plans" onLost={() => refresh("claude")} onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}
     </section>}
+    {owner && <Meaning />}
   </>
 }
 
@@ -117,7 +119,8 @@ function Remove({ name, shared = false, verb, path, onGone }: { name: string; sh
 }
 
 /** What the owner allows, with what the server says about the risk. */
-function Allow({ name, note, on: was, path, onLost, onDone }: { name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
+/** A switch that the owner turns for everyone. */
+export function Allow({ name, note, on: was, path, onLost, onDone }: { name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? was, id = useId()
   async function turn() {
     if (asked !== undefined) return

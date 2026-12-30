@@ -306,6 +306,12 @@ export function parseMemory(x: unknown): Memory {
     history: list(m.history, "history", (y) => { const h = object(y, "history"); return { text: text(h.text, "text"), created: integer(h.created, "created"), replaced: integer(h.replaced, "replaced") } }),
   }
 }
+/** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */
+export type MeaningState = { on: boolean; ready: boolean; size: number; got: number; problem?: string }
+export function parseMeaning(x: unknown): MeaningState {
+  const m = object(x, "meaning")
+  return { on: m.on === true, ready: m.ready === true, size: integer(m.size, "size"), got: integer(m.got, "got"), ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }) }
+}
 export function parseForgetPlaces(x: unknown): ForgetPlaces {
   const a = object(x, "answer")
   return {
