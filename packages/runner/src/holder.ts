@@ -107,7 +107,7 @@ async function plan(c: Command, runner: string, job: string, work: string, outpu
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), hosts: c.hosts })
+    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), closed: serverFolder(runner), hosts: c.hosts })
   }
   return {
     cwd: work,
@@ -122,6 +122,13 @@ function readableFolders(runner: string): string[] {
   if (!fs.existsSync(file)) return []
   const { readable = [] } = JSON.parse(fs.readFileSync(file, "utf8")) as { readable?: string[] }
   return readable.filter((p) => fs.existsSync(p))
+}
+
+/** The folder of the server that started this runner, if one did. It can be anywhere. */
+function serverFolder(runner: string): string[] {
+  const file = path.join(runner, "identity.json")
+  const { server } = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) as { server?: string } : {}
+  return server ? [server] : []
 }
 
 /** The first 1,000 and last 1,200 characters. A character is at most 4 bytes. */

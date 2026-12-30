@@ -22,7 +22,7 @@ export class Removed extends Error {
   constructor() { super("The server no longer knows this computer. Pair it again.") }
 }
 
-export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; log(line: string): void }): Promise<void> {
+export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; log(line: string): void }): Promise<void> {
   const { records } = o
   const url = new URL("/v1/runner/sync", checkAddress(o.address))
   const start = randomUUID()
@@ -134,7 +134,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     } catch (e) {
       news.done()
       if (e instanceof Removed) {
-        await stopAll("person")
+        if (!o.local) await stopAll("person") // the server's own computer is never removed: another runner took over there
         throw e
       }
       if (news.signal.aborted) continue

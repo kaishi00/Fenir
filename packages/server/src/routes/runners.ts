@@ -12,13 +12,13 @@ route("runner-sync", "POST", "/v1/runner/sync", (c) => {
   return c.commands.syncHeld(runner, parseSyncRequest(c.body), { gone: c.gone, allowed })
 }, 32 << 20) // it can bring the output of many commands
 route("runners", "GET", "/v1/runners", (c) => ({
-  runners: c.server.db.prepare("SELECT id, name, platform FROM runners WHERE person = ? AND fingerprint IS NOT NULL").all(c.person())
+  runners: c.server.db.prepare("SELECT id, name, platform, kind FROM runners WHERE person = ? AND fingerprint IS NOT NULL").all(c.person())
     .map((r) => ({ ...r, connection: c.commands.connection(r.id as string) })),
 }))
 route("space-runners", "GET", "/v1/spaces/:space/runners", (c) => {
   const a = c.server.access(c.person(), c.params.space!)
   return {
-    runners: c.server.db.prepare("SELECT id, name, platform FROM runners WHERE fingerprint IS NOT NULL ORDER BY name, id").all()
+    runners: c.server.db.prepare("SELECT id, name, platform, kind FROM runners WHERE fingerprint IS NOT NULL ORDER BY name, id").all()
       .filter((r) => c.server.runnerSpaces(r.id as string).includes(a.space))
       .map((r) => ({ ...r, connection: c.commands.connection(r.id as string), unusable: c.commands.unusable(r.id as string, a.space) })),
   }
