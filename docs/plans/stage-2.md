@@ -13,7 +13,8 @@ For whoever builds a part of stage 2. The [plan](https://claude.ai/artifact/5hK8
 | C. Models | When A is merged | `packages/engine/src/{pi,providers}.ts`, `packages/server/src/{models,accounts,shares,chatgpt,claude}.ts`, `packages/server/src/routes/{models,chatgpt,claude}.ts`, `gate/cases/{models,chatgpt,claude}.ts` |
 | D. Web app | When A is merged | `packages/web`, and its job in `ci.yml` |
 | E. Joining | When B, C and D are merged | What is left of `e2e`, and the checks on real computers |
-| F. Notifications, voice, devices | After E | Gets a plan of its own then |
+| F. Notifications, and what was read on any device | After E | [notifications.md](notifications.md) |
+| Voice, devices | Later | Get plans of their own then |
 
 ## Rules for every part
 
@@ -435,14 +436,17 @@ A use is only of someone else's account, and names no chat and no model. `counte
 
 ## C4: Claude plans
 
-Off for everyone, the owner included, until the owner turns it on, with a note about the risk. Anthropic's rules were read again on 2026-12-29 ([legal page](https://code.claude.com/docs/en/legal-and-compliance)). They let a person sign in to an unmodified Claude Code with their own plan, also where someone else hosts it. Whoever runs it for others has to accept the [Commercial Terms](https://www.anthropic.com/legal/commercial-terms), and the note says so to the owner. They don't let an app offer Claude sign-in as its own, touch the sign-in, or send requests through a plan for its users. Which of the two a home server is, they don't say.
+Off for everyone, the owner included, until the owner turns it on, with a note about the risk. Anthropic's rules were read again on 2026-12-30 ([legal page](https://code.claude.com/docs/en/legal-and-compliance)). They let a person sign in to an unmodified Claude Code with their own plan, also where someone else hosts it. Whoever runs it for others has to accept the [Commercial Terms](https://www.anthropic.com/legal/commercial-terms), and the note says so to the owner. They don't let an app offer Claude sign-in as its own, touch the sign-in, or send requests through a plan for its users. Which of the two a home server is, they don't say.
 
-So Fenir runs Anthropic's own Claude Code, unchanged, and says that it is Fenir asking. Each person signs in inside Claude Code, in a terminal on Fenir's computer: `node main.ts claude-sign-in <name>`. There is no sign-in page in Fenir, and Fenir never reads the sign-in. Each person has a folder and home of their own under `claude/` in the data folder. On a Mac, where Claude Code keeps sign-ins in the Keychain, it names each entry [by that folder](https://code.claude.com/docs/en/authentication#credential-management). Claude Code gets no tools and no files, sends nothing twice, and keeps nothing of the chat.
+So Fenir runs Anthropic's own Claude Code, unchanged, and says that it is Fenir asking. Each person signs in inside Claude Code. From their own device (Eric, 2026-12-29: guests too, as with ChatGPT) the web app shows what Claude Code says as it is, with its link, and hands it what they type, as a terminal would. Fenir adds no Claude sign-in of its own and doesn't keep or log what they type. In a terminal on Fenir's computer it is `node main.ts claude-sign-in <name>`. Started for someone's own device, Claude Code opens no browser on Fenir's computer, since the owner can be signed in to Claude there. Each person has a folder and home of their own under `claude/` in the data folder. On a Mac, where Claude Code keeps sign-ins in the Keychain, it names each entry [by that folder](https://code.claude.com/docs/en/authentication#credential-management). Claude Code gets no tools and no files, sends nothing twice, and keeps nothing of the chat.
 
 | Route | |
 | --- | --- |
-| `GET /v1/claude` | `{on, signedIn, note, signInWith}`. It asks Claude Code whether they are signed in, so an app shows what it had and brings it up to date. |
+| `GET /v1/claude` | `{on, signedIn, note}`. It asks Claude Code whether they are signed in, so an app shows what it had and brings it up to date. |
 | `PUT /v1/claude/plans` | `{on}`, the owner only. |
+| `POST /v1/claude/sign-in` | Starts Claude Code's sign-in, and ends one that they started before. `{id, said, open, signedIn}`: all it has said, and whether it goes on. Nobody finishing it ends it after 15 minutes. |
+| `GET /v1/claude/sign-in` | The same for the one they started last, as it is now. `{}` if there is none. |
+| `POST /v1/claude/sign-in/type` | `{id, text}`, one line, for that sign-in. The same answer. 409 if it is over or another one was started since. |
 | `DELETE /v1/claude` | Signs them out, and removes their folder. |
 
 Its models are in `GET /v1/models` with the account `claude`. A Claude plan can't use Fenir's tools yet. That comes with the tools.

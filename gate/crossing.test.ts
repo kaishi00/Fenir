@@ -120,6 +120,7 @@ const checks = {
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
   "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
   "whose Claude sign-in it is": ["claude.ts", "claude", 'path.join(root, "claude", a.space)', 'path.join(root, "claude", "everyone")'],
+  "whose Claude sign-in is typed into": ["claude.ts", "claude-type", "=> signIns.get(a.space)", "=> [...signIns.values()][0]"],
   "who may turn on Claude plans": ["claude.ts", "claude-plans", '?.role !== "owner") throw', '?.role === "nobody") throw'],
   "whose updates they are": ["updates.ts", "updates", "c.account.space !== space || c.behind", "c.behind"],
   "whose device it is": ["people.ts", "device-end", "id = ? AND person = ?", "id = ? AND ? <> ''"],
