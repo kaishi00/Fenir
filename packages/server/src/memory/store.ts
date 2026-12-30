@@ -154,8 +154,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       return { memory, similar: ranked(db, bot, text).filter((s) => s.id !== memory.id).slice(0, mostSimilar) }
     },
     /** Puts one in the place of others, which are named one by one. `change`: the person's words that say so. */
-    replace(a: Access, bot: string, old: string[], m: NewMemory, change: string): MemoryRow {
-      const db = open(a, bot), text = check(db, bot, m, change)
+    replace(a: Access, bot: string, named: string[], m: NewMemory, change: string): MemoryRow {
+      const db = open(a, bot), text = check(db, bot, m, change), old = [...new Set(named.map((id) => meant(db, id)))]
       if (!old.length || !change.trim()) throw new Refused("A correction names what it replaces, and the words that say so.")
       return transaction(db, () => {
         const there = m.id === undefined ? undefined : get(db, bot, meant(db, m.id))
@@ -175,8 +175,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       })
     },
     /** What it replaced, and what that had replaced, the last first. */
-    history(a: Access, bot: string, id: string): Replaced[] {
-      const db = open(a, bot)
+    history(a: Access, bot: string, named: string): Replaced[] {
+      const db = open(a, bot), id = meant(db, named)
       if (!get(db, bot, id)) throw new NotFound()
       return db.prepare(`WITH RECURSIVE old (id) AS (SELECT id FROM memories WHERE replaced_by = ?1 UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id)
         SELECT ${columns}, replaced, change FROM memories WHERE id IN old AND bot = ?2 ORDER BY replaced DESC, nr DESC`).all({ 1: id, 2: bot }).map((r) => ({ ...r }) as Replaced)
@@ -185,7 +185,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     forget(a: Access, bot: string, ids: string[]): number {
       const db = open(a, bot)
       const count = transaction(db, () => {
-        const there = [...new Set(ids)].filter((id) => get(db, bot, id))
+        const there = [...new Set(ids.map((id) => meant(db, id)))].filter((id) => get(db, bot, id))
         for (const id of there) db.prepare("WITH RECURSIVE old (id) AS (VALUES (?1) UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id) DELETE FROM memories WHERE id IN old AND bot = ?2").run({ 1: id, 2: bot })
         return there.length
       })

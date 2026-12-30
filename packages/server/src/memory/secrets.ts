@@ -29,6 +29,6 @@ export function withoutSecrets(text: string): string {
 
 export const looksSecret = (text: string): boolean =>
   patterns.some((p) => p.test(text))
-  || (text.match(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g) ?? []).some((n) => card(n.replace(/\D/g, "")))
+  || (text.match(/(?<!\d)\d(?:[\s-]?\d){12,18}(?!\d)/g) ?? []).some((n) => card(n.replace(/\D/g, "")))
   // Long, with capitals, small letters and digits mixed. A name or an address isn't.
   || (text.match(/[A-Za-z0-9_+=-]{24,}/g) ?? []).some((w) => /[A-Z]/.test(w) && /[a-z]/.test(w) && (w.match(/\d/g)?.length ?? 0) > 2)
