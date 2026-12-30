@@ -132,9 +132,12 @@ export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: stri
           // One that says it in other words stays, and the person decides. It is forgotten already, so nothing here may fail.
           const forgot = memory.forgot(a, bot), { memories } = await memory.search(a, bot, [...new Set(about)].join(". ")).catch(() => ({ memories: [] }))
           // The search gives the nearest however far they are, so one also has to name the same thing.
-          const names = naming(db, about.map(factOf), memories.map((m) => m.text)), stay = memories.filter((_, i) => names[i]).slice(0, mostAlike)
+          const names = naming(db, about.map(factOf), memories.map((m) => m.text)), near = memories.filter((_, i) => names[i])
           // Old messages can name it too. What is in one of those memories already isn't said twice.
-          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, stay, stillNamed(db, bot, about).filter((p) => !stay.some((m) => m.message === p.message)).slice(0, mostAlike))
+          const said = now ? stillNamed(db, bot, about).filter((p) => !near.some((m) => m.message === p.message)) : []
+          // A smoke alarm shares a word with smoking and is about something else.
+          const same = await memory.sameThing(about, [...near, ...said].map((x) => x.text))
+          if (now && memory.forgot(a, bot) === forgot) alike(db, now.id, near.filter((_, i) => same[i]).slice(0, mostAlike), said.filter((_, i) => same[near.length + i]).slice(0, mostAlike))
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), message = said ?? changed

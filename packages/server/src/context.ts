@@ -47,7 +47,7 @@ const unfinished = "This didn't finish. It isn't known whether it took effect."
 /** For the answer that did it, since the call and what was asked for are gone with what they named. */
 const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was. If a memory or an old message here is marked as like it and is about the same thing, say which one stays and ask whether to forget that too. If it only shares a word, leave it out."
 /** For the message after that one: the question names what is hidden now, so the model can't read it any more. */
-const hadAsked = (codes: string[]) => `These are like what you forgot just before this: ${codes.join(", ")}. If you asked about them and the person agrees now, use remember with "forget" and the codes that they mean, and save nothing about it. If they don't agree, leave them.`
+const hadAsked = (codes: string[]) => `These are like what you forgot just before this: ${codes.join(", ")}. If you asked about them and the person agrees now, use remember with "forget" and the codes that they mean, and save nothing about it. If it isn't clear which ones they mean, ask first. If they don't agree, leave them.`
 const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM messages, json_each(did) d WHERE messages.id = ? AND did IS NOT NULL AND d.value ->> 'kind' = 'forgot'").get(message) !== undefined
 
 /** What the person sees of an answer: what the model said in each of its turns. */

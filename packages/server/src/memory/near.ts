@@ -11,10 +11,17 @@ import { model } from "./model.ts"
 const mostNear = 3, nearFrom = 0.18
 /** For a search that the bot asks for itself. It costs tokens only then, and in a large memory what is needed is often the 4th to 9th. */
 export const searchedNear = 10
+/**
+ * How near a text has to be to something forgotten to be about the same thing, when they share a word. In 28 pairs all
+ * 14 that belonged together were at 0.42 or nearer, and 8 of the 14 others weren't, such as smoking and the smoke alarm.
+ */
+export const sameFrom = 0.41
 /** How much the first places of a list count against its later ones. */
 const evenly = 60
 
 const inUse = "FROM meanings v JOIN memories m ON m.nr = v.nr WHERE m.bot = ? AND m.replaced_by IS NULL AND v.model = ?"
+
+export const likeness = (a: Float32Array, b: Float32Array): number => a.reduce((sum, x, i) => sum + x * b[i]!, 0)
 
 export const hasMeanings = (db: Db, bot: string): boolean => db.prepare(`SELECT 1 ${inUse} LIMIT 1`).get(bot, model) !== undefined
 
@@ -23,8 +30,7 @@ export function near(db: Db, bot: string, vector: Float32Array, most = mostNear)
   const found: { nr: number; like: number }[] = []
   for (const r of db.prepare(`SELECT v.nr, v.vector ${inUse}`).iterate(bot, model)) {
     const v = new Float32Array(new Uint8Array(r.vector as Uint8Array).buffer)
-    let like = 0
-    for (let i = 0; i < vector.length; i++) like += vector[i]! * v[i]!
+    const like = likeness(vector, v)
     if (like >= nearFrom) found.push({ nr: r.nr as number, like })
   }
   return found.sort((a, b) => b.like - a.like).slice(0, most).map((f) => f.nr)

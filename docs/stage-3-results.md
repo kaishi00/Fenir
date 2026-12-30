@@ -69,6 +69,8 @@ Asked straight for it, one did. Two more cases, at 7dba1d9 (85,725 tokens with a
 
 With that change, at 2ed968c (126,041 tokens, one try each): after "Yes, that too, please" the cigarette was gone, 0 of 4 answers brought it back. The walnuts came back, 4 of 4. The bot's question had named them, so it was hidden too, and at the yes the bot saved "Doesn't want walnuts" instead. Now the message after a forget tells the bot which ones it had asked about. If the person doesn't answer the question, the old message stays, and the bot can bring it up. It had also offered to forget a tested smoke alarm after "Forget that I smoke". Now it is told to leave out what only shares a word.
 
+Once the bot is told that (745d608, 143,359 tokens), the walnuts three times and the cigarette once stayed gone: 0 of 16 answers brought them back, and nothing was saved again. The bot asked in three of the four, and once took the old message at once without asking. But after "Forget that I smoke" it also offered the memory of a smoke alarm, the yes deleted that too, and the bot said it had left the rest. By then it doesn't know any more what it forgot, so it can't tell the two apart. Now Fenir does that before it is hidden: what is offered has to share a word and also mean much the same. In 28 made-up pairs that keeps all 14 that belong together and leaves out 8 of the 14 others. Without search by meaning, the word alone decides, as before.
+
 "Keep answers short and to the point" was agreed to and saved, and the answers still had 4 to 9 sentences. So the wish gets there, and GLM-5.4 follows it only in part.
 
 ## Nothing asked to be remembered, 2026-12-30
@@ -116,6 +118,8 @@ The eight reworded cases with a real model again, with about 190 others and the 
 All 8 answers that were given the memory were right, and none of the other 24. So what is missing is only the finding. These eight are the hard part of the group: without a chat model 2 of them are found with 193 others, and 12 of all 25.
 
 **The bot's own search now sees ten near memories instead of three.** What is needed is often the 4th to 9th there. One search with the question's own words then finds 17 of 25 instead of 12 with 193 others, and 21 instead of 16 with 40, for about 80 and 30 tokens more. It costs nothing in a message without a search, where it stays at three.
+
+With the real model it changed nothing for the eight (c6391a1, 102,394 tokens, one try each): 4 of 8 again, one other found and one other missed. In three of the four misses the bot seems not to have searched at all, so ten can't help there. When a bot searches by itself is what limits these now.
 
 ## Not knowing, corrections and other bots, 2026-12-30
 

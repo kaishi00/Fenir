@@ -163,6 +163,21 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     assert.deepEqual(h.files.asked, ["one.mjs", "two.onnx", "two.onnx"])
   })
 
+  test("after forgetting, the bot asks only about what means much the same, not about all that shares a word", async (t) => {
+    const h = await home(t), one = await h.open()
+    await h.say(one, "say The night bus is red")
+    await h.say(one, "say My trumpet needs oil at night")
+    await h.add("Plays the brass at night")
+    await h.add("Practises the trumpet at night")
+    await h.add("Works at night")
+    await h.has(3)
+    const { id } = h.a.db(h.ana).prepare("SELECT id FROM memories WHERE text LIKE '%brass%'").get()!
+    h.a.ai.next.push({ name: "remember", input: { forget: [`m-${(id as string).slice(0, 8)}`], text: "Plays the brass at night" } })
+    await h.say(await h.open(), "Forget the brass")
+    const marked = h.a.ai.notes.at(-1)!.join("\n").split("\n").filter((l) => l.endsWith("like what you just forgot"))
+    assert.deepEqual([marked.length, marked.some((l) => l.includes("Practises the trumpet")), marked.some((l) => l.includes("trumpet needs oil"))], [2, true, true])
+  })
+
   test("what another model needed goes, and every memory gets the numbers of this one", async (t) => {
     const h = await home(t), old = path.join(h.folder, "0123456789abcdef"), db = () => h.a.db(h.ana)
     await h.add("Has a canoe")
