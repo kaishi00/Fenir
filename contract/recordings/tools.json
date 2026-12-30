@@ -1,0 +1,1057 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "use look_up 1 the bins go out on Thursday / Let me look that up."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767603960000,
+     "text": "use look_up 1 the bins go out on Thursday / Let me look that up.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767603960000,
+       "text": "use look_up 1 the bins go out on Thursday / Let me look that up.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Let me look that up."
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 9,
+       "created": 1767603960001,
+       "text": "Let me look that up.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 20,
+      "text": "\n\nThe note says: the bins go out on Thursday."
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 11,
+       "created": 1767603960001,
+       "text": "Let me look that up.\n\nThe note says: the bins go out on Thursday.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 50,
+         "output": 10,
+         "cached": 10
+        }
+       },
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "use look_up 2 walnuts"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 12,
+     "created": 1767604020000,
+     "text": "use look_up 2 walnuts",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604020000,
+       "text": "use look_up 2 walnuts",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 14,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604020000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 15,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 16,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 17,
+       "created": 1767604020001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "searched"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 18,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604020000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "The note says: walnuts."
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 19,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604020000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604020001
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604020001,
+       "text": "The note says: walnuts.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 90,
+         "output": 15,
+         "cached": 30
+        }
+       },
+       "did": [
+        {
+         "kind": "searched"
+        },
+        {
+         "kind": "searched"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-5",
+     "text": "use look_up 1 the time / One moment. // end early It is ten past"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-5",
+     "chat": "chat-2",
+     "n": 21,
+     "created": 1767604080000,
+     "text": "use look_up 1 the time / One moment. // end early It is ten past",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 21,
+       "created": 1767604080000,
+       "text": "use look_up 1 the time / One moment. // end early It is ten past",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 23,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604020001,
+       "answered": 1767604020001
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 24,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 25,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604020001,
+       "answered": 1767604020001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 0,
+      "text": "One moment."
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 26,
+       "created": 1767604080001,
+       "text": "One moment.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 11,
+      "text": "\n\nIt is"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 18,
+      "text": " ten "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 23,
+      "text": "past"
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 27,
+       "title": "use look_up 1 the bins go out on Thursday / Let me look tha…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "interrupted",
+       "read": 1767604020001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 28,
+       "created": 1767604080001,
+       "text": "One moment.\n\nIt is ten past",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "interrupted",
+       "problem": "The connection to the stand-in broke.",
+       "count": {
+        "kind": "estimated",
+        "tokens": {
+         "input": 56,
+         "output": 9,
+         "cached": null
+        }
+       },
+       "did": [
+        {
+         "kind": "searched"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/requests"
+   },
+   "status": 200,
+   "answer": {
+    "requests": [
+     {
+      "id": "requests-1",
+      "message": "message-6",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "purpose": "chat",
+      "count": {
+       "kind": "estimated",
+       "tokens": {
+        "input": 36,
+        "output": 4,
+        "cached": null
+       }
+      },
+      "started": 1767604080000,
+      "ended": 1767604080000
+     },
+     {
+      "id": "requests-2",
+      "message": "message-6",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "purpose": "chat",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 5,
+        "cached": 0
+       }
+      },
+      "started": 1767604080000,
+      "ended": 1767604080000
+     },
+     {
+      "id": "requests-3",
+      "message": "message-4",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "purpose": "chat",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 5,
+        "cached": 20
+       }
+      },
+      "started": 1767604020000,
+      "ended": 1767604020000
+     },
+     {
+      "id": "requests-4",
+      "message": "message-4",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "purpose": "chat",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 30,
+        "output": 5,
+        "cached": 10
+       }
+      },
+      "started": 1767604020000,
+      "ended": 1767604020000
+     },
+     {
+      "id": "requests-5",
+      "message": "message-4",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "purpose": "chat",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 5,
+        "cached": 0
+       }
+      },
+      "started": 1767604020000,
+      "ended": 1767604020000
+     },
+     {
+      "id": "requests-6",
+      "message": "message-2",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "purpose": "chat",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 30,
+        "output": 5,
+        "cached": 10
+       }
+      },
+      "started": 1767603960000,
+      "ended": 1767603960000
+     },
+     {
+      "id": "requests-7",
+      "message": "message-2",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "purpose": "chat",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 5,
+        "cached": 0
+       }
+      },
+      "started": 1767603960000,
+      "ended": 1767603960000
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "use look_up 1 the bins go out on Thursday / Let me look that up.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767603960001,
+      "text": "Let me look that up.\n\nThe note says: the bins go out on Thursday.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 50,
+        "output": 10,
+        "cached": 10
+       }
+      },
+      "did": [
+       {
+        "kind": "searched"
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604020000,
+      "text": "use look_up 2 walnuts",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 20,
+      "created": 1767604020001,
+      "text": "The note says: walnuts.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 90,
+        "output": 15,
+        "cached": 30
+       }
+      },
+      "did": [
+       {
+        "kind": "searched"
+       },
+       {
+        "kind": "searched"
+       }
+      ]
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 21,
+      "created": 1767604080000,
+      "text": "use look_up 1 the time / One moment. // end early It is ten past",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 28,
+      "created": 1767604080001,
+      "text": "One moment.\n\nIt is ten past",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "interrupted",
+      "problem": "The connection to the stand-in broke.",
+      "count": {
+       "kind": "estimated",
+       "tokens": {
+        "input": 56,
+        "output": 9,
+        "cached": null
+       }
+      },
+      "did": [
+       {
+        "kind": "searched"
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}

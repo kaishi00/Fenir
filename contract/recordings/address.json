@@ -218,7 +218,8 @@
       "fast": {
        "costs": "price",
        "times": 2
-      }
+      },
+      "tools": true
      },
      {
       "ref": {
@@ -237,7 +238,8 @@
        "max"
       ],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      },
      {
       "ref": {
@@ -250,7 +252,8 @@
       "context": 1000,
       "efforts": [],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      },
      {
       "ref": {
@@ -263,7 +266,8 @@
       "context": 32000,
       "efforts": [],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      },
      {
       "ref": {
@@ -276,7 +280,8 @@
       "context": 200000,
       "efforts": [],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      }
     ],
     "problems": [],
@@ -566,7 +571,8 @@
       "fast": {
        "costs": "price",
        "times": 2
-      }
+      },
+      "tools": true
      },
      {
       "ref": {
@@ -585,7 +591,8 @@
        "max"
       ],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      },
      {
       "ref": {
@@ -598,7 +605,8 @@
       "context": 1000,
       "efforts": [],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      },
      {
       "ref": {
@@ -611,7 +619,8 @@
       "context": 200000,
       "efforts": [],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      }
     ],
     "problems": [],
@@ -664,7 +673,8 @@
       "fast": {
        "costs": "price",
        "times": 2
-      }
+      },
+      "tools": true
      },
      {
       "ref": {
@@ -683,7 +693,8 @@
        "max"
       ],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      },
      {
       "ref": {
@@ -696,7 +707,8 @@
       "context": 1000,
       "efforts": [],
       "effort": null,
-      "fast": null
+      "fast": null,
+      "tools": true
      }
     ],
     "problems": [],

@@ -231,14 +231,15 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
 const faster = "priority"
 /** The library's request, with what it can't be told. When nobody chose an effort it asks for none at all, and then the model wouldn't do what it does by itself. */
 function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>): object {
-  if (model.api === "anthropic-messages") return { ...given, ...(r.fast ? { speed: "fast" } : {}) }
+  const now = r.answerNow && r.tools.length > 0
+  if (model.api === "anthropic-messages") return { ...given, ...(now ? { tool_choice: { type: "none" } } : {}), ...(r.fast ? { speed: "fast" } : {}) }
   if (model.api === "google-generative-ai") {
     const { thinkingConfig, ...config } = given.config ?? {}
-    return { ...given, config: { ...config, ...(r.effort && thinkingConfig ? { thinkingConfig } : {}) } }
+    return { ...given, config: { ...config, ...(now ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } } : {}), ...(r.effort && thinkingConfig ? { thinkingConfig } : {}) } }
   }
   const { reasoning, ...rest } = given
   return {
-    ...rest, ...(r.effort && reasoning ? { reasoning: { effort: reasoning.effort } } : {}), ...(r.fast ? { service_tier: faster } : {}),
+    ...rest, ...(now ? { tool_choice: "none" } : {}), ...(r.effort && reasoning ? { reasoning: { effort: reasoning.effort } } : {}), ...(r.fast ? { service_tier: faster } : {}),
     // Some models of OpenAI's always reason, and OpenAI keeps nothing for us. Without this, the next request would name reasoning that nobody has any more.
     ...(model.api === "openai-responses" && model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
   }

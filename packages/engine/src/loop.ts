@@ -5,7 +5,7 @@ import type { Answer, AskRequest, ToolCall, Wait } from "./types.ts"
 export type Request = Omit<AskRequest, "signal" | "write" | "heard">
 export type ToolResult = { text: string; failed?: boolean }
 export interface Turn {
-  /** The next request, from what is saved. */
+  /** The next request, from what is saved. Asked before each one, so what is sent can change between two rounds of tools. */
   build(): Promise<Request>
   ask(r: Request): Promise<Answer | Wait>
   /** "more": the person said something meanwhile, so there is something to answer again. */
@@ -15,13 +15,16 @@ export interface Turn {
   saveResult(c: ToolCall, r: ToolResult): Promise<void>
 }
 
+/** What of an answer runs. A model that has no tools, or was to answer without them, would call them forever. In an answer that was cut off, a call can be too. */
+export const callsOf = (r: Request, a: Answer): ToolCall[] => (r.tools.length && !r.answerNow && !a.cut ? a.calls : [])
+
 /** Ends with an error as soon as anything in it does. Nothing is tried a second time. */
 export async function runTurn(t: Turn, signal: AbortSignal): Promise<"done" | Wait> {
   for (;;) {
     signal.throwIfAborted()
     const request = await t.build(), a = await t.ask(request)
     if ("wait" in a) return a
-    const next = await t.save(a), calls = request.tools.length ? a.calls : [] // without tools there is nothing to call, and asking again would never end
+    const next = await t.save(a), calls = callsOf(request, a)
     for (const c of calls) {
       signal.throwIfAborted()
       await t.saveResult(c, c.problem !== undefined ? { text: `This didn't run, because its input isn't valid: ${c.problem}`, failed: true }

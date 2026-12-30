@@ -3,7 +3,7 @@
 // change takes the next number there, `n`, in the same transaction. Nothing else
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
-import type { Bot, Chat, Choice, Message, Update } from "@fenir/protocol"
+import type { Bot, Chat, Choice, Did, Message, Update } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
 import { requestsOf } from "./tokens.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
@@ -15,8 +15,10 @@ type BotRow = Chosen & { id: string; n: number; name: string; chat: string }
 type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number }
 type MessageRow = {
   id: string; chat: string; n: number; created: number; text: string; sender: Message["from"]
-  account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null
+  account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null
 }
+/** Something that a tool did, as it is saved: without its text, so that nothing forgotten stays here. */
+export type DidId = { kind: Did["kind"]; id?: string }
 
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
@@ -37,6 +39,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   /** Answers being written now, whole. They are saved only every second, so this is ahead of the database. */
   const live = new Map<string, { space: string; chat: string; text: string }>()
   const opened = new Set<string>()
+  const shown = new Map<Did["kind"], (a: Access, id: string) => Did | undefined>([["searched", () => ({ kind: "searched" })]])
   const openers: ((db: Db, space: string) => void)[] = [], listeners: ((space: string) => void)[] = []
 
   function open(a: Access): Db {
@@ -89,6 +92,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
       ...(r.problem === null ? {} : { problem: r.problem }), ...(r.until === null ? {} : { until: r.until }), ...(r.since === null ? {} : { since: r.since }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),
+      ...(r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "") ?? []) }),
     }
   }
   function find(db: Db, chat: string): ChatRow {
@@ -105,6 +109,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
     open, live, saved,
     /** Called with each space the first time this server opens it, before anyone reads it. */
     onOpen: (f: (db: Db, space: string) => void) => { openers.push(f) },
+    /** How something of this kind that a tool did is shown now, by its ID. */
+    showsDid: (kind: Did["kind"], f: (a: Access, id: string) => Did | undefined): void => { shown.set(kind, f) },
     /** Called after each saved change. */
     onChange: (f: (space: string) => void) => { listeners.push(f) },
 

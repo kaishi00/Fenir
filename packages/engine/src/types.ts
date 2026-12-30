@@ -36,6 +36,8 @@ export type AskRequest = {
   usual?: Effort
   /** Only for a model that has `fast`. */
   fast?: boolean
+  /** It gets the tools as before, so that what the provider has read stays good, but has to answer without them. */
+  answerNow?: boolean
   /** Each piece of the answer's text, as it comes. */
   write(text: string): void
   /** The provider's own id for this request and its counts so far, as soon as it says them. It leaves out what the provider hasn't said. */

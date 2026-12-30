@@ -163,7 +163,7 @@ test("a plan's limit says when it can work again, if the provider does", { tags:
 test("the server is killed before, after and in the middle of asking", { tags: ["chat.recover"] }, async (t) => {
   const dir = folder(t), asked = path.join(dir, "asked"), house = path.join(dir, "server")
   const server = openServer(house), person = server.addPerson("Ana", "owner"), { secret } = signedIn(server, person), chats = openChats(server), a = server.access(person, server.personalSpace(person))
-  const bot = chats.bots(a)[0]!, id = () => chats.make(a, randomUUID(), bot.id, { model }).id, before = id(), after = id(), halfway = id()
+  const bot = chats.bots(a)[0]!, id = () => chats.make(a, randomUUID(), bot.id, { model }).id, before = id(), after = id(), halfway = id(), tool = id()
   server.close()
 
   let p: ChildProcess | undefined, base = ""
@@ -184,8 +184,9 @@ test("the server is killed before, after and in the middle of asking", { tags: [
   const times = (text: string) => fs.readFileSync(asked, "utf8").split("\n").filter((l) => l === text).length
 
   await start("hold")
-  for (const [chat, text] of [[before, "before it"], [after, "after it"], [halfway, "halfway through"], [halfway, "say I waited behind it"]] as const) await call("POST", chat, "messages", { id: randomUUID(), text })
+  for (const [chat, text] of [[before, "before it"], [after, "after it"], [halfway, "halfway through"], [halfway, "say I waited behind it"], [tool, "use note 1 the milk / One moment."]] as const) await call("POST", chat, "messages", { id: randomUUID(), text })
   await until("the words that came", async () => (await messages(halfway))[1]!.text === "As far as this")
+  await until("the tool to run", () => times("noted the milk") === 1)
   await new Promise((r) => setTimeout(r, 1200)) // text is saved every second
   await kill(p!)
   assert.deepEqual([times("before it"), times("after it"), times("halfway through")], [0, 1, 1])
@@ -194,6 +195,7 @@ test("the server is killed before, after and in the middle of asking", { tags: [
   const shown = async (chat: string) => (await messages(chat)).map((m) => (m.from === "model" ? [m.state, m.text, m.count?.kind] : m.text))
   assert.deepEqual(await shown(before), ["before it", ["interrupted", "", "unknown"]])
   assert.deepEqual(await shown(after), ["after it", ["interrupted", "", "unknown"]])
+  assert.deepEqual(await shown(tool), ["use note 1 the milk / One moment.", ["interrupted", "One moment.", "final"]])
   // The message behind it was never sent to a model, and waits for the person.
   assert.deepEqual(await shown(halfway), ["halfway through", ["interrupted", "As far as this", "estimated"], "say I waited behind it"])
   await new Promise((r) => setTimeout(r, 300))
@@ -205,6 +207,10 @@ test("the server is killed before, after and in the middle of asking", { tags: [
   }
   assert.deepEqual([times("before it"), times("after it"), times("halfway through"), times("say I waited behind it")], [1, 2, 1, 1])
   assert.equal((await messages(halfway)).at(-1)!.text, "I waited behind it")
+  // The model hears that nobody knows, and what the tool did isn't done again.
+  await call("POST", tool, "again", { message: (await messages(tool)).at(-1)!.id })
+  await until("the new answer", async () => (await messages(tool)).at(-1)!.text === "This didn't finish. It isn't known whether it took effect.")
+  assert.equal(times("noted the milk"), 1)
 })
 
 test("a tool that nobody offered isn't called, and the chat goes on without it", { tags: ["chat.recover"] }, async (t) => {

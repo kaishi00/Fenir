@@ -209,4 +209,37 @@ CREATE TABLE pins (account TEXT NOT NULL, model TEXT NOT NULL, effort TEXT, fast
 ` },
   // An app's own ID for something that was remembered already, so that asking again finds that, or that it was forgotten.
   { name: "memory-asked", sql: "CREATE TABLE asked_as (id TEXT PRIMARY KEY, memory TEXT NOT NULL) STRICT;" },
+  // What happened inside an answer, in order: a model's turn that asked for tools, then a row for each of its calls.
+  // `did`: what the tools of an answer did that its person is shown, as JSON, with IDs only. A request without a
+  // message or a chat is work that belongs to none, or to several.
+  { name: "parts", sql: `
+CREATE TABLE parts (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  kept TEXT,                                  -- a turn as its provider wants it back
+  text TEXT NOT NULL,                         -- what the person can see of that turn
+  call TEXT, name TEXT, input TEXT,           -- one call
+  result TEXT, failed INTEGER,                -- null until it ended
+  PRIMARY KEY (message, nr)
+) STRICT;
+ALTER TABLE messages ADD COLUMN did TEXT;
+CREATE INDEX messages_writing ON messages (chat) WHERE state = 'writing';
+CREATE TABLE asked (
+  id TEXT PRIMARY KEY, chat TEXT, message TEXT,
+  account TEXT NOT NULL, model TEXT NOT NULL, purpose TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'sent',         -- then done, stopped, failed, interrupted or lost
+  counted TEXT NOT NULL DEFAULT 'unknown',    -- then final, estimated or none
+  estimate INTEGER NOT NULL,                  -- ours, of the input
+  input INTEGER, output INTEGER, cached INTEGER, -- empty until somebody said
+  provider_id TEXT, started INTEGER NOT NULL, ended INTEGER,
+  looks INTEGER NOT NULL DEFAULT 0, look_at INTEGER
+) STRICT;
+INSERT INTO asked (rowid, id, chat, message, account, model, purpose, state, counted, estimate, input, output, cached, provider_id, started, ended, looks, look_at)
+  SELECT rowid, id, chat, message, account, model, purpose, state, counted, estimate, input, output, cached, provider_id, started, ended, looks, look_at FROM requests;
+DROP TABLE requests;
+ALTER TABLE asked RENAME TO requests;
+CREATE INDEX requests_message ON requests (message);
+CREATE INDEX requests_look_at ON requests (look_at) WHERE look_at IS NOT NULL;
+CREATE INDEX requests_started ON requests (started);
+CREATE INDEX requests_chat ON requests (chat, started);
+` },
 ]

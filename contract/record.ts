@@ -11,6 +11,7 @@ import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUp
 import { provider } from "../e2e/provider.ts"
 import { openChats } from "../packages/server/src/chats.ts"
 import { openPeople } from "../packages/server/src/people.ts"
+import type { Tool } from "../packages/server/src/answers.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer } from "../packages/server/src/storage.ts"
 import { standin } from "../packages/server/test/standin.ts"
@@ -24,6 +25,12 @@ const model = { account: "stand-in", model: "stand-in" }
 const password = (name: string) => `${name}'s own password`
 type Arrived = Extract<Step, { updates: unknown }>["updates"][number]
 
+/** A made-up tool, which finds the text it is asked for. */
+const lookUp: Tool = {
+  name: "look_up", description: "Looks something up.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  run: async (_, __, { text }) => ({ text: `The note says: ${text}.`, did: { kind: "searched" } }),
+}
+
 async function house(dir: string) {
   // The clock stands still, and moves on a minute with each thing the client does.
   const clock = { now: Date.UTC(2026, 0, 5, 9) }, now = () => clock.now
@@ -31,7 +38,7 @@ async function house(dir: string) {
   const pieces: (() => void)[] = []
   const ai = standin({ between: () => new Promise((go) => pieces.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000] })
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: [lookUp] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -343,6 +350,16 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
       await say(ana, one, how)
       await ana.updates(done)
     }
+  },
+  // Answers in several requests, with something said beside a tool and without, and one that breaks off after it used one.
+  "tools": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    for (const text of ["use look_up 1 the bins go out on Thursday / Let me look that up.", "use look_up 2 walnuts", "use look_up 1 the time / One moment. // end early It is ten past"]) {
+      await say(ana, one, text)
+      await ana.updates(done)
+    }
+    await ana.ask("GET", `${one}/requests`)
+    await ana.ask("GET", `${one}/messages`)
   },
   // Stopped after a few pieces, with a question waiting behind it, and then asked again.
   "stop": async (h, ana) => {

@@ -7,7 +7,7 @@ const inChat = { signedIn: true, after: "GET /v1/models", path: "/chat/chat-1" }
 /** What it says on the button, and to a screen reader. */
 const says = (page: Page, name: string) => expect(page.getByRole("button", { name: /model$/ })).toHaveAccessibleName(name)
 const one = (account: string, name: string, o: { from?: string; efforts?: Effort[]; effort?: Effort; fast?: Fast } = {}): Offered => ({
-  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], effort: o.effort ?? null, fast: o.fast ?? null,
+  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], effort: o.effort ?? null, fast: o.fast ?? null, tools: true,
 })
 /** These instead of the recording's. Gives what the app sent to the pins. */
 async function have(page: Page, all: Offered[], pins: unknown[] = []) {
