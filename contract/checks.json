@@ -55,11 +55,42 @@
     }
   },
   {
+    "system": "Phone",
+    "check": "Locked, and from Wi-Fi to mobile data, during an answer",
+    "date": "2026-12-30",
+    "commit": "97d1b3c",
+    "saw": "locked and moved from Wi-Fi to mobile data during an answer, and it was there once and whole",
+    "shows": {
+      "chat.reconnect": "passed"
+    }
+  },
+  {
+    "system": "Phone",
+    "check": "Opened and written on over mobile data",
+    "date": "2026-12-30",
+    "commit": "97d1b3c",
+    "saw": "on mobile data the saved chats showed at once, then what was new, and a sent message was there at once and saved once",
+    "shows": {
+      "app.saved-copy": "passed",
+      "app.slow-connection": "passed"
+    }
+  },
+  {
+    "system": "Phone",
+    "check": "Told of answers while locked",
+    "date": "2026-12-30",
+    "commit": "97d1b3c",
+    "saw": "came to the locked phone, also without a way to Fenir, a second one came while the first one stayed, and a tap opened the chat and counted as read. Hidden, read elsewhere and signed out were kept to",
+    "shows": {
+      "notify.answer": "passed"
+    }
+  },
+  {
     "system": "Server",
     "check": "A ChatGPT plan",
     "date": "2026-12-30",
-    "commit": "af4ff32",
-    "saw": "gpt-6.3-astra: a whole answer final, 217 in and 11 out. One cut off estimated, 243 in and 7 out",
+    "commit": "97d1b3c",
+    "saw": "gpt-6.3-astra: a whole answer final, 217 in and 11 out. One cut off estimated, 243 in and 31 out",
     "shows": {
       "chat.reply": "passed",
       "tokens.every-request": "passed"
@@ -69,8 +100,8 @@
     "system": "Server",
     "check": "An address for OpenAI's format",
     "date": "2026-12-30",
-    "commit": "af4ff32",
-    "saw": "glm-4.5: a whole answer final, 225 in and 64 out. One cut off estimated, 304 in and 10 out. A wrong address was refused, and it went on",
+    "commit": "97d1b3c",
+    "saw": "glm-4.5: a whole answer final, 224 in and 66 out. One cut off estimated, 305 in and 111 out. A wrong address was refused, and it went on",
     "shows": {
       "chat.reply": "passed",
       "models.custom": "passed",
@@ -101,8 +132,8 @@
     "system": "Server",
     "check": "Two people at once",
     "date": "2026-12-30",
-    "commit": "bcfa5d0",
-    "saw": "four answers, 3 of them at once, from 2 models. None stopped when the shared model's settings changed, and nobody's words were with the other, on the disk either or in the log",
+    "commit": "72b4820",
+    "saw": "four answers, 2 of them at once, from 2 models. None stopped when the shared model's settings changed, and nobody's words were with the other, on the disk either or in the log",
     "shows": {
       "household.isolation": "passed",
       "models.shared": "passed",
