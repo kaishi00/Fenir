@@ -1,6 +1,7 @@
 // What the reader asks a model for, and what it takes from the answer. The model
 // only says which words of the person still hold. The server looks them up in
 // their messages, and one that isn't there word for word is dropped.
+import { isHidden, readable } from "../memory/readable.ts"
 import type { Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { parts, said, written, type Place, type Summary, type Words } from "./summaries.ts"
@@ -95,7 +96,7 @@ export function draftOf(db: Db, chat: string, from: Draft | undefined, g: Given,
   if (left.size) for (const { id, text } of messages.iterate(chat, read.from, read.to) as Iterable<{ id: string; text: string }>) {
     for (const quote of left) {
       const at = placeIn(text, quote)
-      if (!at) continue
+      if (!at || isHidden(db, { message: id, ...at })) continue
       left.delete(quote)
       found.push(cut(text, { message: id, ...at }))
     }
@@ -126,14 +127,14 @@ export type Part = { text: string; upto: number | undefined; last: number; next:
 /** Tags that a message can hold must not look like ours. */
 const plain = (text: string) => text.replace(/<(?=\/?(?:chat|person|assistant|tool|summary)\b)/gi, "‹")
 export function transcript(db: Db, chat: string, from: Mark, end: number, tokens: number): Part {
-  const steps = db.prepare("SELECT name, input, result FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr"), all: string[] = []
+  const steps = db.prepare("SELECT name, input, result FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr"), clean = readable(db), all: string[] = []
   let left = tokens * 4, upto: number | undefined, last: number | undefined
   /** Where the exchange that is being read begins. */
   let begins: { parts: number; created: number } | undefined
   for (const m of db.prepare("SELECT id, created, sender, text FROM messages WHERE chat = ? AND created >= ? AND created <= ? ORDER BY created").iterate(chat, from.created, end) as Iterable<{ id: string; created: number; sender: string; text: string }>) {
     if (m.sender === "person" && last !== undefined) { upto = last; begins = { parts: all.length, created: m.created } }
     const used = m.sender === "person" ? [] : (steps.all(m.id) as { name: string; input: string; result: string | null }[]).map((s) => `[used ${s.name} with ${shorten(s.input, longestResult)}, which gave: ${shorten(s.result ?? "nothing", longestResult)}]`)
-    const whole = plain([...used, m.text].filter((x) => x).join("\n")), tag = m.sender === "person" ? "person" : "assistant"
+    const whole = plain([...used, clean(m.id, m.text)].filter((x) => x).join("\n")), tag = m.sender === "person" ? "person" : "assistant"
     const at = m.created === from.created ? from.at : 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + 30
     if (!rest) { last = m.created; continue }
     if (size > left) {

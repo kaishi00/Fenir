@@ -8,11 +8,14 @@ import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { estimate } from "../tokens.ts"
+import { countOf, ended, forget, lookFor, showAgain, takeBack, type Forgotten } from "./forget.ts"
 import { changedSince, give, shown } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
+import type { Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
+import { readable } from "./readable.ts"
 import { openSearch, type Passage } from "./search.ts"
 import { looksSecret } from "./secrets.ts"
 import { wordsOf } from "./words.ts"
@@ -41,6 +44,8 @@ export type Found = { memories: MemoryRow[]; passages: (Passage & { now?: Memory
 const longest = 300, mostSimilar = 5, mostFound = 10, page = 50
 /** Beside its text, each takes a date and a line of its own. */
 const around = 8
+/** How long a forget can be taken back. */
+const undoMs = 10 * 60_000
 /** How long everything else goes first between two stretches of indexing. */
 const restMs = 20
 
@@ -127,6 +132,23 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db) }) // it may have stopped before either was done
   chats.onChange(later)
 
+  /** By their IDs, for as long as they can be taken back. Only here is what they were about. */
+  const forgets = new Map<string, Forgotten & { space: string; until: number; timer: NodeJS.Timeout }>()
+  const until = (space: string, id: string): number | null => { const f = forgets.get(id); return f && f.space === space && f.until > now() ? f.until : null }
+  const forgot = (db: Db, bot: string) => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot ?? 0)
+  type Asked = { text?: string | undefined; asked?: string | undefined; keep?: Place[] | undefined }
+  /** In the caller's transaction. Gives what to do once that is saved. */
+  function forgetting(a: Access, db: Db, bot: string, memories: string[], { text, ...o }: Asked): (() => { forget: string; until: number | null }) | undefined {
+    const f = forget(db, { bot, memories, text }, { at: now(), ...o })
+    return f && (() => {
+      forgets.set(f.id, { ...f, space: a.space, until: now() + undoMs, timer: setTimeout(() => forgets.delete(f.id), undoMs).unref() })
+      emptyLog(db)
+      chats.saved(a.space)
+      changed(a.person)
+      return { forget: f.id, until: until(a.space, f.id) }
+    })
+  }
+
   /** As an app shows it. */
   function shownAs(db: Db, m: MemoryRow): Remembered {
     const { quote: _, ...rest } = m
@@ -164,8 +186,10 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         db.prepare("UPDATE memories SET replaced_by = NULL, replaced = NULL, change = NULL, change_chat = NULL WHERE replaced_by = ?").run(id)
         db.prepare("DELETE FROM memories WHERE id = ?").run(id)
         db.prepare("UPDATE forgotten SET undone = 1 WHERE id = ?").run(id)
+        showAgain(db, bot, [id])
       })
       emptyLog(db)
+      chats.saved(a.space)
       changed(a.person)
     },
     /** Keeps what is there. `similar`: what else is about this, for whoever has to tell a correction from something new. */
@@ -187,17 +211,56 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (!get(db, bot, id)) throw new NotFound()
       return replacedBy(db, id)
     },
-    /** With their history. How many of those that were named were there. */
-    forget(a: Access, bot: string, ids: string[]): number {
-      const db = open(a, bot)
-      const count = transaction(db, () => {
-        const there = [...new Set(ids.map((id) => meant(db, id)))].filter((id) => get(db, bot, id))
-        for (const id of there) db.prepare("WITH RECURSIVE old (id) AS (VALUES (?1) UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id) DELETE FROM memories WHERE id IN old AND bot = ?2").run({ 1: id, 2: bot })
-        return there.length
-      })
-      if (count) { emptyLog(db); changed(a.person) }
-      return count
+    /**
+     * Those that are named, with their history and all that says the same. `text`: something that no memory may have.
+     * `asked`: the chat it was asked for in. `keep`: places that aren't about it. Asked again, it says the same.
+     */
+    forget(a: Access, bot: string, ids: string[], o: Asked = {}): { forget: string; until: number | null } {
+      const db = open(a, bot), all = [...new Set(ids.map((id) => meant(db, id)))], there = all.filter((id) => get(db, bot, id))
+      if (!there.length && all.length) {
+        const done = db.prepare("SELECT f.id FROM forgotten x JOIN forgets f ON f.id = x.forget WHERE x.id = ? AND f.bot = ?").get(all[0]!, bot)
+        if (!done) throw new NotFound()
+        return { forget: done.id as string, until: until(a.space, done.id as string) }
+      }
+      const done = transaction(db, () => forgetting(a, db, bot, there, o))
+      if (!done) throw new Refused("There is nothing about this in your memory or your old chats with them.")
+      return done()
     },
+    /** Where else it was said, besides the words it was saved from. */
+    places(a: Access, bot: string, named: string): (Place & { chat: string; text: string })[] {
+      const db = open(a, bot), id = meant(db, named), text = db.prepare("SELECT chat, text FROM messages WHERE id = ?")
+      if (!get(db, bot, id)) throw new NotFound()
+      return lookFor(db, { bot, memories: [id] }).others.map((p) => { const m = text.get(p.message) as { chat: string; text: string }; return { ...p, chat: m.chat, text: m.text.slice(p.start, p.start + p.length) } })
+    },
+    /** What was hidden can be read again, unless another forget hides it too. */
+    undoForget(a: Access, bot: string, id: string): void {
+      const db = open(a, bot), row = db.prepare("SELECT undone FROM forgets WHERE id = ? AND bot = ?").get(id, bot), f = forgets.get(id)
+      if (!row) throw new NotFound()
+      if (row.undone) return
+      if (!f || until(a.space, id) === null) throw new Refused("This can't be taken back any more. Fenir keeps what was forgotten for ten minutes, and only until it restarts.")
+      transaction(db, () => takeBack(db, bot, f))
+      clearTimeout(f.timer)
+      forgets.delete(id)
+      chats.saved(a.space)
+      changed(a.person)
+    },
+    /** How many a chat's bot has from it. */
+    from: (a: Access, chat: string): number => Number(chats.open(a).prepare("SELECT count(*) AS n FROM memories WHERE chat = ? AND replaced_by IS NULL").get(chat)!.n),
+    /** Deletes a chat with what is remembered from it. */
+    removeWith(a: Access, chat: string): void {
+      const { bot } = chats.get(a, chat), db = open(a, bot)
+      let done: ReturnType<typeof forgetting>
+      chats.remove(a, chat, () => {
+        const ids = db.prepare("SELECT id FROM memories WHERE chat = ?").all(chat).map((r) => r.id as string)
+        if (ids.length) done = forgetting(a, db, bot, ids, {})
+      })
+      done?.()
+    },
+    /** An answer has ended. In the caller's transaction. */
+    ended: (a: Access, message: string): void => ended(chats.open(a), message, (id) => { const f = forgets.get(id); return f?.space === a.space ? f : undefined }),
+    /** Goes up with each forget. Whoever sends a bot's messages to a model notes it before, and gives it with what came back. */
+    forgot: (a: Access, bot: string): number => forgot(open(a, bot), bot),
+    lookForgot(a: Access, id: string): { count: number; until: number | null } { return { count: countOf(chats.open(a), id), until: until(a.space, id) } },
     /** What is remembered about a text, as much as `tokens` hold. */
     find(a: Access, bot: string, text: string, tokens: number): MemoryRow[] {
       let left = tokens
@@ -211,24 +274,30 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     /** That, and passages of this bot's old messages, which another thread looks for. */
     async search(a: Access, bot: string, text: string): Promise<Found> {
       const words = wordsOf(text)
-      const at = open(a, bot)
-      transaction(at, () => indexFirst(at, bot)) // what was said just now. The rest follows by itself
-      const passages = words.length ? await search.passages(server.fileOf(a), bot, words) : []
-      // As it is now: meanwhile the person may have lost access, or deleted or forgotten something.
-      const db = open(a, bot), there = db.prepare("SELECT 1 FROM indexed i JOIN messages m ON m.id = i.message WHERE i.message = ? AND m.chat = ?")
+      let db = open(a, bot), before: number, passages: Passage[]
+      do {
+        transaction(db, () => indexFirst(db, bot)) // what was said just now. The rest follows by itself
+        before = forgot(db, bot)
+        passages = words.length ? await search.passages(server.fileOf(a), bot, words) : []
+        db = open(a, bot) // meanwhile the person may have lost access
+      } while (forgot(db, bot) !== before) // or forgotten something that this has found
+      const there = db.prepare("SELECT 1 FROM indexed i JOIN messages m ON m.id = i.message WHERE i.message = ? AND m.chat = ?")
       return { memories: ranked(db, bot, text).slice(0, mostFound), passages: passages.filter((p) => there.get(p.message, p.chat)).map((p) => { const now = changedSince(db, bot, p.message); return now ? { ...p, now } : p }) }
     },
     /**
      * Saves what a model noticed in old messages, each only if the person's own words are in the message it names. One that
      * can't be confirmed is left out by itself. `shown`: the memories that the model was given. In the caller's transaction,
-     * since what was read is marked with it.
+     * since what was read is marked with it. `forgot`: what that function said before the model was asked. If something was
+     * forgotten since, it gives undefined, and none of what was read counts: a memory's own text could hold what is forgotten now.
      */
-    notice(a: Access, bot: string, { shown, found }: { shown: string[]; found: Noticed[] }): MemoryRow[] {
-      const db = open(a, bot), known = new Map(shown.map((id) => [id.slice(0, 8), id])), saved: MemoryRow[] = []
+    notice(a: Access, bot: string, { shown, found, forgot: before }: { shown: string[]; found: Noticed[]; forgot: number }): MemoryRow[] | undefined {
+      const db = open(a, bot), read = readable(db), known = new Map(shown.map((id) => [id.slice(0, 8), id])), saved: MemoryRow[] = []
+      if (forgot(db, bot) !== before) return undefined
       const get = db.prepare("SELECT m.chat, m.text FROM messages m JOIN chats c ON c.id = m.chat WHERE m.id = ? AND c.bot = ? AND m.sender = 'person'")
       for (const f of found) {
         const from = get.get(f.message, bot) as { chat: string; text: string } | undefined, { replaces = [], change } = f
         const old = replaces.map((code) => known.get(idOf("m", code) ?? ""))
+        if (from) from.text = read(f.message, from.text)
         if (!from || !quoted(from.text, f.quote) || (replaces.length ? change === undefined || !quoted(from.text, change) || old.includes(undefined) : change !== undefined)) continue
         const m: NewMemory = {
           text: f.text, basis: replaces.length ? "said" : f.basis ?? "noticed", chat: from.chat, message: f.message, quote: f.quote,
@@ -263,6 +332,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     async close(): Promise<void> {
       for (const t of timers.values()) clearTimeout(t)
       timers.clear()
+      for (const f of forgets.values()) clearTimeout(f.timer)
+      forgets.clear()
       await search.close()
     },
   }

@@ -166,7 +166,7 @@ test("a bot's memory tools and what goes along with a message give nothing of an
     return last.text as string
   }
   // Each has two bots. Every bot remembers something, and was told something in a chat.
-  const bots = []
+  const bots: { p: typeof people[number]; open(): Promise<string>; saved: string; told: string; code: string; passage: string }[] = []
   for (const p of people) for (const n of [1, 2]) {
     const bot = n === 1 ? { id: p.bot } : openChats(h.server).addBot(h.server.access(p.id, p.space), "Second")
     await h.ok(p.key, "PATCH", `/v1/bots/${bot.id}`, { model })
@@ -183,11 +183,20 @@ test("a bot's memory tools and what goes along with a message give nothing of an
     for (const b of bots) if (b !== me) {
       assert.match(await answer(me.p, chat, "Go on", { name: "search_memory", input: { around: b.passage } }), /no passage/)
       assert.match(await answer(me.p, chat, "Go on", { name: "remember", input: { text: "Marigold code: none", replaces: [b.code], change: "What is the marigold code?" } }), /^Not saved/)
+      assert.match(await answer(me.p, chat, "Go on", { name: "remember", input: { forget: [b.code] } }), /^Not saved/)
     }
     got += JSON.stringify(h.asked().slice(before))
     for (const b of bots) for (const mark of [b.saved, b.told]) assert.equal(got.includes(mark), b === me, `${me.p.name} and ${b.p.name}`)
     // The model names others' words itself here, so only what comes back counts.
     const found = await answer(me.p, chat, "Go on", { name: "search_memory", input: { words } })
     for (const b of bots) if (b !== me) for (const mark of [b.saved, b.told]) assert.ok(!found.includes(mark))
+  }
+  // One bot forgets it, by the words that all of them have. The others still know theirs.
+  const [me, ...rest] = bots, page = async (b: typeof bots[number]) => JSON.stringify(await h.ok(b.p.key, "GET", "/v1/memory/download?as=json"))
+  await answer(me!.p, await me!.open(), "Go on", { name: "remember", input: { forget: [], text: "Marigold code" } })
+  assert.ok(!(await page(me!)).includes(me!.saved))
+  for (const b of rest) {
+    assert.ok((await page(b)).includes(b.saved))
+    assert.ok((await answer(b.p, await b.open(), "Go on", { name: "search_memory", input: { words: "marigold code" } })).includes(b.told))
   }
 })

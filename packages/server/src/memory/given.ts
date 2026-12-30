@@ -5,6 +5,7 @@ import type { Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { memoryLine, noteOf, passageLine, type OldMessage } from "./lines.ts"
 import { best, columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
+import { readable } from "./readable.ts"
 import { excerpt } from "./search.ts"
 import { withoutSecrets } from "./secrets.ts"
 
@@ -46,11 +47,11 @@ export function shown(db: Db, bot: string, chat: string, start: number): Map<str
  */
 function lately(db: Db, { bot, chat, text, start }: Asked): OldMessage[] {
   const newest = db.prepare(`
-    SELECT m.id AS message, m.created, coalesce(w.text, m.text) AS text, w.text IS NULL AS raw FROM messages m LEFT JOIN indexed i ON i.message = m.id LEFT JOIN message_words w ON w.rowid = i.nr
+    SELECT m.id AS message, m.created, m.day, coalesce(w.text, m.text) AS text, w.text IS NULL AS raw FROM messages m LEFT JOIN indexed i ON i.message = m.id LEFT JOIN message_words w ON w.rowid = i.nr
     WHERE m.chat = ? AND m.sender = 'person' AND m.created < ? ORDER BY m.created DESC LIMIT ?`)
-  const all: { message: string; created: number; text: string }[] = []
+  const all: { message: string; created: number; day: string | null; text: string }[] = [], read = readable(db, "…")
   for (const c of db.prepare("SELECT id FROM chats WHERE bot = ? ORDER BY active DESC LIMIT ?").all(bot, chatsBack)) {
-    for (const { raw, ...m } of newest.all(c.id!, c.id === chat ? start : Number.MAX_SAFE_INTEGER, eachChat) as { message: string; created: number; text: string; raw: number }[]) all.push(raw ? { ...m, text: withoutSecrets(m.text).normalize("NFC") } : m)
+    for (const { raw, ...m } of newest.all(c.id!, c.id === chat ? start : Number.MAX_SAFE_INTEGER, eachChat) as { message: string; created: number; day: string | null; text: string; raw: number }[]) all.push(raw ? { ...m, text: withoutSecrets(read(m.message, m.text)).normalize("NFC") } : m)
     if (all.length >= messagesBack) break
   }
   if (!all.length) return []

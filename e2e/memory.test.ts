@@ -49,3 +49,32 @@ test("what a bot remembers is there after a restart, gives way to what is new, a
   assert.match(got(), /Grew up in Boston/)
   assert.doesNotMatch(got(), /\] Lives in Boston/)
 })
+
+test("what is forgotten never reaches the provider again, also after a restart, and is still in the chat", { tags: ["memory.forget"] }, async (t) => {
+  const p = await provider(), h = await house(t)
+  t.after(() => p.close())
+  const ana = await h.owner("Ana"), account = randomUUID()
+  await ana.listen(t)
+  await ana.ok("POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Home server", address: p.address })
+  const [bot] = parseBots(await ana.ok("GET", "/v1/bots")) as [Bot]
+  await ana.ok("PATCH", `/v1/bots/${bot.id}`, { model: { account, model: "large" } })
+  const open = async () => { const id = randomUUID(); await ana.ok("POST", "/v1/chats", { id, bot: bot.id }); return id }
+  const say = async (chat: string, text: string) => { await ana.say(chat, text); return ana.answered(chat) }
+  const [one, two] = [await open(), await open()]
+  await say(one, "I'm allergic to walnuts")
+  await say(one, 'use remember {"text":"Allergic to walnuts","quote":"allergic to walnuts"}')
+  await say(two, "Can someone allergic have pesto with walnuts?")
+  const [memory] = (await ana.ok("GET", `/v1/bots/${bot.id}/memory`)).memories
+  await ana.ok("DELETE", `/v1/bots/${bot.id}/memory/${memory.id}`)
+  await h.kill()
+  await h.start()
+
+  const before = p.asked.length
+  for (const chat of [one, two, await open()]) {
+    await say(chat, "What am I allergic to?")
+    await say(chat, 'use search_memory {"words":"allergic nuts"}')
+  }
+  assert.ok(p.asked.length >= before + 6)
+  assert.doesNotMatch(JSON.stringify(p.asked.slice(before).map((r) => r.body)), /walnut/i)
+  assert.equal((await ana.ok("GET", `/v1/chats/${one}/messages`)).messages[0].text, "I'm allergic to walnuts")
+})

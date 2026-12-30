@@ -10,6 +10,7 @@ import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.
 import { sentFrom } from "../reader/summaries.ts"
 import { changedSince } from "./given.ts"
 import { quoted } from "./quotes.ts"
+import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
 import type { Memory } from "./store.ts"
 
@@ -25,11 +26,12 @@ const described = {
   },
   remember: {
     name: "remember",
-    description: "Keeps one fact about the person for all your chats with them. Use it when they ask, or say something lasting that will matter later. Not for small talk, secrets or one-time questions, and for health, beliefs or other people's private matters only if they ask. How they want you to talk isn't a fact: do it in this chat, and say you can't keep it yet. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If that isn't clear, keep both.",
+    description: "Keeps one fact about the person for all your chats with them. Use it when they ask, or say something lasting that will matter later. Not for small talk, secrets or one-time questions, and for health, beliefs or other people's private matters only if they ask. How they want you to talk isn't a fact: do it here, and say you can't keep it yet. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If that isn't clear, keep both.",
     input: {
-      type: "object", required: ["text"], properties: {
-        text: text("One short fact with its condition: Prefers tea in the evening"), applies: text("The situation it holds for, if not always"), quote: text("The person's exact words that say it"),
-        replaces: { type: "array", items: { type: "string" }, description: "Codes of memories, such as m-1a2b3c4d" }, change: text("With replaces: the person's exact words that say it changed"),
+      type: "object", properties: {
+        text: text("One short fact: Prefers tea in the evening"), applies: text("The situation it holds for, if not always"), quote: text("The person's exact words for it"),
+        replaces: { type: "array", items: { type: "string" }, description: "Codes of memories, such as m-1a2b3c4d" }, change: text("With replaces: their exact words that say it changed"),
+        forget: { type: "array", items: { type: "string" }, description: "If they ask: codes of what to forget, and text says it" },
       },
     },
   },
@@ -51,28 +53,30 @@ function writing(db: Db, chat: string): { id: string; start: number } | undefine
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
 function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {
   if (words === undefined) return undefined
-  for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (quoted(m.text as string, words)) return m.id as string
+  const read = readable(db)
+  for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (quoted(read(m.id as string, m.text as string), words)) return m.id as string
   return undefined
 }
 
 /** `outside`: whether a tool reads something from outside Fenir. */
 export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string) => boolean): Tool[] {
   chats.showsDid("remembered", (a, id) => ({ kind: "remembered", memory: id, ...memory.look(a, id) }))
+  chats.showsDid("forgot", (a, id) => ({ kind: "forgot", forget: id, ...memory.lookForgot(a, id) }))
 
   /** What was said right before and after an old message of this bot. */
   function around(a: Access, bot: string, code: string): string {
     const db = chats.open(a), start = idOf("p", code)
     const found = start === undefined ? [] : db.prepare("SELECT m.id, m.chat, m.created FROM messages m JOIN chats c ON c.id = m.chat WHERE m.id >= ?1 AND m.id < ?1 || '~' AND c.bot = ?2 LIMIT 2").all({ 1: start, 2: bot }) as { id: string; chat: string; created: number }[]
     if (found.length !== 1) throw new Refused("There is no passage with this code. Take one that a search gave.")
-    const [m] = found, columns = "id AS message, sender AS \"from\", created, text", ended = "chat = ? AND text <> '' AND state IS NOT 'writing'"
+    const [m] = found, columns = "id AS message, sender AS \"from\", created, text, (SELECT day FROM messages d WHERE d.chat = m.chat AND d.created <= m.created AND d.day IS NOT NULL ORDER BY d.created DESC LIMIT 1) AS day", ended = "chat = ? AND text <> '' AND state IS NOT 'writing'"
     const all = [
-      ...db.prepare(`SELECT ${columns} FROM messages WHERE ${ended} AND created <= ? ORDER BY created DESC LIMIT ?`).all(m!.chat, m!.created, beside + 1).reverse(),
-      ...db.prepare(`SELECT ${columns} FROM messages WHERE ${ended} AND created > ? ORDER BY created LIMIT ?`).all(m!.chat, m!.created, beside),
+      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created <= ? ORDER BY created DESC LIMIT ?`).all(m!.chat, m!.created, beside + 1).reverse(),
+      ...db.prepare(`SELECT ${columns} FROM messages m WHERE ${ended} AND created > ? ORDER BY created LIMIT ?`).all(m!.chat, m!.created, beside),
     ] as unknown as OldMessage[]
     // From the one that was asked for outward, so that it is there however long the others are.
-    const at = all.findIndex((x) => x.message === m!.id), lines = new Map<number, string>()
+    const at = all.findIndex((x) => x.message === m!.id), read = readable(db), lines = new Map<number, string>()
     for (const i of all.keys().toArray().sort((x, y) => Math.abs(x - at) - Math.abs(y - at))) {
-      const x = all[i]!, now = changedSince(db, bot, x.message), clean = withoutSecrets(x.text)
+      const x = all[i]!, now = changedSince(db, bot, x.message), clean = withoutSecrets(read(x.message, x.text))
       const line = passageLine({ ...x, text: clean.length > besideLetters ? `${clean.slice(0, besideLetters).replace(/[\ud800-\udbff]$/, "")}…` : clean, ...(now ? { now } : {}) })
       if (estimate([...lines.values(), line].join("\n")) <= most) lines.set(i, line)
     }
@@ -101,26 +105,31 @@ export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string
       ...described.remember,
       async run(a, chat, input) {
         const { bot } = chats.get(a, chat), db = chats.open(a), now = writing(db, chat)
-        const fact = given(input, "text"), applies = given(input, "applies"), quote = given(input, "quote"), change = given(input, "change"), names = input.replaces ?? []
-        if (fact === undefined) throw new Refused("There is nothing to remember.")
-        if (!Array.isArray(names) || names.some((x) => typeof x !== "string")) throw new Refused('"replaces" has to be a list of codes.')
+        const fact = given(input, "text"), applies = given(input, "applies"), quote = given(input, "quote"), change = given(input, "change"), names: unknown = input.replaces ?? [], gone = input.forget ?? undefined
+        if (fact === undefined && gone === undefined) throw new Refused("There is nothing to remember.")
+        for (const [name, codes] of Object.entries({ replaces: names, forget: gone ?? [] } as Record<string, unknown>)) if (!Array.isArray(codes) || codes.some((x) => typeof x !== "string")) throw new Refused(`"${name}" has to be a list of codes.`)
+        const known = memory.shown(a, chat, now?.start ?? 0)
+        const named = (codes: string[]) => codes.map((name) => {
+          const id = known.get(idOf("m", name) ?? "")
+          if (id === undefined) throw new Refused(`Not saved: you haven't seen a memory ${name.slice(0, 20)} here. Look for it with search_memory first.`)
+          return id
+        })
         // What comes from outside could be written to be remembered.
-        if (now && db.prepare("SELECT DISTINCT name FROM parts WHERE message = ? AND call IS NOT NULL").all(now.id).some((p) => outside(p.name as string))) throw new Refused("Not saved: this answer read something from outside Fenir. Tell the person what you would remember. If they want that, you can save it in your next answer.")
+        if (now && db.prepare("SELECT DISTINCT name FROM parts WHERE message = ? AND call IS NOT NULL").all(now.id).some((p) => outside(p.name as string))) throw new Refused("Not saved: this answer read something from outside Fenir. Tell the person what you would remember or forget. If they want that, you can do it in your next answer.")
+        if (gone !== undefined) {
+          const done = memory.forget(a, bot, named(gone as string[]), { text: fact, asked: chat })
+          return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
+        }
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), message = said ?? changed
-        const m = { text: fact, ...(applies === undefined ? {} : { applies }), chat, ...(message === undefined ? { basis: "noticed" as const } : { basis: "said" as const, message, quote: said === undefined ? change! : quote! }) }
-        if (!names.length) {
+        const m = { text: fact!, ...(applies === undefined ? {} : { applies }), chat, ...(message === undefined ? { basis: "noticed" as const } : { basis: "said" as const, message, quote: said === undefined ? change! : quote! }) }
+        if (!(names as string[]).length) {
           if (change !== undefined) throw new Refused('Not saved: "change" only goes with "replaces". Name the memories that aren\'t true any more, or leave it out.')
           const { memory: saved, known, similar } = memory.add(a, bot, m)
           if (known) return { text: `This was remembered already: ${memoryLine(saved).slice(2)}` } // so there is nothing to take back
           return { text: `Saved. ${memoryLine(saved).slice(2)}${similar.length ? `\nThese stay as they are. If the person said that one isn't true any more, save this again with "replaces" and "change":\n${similar.map((s) => memoryLine(s)).join("\n")}` : ""}`, did: { kind: "remembered", id: saved.id } }
         }
         if (changed === undefined) throw new Refused('Not saved: "change" has to be words that the person wrote in this chat.')
-        const known = memory.shown(a, chat, now?.start ?? 0)
-        const old = (names as string[]).map((name) => {
-          const id = known.get(idOf("m", name) ?? "")
-          if (id === undefined) throw new Refused(`Not saved: you haven't seen a memory ${name.slice(0, 20)} here. Look for it with search_memory first.`)
-          return id
-        })
+        const old = named(names as string[])
         const saved = memory.replace(a, bot, old, m, change!)
         return { text: `Saved. ${memoryLine(saved).slice(2)}. It takes the place of ${[...new Set(old)].map((id) => codeOf("m", id)).join(" and ")}. Everything else stays as it is.`, did: { kind: "remembered", id: saved.id } }
       },

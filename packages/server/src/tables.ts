@@ -278,4 +278,26 @@ CREATE TRIGGER memories_given AFTER DELETE ON memories BEGIN DELETE FROM given W
 ALTER TABLE forgotten ADD COLUMN undone INTEGER NOT NULL DEFAULT 0; -- the person took back that it was saved
 CREATE TRIGGER messages_given AFTER DELETE ON messages BEGIN DELETE FROM given WHERE passage = OLD.id; END;
 ` },
+  // Parts of messages that no model gets to see any more, and what hid them. None of it has the words. The index gets such
+  // a message anew. `forgot` goes up with each forget and each undo of one.
+  { name: "hidden", sql: `
+CREATE TABLE forgets (id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, at INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE hidden (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, start INTEGER NOT NULL, length INTEGER NOT NULL,
+  forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE,
+  PRIMARY KEY (message, start, length, forget)
+) STRICT;
+CREATE INDEX hidden_forget ON hidden (forget);
+CREATE INDEX messages_did ON messages (chat) WHERE did IS NOT NULL;
+ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE forgotten ADD COLUMN forget TEXT;
+CREATE TRIGGER hidden_in AFTER INSERT ON hidden BEGIN
+  DELETE FROM indexed WHERE message = NEW.message;
+  INSERT INTO to_index (message) SELECT id FROM messages WHERE id = NEW.message AND text <> '' AND state IS NOT 'writing' ON CONFLICT DO NOTHING;
+END;
+CREATE TRIGGER hidden_out AFTER DELETE ON hidden BEGIN
+  DELETE FROM indexed WHERE message = OLD.message;
+  INSERT INTO to_index (message) SELECT id FROM messages WHERE id = OLD.message AND text <> '' AND state IS NOT 'writing' ON CONFLICT DO NOTHING;
+END;
+` },
 ]

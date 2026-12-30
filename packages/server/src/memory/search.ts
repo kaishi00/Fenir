@@ -4,7 +4,7 @@ import { Worker } from "node:worker_threads"
 import type { Db } from "../storage.ts"
 import { looksFor, wordsOf } from "./words.ts"
 
-export type Passage = { chat: string; message: string; from: "person" | "model"; created: number; text: string }
+export type Passage = { chat: string; message: string; from: "person" | "model"; created: number; day?: string | null; text: string }
 export type Asked = { nr: number; file: string; bot: string; words: string[] }
 export type Answered = { nr: number; passages: Passage[] } | { nr: number; failed: string }
 
@@ -35,7 +35,7 @@ export function passagesOf(db: Db, bot: string, words: string[]): Passage[] {
   }
   const chats = Map.groupBy([...scores].sort(([, a], [, b]) => b.score - a.score), ([, s]) => s.chat)
   const best = [...chats.values()].map((all) => ({ all, score: counts.reduce((n, count, i) => n + count * (all[i]?.[1].score ?? 0), 0) })).sort((a, b) => b.score - a.score).slice(0, mostChats)
-  const get = db.prepare("SELECT m.id AS message, m.chat, m.sender AS \"from\", m.created, w.text FROM indexed i JOIN messages m ON m.id = i.message JOIN message_words w ON w.rowid = i.nr WHERE i.nr = ?")
+  const get = db.prepare("SELECT m.id AS message, m.chat, m.sender AS \"from\", m.created, (SELECT day FROM messages WHERE chat = m.chat AND created <= m.created AND day IS NOT NULL ORDER BY created DESC LIMIT 1) AS day, w.text FROM indexed i JOIN messages m ON m.id = i.message JOIN message_words w ON w.rowid = i.nr WHERE i.nr = ?")
   const marked = db.prepare("SELECT highlight(message_words, 0, ?3, '') AS text FROM message_words WHERE message_words MATCH ?1 AND rowid = ?2")
   /** Where the index has a match, which can be another form of the word. */
   function places(nr: number, text: string): Place[] {

@@ -1,0 +1,21 @@
+# Measuring memory with a real model
+
+[cases.ts](cases.ts) has 125 things that people tell their bots and ask later.
+[measure.ts](measure.ts) tells them to a server, starts it again, and asks in new
+sessions: once with only what goes along with a question, and once with the tool
+for looking further. It says how many answers were right, and where each miss was
+lost: not saved, saved wrong, not found, left out by the 300 tokens, or there and
+not used. A second request judges what the words of an answer don't settle, and a
+person reads the misses and 20 of those it called right.
+
+It needs a data folder with an account in it. That server's owner adds the key
+once, under Settings, Models. Stop that server, or copy its folder while it is
+stopped. The script works on a copy of its own, and deletes it.
+
+    node scripts/stage3/measure.ts --dir ~/fenir-stage3-data --account Z.ai --model glm --out first-run
+
+`--each 1` tries one case of each kind, to see that it works. `--kinds
+same,corrected` tries only those. It stops at `--most` tokens, a million unless
+it says otherwise. The report goes into the pull request.
+
+[words.ts](words.ts) is about finding alone, without a model, on LongMemEval.

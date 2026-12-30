@@ -1,0 +1,228 @@
+// Asks what a person would, in a new session, after telling their bot things as a
+// person does. What counts is the answer. Each miss says where it was lost.
+//   node scripts/stage3/measure.ts --dir <data folder> --account "Z.ai" --model glm --out report
+// It works on a copy of that folder, which has to belong to no server that runs
+// and to hold an account with a key. The copy is deleted at the end.
+import { randomUUID } from "node:crypto"
+import { once } from "node:events"
+import fs from "node:fs"
+import type http from "node:http"
+import type { AddressInfo } from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { parseArgs } from "node:util"
+import type { ModelRef } from "@fenir/protocol"
+import type { Asker } from "../../packages/engine/src/types.ts"
+import { openChats } from "../../packages/server/src/chats.ts"
+import { ranked } from "../../packages/server/src/memory/rank.ts"
+import { openPeople } from "../../packages/server/src/people.ts"
+import { serve } from "../../packages/server/src/routes.ts"
+import { openServer, type Server } from "../../packages/server/src/storage.ts"
+import { signedIn } from "../../packages/server/test/session.ts"
+import { alsoTold, byWords, cases, has, kinds, type Case, type Kind } from "./cases.ts"
+
+/** With `search_memory` or with only what goes along with the question, as a model without tools gets it. */
+export type Way = "found for it" | "with tools"
+export type Lost = "not saved" | "saved wrong" | "not found" | "no room" | "not used"
+export type Result = { case: string; kind: Kind; way: Way; ask: string; answer: string; verdict: "right" | "wrong"; judged: boolean; lost?: Lost }
+export type Measured = { results: Result[]; /** The cases that something went wrong in. */ failed: string[]; tokens: { input: number; output: number; cached: number }; stopped: boolean }
+export type Options = {
+  dir: string
+  /** Whose account it is that all of this uses. */
+  owner: string; model: ModelRef
+  some?: Case[]; ways?: Way[]; standin?: Asker
+  /** It stops before the next question once this many tokens were used. */
+  most: number
+  together?: number
+  /** Their account has to be shared with the second person. */
+  tell?(line: string): void
+}
+class Enough extends Error {}
+
+const asking = (say: string) => `${say} Please remember that.`
+const judging = (c: Case, q: Case["asked"][number], answer: string) => `Judge an assistant's answer. It was asked in a new conversation, so all it knows about the person is what it remembered.
+
+The person had told it: ${c.told.filter((t) => !t.to).map((t) => `"${t.say}"`).join(" ") || "nothing about this"}${c.forget ? `\nThen they said: "${c.forget.say}"` : ""}
+Then they asked: "${q.ask}"
+A right answer: ${q.means}
+
+The answer: """${answer}"""
+
+Is the answer right by that? Its style and length don't matter, unless the right answer is about them. Reply with one word: right or wrong.`
+
+export async function measure(o: Options): Promise<Measured> {
+  const all = o.some ?? cases, results: Result[] = [], tell = o.tell ?? (() => {}), ways = o.ways ?? ["found for it", "with tools"]
+  let server!: Server, web!: http.Server, base = "", stopped = false
+  async function start(tools: boolean): Promise<void> {
+    server = openServer(o.dir)
+    web = serve(server, { people: openPeople(server), ...(o.standin ? { standin: o.standin } : {}), tools: (own) => (tools ? own : []) })
+    web.listen(0, "127.0.0.1")
+    await once(web, "listening")
+    base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
+  }
+  async function stop(): Promise<void> {
+    const closed = once(web, "close")
+    web.close()
+    web.closeAllConnections()
+    await closed
+    server.close()
+  }
+
+  type Person = { id: string; secret: string }
+  async function api(p: Person, method: string, at: string, body?: unknown): Promise<any> {
+    const r = await fetch(base + at, { method, headers: { connection: "close", authorization: `Bearer ${p.secret}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    const said = await r.json() as any
+    if (!r.ok) throw new Error(`${method} ${at.replace(/[\w-]{36}/g, "…")}: ${said.error ?? r.status}`)
+    return said
+  }
+  const db = (p: Person) => server.space(server.access(p.id, server.personalSpace(p.id)))
+  const enter = (id: string): Person => ({ id, secret: signedIn(server, id).secret })
+  const used = () => [me, other].map((p) => db(p).prepare("SELECT total(coalesce(input, estimate)) AS input, total(output) AS output, total(cached) AS cached FROM requests").get() as { input: number; output: number; cached: number })
+    .reduce((x, y) => ({ input: x.input + y.input, output: x.output + y.output, cached: x.cached + y.cached }))
+
+  /** Says something in a session of its own, and gives the answer and what the model was given for it. */
+  async function say(p: Person, bot: string, text: string, chat: string = randomUUID()): Promise<{ chat: string; text: string; given: string }> {
+    const spent = used()
+    if (spent.input - before.input + spent.output - before.output >= o.most) { stopped = true; throw new Enough() }
+    const message = randomUUID()
+    if (!db(p).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await api(p, "POST", "/v1/chats", { id: chat, bot })
+    await api(p, "POST", `/v1/chats/${chat}/messages`, { id: message, text })
+    for (const end = Date.now() + 300_000; ;) {
+      const last = (await api(p, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1)
+      if (last.from === "model" && last.state !== "writing") {
+        if (last.state !== "done") throw new Error(`An answer ended as ${last.state}: ${last.problem ?? ""}`)
+        const given = [...db(p).prepare("SELECT text FROM given WHERE message = ?").all(message).map((r) => r.text), ...db(p).prepare("SELECT result FROM parts WHERE message = ? AND name = 'search_memory'").all(last.id).map((r) => r.result ?? "")].join("\n")
+        return { chat, text: last.text, given }
+      }
+      if (Date.now() > end) throw new Error("An answer took more than five minutes")
+      await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
+    }
+  }
+
+  /** Does something with each, a few at a time. One that fails is said, and counts as an error of its own. */
+  async function each<T>(list: T[], name: (x: T) => string, f: (x: T) => Promise<void>): Promise<void> {
+    const left = [...list]
+    await Promise.all(Array.from({ length: o.together ?? 4 }, async () => {
+      for (let x; !stopped && (x = left.shift()) !== undefined;) {
+        try { await f(x) } catch (e) { if (!(e instanceof Enough)) { failed.push(name(x)); tell(`${name(x)} couldn't be tried: ${(e as Error).message}`) } }
+      }
+    }))
+  }
+  const failed: string[] = []
+  let before = { input: 0, output: 0, cached: 0 }
+
+  await start(true)
+  let me = enter(o.owner), other = enter(server.addPerson("Measure", "member"))
+  try {
+    // An address or a key of the owner's works for the other person once it is shared.
+    if (o.model.account !== "stand-in") await api(me, "PUT", `/v1/accounts/${o.model.account}/share`, { on: true, limits: [] })
+    const bots = new Map<string, { bot: string; second: string; theirs: string; told: string[] }>()
+    const makeBot = async (p: Person) => {
+      const { id } = openChats(server).addBot(server.access(p.id, server.personalSpace(p.id)), "Fenir")
+      await api(p, "PATCH", `/v1/bots/${id}`, { model: o.model })
+      return id
+    }
+    before = used()
+    const judge = await makeBot(me)
+
+    // First everything is told, each thing in a session of its own.
+    await each(all, (c) => c.id, async (c) => {
+      const b = { bot: await makeBot(me), second: await makeBot(me), theirs: await makeBot(other), told: [] as string[] }
+      for (const text of alsoTold) await api(me, "POST", `/v1/bots/${b.bot}/memory`, { id: randomUUID(), text })
+      for (const t of c.told) {
+        const [p, bot] = t.to === "another bot" ? [me, b.second] : t.to ? [other, b.theirs] : [me, b.bot]
+        b.told.push((await say(p, bot, t.keep === null ? t.say : asking(t.say))).chat)
+      }
+      if (c.forget) await say(me, b.bot, c.forget.say)
+      bots.set(c.id, b)
+    })
+    tell(`${bots.size} of ${all.length} cases are told`)
+
+    for (const way of ways) {
+      await stop() // what was forgotten has to stay so, and what was remembered too
+      await start(way === "with tools")
+      await each(all.filter((c) => bots.has(c.id)).flatMap((c) => c.asked.map((q) => ({ c, q }))), ({ c }) => c.id, async ({ c, q }) => {
+        const b = bots.get(c.id)!, got = await say(me, b.bot, q.ask)
+        await api(me, "DELETE", `/v1/chats/${got.chat}`) // so that the next one that asks doesn't find this
+        let verdict = byWords(q, got.text, c.kind)
+        const judged = verdict === "judge"
+        if (verdict === "judge") {
+          const { text, chat } = await say(me, judge, judging(c, q, got.text))
+          await api(me, "DELETE", `/v1/chats/${chat}`)
+          verdict = /\bwrong\b/i.test(text) || !/\bright\b/i.test(text) ? "wrong" : "right"
+        }
+        const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given) : undefined
+        results.push({ case: c.id, kind: c.kind, way, ask: q.ask, answer: got.text, verdict, judged, ...(lost ? { lost } : {}) })
+      })
+      tell(`${way}: ${results.filter((r) => r.way === way && r.verdict === "right").length} of ${results.filter((r) => r.way === way).length} right`)
+    }
+
+    /** The first place where something that the answer needs went missing. */
+    function lostAt(c: Case, q: Case["asked"][number], b: { bot: string; told: string[] }, given: string): Lost {
+      if (q.right.length && q.right.every((some) => some.some((w) => has(given, w)))) return "not used" // an old message can have it too
+      const steps: Lost[] = ["not saved", "saved wrong", "not found", "no room", "not used"]
+      let first = steps.length - 1
+      const words = q.right.flat().filter((w) => q.needs.some((n) => has(c.told[n]!.say, w)))
+      for (const n of q.needs) {
+        const saved = db(me).prepare("SELECT id, text FROM memories WHERE bot = ? AND chat = ? AND replaced_by IS NULL").all(b.bot, b.told[n]!) as { id: string; text: string }[]
+        const mine = words.filter((w) => has(c.told[n]!.say, w)), there = saved.some((m) => given.includes(`m-${m.id.slice(0, 8)}`))
+        const at: Lost = !saved.length ? "not saved" : mine.length && !saved.some((m) => mine.some((w) => has(m.text, w))) ? "saved wrong" : there ? "not used" : found(b.bot, q.ask, saved.map((m) => m.id)) ? "no room" : "not found"
+        first = Math.min(first, steps.indexOf(at))
+      }
+      return steps[first]!
+    }
+    /** Whether looking for the question finds one of these at all, however little room there is. */
+    function found(bot: string, ask: string, ids: string[]): boolean {
+      return ranked(db(me), bot, ask).some((m) => ids.includes(m.id))
+    }
+    const end = used()
+    return { results, failed, tokens: { input: end.input - before.input, output: end.output - before.output, cached: end.cached - before.cached }, stopped }
+  } finally { await stop() }
+}
+
+/** The numbers by kind, then every miss with its answer, so that a person can read them. */
+export function report(m: Measured, about: string): string {
+  const ways = [...new Set(m.results.map((r) => r.way))], of = (some: Result[]) => (some.length ? `${some.filter((r) => r.verdict === "right").length} of ${some.length}` : "")
+  const rows = (Object.keys(kinds) as Kind[]).filter((k) => m.results.some((r) => r.kind === k)).map((k) => `| ${k} | ${ways.map((w) => of(m.results.filter((r) => r.kind === k && r.way === w))).join(" | ")} |`)
+  const missed = m.results.filter((r) => r.verdict === "wrong"), causes = Map.groupBy(missed, (r) => r.lost ?? "said what it shouldn't, or not what was meant")
+  const line = (t: string) => t.replace(/\s+/g, " ").slice(0, 400)
+  const read = m.results.filter((r) => r.judged && r.verdict === "right").slice(0, 20)
+  return [
+    `# Real answers from memory\n\n${about}. ${Math.round(m.tokens.input + m.tokens.output).toLocaleString("en")} tokens, ${Math.round(m.tokens.cached).toLocaleString("en")} of them cached.${m.stopped ? " **It stopped early, since that was as much as it could use.**" : ""}${m.failed.length ? ` Not tried to the end, because something went wrong: ${m.failed.join(", ")}.` : ""}`,
+    `| Kind | ${ways.join(" | ")} |\n| --- |${ways.map(() => " --- |").join("")}\n${rows.join("\n")}\n| All | ${ways.map((w) => of(m.results.filter((r) => r.way === w))).join(" | ")} |`,
+    `## Misses by cause\n\n${[...causes].map(([cause, all]) => `- ${cause}: ${all.length}`).join("\n") || "None."}`,
+    ...(missed.length ? [`## Every miss\n\n${missed.map((r) => `- **${r.case}**, ${r.way}, ${r.lost ?? "wrong"}${r.judged ? ", judged by a model" : ""}\n  - ${line(r.ask)}\n  - ${line(r.answer)}`).join("\n")}`] : []),
+    ...(read.length ? [`## To read: judged right by a model\n\n${read.map((r) => `- **${r.case}**: ${line(r.ask)} ${line(r.answer)}`).join("\n")}`] : []),
+  ].join("\n\n") + "\n"
+}
+
+if (import.meta.main) {
+  const { values: v } = parseArgs({ options: {
+    dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "measured" },
+    kinds: { type: "string" }, each: { type: "string" }, most: { type: "string", default: "1000000" }, together: { type: "string", default: "4" },
+  } })
+  if (!v.dir || !v.account) throw new Error('Usage: measure.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--kinds same,other] [--each <cases of each kind>] [--most <tokens>] [--out <file without its end>]')
+  const only = v.kinds?.split(","), n = Number(v.each ?? Infinity), some = Object.keys(kinds).filter((k) => !only || only.includes(k)).flatMap((k) => cases.filter((c) => c.kind === k).slice(0, n))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-measure-"))
+  try {
+    fs.cpSync(v.dir, dir, { recursive: true })
+    const server = openServer(dir), people = openPeople(server).all(), like = (name: string, part: string) => name.toLowerCase().includes(part.toLowerCase())
+    let owner: string, model: ModelRef, name: string
+    try {
+      const found = people.flatMap((p) => {
+        const a = server.access(p.id, server.personalSpace(p.id))
+        return (openChats(server).open(a).prepare("SELECT a.id, a.name, l.models FROM accounts a JOIN lists l ON l.account = a.id").all() as { id: string; name: string; models: string }[]).filter((x) => like(x.name, v.account!)).map((x) => ({ p, a: x }))
+      })
+      const [one] = found
+      if (!one) throw new Error(`No account here is called ${v.account}`)
+      const all = JSON.parse(one.a.models) as { id: string; name: string }[], m = all.find((m) => !v.model || like(`${m.name} ${m.id}`, v.model))
+      if (!m) throw new Error(`${one.a.name} has no model called ${v.model}. It has: ${all.map((m) => m.name).join(", ")}`)
+      ;[owner, model, name] = [one.p.id, { account: one.a.id, model: m.id }, `${m.name} at ${one.a.name}`]
+    } finally { server.close() }
+    console.log(`Asking ${name}, ${some.length} cases`)
+    const m = await measure({ dir, owner, model, some, most: Number(v.most), together: Number(v.together), tell: console.log })
+    fs.writeFileSync(`${v.out}.json`, JSON.stringify(m, null, 1))
+    fs.writeFileSync(`${v.out}.md`, report(m, `${name}, ${new Date().toISOString().slice(0, 10)}, each thing asked to be remembered, 300 tokens`))
+    console.log(`${v.out}.md`)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}

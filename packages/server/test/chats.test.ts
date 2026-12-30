@@ -43,7 +43,7 @@ test("the same message sent again is saved once and answered once", { tags: ["ch
   assert.equal((await a.call(ana, "POST", `/v1/chats/${chat}/messages`, { id, text: "something else" })).status, 409)
   assert.equal((await a.call(ana, "POST", `/v1/chats/${other}/messages`, { id, text: "slow Hello there" })).status, 409)
   // A chat that was asked for twice is one chat as well.
-  assert.deepEqual(await a.ok(ana, "POST", "/v1/chats", { id: chat, bot: (await a.bots(ana))[0]!.id }), await a.ok(ana, "GET", `/v1/chats/${chat}`))
+  assert.deepEqual(await a.ok(ana, "POST", "/v1/chats", { id: chat, bot: (await a.bots(ana))[0]!.id }), { chat: (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat })
 })
 
 test("messages sent while an answer is written are answered after it", async (t) => {

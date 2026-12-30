@@ -1,6 +1,7 @@
 // The way of old messages into the index. They wait in `to_index`, where
 // triggers put them, and go in a little at a time.
 import { transaction, type Db } from "../storage.ts"
+import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
 
 /** How long this may hold up everything else. */
@@ -8,9 +9,9 @@ const stretchMs = 8
 
 /** Puts one in. */
 function put(db: Db): (message: string, text: string) => void {
-  const add = db.prepare("INSERT INTO indexed (message) VALUES (?) RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE message = ?")
+  const add = db.prepare("INSERT INTO indexed (message) VALUES (?) RETURNING nr"), words = db.prepare("INSERT INTO message_words (rowid, text) VALUES (?, ?)"), done = db.prepare("DELETE FROM to_index WHERE message = ?"), read = readable(db, "…")
   return (message, text) => {
-    words.run(add.get(message)!.nr!, withoutSecrets(text).normalize("NFC"))
+    words.run(add.get(message)!.nr!, withoutSecrets(read(message, text)).normalize("NFC"))
     done.run(message)
   }
 }

@@ -22,7 +22,8 @@ route("chat-make", "POST", "/v1/chats", (c) => {
   if (made) c.pins.used(a, c.chats.modelOf(a, chat.id)) // not when it is asked for again
   return { chat }
 })
-route("chat", "GET", "/v1/chats/:chat", (c) => ({ chat: c.chats.get(account(c), c.params.chat!) }))
+/** `memories`: how many its bot has from it. */
+route("chat", "GET", "/v1/chats/:chat", (c) => { const a = account(c), chat = c.chats.get(a, c.params.chat!); return { chat, memories: c.memory.from(a, chat.id) } })
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseChoice(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
   const how = model === undefined ? {} : { model, ...c.answers.checkModel(a, c.params.chat!, model) }
@@ -31,9 +32,11 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   if (model !== undefined) c.pins.used(a, chat.next ? c.chats.wouldUse(a, chat.id, chat.next.model) : c.chats.modelOf(a, chat.id)) // which is its bot's again, if it has none of its own now
   return { chat }
 })
+/** `forget`: with what its bot remembers from it. */
 route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
   const a = account(c), chat = c.params.chat!
-  c.chats.remove(a, chat) // or it is refused, and what is being written goes on
+  if (c.query.get("forget") === "true") c.memory.removeWith(a, chat)
+  else c.chats.remove(a, chat) // or it is refused, and what is being written goes on
   c.answers.drop(a, chat)
 })
 route("chat-read", "PUT", "/v1/chats/:chat/read", (c) => ({ chat: c.chats.read(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))

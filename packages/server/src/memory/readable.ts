@@ -1,0 +1,25 @@
+// The one way from what was said to a model. What a person had a bot forget is
+// still in the message for them to see, and never goes to a model again.
+import type { Db } from "../storage.ts"
+
+const removed = "[removed by the person]"
+
+/** Messages without their hidden parts. `instead`: what is there in place of one. */
+export const readable = (db: Db, instead: string = removed) => {
+  const all = db.prepare("SELECT start, length FROM hidden WHERE message = ? ORDER BY start")
+  return (message: string, text: string): string => {
+    let out = "", at = 0, last = -1 // the end of the last hidden part
+    for (const { start, length } of all.all(message) as { start: number; length: number }[]) {
+      if (start > last) { out += text.slice(at, start) + instead }
+      at = last = Math.max(last, start + length)
+    }
+    return at ? out + text.slice(at) : text
+  }
+}
+
+/** Whether any of this part of a message is hidden. */
+export const isHidden = (db: Db, p: { message: string; start: number; length: number }): boolean =>
+  db.prepare("SELECT 1 FROM hidden WHERE message = ? AND start < ? AND start + length > ?").get(p.message, p.start + p.length, p.start) !== undefined
+
+/** How often this chat's bot has forgotten something. If it is another number when something comes back, that may hold what is forgotten now. */
+export const forgotIn = (db: Db, chat: string): number => Number(db.prepare("SELECT b.forgot FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ?").get(chat)?.forgot ?? 0)

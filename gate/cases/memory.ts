@@ -42,6 +42,32 @@ export const cases: Cases = {
     await none(h, "POST", `/${h.people.ana.memory}/undo`)
     assert.equal(await all(h), before)
   },
+  "memory-places": async (h) => {
+    await others(h, async (me, them) => { for (const bot of [me.bot, them.bot]) await h.same(me.key, "GET", `/v1/bots/${bot}/memory/${them.memory}/places`, `/v1/bots/${bot}/memory/${h.madeUp}/places`) })
+    await none(h, "GET", `/${h.people.ana.memory}/places`)
+  },
+  "memory-forget": async (h) => {
+    const before = await all(h)
+    await others(h, async (me, them) => {
+      for (const bot of [me.bot, them.bot]) await h.same(me.key, "DELETE", `/v1/bots/${bot}/memory/${them.memory}`, `/v1/bots/${bot}/memory/${h.madeUp}`)
+      for (const chat of [them.chat, them.botChat]) await h.same(me.key, "DELETE", `/v1/chats/${chat}?forget=true`, `/v1/chats/${h.madeUp}?forget=true`)
+    })
+    await none(h, "DELETE", `/${h.people.ana.memory}`)
+    assert.equal(await all(h), before)
+  },
+  "memory-forget-undo": async (h) => {
+    // Each forgets something of their own that both of them had, and it leaves the other's alone.
+    const forgets = new Map<string, string>()
+    for (const p of own(h)) {
+      const { memory } = await h.ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: "Has a violet canoe" }), rest = await Promise.all(own(h).filter((x) => x !== p).map((x) => h.ok(x.key, "GET", "/v1/memory/download?as=json")))
+      forgets.set(p.name, (await h.ok(p.key, "DELETE", `/v1/bots/${p.bot}/memory/${memory.id}`)).forget)
+      assert.deepEqual(await Promise.all(own(h).filter((x) => x !== p).map((x) => h.ok(x.key, "GET", "/v1/memory/download?as=json"))), rest)
+    }
+    const before = await all(h)
+    await others(h, async (me, them) => { for (const bot of [me.bot, them.bot]) await h.same(me.key, "POST", `/v1/bots/${bot}/forgets/${forgets.get(them.name)}/undo`, `/v1/bots/${bot}/forgets/${h.madeUp}/undo`) })
+    for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, "POST", `/v1/bots/${h.people.ana.bot}/forgets/${forgets.get("ana")}/undo`)).status, 401)
+    assert.equal(await all(h), before)
+  },
   "memory-download": async (h) => {
     for (const as of ["json", "markdown"]) {
       for (const p of own(h)) {

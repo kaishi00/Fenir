@@ -196,10 +196,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return this.get(a, chat)
     },
     /** Only its ID stays, for apps that were away. What its requests cost stays too. */
-    remove(a: Access, chat: string): void {
+    /** `first`: what happens with it, before the chat is gone. */
+    remove(a: Access, chat: string, first?: () => void): void {
       const db = open(a)
       transaction(db, () => {
         if (find(db, chat).kind === "bot-chat") throw new Refused("A Bot Chat stays as long as its bot.")
+        first?.()
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it
         db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(chat, nextN(db))
       })
