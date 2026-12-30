@@ -218,9 +218,11 @@ describe("a chosen effort", { tags: ["models.effort"] }, () => {
       return new Response("{}", { status: 404 })
     })
     const a = await app(t, { lookAgainMs: 0 }), ana = a.person("Ana", "owner")
-    const all = async () => parseModels(await a.ok(ana, "GET", "/v1/models")).models.filter((m) => m.ref.account === id).map((m) => [m.name, m.efforts.join(" "), m.guessed]), every = "off minimal low medium high xhigh max"
+    const listed = async () => parseModels(await a.ok(ana, "GET", "/v1/models")).models.filter((m) => m.ref.account === id), all = async () => (await listed()).map((m) => [m.name, m.efforts.join(" "), m.guessed]), every = "off minimal low medium high xhigh max"
     await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", provider: "openai", address: "https://api.z.ai/api/paas/v4", models: ["glm-5.4", "glm-4.6"] })
     assert.deepEqual([await all(), asked.length], [[["glm-5.4", "low high max", false], ["glm-4.6", every, true]], 1])
+    // How much fits into one counts too, or its chats would be summarized as those of a small model.
+    assert.ok((await listed())[0]!.context! > 100_000)
     const apps = follow(a.base, ana)
     await apps.has("start")
     a.db(ana).prepare("UPDATE lists SET models = ? WHERE account = ?").run(JSON.stringify([{ id: "glm-5.4", name: "glm-5.4" }]), id)

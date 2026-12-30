@@ -25,3 +25,12 @@ case after the other, which a small plan needs: with four at once, Z.ai refused
 most. The report goes into the pull request.
 
 [words.ts](words.ts) is about finding alone, without a model, on LongMemEval.
+
+[app.ts](app.ts) uses the app itself, in a real browser: bots with a personality,
+a bot's suggestions on screen, a chat long enough for a summary, and forgetting
+something that the summary had. It judges nothing. It saves what was said, what
+the model was given of it and pictures, for a person to read. It needs the built
+web app (`pnpm --filter @fenir/web build`) and Playwright's browser, and it waits
+for each summary, which takes a few minutes of quiet.
+
+    node scripts/stage3/app.ts --dir ~/fenir-stage3-data --account Z.ai --model glm-5.4 --out seen
