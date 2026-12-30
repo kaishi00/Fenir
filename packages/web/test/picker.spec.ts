@@ -83,6 +83,20 @@ test("the first models can come while the picker is open, and then they are ther
   await expect(model("Sonnet")).toBeHidden()
 })
 
+test("without a model, the picker says how to get one", async ({ page, open }) => {
+  await have(page, [])
+  const server = await open("effort", inChat), picker = page.getByRole("dialog", { name: "Model" })
+  await button(page, "No model yet, model").click()
+  await expect(picker).toHaveText("Fenir can’t answer before it has a model.Add a model")
+  // One that can't be reached isn't missing.
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [{ account: "account-1", why: "It doesn't answer." }], loading: [], pins: [], models: [] } }))
+  server.tell({ kind: "changed", what: "models" })
+  await expect(picker).toHaveText("None of the models can be used right now.See why in Settings")
+  await picker.getByRole("link").click()
+  await expect(page.getByRole("heading", { name: "Models" }).first()).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe("/settings/models")
+})
+
 test("a pin from another device is there at once, and one that can't be saved goes back", { tag: "@models.pins" }, async ({ page, open }) => {
   const server = await open("effort", { ...inChat, after: "PATCH /v1/bots/bot-1" }), pinned = page.getByRole("group", { name: "Pinned" }).getByRole("listitem")
   const { picker } = await models(page)

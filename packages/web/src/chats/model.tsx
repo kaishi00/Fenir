@@ -1,9 +1,10 @@
 // Which model answers, and how: for a chat, for a new session, or for all of a bot's. What the chosen one can do
 // is at the top, then the models that are pinned, then all of them by where they come from.
-import type { Choice, Offered } from "@fenir/protocol"
+import type { Choice, Models, Offered } from "@fenir/protocol"
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Icon } from "../icon.tsx"
 import { calm, useGlide } from "../motion.ts"
+import { linkTo } from "../places.ts"
 import { useStore } from "../store.ts"
 import { useChoice, type Where } from "./choice.ts"
 import { fits, Pop, through, typesHere } from "./menu.tsx"
@@ -18,10 +19,16 @@ export function ModelMenu(where: Where) {
   return <Pop side={everywhere ? "left" : "right"} kind="dialog" look="picker" most={680} title="Model" onClose={done}
     label={unknown ? name : `${name}${effort ? `, ${effortName(effort).toLowerCase()} effort` : ""}${fast ? ", fast mode" : ""}, ${saving ? "saving" : "model"}`}
     button={<><span className={saving ? "words saving" : "words"}>{name}</span>{m && effort && <>{" "}<Level of={m} effort={effort} /><span className="how">{effortName(effort)}</span></>}{fast && <span className="faster"><Icon name="bolt" size={14} /></span>}<Icon name="down" size={15} /></>}
-    inside={() => unknown ? <p className="muted">This chat is still loading</p> : !models ? <p className="muted">Loading the models</p> : <Picker
+    inside={() => unknown ? <p className="muted">This chat is still loading</p> : !models ? <p className="muted">Loading the models</p> : !models.models.length ? <None {...models} /> : <Picker
       all={models.models} pins={pinned(models.pins, presses)} more={models.loading.length > 0} now={now} chosen={m} bot={bot && { name: bot.name, model: bot.model }}
       goes={forBot ? `for everything with ${bot!.name}` : chat ? "only for this chat" : "only for this session"} onChoose={(c) => void choose(c)} onProblem={onProblem} />} />
 }
+
+/** Nothing to choose from, and what to do about it. */
+const None = ({ loading, problems }: Models) => loading.length ? <p className="muted">The models are on their way</p> : <>
+  <p className="muted">{problems.length ? "None of the models can be used right now." : "Fenir can’t answer before it has a model."}</p>
+  <p><a className="button first" {...linkTo({ id: "settings", tab: "models" })}>{problems.length ? "See why in Settings" : "Add a model"}</a></p>
+</>
 
 /** From so many on, a provider's models are sorted by who made them, if they say. */
 const many = 40, most = 50
@@ -36,10 +43,8 @@ function Picker({ all, pins, more, now, chosen, bot, goes, onChoose, onProblem }
   const [find, setFind] = useState(""), top = useRef<HTMLDivElement>(null)
   const accounts = useMemo(() => by(all, (m) => m.ref.account), [all])
   const mine = pins.flatMap((p) => { const m = all.find((m) => same(m.ref, p)); return m ? [{ m, p }] : [] })
-  // With nothing at hand yet, the drop down of the one in use is open, or one would have to look for what to press. It waits for the first models.
-  const start = (): Open => { const a = accounts.size === 1 || !mine.length ? chosen?.ref.account ?? all[0]!.ref.account : undefined; return { account: a, maker: chosen && a === chosen.ref.account ? madeBy(chosen).maker : undefined } }
-  const [opened, setOpen] = useState<Open>(), open = opened ?? (all.length ? start() : {})
-  if (!opened && all.length) setOpen(open)
+  // With nothing at hand yet, the drop down of the one in use is open, or one would have to look for what to press.
+  const [open, setOpen] = useState((): Open => { const a = accounts.size === 1 || !mine.length ? chosen?.ref.account ?? all[0]!.ref.account : undefined; return { account: a, maker: chosen && a === chosen.ref.account ? madeBy(chosen).maker : undefined } })
   useGlide(top)
   const found = useMemo(() => {
     const words = find.trim().toLowerCase(), starts = (m: Offered) => Number(madeBy(m).name.toLowerCase().startsWith(words))
@@ -68,7 +73,7 @@ function Picker({ all, pins, more, now, chosen, bot, goes, onChoose, onProblem }
   return <div onKeyDown={key}>
     <div className="find"><Icon name="look" size={18} /><input className="input" type="text" value={find} onChange={(e) => setFind(e.target.value)} placeholder={`Find any of ${all.length.toLocaleString("en-US")} models`} aria-label="Find a model" autoComplete="off" spellCheck={false} {...(typesHere() ? { "data-first": "" } : {})} /></div>
     <div className="chosen">{chosen && now ? <><div className="who-answers"><span><b>{madeBy(chosen).name}</b><small>{accountOf(chosen)}, {goes}</small></span>{pinner(chosen)}</div><Tune of={chosen} choice={now} onChange={onChoose} /></>
-      : <p className="small muted">{!all.length ? more ? "The models are on their way" : "Fenir has no model yet, so it can’t answer." : now ? `${now.model} isn’t there any more. Choose another one, ${goes}.` : `Choose a model, ${goes}.`}</p>}</div>
+      : <p className="small muted">{now ? `${now.model} isn’t there any more. Choose another one, ${goes}.` : `Choose a model, ${goes}.`}</p>}</div>
     <div className="models-in">
       {find.trim() ? <>
         <p className="label" role="status">{!found.length ? "No model is called that." : found.length === 1 ? "1 model" : `${found.length.toLocaleString("en-US")} models`}</p>
@@ -84,7 +89,7 @@ function Picker({ all, pins, more, now, chosen, bot, goes, onChoose, onProblem }
             ? [...makers].sort(([x], [y]) => Number(x === "Others") - Number(y === "Others") || x.localeCompare(y)).map(([maker, some]) => <Drop key={maker} name={maker} count={some.length} open={open.maker === maker} onFlip={() => setOpen({ account: id, maker: open.maker === maker ? undefined : maker })}>{() => <ul>{some.map((m) => row(m, { short: true }))}</ul>}</Drop>)
             : <ul>{of.map((m) => row(m, { short: true }))}</ul>}</Drop>
         })}
-        {more && all.length > 0 && <p className="small muted">More models are on their way</p>}
+        {more && <p className="small muted">More models are on their way</p>}
       </>}
     </div>
   </div>
