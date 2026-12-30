@@ -449,7 +449,7 @@ So Fenir runs Anthropic's own Claude Code, unchanged, and says that it is Fenir 
 | `POST /v1/claude/sign-in/type` | `{id, text}`, one line, for that sign-in. The same answer. 409 if it is over or another one was started since. |
 | `DELETE /v1/claude` | Signs them out, and removes their folder. |
 
-Its models are in `GET /v1/models` with the account `claude`. A Claude plan can't use Fenir's tools yet. That comes with the tools.
+Its models are in `GET /v1/models` with the account `claude`. How it uses Fenir's tools is in part A1 of [stage-3-web-files.md](stage-3-web-files.md).
 
 **Behavior:** `claude.sign-in`.
 

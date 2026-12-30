@@ -68,7 +68,7 @@ ALTER TABLE messages ADD COLUMN did TEXT; -- what its tools did for the person t
 - `requests.message` and `requests.chat` may be null, for work that belongs to no message or to several chats (C1). That needs the table built anew, in A's step, and `Asked.message` becomes `string | null`.
 - **What a restart finds** goes by purpose. A request of another purpose is closed and touches no message. An answer that is still `writing` ends as interrupted whether or not a request of it is open, since the server can also stop during a tool or between two rounds. No tool runs again.
 - Stop and a crash end the answer as today. A call with no result is answered in the next request with "This didn't finish. It isn't known whether it took effect."
-- **A chat that used tools can go on with a model that has none.** `context.ts` then leaves out calls and results and keeps the visible text. `claude.ts` refuses both today. `Offered` gets `tools: boolean`: false for a Claude plan, true otherwise. A provider that refuses tools for one model says so in the answer, and nothing is sent again by itself. From then on that model gets none, until its account changes or the server starts again.
+- **A chat that used tools can go on with a model that has none.** `context.ts` then leaves out calls and results and keeps the visible text. `Offered` gets `tools: boolean`. A provider that refuses tools for one model says so in the answer, and nothing is sent again by itself. From then on that model gets none, until its account changes or the server starts again.
 
 `Message` from the model gets `did?: Did[]`:
 

@@ -111,7 +111,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   /** Models that refused tools, by account. A new look at the account forgets it, and so does a restart. */
   const toolless = new Set<string>()
   const toollessKey = (a: Access, account: string, model: string) => `${key(a, account)}/${model}`
-  const takesTools = (at: Access | undefined, account: string, model: string) => account !== "claude" && !(at && toolless.has(toollessKey(at, account, model)))
+  const takesTools = (at: Access | undefined, account: string, model: string) => !(at && toolless.has(toollessKey(at, account, model)))
   /** Only an answer that says it in one sentence, not one that mentions tools for another reason, or whose account is named that way: what the provider said comes after its status. */
   function refusesTools(e: EngineError): boolean {
     const said = e.message.split("answered with an error (").at(-1)!

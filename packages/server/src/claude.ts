@@ -11,7 +11,7 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { setTimeout as pause } from "node:timers/promises"
 import { stripVTControlCharacters } from "node:util"
-import { EngineError, efforts, keptAs, textOf, type Answer, type AskRequest, type Model, type Tokens } from "@fenir/engine"
+import { EngineError, efforts, keptAs, saidIn, type Answer, type AskRequest, type Message, type Model, type Tokens, type ToolCall } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -58,12 +58,56 @@ const settings = {
   CLAUDE_CODE_DISABLE_ATTACHMENTS: "1", // without this, "@" and a path in a message puts that file of the server's into the question
   CLAUDE_CODE_MAX_RETRIES: "0", CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1", // no request is sent again by itself
   DISABLE_COMPACT: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  ENABLE_CLAUDEAI_MCP_SERVERS: "false", // what the person connected to their account at Claude isn't Fenir's
+  ENABLE_TOOL_SEARCH: "false", // every tool is in the request from the start
+  // Otherwise the folder and the date come after the chat, and what the plan has read ends there. So the next request would pay for the whole chat again.
+  CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO: "1", CLAUDE_CODE_DISABLE_CURRENT_DATE: "1",
 }
-/** A chat and nothing else: no tools, no files, nothing kept, none of the computer's own set-up. */
+/** A chat and nothing else: no tools of its own, no files, nothing kept, none of the computer's own set-up. */
 const plain = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence", "--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--tools", ""]
 /** Claude Code doesn't say how much each model takes. None takes less than this. */
 const smallest = 200_000
-const intro = "This is a conversation between a person and you. What each of you said stands between tags. Answer the person's last message, without tags."
+const intro = "This is a conversation between a person and you. What each of you said stands between tags, and so does each call of a tool of yours and its result. Go on from where it ends and answer the person's last message, without tags. To use a tool, call it as usual, never by writing tags."
+const answerNow = "<from-fenir>\nAnswer now, without using a tool.\n</from-fenir>"
+
+/**
+ * Fenir's tools go to Claude Code as a server of tools that is Fenir itself, over the same pipe as the chat, so nothing else
+ * is started for them. It only lists them. When Claude asks for one, nobody answers there: Fenir ends Claude Code, runs it
+ * as for any other model, and asks again with what it gave. `--max-turns 1`: it couldn't send a second request by itself either.
+ */
+const toolServer = "fenir", toolPrefix = `mcp__${toolServer}__`
+const withTools = ["--mcp-config", JSON.stringify({ mcpServers: { [toolServer]: { type: "sdk", name: toolServer } } }), "--allowedTools", `mcp__${toolServer}`]
+
+/** Takes our own tags out of what a tool gave, so that nothing in it can pass for something else. Taking one out can make another. */
+function withoutTags(text: string): string {
+  for (let was; was !== text; ) { was = text; text = text.replace(/<\/?(you|person|call|result|from-[a-z]+)\b[^<>]*>/gi, "") }
+  return text
+}
+const word = (x: string) => x.replace(/[^\w.:|-]/g, "_")
+/** The chat as Claude Code gets it, one block for each message, and one for all that the calls of a turn gave. The same always gives the same, so that what the plan has read before costs less. */
+function blocksOf(messages: Message[]): string[] {
+  const blocks: string[] = []
+  let results = false
+  for (const m of messages) {
+    if (m.from === "tool") {
+      const text = `<result of="${word(m.call)}" tool="${word(m.name)}"${m.failed ? " failed" : ""}>\n${withoutTags(m.text)}\n</result>`
+      if (results) blocks.push(`${blocks.pop()}\n${text}`)
+      else blocks.push(text)
+    } else if (m.from === "model") {
+      const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }
+      // In JSON a "<" can be written another way, so nothing in it can end the tag.
+      blocks.push([...(text || !calls.length ? [`<you>\n${text}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
+    } else blocks.push(`<person>\n${m.text}\n</person>${m.notes ? `\n${m.notes}` : ""}`)
+    results = m.from === "tool"
+  }
+  return blocks
+}
+function callOf({ id, name, json }: { id: string; name: string; json: string }): ToolCall {
+  const call = { id, name: name.startsWith(toolPrefix) ? name.slice(toolPrefix.length) : name }
+  let input: unknown
+  try { input = JSON.parse(json || "{}") } catch {}
+  return typeof input === "object" && input !== null && !Array.isArray(input) ? { ...call, input: input as ToolCall["input"] } : { ...call, input: {}, problem: `it isn't a JSON object: ${json.slice(0, 200)}` }
+}
 
 /** Windows can hold a file for a moment after the program that wrote it ended. */
 const gone = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }
@@ -81,7 +125,9 @@ export function nameOf(said: string, is: string | undefined): string {
 /** One line of what Claude Code prints. */
 type Line = {
   type: string; is_error?: boolean; api_error_status?: number | null; result?: string; error?: string
-  event?: { type: string; message?: { id?: string; usage?: Usage }; delta?: { type?: string; text?: string; stop_reason?: string | null }; usage?: Usage }
+  event?: { type: string; index?: number; message?: { id?: string; usage?: Usage }; content_block?: { type: string; id?: string; name?: string }; delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string | null }; usage?: Usage }
+  /** What it asks of Fenir. */
+  request_id?: string; request?: { subtype?: string; server_name?: string; message?: { id?: string | number; method?: string; params?: { protocolVersion?: string } } }
   response?: { response?: { models?: { value: string; displayName?: string; resolvedModel?: string; supportedEffortLevels?: string[]; supportsFastMode?: boolean }[] } }
 }
 type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }
@@ -110,21 +156,24 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
   }
 
   function start(a: Access, args: string[], stdio: "inherit" | "pipe" | "talk") {
-    const folder = own(a), [home, config, work, tmp] = ["home", "claude", "work", "tmp"].map((x) => path.join(folder, x)) as [string, string, string, string]
+    const folder = own(a), [home, config, work, tmp] = ["home", "claude", "work", path.join("tmp", randomUUID().slice(0, 8))].map((x) => path.join(folder, x)) as [string, string, string, string]
     for (const f of [home, config, work, tmp]) fs.mkdirSync(f, { recursive: true, mode: 0o700 })
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => passed.includes(name.toUpperCase())))
     // The config folder also names the entry in a Mac's Keychain, where Claude Code keeps sign-ins there. So those are
     // apart too: https://code.claude.com/docs/en/authentication#credential-management
-    return spawn(command, [...program.slice(1), ...args], {
+    const child = spawn(command, [...program.slice(1), ...args], {
       cwd: work, stdio: stdio === "inherit" ? "inherit" : ["pipe", "pipe", stdio === "talk" ? "pipe" : "ignore"], windowsHide: true,
       env: { ...env, ...settings, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, CLAUDE_CONFIG_DIR: config, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
         // It would open a browser here, where someone else can be signed in to Claude. Node takes the address and does nothing with it.
         ...(stdio === "talk" ? { BROWSER: process.execPath } : {}) },
     })
+    // One that is ended leaves these behind.
+    child.on("close", () => { for (const f of [tmp, path.join(config, "sessions", `${child.pid}.json`)]) fs.rm(f, gone, () => {}) })
+    return child
   }
 
   /** Runs it to its end, and gives its exit code. `input`: all of it, or what to do with the running program. It is ended when `given` is, when the person signs out or when the owner turns this off. */
-  async function run(a: Access, args: string[], given: AbortSignal | undefined, stdio: "inherit" | "pipe" | "talk", input: string | ((child: ChildProcess) => void) = "", hear: (line: string, end: () => void) => void = () => {}): Promise<number | null> {
+  async function run(a: Access, args: string[], given: AbortSignal | undefined, stdio: "inherit" | "pipe" | "talk", input: string | ((child: ChildProcess) => void) = "", hear?: (line: string, end: () => void) => void): Promise<number | null> {
     const mine = { person: a.person, stop: new AbortController() }, signal = given ? AbortSignal.any([given, mine.stop.signal]) : mine.stop.signal
     signal.throwIfAborted()
     const child = start(a, args, stdio), end = () => { child.kill("SIGKILL") }
@@ -134,11 +183,9 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     child.on("error", () => reject(new EngineError("refused", "Claude Code couldn't be started. It has to be installed on Fenir's computer. If it is, start Fenir with --claude and the program's full path. On Windows that is claude.exe, not claude.cmd.")))
     child.on("close", resolve)
     child.stdin?.on("error", () => {}) // it can end before it has read everything
-    if (typeof input !== "string") input(child)
-    else {
-      if (child.stdout) createInterface({ input: child.stdout }).on("line", (line) => { if (!signal.aborted) hear(line, end) })
-      child.stdin?.end(input)
-    }
+    if (hear && child.stdout) createInterface({ input: child.stdout }).on("line", (line) => { if (!signal.aborted) hear(line, end) })
+    if (typeof input === "string") child.stdin?.end(input)
+    else input(child)
     try {
       const code = await over
       signal.throwIfAborted()
@@ -291,23 +338,45 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     },
     async ask(a, r) {
       usable(a)
-      if (r.tools.length || r.messages.some((m) => m.from === "tool")) throw new EngineError("refused", "A Claude plan can't use Fenir's tools. Choose another model.")
-      // One block for each message, always the same, so that what the plan has read before costs less.
-      const said = r.messages.map((m) => (m.from === "model" ? `<you>\n${"kept" in m ? textOf(m.kept) : m.text}\n</you>` : `<person>\n${m.text}\n</person>${m.from === "person" && m.notes ? `\n${m.notes}` : ""}`))
-      const input = `${JSON.stringify({ type: "user", message: { role: "user", content: [intro, ...said].map((text) => ({ type: "text", text })) } })}\n`
+      const input = `${JSON.stringify({ type: "user", message: { role: "user", content: [intro, ...blocksOf(r.messages), ...(r.answerNow && r.tools.length ? [answerNow] : [])].map((text) => ({ type: "text", text })) } })}\n`
       const system = path.join(own(a), `${randomUUID()}.txt`) // a file, since every program on the computer can see how another was started
-      let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false
+      let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false, asked = false
+      const parts = new Map<number, { id: string; name: string; json: string }>()
       const count = (u: Usage | undefined, id?: string) => {
         const input = u?.input_tokens === undefined ? undefined : u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
         heard = { ...heard, ...(input ? { input, ...(u?.cache_read_input_tokens === undefined ? {} : { cached: u.cache_read_input_tokens }) } : {}), ...(u?.output_tokens ? { output: u.output_tokens } : {}) }
         r.heard({ ...(id ? { id } : {}), tokens: heard })
       }
+      let pipe: ChildProcess["stdin"] | undefined, late: NodeJS.Timeout | undefined
+      const tell = (x: object) => { pipe?.write(`${JSON.stringify(x)}\n`) }
+      /** What Claude Code asks of the server of tools. The chat follows once it has the list, so no request goes out without them. A call gets no answer. */
+      function serve(id: string, m: NonNullable<NonNullable<Line["request"]>["message"]>): void {
+        const answer = (body: object) => tell({ type: "control_response", response: { subtype: "success", request_id: id, response: { mcp_response: { jsonrpc: "2.0", id: m.id ?? 0, ...body } } } })
+        if (m.method === "tools/call") return
+        if (m.method === "initialize") return answer({ result: { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: toolServer, version: "1" } } })
+        if (m.id === undefined || m.method === "ping") return answer({ result: {} })
+        if (m.method !== "tools/list") return answer({ error: { code: -32601, message: "There is only a list of tools here." } })
+        answer({ result: { tools: r.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input })) } })
+        if (!late) return
+        clearTimeout(late)
+        late = undefined
+        pipe?.write(input)
+      }
+      function begin(child: ChildProcess): void {
+        pipe = child.stdin
+        late = setTimeout(() => child.kill("SIGKILL"), 60_000)
+        tell({ type: "control_request", request_id: "begin", request: { subtype: "initialize", sdkMcpServers: [toolServer] } })
+      }
       try {
         fs.writeFileSync(system, r.system, { mode: 0o600 })
-        await run(a, [...plain, "--model", r.model, "--system-prompt-file", system, ...(r.effort ? ["--effort", r.effort] : []), ...(r.fast ? ["--settings", '{"fastMode":true}'] : [])], r.signal, "pipe", input, (line, end) => {
+        await run(a, [...plain, "--max-turns", "1", ...(r.tools.length ? withTools : []), "--model", r.model, "--system-prompt-file", system, ...(r.effort ? ["--effort", r.effort] : []), ...(r.fast ? ["--settings", '{"fastMode":true}'] : [])], r.signal, "pipe", r.tools.length ? begin : input, (line, end) => {
           const l = parse(line), e = l?.event
-          if (again || !l) return
-          if (l.type === "result") last = l
+          if (again || asked || !l) return
+          if (l.type === "control_request" && l.request?.subtype === "mcp_message" && l.request.message) return serve(l.request_id!, l.request.message)
+          if (l.type === "result") {
+            last = l
+            pipe?.end() // it would wait for more
+          }
           if (l.error === "authentication_failed") signedOut = true
           if (e?.type === "message_start") {
             if (started) { again = true; return end() } // it goes on by itself after an answer that broke off
@@ -316,23 +385,33 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
           } else if (e?.type === "content_block_delta" && e.delta?.type === "text_delta" && e.delta.text) {
             text += e.delta.text
             r.write(e.delta.text)
+          } else if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") {
+            parts.set(e.index!, { id: e.content_block.id!, name: e.content_block.name!, json: "" })
+          } else if (e?.type === "content_block_delta" && e.delta?.type === "input_json_delta") {
+            const part = parts.get(e.index!)
+            if (part) part.json += e.delta.partial_json ?? ""
+          } else if (e?.type === "message_stop" && parts.size && stopped !== "max_tokens") {
+            asked = true // that is all of them, and the turn is counted
+            end()
           } else if (e?.type === "message_delta") {
             count(e.usage)
             stopped = e.delta?.stop_reason ?? stopped
             if (stopped === "max_tokens") end() // or it would ask for the rest by itself
           }
         })
-      } finally { fs.rmSync(system, { force: true }) }
+      } finally { clearTimeout(late); fs.rmSync(system, { force: true }) }
 
+      if (late) throw new EngineError("refused", "Claude Code didn't take Fenir's tools. It may need an update.")
       const status = last?.api_error_status ?? 0, why = (last?.result ?? "").slice(0, 300)
       if (status === 429) throw new EngineError("refused", `Your Claude plan has reached its limit. Try again later, or choose another model. Claude Code said: ${why}`, status)
       if (status === 401) throw new EngineError("sign-in-ended", "Claude ended this sign-in. Sign in again under Models in the settings.")
       if (signedOut && !started) throw notSignedIn()
       if (status === 404) throw new EngineError("unknown-model", `Your Claude plan doesn't offer ${r.model}. Choose another model.`)
-      if (stopped !== "max_tokens" && (again || !stopped || !last || last.is_error))
+      if (stopped !== "max_tokens" && !asked && (again || !stopped || !last || last.is_error))
         throw new EngineError(status >= 400 && status < 500 ? "refused" : "failed", again || !why ? "Claude Code ended before the answer was finished." : `Claude Code answered with an error: ${why}`)
       const tokens = heard.input === undefined || heard.output === undefined ? null : { input: heard.input, output: heard.output, cached: heard.cached ?? null }
-      return { text, calls: [], tokens, cut: stopped === "max_tokens", kept: keptAs(r.model, text, tokens) }
+      const cut = stopped === "max_tokens", calls = cut ? [] : [...parts.values()].map(callOf) // one that was cut off can be anything
+      return { text, calls, tokens, cut, kept: keptAs(r.model, text, tokens, calls) }
     },
     close() { for (const r of running) r.stop.abort(new Refused("Fenir is closing.")) },
   }

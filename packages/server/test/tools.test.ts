@@ -1,6 +1,7 @@
 // Bots that use tools while they answer: what is saved, sent and counted, and what a stop leaves.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import type { Answer as Answered, AskRequest, Message as Said } from "@fenir/engine"
@@ -204,7 +205,7 @@ test("a tool that a model gives another person's chat reaches nothing", { tags: 
 })
 
 describe("tools and other models", { tags: ["chat.switch-model"] }, () => {
-  test("a chat that used tools goes on with each kind of model, with a Claude plan that has none, and back", async (t) => {
+  test("a chat that used tools goes on with each kind of model, with a Claude plan, and back", async (t) => {
     const p = await provider({ key: "a-key" }), { tool, calls } = note(), log = path.join(folder(t), "log"), program = [process.execPath, path.join(import.meta.dirname, "claude-stand-in.ts"), log]
     t.after(() => p.close())
     p.models = [{ id: "gpt-5.4" }, { id: "claude-sonnet-4-6", max_input_tokens: 200_000 }, { name: "models/gemini-2.5-flash", inputTokenLimit: 100_000 }]
@@ -229,16 +230,49 @@ describe("tools and other models", { tags: ["chat.switch-model"] }, () => {
     assert.equal(calls.length, 4)
     let models: { ref: ModelRef; tools: boolean }[] = []
     await until("Claude's list", async () => { ({ models } = await a.ok(ana, "GET", "/v1/models")); return models.some((m) => m.ref.account === "claude") })
-    assert.ok(models.every((m) => m.tools === (m.ref.account !== "claude")))
+    assert.ok(models.every((m) => m.tools))
     await use({ account: "claude", model: "sonnet" })
     assert.equal(await says("say Hello"), "Hello")
-    const { readFileSync } = await import("node:fs"), given = JSON.stringify(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).findLast((l) => l.asked).asked)
-    assert.ok(given.includes("It gave: noted google") && !given.includes(`"noted `), given)
+    const given = JSON.stringify(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).findLast((l) => l.asked).asked)
+    for (const [style] of refs) assert.ok(given.includes(`>\\nnoted ${style}\\n</result>`), style)
+    assert.equal(await says("call note plan"), "Let me see.\n\nIt gave: noted plan")
+    assert.equal(calls.length, 5)
     await use(refs[2]![1])
     await says("say Back again")
     const back = JSON.stringify(p.asked.at(-1)!.body.messages)
-    for (const [style] of refs) assert.ok(back.includes(`"noted ${style}"`), style)
+    for (const style of [...refs.map(([style]) => style), "plan"]) assert.ok(back.includes(`"noted ${style}"`), style)
+    // Every provider refuses a result whose call isn't there.
+    const ids = (type: string, id: string) => (p.asked.at(-1)!.body.messages as { content: unknown }[]).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === type).map((b) => b[id])
+    assert.deepEqual([ids("tool_use", "id"), ids("tool_use", "id").length], [ids("tool_result", "tool_use_id"), 5])
     assert.ok(back.includes("Hello"))
+  })
+
+  test("two people with a Claude plan each: a tool runs for whoever asked, and a stop and a sign-out during one leave nothing running", { tags: ["claude.sign-in"] }, async (t) => {
+    const hold = Promise.withResolvers<void>(), { tool, calls } = note(async (_, __, { text }) => { if (text === "hold") await hold.promise; return { text: `noted ${text}` } })
+    const log = path.join(folder(t), "log"), program = [process.execPath, path.join(import.meta.dirname, "claude-stand-in.ts"), log], a = await app(t, { tools: [tool], claude: program }), ana = a.person("Ana", "owner"), ben = a.person("Ben")
+    const claude = openClaude(a.server, program), at = (d: Device) => a.server.access(d.person, d.space), chat = new Map<Device, string>()
+    t.after(() => claude.close())
+    claude.allow(at(ana), true)
+    for (const d of [ana, ben]) {
+      assert.ok(await claude.signIn(at(d)))
+      chat.set(d, await a.chat(d))
+      await a.ok(d, "PATCH", `/v1/chats/${chat.get(d)}`, { model: { account: "claude", model: "sonnet" } })
+    }
+    await Promise.all([a.send(ana, chat.get(ana)!, "calls note Ana's"), a.send(ben, chat.get(ben)!, "calls note Ben's")])
+    assert.deepEqual([(await a.answered(ana, chat.get(ana)!)).text, (await a.answered(ben, chat.get(ben)!)).text], ["Let me see.\n\nIt gave: noted Ana's, noted Ana's", "Let me see.\n\nIt gave: noted Ben's, noted Ben's"])
+    for (const c of calls) assert.deepEqual([c.person, c.chat], (c.input as { text: string }).text === "Ana's" ? [ana.person, chat.get(ana)] : [ben.person, chat.get(ben)])
+    const lines = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) as { pid: number; config: string; asked?: string[]; again?: true }[]
+    for (const l of lines().filter((l) => l.asked)) assert.ok(!JSON.stringify(l.asked).includes(l.config.includes(ana.space) ? "Ben's" : "Ana's"))
+
+    for (const d of [ana, ben]) { await a.send(d, chat.get(d)!, "call note hold"); await until("the tool", () => calls.at(-1)!.person === d.person && (calls.at(-1)!.input as { text: string }).text === "hold") }
+    await act(a, ana, chat.get(ana)!, "stop", (await last(a, ana, chat.get(ana)!)).id)
+    await a.ok(ben, "DELETE", "/v1/claude")
+    hold.resolve()
+    const [his, hers] = [await a.answered(ben, chat.get(ben)!), await last(a, ana, chat.get(ana)!)]
+    assert.deepEqual([his.state, hers.state], ["interrupted", "stopped"])
+    assert.match(his.problem!, /Not signed in to Claude/)
+    await until("no program", () => lines().every(({ pid }) => { try { process.kill(pid, 0); return false } catch { return true } }))
+    assert.ok(!lines().some((l) => l.again))
   })
 
   test("a model that refuses tools says so once, isn't asked again by itself, and then answers without them", async (t) => {
