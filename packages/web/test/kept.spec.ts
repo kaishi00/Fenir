@@ -150,9 +150,11 @@ test("an empty chat catches up after a long time away", async ({ page, open }) =
   server.tell(session("empty"))
   await page.goto(`${server.url}/chat/empty`)
   await expect(chat(page).getByText("Nothing said yet")).toBeVisible()
-  const had = server.asked.filter((a) => a === "GET /v1/chats/empty/messages").length
+  const asked = () => server.asked.filter((a) => a === "GET /v1/chats/empty/messages").length
+  let had = -1
+  await expect.poll(() => { const now = asked(), still = now === had; had = now; return still }, { intervals: [500] }).toBe(true) // opening is over
   server.tell({ kind: "far-behind", gone: [] })
-  await expect.poll(() => server.asked.filter((a) => a === "GET /v1/chats/empty/messages").length).toBe(had + 1)
+  await expect.poll(asked).toBe(had + 1)
 })
 
 test("what came between a chat's messages and the first update is loaded too", async ({ page, open }) => {
@@ -244,6 +246,13 @@ test("what someone was writing is gone when another person comes in from another
   const other = await page.context().newPage()
   await other.goto(new URL("/icon.svg", page.url()).href) // no app of its own that could clear anything
   await Promise.all([page.waitForEvent("load"), other.evaluate(() => localStorage.setItem("fenir.me", JSON.stringify({ person: "person-2", name: "Ben", role: "member", session: "session-9" })))])
+  await expect(box(page)).toHaveValue("")
+  expect(await page.evaluate(() => localStorage.getItem("fenir.drafts"))).toBeNull()
+})
+
+test("a draft that someone else left behind never shows, and goes", { tag: "@account.end-session" }, async ({ page, open }) => {
+  await page.addInitScript(() => { if (!sessionStorage.getItem("done")) { sessionStorage.setItem("done", "1"); localStorage.setItem("fenir.drafts", JSON.stringify({ person: "person-9", drafts: { "chat-2": "not for you" } })) } })
+  await open("first-chat", inChat)
   await expect(box(page)).toHaveValue("")
   expect(await page.evaluate(() => localStorage.getItem("fenir.drafts"))).toBeNull()
 })

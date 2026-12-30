@@ -54,6 +54,8 @@ export function Chat({ id }: { id: string }) {
   let before = from > 0 ? all[from - 1]!.created : undefined
   for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text }))]) { rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined }); before = at.created }
   const waiting = next === undefined && !mine.length
+  // Where the model began to read, by the last answer that it really read something for.
+  const read = all.findLast((m) => m.from === "model" && (m.state === "writing" || m.count)), since = read?.from === "model" ? read.since : undefined
   return <div className="flow" ref={flow}>
     <h2 className="unseen">Messages</h2>
     {up && <button className="text-button earlier" aria-disabled={wants} onClick={more}>{wants ? "Loading earlier messages" : "Earlier messages"}</button>}
@@ -63,6 +65,7 @@ export function Chat({ id }: { id: string }) {
       {chat.kind === "bot-chat" && <p className="muted">It never starts over, so {bot?.name ?? "Fenir"} always knows where you left off. For one subject on its own, start a session.</p>}</div>}
     {rows.map(({ at, day }) => <Fragment key={at.id}>
       {day && <p className="day small muted">{day}</p>}
+      {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       <div className="row" data-row={at.id}>
         {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} />}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}

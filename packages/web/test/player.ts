@@ -111,6 +111,10 @@ export async function play(from: string | Recording, o: { after?: string; signed
       const next = steps.findIndex((s, i) => i > at && changes(s)), until = next < 0 ? steps.length : next
       const found = (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === key && s.status !== 401) ?? all.find((s) => what(s) === key && s.status !== 401))
       if (found) return found
+      if (key === "GET /v1/devices") { // most recordings never ask
+        const me = steps.filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { session: string } | undefined
+        return { status: 200, answer: { devices: me ? [{ id: me.session, device: "Browser", created: 0, seen: 0 }] : [] } }
+      }
       if (key === "GET /v1/house") return { status: 200, answer: { setUp: true } }
     } else if (reads(method, where)) {
       const found = all.find((s) => what(s) === key && isDeepStrictEqual(s.ask.body, body))

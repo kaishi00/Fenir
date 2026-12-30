@@ -120,6 +120,6 @@ export async function look(): Promise<void> {
 }
 
 // Another tab signed out, or signed in as someone else. Starting again leaves nothing of the last person behind.
-addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); kept.drop("fenir.drafts"); location.reload() } })
+addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); kept.drop("fenir.drafts"); kept.drop("fenir.lists"); location.reload() } })
 addEventListener("online", () => void look())
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void look() })

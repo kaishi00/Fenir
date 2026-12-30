@@ -60,8 +60,13 @@ export function older(chat: string): Promise<void> {
   const before = app.get().older[chat]
   if (!before) return Promise.resolve()
   return once(`older ${chat}`, async () => {
-    const x = await askMine("GET", `/v1/chats/${chat}/messages?before=${before}`)
-    if (app.get().older[chat] === before) putMessages(chat, parseMessages(x), parseNext(x), "older")
+    try {
+      const x = await askMine("GET", `/v1/chats/${chat}/messages?before=${before}`)
+      if (app.get().older[chat] === before) putMessages(chat, parseMessages(x), parseNext(x), "older")
+    } catch (e) {
+      if (!(e instanceof Refused) || e.status !== 404) throw e
+      missing.set([...missing.get(), chat])
+    }
   }, true)
 }
 const lists = () => once("lists", async () => {

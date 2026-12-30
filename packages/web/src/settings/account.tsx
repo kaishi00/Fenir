@@ -5,6 +5,7 @@ import { copy } from "../copy.ts"
 import { signOut, type Me } from "../me.ts"
 import { NoAnswer } from "../server.ts"
 import { useStore } from "../store.ts"
+import { ChangePassword, Devices } from "./devices.tsx"
 import { Said } from "./settings.tsx"
 
 const roles: Record<string, string> = { owner: "You look after this Fenir", member: "Member", guest: "Guest" }
@@ -21,6 +22,8 @@ export function Account({ me }: { me: Me }) {
   }
   return <>
     <section className="part myself"><span className="person huge" data-letter={[...me.name][0]} /><div><h2>{me.name}</h2><p className="muted">{roles[me.role] ?? me.role}</p></div></section>
+    <Devices me={me} />
+    <ChangePassword me={me} />
     <section className="part">
       <h2>Sign out here</h2>
       <p className="muted">What this device keeps of yours is removed. Your chats stay in Fenir.</p>
