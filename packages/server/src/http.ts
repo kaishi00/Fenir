@@ -29,6 +29,10 @@ import { openReader, type Reader } from "./reader/run.ts"
 import { openShares, type Shares } from "./shares.ts"
 import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
+import { openHome } from "./home.ts"
+import { openNames } from "./web/names.ts"
+import { openOutside } from "./web/open.ts"
+import { openPages, type Pages } from "./web/pages.ts"
 
 const sessionSeconds = 90 * 24 * 3600
 
@@ -99,8 +103,8 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; readEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined } = {}): http.Server {
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. */
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; readEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number } } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
@@ -112,8 +116,9 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
   const remembers = (person: string) => updates.tell("memory", person), meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
-  const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now)
-  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool], tools: Tool[] = o.tools?.(own, long) ?? own
+  const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
+  const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome(), { names: names.all, also: o.openAt }), o.now)
+  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool], tools: Tool[] = o.tools?.(own, long) ?? own
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools), o)
@@ -144,6 +149,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           // A browser sends the cookie along whoever asks, so a change needs more than that.
           if (cookie && req.method !== "GET") ownSite()
           const s = people.check(bearer ?? cookie ?? "") ?? none()
+          names.saw(s.person, req.headers.host)
           working.set(gone, { session: s.id, end: () => { ended = true; stop.abort() } })
           return s
         }

@@ -406,4 +406,14 @@ CREATE TABLE pieces (
 CREATE TABLE links (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
 CREATE INDEX links_long ON links (long);
 ` },
+  // What an answer asked of the web, saved before it is asked. `text`: what was sent of a search, null once that was forgotten, or the name of a
+  // page. `done`: whether there was an answer. `long`: that, as long as it is kept.
+  { name: "web", sql: `
+CREATE TABLE web (
+  nr INTEGER PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('search', 'page')),
+  text TEXT, address TEXT, long TEXT REFERENCES long ON DELETE SET NULL, done INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX web_message ON web (message);
+CREATE INDEX web_long ON web (long);
+` },
 ]

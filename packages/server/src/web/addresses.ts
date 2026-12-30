@@ -24,7 +24,7 @@ export function known(db: Db, chat: string, address: string): string | undefined
   if (it === undefined) return undefined
   if (db.prepare("SELECT 1 FROM links k JOIN long l ON l.id = k.long WHERE k.address = ? AND l.chat = ? AND l.whole = 1").get(it, chat)) return it
   const read = readable(db, "\n") // the parts around what was forgotten don't become one word
-  for (const { id, text } of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' AND instr(text, '.') ORDER BY created DESC").iterate(chat) as Iterable<{ id: string; text: string }>) {
+  for (const { id, text } of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' AND (instr(text, '.') OR instr(text, '://')) ORDER BY created DESC").iterate(chat) as Iterable<{ id: string; text: string }>) {
     for (const said of addressesIn(read(id, text))) if (said === it) return it
   }
   return undefined

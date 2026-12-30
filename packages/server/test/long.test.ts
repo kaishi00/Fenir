@@ -34,7 +34,7 @@ function book(parts: number, fact: (i: number) => string): string {
   }
   return all.join("\n\n")
 }
-const nothing = "There is nothing here with this code or address."
+const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
 
 describe("cutting", () => {
   test("the pieces are the whole text, and none is too long", () => {

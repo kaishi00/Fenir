@@ -173,12 +173,15 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const pages = could<{ id: string; text: string }>(db, `SELECT p.long AS id, ${piece} AS text FROM pieces p JOIN long l ON l.id = p.long WHERE l.kind <> 'file' AND l.bot = ?`, piece, facts, bot), names = db.prepare("SELECT id, name || char(10) || coalesce(address, '') AS text FROM long WHERE kind <> 'file' AND bot = ?").all(bot) as { id: string; text: string }[], called = about(db, facts, names.map((p) => p.text))
   for (const page of new Set([...placesIn(db, facts, pages).map((p) => p.message), ...names.filter((_, i) => called[i]).map((p) => p.id)])) db.prepare("DELETE FROM long WHERE id = ?").run(page)
 
+  const onWeb = db.prepare("SELECT w.nr, w.message, w.kind, coalesce(w.text, '') || char(10) || coalesce(w.address, '') AS text FROM web w JOIN messages m ON m.id = w.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?").all(bot) as { nr: number; message: string; kind: string; text: string }[], tellsWeb = about(db, facts, onWeb.map((w) => w.text))
+  for (const [i, w] of onWeb.entries()) if (tellsWeb[i]) db.prepare(w.kind === "search" ? "UPDATE web SET text = NULL WHERE nr = ?" : "DELETE FROM web WHERE nr = ?").run(w.nr)
+
   db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)
   hide(db, id, hiding)
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
-  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards) // apps have the text of these
+  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...onWeb.filter((_, i) => tellsWeb[i]).map((w) => w.message)) // apps have the text of these
   return { id, facts, memories, suggestions, elsewhere, asked: o.asked }
 }
 
