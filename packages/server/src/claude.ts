@@ -283,7 +283,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       usable(a)
       if (r.tools.length || r.messages.some((m) => m.from === "tool")) throw new EngineError("refused", "A Claude plan can't use Fenir's tools. Choose another model.")
       // One block for each message, always the same, so that what the plan has read before costs less.
-      const said = r.messages.map((m) => (m.from === "model" ? `<you>\n${"kept" in m ? textOf(m.kept) : m.text}\n</you>` : `<person>\n${m.text}\n</person>`))
+      const said = r.messages.map((m) => (m.from === "model" ? `<you>\n${"kept" in m ? textOf(m.kept) : m.text}\n</you>` : `<person>\n${m.text}\n</person>${m.from === "person" && m.notes ? `\n${m.notes}` : ""}`))
       const input = `${JSON.stringify({ type: "user", message: { role: "user", content: [intro, ...said].map((text) => ({ type: "text", text })) } })}\n`
       const system = path.join(own(a), `${randomUUID()}.txt`) // a file, since every program on the computer can see how another was started
       let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false

@@ -14,7 +14,8 @@ export type Tool = {
   input: object
 }
 export type Message =
-  | { from: "person"; text: string }
+  /** `notes`: what the server adds for the model, which the person didn't write. It says so itself. */
+  | { from: "person"; text: string; notes?: string }
   /** `kept` is Answer.kept, unchanged. */
   | { from: "model"; kept: string }
   /** An answer that broke off, as far as the person can see it. */

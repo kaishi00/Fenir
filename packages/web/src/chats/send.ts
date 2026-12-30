@@ -46,7 +46,7 @@ async function run(chat: string): Promise<void> {
           putChat(made)
           change((a) => ({ ...a, older: { [chat]: null, ...a.older }, unsent: a.unsent.map(({ make, ...x }) => (x.chat === chat ? x : { ...x, ...(make ? { make } : {}) })) }))
         }
-        const { message } = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text }) as { message: unknown }
+        const { message } = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) as { message: unknown }
         putMessage(parseMessage(message)) // which also takes it out of the unsent ones
         tries = 0
       } catch (e) {

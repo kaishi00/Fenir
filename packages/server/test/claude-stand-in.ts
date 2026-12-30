@@ -49,7 +49,7 @@ if (args[0] === "auth") {
   } else {
     const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { text: string }) => b.text) as string[]
     note({ asked: blocks, system: fs.readFileSync(file, "utf8"), env: process.env, cwd: process.cwd() })
-    const ask = blocks.at(-1)!.split("\n").slice(1, -1).join("\n")
+    const ask = /^<person>\n([^]*)\n<\/person>/.exec(blocks.at(-1)!)![1]!
     const failed = (status: number | null, result: string, error?: string) => {
       say({ type: "assistant", message: { model: "<synthetic>" }, ...(error ? { error } : {}) })
       say({ type: "result", subtype: "success", is_error: true, api_error_status: status, result })

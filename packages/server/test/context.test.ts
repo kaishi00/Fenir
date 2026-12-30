@@ -1,5 +1,6 @@
 // What the model is sent, down to the bytes.
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import type { Bot } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
@@ -67,4 +68,81 @@ test("messages sent while an answer is written are answered in order, after it",
   await a.send(ana, chat, "say third")
   await until("the second answer", async () => (await a.messages(ana, chat)).at(-1)!.text === "third")
   assert.deepEqual(a.ai.asked.map((r) => r.messages.map((m) => ("text" in m ? m.text : JSON.parse(m.kept).standin))), [["slow one two three four"], ["slow one two three four", "one two three four", "say second", "say third"]])
+})
+
+const day = 24 * 3600_000
+
+test("each request says which day it is where the person is, once for each day", async (t) => {
+  let clock = Date.parse("2026-12-30T22:30:00Z")
+  const a = await app(t, { now: () => clock }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  const say = async (text: string, zone?: string) => { await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text, ...(zone ? { zone } : {}) }); await a.answered(ana, chat); return a.ai.notes.at(-1)! }
+  const is = (at: number, words: string) => `${at} <from-fenir>\nToday is ${words}.\n</from-fenir>`
+  const first = [is(0, "Wednesday, December 30, 2026")]
+  assert.deepEqual(await say("say One", "America/New_York"), first)
+  assert.deepEqual(await say("say Two", "America/New_York"), first)
+  clock += 7 * 3600_000 // half past midnight in New York
+  const second = [...first, is(4, "Thursday, December 31, 2026")]
+  assert.deepEqual(await say("say Three", "America/New_York"), second)
+  await a.stop(); await a.start()
+  assert.deepEqual(await say("say Four", "America/New_York"), second)
+  clock += day
+  assert.deepEqual(await say("say Five"), [...second, is(8, "Friday, January 1, 2027")])
+  for (const zone of ["Nowhere/At all", 5]) assert.equal((await a.call(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Six", zone })).status, 400)
+  // In a chat from before days were saved, the first message that has one says it.
+  a.db(ana).prepare("UPDATE messages SET day = NULL WHERE text IN ('say One', 'say Two', 'say Three')").run()
+  assert.deepEqual(await say("say Seven"), [is(6, "Thursday, December 31, 2026"), is(8, "Friday, January 1, 2027")])
+})
+
+test("a Bot Chat that left out older messages says the day with the first one that it still sends, and goes on byte for byte", async (t) => {
+  let clock = Date.parse("2026-12-30T08:00:00Z")
+  const a = await app(t, { now: () => clock }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana) as [Bot]
+  await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { model: { account: "stand-in", model: "stand-in-small" } })
+  const firsts = new Set<string>()
+  for (let n = 1; n <= 12; n++) {
+    if (n === 7) clock += day
+    clock += 1000
+    await a.send(ana, bot.chat, `no count ${`message ${n} `.repeat(30)}`)
+    await a.answered(ana, bot.chat)
+    const notes = a.ai.notes.at(-1)!, today = n < 7 ? "Wednesday, December 30, 2026" : "Thursday, December 31, 2026", first = a.ai.asked.at(-1)!.messages[0] as { text: string }
+    assert.ok(notes[0]!.startsWith("0 "), `${n}`)
+    assert.ok(notes.at(-1)!.includes(today), `${n}`)
+    firsts.add(first.text)
+  }
+  assert.ok(firsts.size > 1, "it never left any out")
+})
+
+test("the first request of a new chat stays small, with tools too", async (t) => {
+  const tools = ["remember", "forget", "search"].map((name) => ({ name, description: "Does one of the things that a bot does with what it remembers. ".repeat(3), input: { type: "object", properties: { text: { type: "string", description: "What it is about, in a few words." } }, required: ["text"] }, run: async () => ({ text: "" }) }))
+  const a = await app(t, { tools }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  await a.send(ana, chat, "say Hello")
+  await a.answered(ana, chat)
+  const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
+  assert.equal(sent.length, 3)
+  assert.ok(all < 1200, `${all} tokens`) // the personality comes to 300 more at most
+})
+
+test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), db = a.db(ana), ref = { account: "stand-in", model: "stand-in" }
+  const put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, count, since, day) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  const asked = db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, state, counted, estimate, input, output, started, ended) VALUES (?, ?, ?, 'stand-in', 'stand-in', 'chat', 'done', 'final', 100, 100, 20, ?, ?)")
+  const chats = [await a.chat(ana), await a.chat(ana)]
+  db.exec("BEGIN")
+  for (const [c, many] of [200, 20_000].entries()) {
+    const chat = chats[c]!, since = `${chat}-${many - 100}`
+    for (let i = 0; i < many; i++) {
+      const id = `${chat}-${i}`, text = `Message ${i} ${"and more ".repeat(20)}`
+      if (i % 2) { put.run(id, chat, i, text, "model", "stand-in", "stand-in", "done", JSON.stringify({ kind: "final", tokens: { input: 100, output: 20, cached: 0 } }), i > many - 100 ? since : null, null); asked.run(id, chat, id, i, i) }
+      else put.run(id, chat, i, text, "person", null, null, null, null, null, "2026-12-30")
+    }
+    put.run(`${chat}-last`, chat, many, "And now?", "person", null, null, null, null, null, "2026-12-30")
+  }
+  db.exec("COMMIT")
+  const took = chats.map(() => [] as number[])
+  for (let i = 0; i < 30; i++) for (const [c, chat] of chats.entries()) {
+    const from = performance.now(), { messages } = contextOf(db, chat, { bot: { name: "Fenir", kind: "bot-chat" }, ref, context: 100_000 })
+    took[c]!.push(performance.now() - from)
+    assert.equal(messages.length, 101)
+  }
+  const [short, long] = took.map((all) => all.sort((x, y) => x - y)[15]!) as [number, number]
+  assert.ok(long < 3 * short + 1, `${long} ms instead of ${short}`)
 })

@@ -16,6 +16,8 @@ export type Player = {
   url: string
   /** What the app asked, such as "GET /v1/me". */
   asked: string[]
+  /** Where each sent message said that the person is. */
+  zones: unknown[]
   /** What it asked that the recording doesn't know. */
   unknown: string[]
   /** How long an answer takes. */
@@ -123,6 +125,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   }
   function answer(method: string, path: string, sent: unknown): { status: number; answer: unknown; wait?: number } {
     const asked = `${method} ${path}`, where = known(path), body = swap(sent, ours), key = `${method} ${where}`
+    if (method === "POST" && /\/messages$/.test(path)) p.zones.push((sent as { zone?: unknown }).zone)
     p.asked.push(asked)
     if (method === "GET") {
       if (key !== "GET /v1/house" && !signedIn) return { status: 401, answer: { error: "not signed in" } }
@@ -150,7 +153,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
       // Sent twice with the same id, it is there once.
       const id = (body as { id?: string } | undefined)?.id, before = id !== undefined && steps.slice(0, at + 1).filter(isAsked).find((s) => s.status === 200 && what(s) === key && (s.ask.body as { id?: string }).id === id)
       if (before) return { ...before, answer: given(before.answer) }
-      const plain = (x: unknown) => (x === undefined ? {} : { ...(x as object), device: "", id: "" }) // each browser has a name and ids of its own
+      const plain = (x: unknown) => (x === undefined ? {} : { ...(x as object), device: "", id: "", zone: "" }) // each browser has a name, ids and a time zone of its own
       const i = steps.findIndex((s, i) => i > at && isAsked(s) && what(s) === key && isDeepStrictEqual(plain(s.ask.body), plain(body)))
       if (i >= 0) {
         const s = steps[i] as Asked
@@ -201,7 +204,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   const p: Player = {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], unknown: [], slowMs: 0, slowFilesMs: 0, gone: false, lost: [], byHand: !!o.byHand,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], zones: [], unknown: [], slowMs: 0, slowFilesMs: 0, gone: false, lost: [], byHand: !!o.byHand,
     get down() { return down },
     set down(is) { down = is; if (is) p.cut() },
     next() {

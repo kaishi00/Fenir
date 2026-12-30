@@ -92,12 +92,13 @@ A `Did` is saved with IDs only. Its texts are looked up when it is read, by what
 
 - `context.ts` builds from the table above. A part that doesn't exist yet isn't in it.
 - `POST /v1/chats/:chat/messages` takes `zone`, optional, as `GET /v1/tokens` does. The person's day is saved with each of their messages. A request gives it with the first message it holds, and then wherever it changes, so it is there too when older messages were left out or summarized.
+- What the server adds to a person's message goes to the engine as `notes`, between `<from-fenir>` tags, which the core instructions explain. The memories found for a message (B2) go in there too. What is found can hold that closing tag, so it has to be taken out of it first.
 - The core instructions stop saying "You see this conversation and nothing else: no other chats" and that the date isn't known. They say what the model does get: this chat, the profile, and memories and passages from this bot's other chats, marked as such. They still say what it can't reach. They say that found memories may be old, that what the person says now wins, and to say "I don't know that" when nothing was found. Within 600 tokens.
 - **Read only what is sent.** Today `contextOf` reads the whole chat for each message. It starts at the summary, if there is one.
 
 - [ ] The first request of a new chat stays under 1,500 tokens with tools and the first bot's personality, without a profile and without instructions, which the first bot starts without.
 - [ ] A chat that goes on for days: each request says today's date, also one that starts in the middle of a day.
-- [ ] A chat of 20,000 messages with a summary takes no longer to build than one of 200.
+- [ ] A chat of 20,000 messages with a summary takes no longer to build than one of 200. (A tests it with a Bot Chat whose requests start at `since`. C2 adds the summary.)
 
 ---
 

@@ -160,7 +160,7 @@ test("each person's list has the models they can use", async (t) => {
     models: [
       { ref: model, name: "Stand-in", accountName: "Stand-in", from: null, context: null, efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 }, tools: true },
       { ref: { account: "stand-in", model: "stand-in-2" }, name: "Another stand-in", accountName: "Stand-in", from: null, context: null, efforts: ["low", "medium", "high", "xhigh", "max"], effort: null, fast: null, tools: true },
-      { ref: { account: "stand-in", model: "stand-in-small" }, name: "Small stand-in", accountName: "Stand-in", from: null, context: 1000, efforts: [], effort: null, fast: null, tools: true },
+      { ref: { account: "stand-in", model: "stand-in-small" }, name: "Small stand-in", accountName: "Stand-in", from: null, context: 1200, efforts: [], effort: null, fast: null, tools: true },
     ], problems: [], loading: [], pins: [],
   })
 })

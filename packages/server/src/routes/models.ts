@@ -1,7 +1,8 @@
 // The models a person can choose from, and where they come from.
 import { providerIds } from "@fenir/engine"
-import { bad, id, integer, list, object, oneOf, parseChoice, parseLimits, text } from "@fenir/protocol"
+import { id, integer, list, object, oneOf, parseChoice, parseLimits, text } from "@fenir/protocol"
 import type { Given } from "../accounts.ts"
+import { parseZone } from "../days.ts"
 import { BadRequest, route, type Context } from "../http.ts"
 import { Refused } from "../commands.ts"
 import type { Access } from "../storage.ts"
@@ -56,7 +57,6 @@ route("account-share", "PUT", "/v1/accounts/:account/share", (c) => {
   return { account: c.accounts.get(a, account) }
 })
 route("account-uses", "GET", "/v1/accounts/:account/uses", (c) => {
-  const a = own(c), account = c.accounts.get(a, c.params.account!).id, zone = c.query.get("zone") ?? "UTC", since = c.query.get("since")
-  try { new Intl.DateTimeFormat("en", { timeZone: zone }) } catch { bad("zone") }
+  const a = own(c), account = c.accounts.get(a, c.params.account!).id, zone = parseZone(c.query.get("zone")), since = c.query.get("since")
   return { uses: c.shares.uses(a, account, since === null ? undefined : integer(since === "" ? NaN : Number(since), "since"), zone) }
 })

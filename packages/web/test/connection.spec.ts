@@ -36,6 +36,7 @@ test("a message is in the chat at once, waits without a connection, and arrives 
   await expect(chat(page).getByText("And again?").first()).toBeVisible()
   await expect(answers(page)).toHaveCount(2)
   expect(server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages")).toHaveLength(1)
+  expect(server.zones).toEqual([await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)]) // so the model knows which day it is there
 })
 
 test("a message that waits can be taken back, and what was written since stays", { tag: "@app.slow-connection" }, async ({ page, open }) => {

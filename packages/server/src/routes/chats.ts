@@ -1,5 +1,6 @@
-// Bots, chats, their messages, and the connection that keeps an app current.
+// Chats, their messages, and the connection that keeps an app current.
 import { id, object, parseChoice, text } from "@fenir/protocol"
+import { parseZone } from "../days.ts"
 import { route, Stream, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
@@ -10,15 +11,6 @@ route("updates", "GET", "/v1/updates", (c) => {
   // A browser that reconnects by itself sends the newer place in the header.
   const after = c.lastEventId ?? c.query.get("after") ?? undefined
   return new Stream((res) => c.updates.connect(res, session, () => { try { return c.session().id === session.id } catch { return false } }, after))
-})
-
-route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
-route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
-  const a = account(c), model = parseChoice(object(c.body, "body").model)
-  c.models.check(a, model)
-  const bot = c.chats.changeBot(a, c.params.bot!, { model })
-  c.pins.used(a, model)
-  return { bot }
 })
 
 route("chats", "GET", "/v1/chats", (c) => c.chats.list(account(c), c.query.get("before") ?? undefined))
@@ -48,7 +40,8 @@ route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(acc
 /** Both name the message they are about, so that one that comes late, or twice, does no harm. */
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
+/** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   const a = account(c), b = object(c.body, "body")
-  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text")) }
+  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone)) }
 })

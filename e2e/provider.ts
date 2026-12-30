@@ -18,6 +18,9 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { setTimeout as pause } from "node:timers/promises"
 
+/** What the person wrote of a message, without what Fenir added for the model. */
+export const written = (text: string) => text.replace(/\n\n<from-fenir>\n[^]*\n<\/from-fenir>$/, "")
+
 export type Asked = { style: "openai" | "responses" | "anthropic" | "google"; key: string | undefined; text: string; body: any }
 
 export async function provider(o: { key?: string; slowMs?: number; paced?: boolean } = {}) {
@@ -62,7 +65,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     if (req.method !== "POST" || !(model || pathname === { openai: "/v1/chat/completions", responses: "/v1/responses", anthropic: "/v1/messages", google: "" }[style])) return no(404, "There is nothing here")
 
     const body = JSON.parse(raw), turns = body.messages ?? body.input ?? body.contents, said = (m: any): string => { const c = m.content ?? m.parts ?? ""; return typeof c === "string" ? c : c.map((c: any) => c.text ?? "").join("") }
-    const at = turns.findLastIndex((m: any) => m.role === "user" && said(m)), text = said(turns[at])
+    const at = turns.findLastIndex((m: any) => m.role === "user" && said(m)), text = written(said(turns[at]))
     p.asked.push({ style, key, text, body })
     if (p.down) return no(503, "Down for repairs")
     if (wrongKey) return no(401, `Incorrect API key provided: ${key}`)

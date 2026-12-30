@@ -242,4 +242,6 @@ CREATE INDEX requests_look_at ON requests (look_at) WHERE look_at IS NOT NULL;
 CREATE INDEX requests_started ON requests (started);
 CREATE INDEX requests_chat ON requests (chat, started);
 ` },
+  // The person's own day when they sent a message, such as 2026-12-30. Null for a model's, and for those from before this.
+  { name: "days", sql: "ALTER TABLE messages ADD COLUMN day TEXT;" },
 ]
