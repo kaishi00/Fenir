@@ -27,6 +27,8 @@ export interface Claude {
   hasFolder(a: Access): boolean
   /** Asks Claude Code. Fails if it doesn't say. */
   signedIn(a: Access, signal: AbortSignal): Promise<boolean>
+  /** The address of the account they are signed in with, for the checks on real computers. Undefined if it doesn't say. */
+  whose(a: Access): Promise<string | undefined>
   /** Whether that differs from what it was told last. True once for each time they sign in. */
   news(a: Access, signedIn: boolean): boolean
   /** Claude Code's own sign-in, in the terminal this was started from. Fenir sees nothing of it. */
@@ -140,16 +142,19 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     try { return JSON.parse(line) as Line } catch { return undefined }
   }
 
+  async function status(a: Access): Promise<{ loggedIn?: unknown; email?: unknown }> {
+    let said = ""
+    const late = AbortSignal.timeout(30_000)
+    try { await run(a, ["auth", "status", "--json"], late, "pipe", "", (line) => { said += line }) } catch (e) { if (!late.aborted) throw e }
+    return (parse(said) as object | undefined) ?? {}
+  }
   /** One check at a time for each person, however many of their apps ask. */
   const checks = new Map<string, Promise<boolean>>()
   async function signedIn(a: Access, signal?: AbortSignal): Promise<boolean> {
     if (!hasFolder(a)) return false
     const check = checks.get(a.space) ?? ask().finally(() => checks.delete(a.space))
     async function ask(): Promise<boolean> {
-      let said = ""
-      const late = AbortSignal.timeout(30_000)
-      try { await run(a, ["auth", "status", "--json"], late, "pipe", "", (line) => { said += line }) } catch (e) { if (!late.aborted) throw e }
-      const is = (parse(said) as { loggedIn?: unknown } | undefined)?.loggedIn
+      const { loggedIn: is } = await status(a)
       if (typeof is !== "boolean") throw failed("Claude Code couldn't say whether you are signed in.")
       return is
     }
@@ -207,6 +212,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
   const known = new Map<string, boolean>()
   return {
     on, hasFolder, signedIn,
+    async whose(a) { const { email } = hasFolder(a) ? await status(a) : {}; return typeof email === "string" ? email : undefined },
     news(a, is) { const was = known.get(a.space); known.set(a.space, is); return was !== is },
     allow(a, next) {
       own(a)

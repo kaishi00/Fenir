@@ -74,9 +74,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
     for (const l of live.values()) if (l.space === a.space && l.chat === chat) return l.text ? "writing" : "thinking"
     return "nothing"
   }
-  /** The last answer that isn't being written any more. */
-  const answered = (a: Access, chat: string) => open(a).prepare("SELECT state, created FROM messages WHERE chat = ? AND sender = 'model' AND state <> 'writing' ORDER BY created DESC LIMIT 1").get(chat) as { state: NonNullable<Chat["ended"]>; created: number } | undefined
-  const chatOf = (a: Access, r: ChatRow): Chat => { const now = doing(a, r.id), last = answered(a, r.id); return {
+  /** The last answer in a chat that isn't being written any more. Prepared once for all chats of a list. */
+  const answers = (db: Db) => {
+    const last = db.prepare("SELECT state, created FROM messages WHERE chat = ? AND sender = 'model' AND state <> 'writing' ORDER BY created DESC LIMIT 1")
+    return (chat: string) => last.get(chat) as { state: NonNullable<Chat["ended"]>; created: number } | undefined
+  }
+  const chatOf = (a: Access, r: ChatRow, answered = answers(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {
     id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? last?.state ?? null : null, read: r.read, answered: last?.created ?? null,
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
@@ -128,11 +131,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
     list(a: Access, before?: string): { chats: Chat[]; next: string | null } {
       const db = open(a), [, active, row] = /^(\d{1,15})_(\d{1,15})$/.exec(before ?? "") ?? []
       if (before !== undefined && !row) throw new NotFound()
-      const rows = db.prepare("SELECT rowid AS row, * FROM chats WHERE kind = 'session' AND (?1 IS NULL OR (active, rowid) < (?1, ?2)) ORDER BY active DESC, rowid DESC LIMIT ?3")
-        .all({ 1: row ? Number(active) : null, 2: row ? Number(row) : null, 3: sessionsPage + 1 }) as (ChatRow & { row: number })[]
+      const rows = db.prepare("SELECT rowid AS row, * FROM chats WHERE kind = 'session' AND (active, rowid) < (?1, ?2) ORDER BY active DESC, rowid DESC LIMIT ?3")
+        .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: sessionsPage + 1 }) as (ChatRow & { row: number })[]
       const some = rows.slice(0, sessionsPage), last = some.at(-1)
-      const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : []
-      return { chats: [...first, ...some].map((r) => chatOf(a, r)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
+      const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : [], answered = answers(db)
+      return { chats: [...first, ...some].map((r) => chatOf(a, r, answered)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),
     /** What answers in this chat now. */

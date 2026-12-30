@@ -56,6 +56,29 @@
   },
   {
     "system": "Server",
+    "check": "A ChatGPT plan",
+    "date": "2026-12-30",
+    "commit": "ea411f3",
+    "saw": "gpt-6.3-astra: a whole answer final, 217 in and 11 out. One cut off estimated, 243 in and 26 out",
+    "shows": {
+      "chat.reply": "passed",
+      "tokens.every-request": "passed"
+    }
+  },
+  {
+    "system": "Server",
+    "check": "An address for OpenAI's format",
+    "date": "2026-12-30",
+    "commit": "ea411f3",
+    "saw": "glm-4.5: a whole answer final, 226 in and 75 out. One cut off estimated, 316 in and 39 out. A wrong address was refused, and it went on",
+    "shows": {
+      "chat.reply": "passed",
+      "models.custom": "passed",
+      "tokens.every-request": "passed"
+    }
+  },
+  {
+    "system": "Server",
     "check": "ChatGPT plan sign-in",
     "date": "2026-12-29",
     "commit": "e221963 and 025cad0",
@@ -72,6 +95,18 @@
     "saw": "gpt-6.3-astra answered and called a tool",
     "shows": {
       "chatgpt.sign-in": "passed"
+    }
+  },
+  {
+    "system": "Server",
+    "check": "Two people at once",
+    "date": "2026-12-30",
+    "commit": "bcfa5d0",
+    "saw": "four answers, 3 of them at once, from 2 models. None stopped when the shared model's settings changed, and nobody's words were with the other, on the disk either or in the log",
+    "shows": {
+      "household.isolation": "passed",
+      "models.shared": "passed",
+      "settings.live": "passed"
     }
   },
   {

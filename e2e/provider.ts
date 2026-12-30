@@ -1,6 +1,7 @@
 // A model service of its own, in the formats of OpenAI (both of them), Anthropic
 // and Google, and with OpenRouter's list of what a key can use. It does
 // what the last message says, so that a test decides how an answer goes:
+// Any other text comes back as it is, with `paced` as slowly as after "slow".
 //   say <text>       in pieces of 5 characters
 //   slow <text>      the same, with 50 ms between them
 //   hang             it takes the request and never answers
@@ -9,7 +10,6 @@
 //   no count <text>  an answer without token counts
 //   fail, busy, refuse   answers 500, 429 or 401, and says the key back
 //   go away          closes the socket before it answers
-// Any other text comes back as it is.
 import { once } from "node:events"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
@@ -17,7 +17,7 @@ import { setTimeout as pause } from "node:timers/promises"
 
 export type Asked = { style: "openai" | "responses" | "anthropic" | "google"; key: string | undefined; text: string; body: any }
 
-export async function provider(o: { key?: string; slowMs?: number } = {}) {
+export async function provider(o: { key?: string; slowMs?: number; paced?: boolean } = {}) {
   const p = {
     /** Every request for an answer, and how often it was asked which models it has. */
     asked: [] as Asked[], looks: 0,
@@ -87,7 +87,7 @@ export async function provider(o: { key?: string; slowMs?: number } = {}) {
       send({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })
     }
     for (let i = 0; i < letters.length; i += 5) {
-      if (how === "slow" && i) await pause(o.slowMs ?? 50)
+      if ((how === "slow" || o.paced) && i) await pause(o.slowMs ?? 50)
       if (res.destroyed) return
       const piece = letters.slice(i, i + 5).join("")
       send(style === "openai" ? chunk({ content: piece })

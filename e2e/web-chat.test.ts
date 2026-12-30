@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
 import { parseBots, parseModels } from "@fenir/protocol"
-import { expect, home, house, type Page } from "./house.ts"
+import { answers, expect, house, write, type Page } from "./house.ts"
 import { provider } from "./provider.ts"
 
 /** Ana with two bots and a model, as a client without a browser. `enter`: a browser of hers. */
@@ -18,22 +18,12 @@ async function ana(t: TestContext) {
   for (const b of bots) await client.ok("PATCH", `/v1/bots/${b.id}`, { model })
   return {
     p, h, client, fenir: bots.find((b) => b.name === "Fenir")!, kiko: bots.find((b) => b.name === "Kiko")!,
-    async enter(kind: "computer" | "phone"): Promise<Page> {
-      const page = await h.browser(kind)
-      await page.goto(h.base)
-      await page.getByLabel("Name").fill("Ana")
-      await page.getByLabel("Password", { exact: true }).fill("Ana's own password")
-      await page.getByRole("button", { name: "Sign in", exact: true }).click()
-      await home(page, "Ana")
-      return page
-    },
+    enter: (kind: "computer" | "phone"): Promise<Page> => h.enter("Ana", kind),
   }
 }
-const write = async (page: Page, text: string) => { await page.getByLabel("Message", { exact: true }).fill(text); await page.getByRole("button", { name: "Send", exact: true }).click() }
-const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getByRole("article")
 
 test("from Home, Ana goes on with a bot's Bot Chat or starts a session, with two bots, on two devices", { tags: ["bot.conversations", "chat.activity"] }, async (t) => {
-  const { p, client, fenir, kiko, enter } = await ana(t)
+  const { p, h, client, fenir, kiko, enter } = await ana(t)
   const computer = await enter("computer"), phone = await enter("phone")
   await phone.getByRole("link", { name: "Chats", exact: true }).click()
   const said: Record<string, string[]> = {}
@@ -64,11 +54,32 @@ test("from Home, Ana goes on with a bot's Bot Chat or starts a session, with two
     assert.deepEqual(all.filter((w) => whole.includes(w)), [all[i]])
     assert.ok(whole.includes(i < 2 ? "Fenir" : "Kiko"))
   })
-  // The phone opens one that it never had open.
-  await phone.getByRole("link", { name: /^With Kiko: / }).click()
-  await expect(answers(phone)).toHaveCount(1)
-  await expect(answers(phone)).toContainText("Kiko hears this in a New session")
+  // The phone goes on with each of the four, which it never had open, and all three have the same bot in it.
+  await client.ok("PATCH", `/v1/chats/${Object.keys(said)[1]}`, { title: "Another name" }) // so that nothing goes by the title
+  for (const [i, [chat, words]] of Object.entries(said).entries()) {
+    const bot = i < 2 ? "Fenir" : "Kiko"
+    await phone.goto(`${h.base}/chat/${chat}`)
+    await expect(answers(phone)).toHaveCount(1)
+    await expect(answers(phone)).toContainText(words[0]!)
+    words.push(`Part two of number ${i}`)
+    await write(phone, `say ${words[1]}`)
+    await computer.goto(`${h.base}/chat/${chat}`)
+    for (const page of [phone, computer]) {
+      await expect(answers(page)).toHaveCount(2)
+      await expect(answers(page).last()).toContainText(words[1]!)
+      await expect(answers(page).getByText(bot, { exact: true })).toHaveCount(2)
+    }
+    await client.answered(chat)
+    assert.equal(client.state.bots[client.state.chats[chat]!.bot]!.name, bot)
+    // All that was said in this one before, and nothing of the other three.
+    const { system, rest } = parts(p.asked.at(-1)!.body)
+    assert.match(system, new RegExp(`Your name is ${bot}\\.`))
+    assert.deepEqual(Object.values(said).flat().filter((w) => rest.includes(w)), words)
+  }
+  assert.equal(p.asked.length, 8)
 })
+/** What a model was told about itself, and what was said. */
+const parts = (body: any) => ({ system: JSON.stringify(body.messages.filter((m: any) => m.role === "system" || m.role === "developer")), rest: JSON.stringify(body.messages.filter((m: any) => m.role === "user" || m.role === "assistant")) })
 
 test("on a slow connection Ana sees her saved chat at once, then what's new, and what she sends is there once", { tags: ["app.saved-copy", "app.slow-connection", "chat.reconnect"] }, async (t) => {
   const { p, h, client, fenir, enter } = await ana(t), phone = await enter("phone")
@@ -106,6 +117,41 @@ test("on a slow connection Ana sees her saved chat at once, then what's new, and
   const all = (await client.ok("GET", `/v1/chats/${fenir.chat}/messages`)).messages as { from: string; text: string }[]
   assert.deepEqual(all.filter((m) => m.from === "person").map((m) => m.text), ["say The kettle is on", "say The toast is done", "say And the tea?", "say Still there?"])
   await expect(phone.locator(".said")).toHaveCount(4)
+})
+
+test("on a slow connection, a phone that missed more than 200 changes isn't kept waiting by them", { tags: ["app.saved-copy", "app.slow-connection"] }, async (t) => {
+  const { p, h, client, fenir, kiko, enter } = await ana(t), phone = await enter("phone"), ids = Array.from({ length: 30 }, () => randomUUID())
+  for (const [i, id] of ids.entries()) await client.ok("POST", "/v1/chats", { id, bot: kiko.id, title: `Old name ${i}` })
+  await client.say(fenir.chat, "say The kettle is on")
+  await client.answered(fenir.chat)
+  await phone.goto(`${h.base}/chat/${fenir.chat}`)
+  await expect(answers(phone)).toContainText("The kettle is on")
+  await phone.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await phone.waitForTimeout(1500) // it saves once a second
+  await phone.goto("about:blank")
+
+  // 600 KB of talk in other chats, which would take 12 seconds to arrive, and a new answer in this one.
+  const much = "The river bends here, and then it bends again. ".repeat(210), before = client.got.length
+  for (const id of ids) { await client.say(id, `say ${much}`); await client.answered(id) }
+  for (const [i, id] of ids.entries()) for (const n of [1, 2, 3, 4]) await client.ok("PATCH", `/v1/chats/${id}`, { title: n === 4 ? `New name ${i}` : `Name ${n}` })
+  await client.say(fenir.chat, "say The toast is done")
+  await client.answered(fenir.chat)
+  assert.ok(client.got.slice(before).filter((u) => u.kind !== "text").length > 200)
+
+  const net = await phone.context().newCDPSession(phone)
+  await net.send("Network.enable")
+  await net.send("Network.emulateNetworkConditions", { offline: false, latency: 400, downloadThroughput: 50_000, uploadThroughput: 50_000 })
+  await phone.goto(`${h.base}/chat/${fenir.chat}`, { waitUntil: "commit" })
+  await expect(answers(phone).first()).toContainText("The kettle is on", { timeout: 1500 })
+  await write(phone, "say And the tea?")
+  await expect(phone.getByText("say And the tea?")).toBeVisible({ timeout: 300 })
+  await expect(answers(phone).last()).toContainText("And the tea?", { timeout: 6000 })
+  await expect(answers(phone)).toHaveCount(3)
+  await expect(answers(phone).nth(1)).toContainText("The toast is done")
+  await phone.goto(`${h.base}/chats`)
+  await expect(phone.getByRole("link", { name: /New name \d+/ })).toHaveCount(30)
+  await expect(phone.getByRole("link", { name: /Old name|Name \d/ })).toHaveCount(0)
+  assert.equal(p.asked.length, 33)
 })
 
 test("Ana stops an answer on one device, and the next question is answered on both", { tags: ["chat.reply"] }, async (t) => {

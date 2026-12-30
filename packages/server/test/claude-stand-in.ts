@@ -36,7 +36,7 @@ if (args[0] === "auth") {
   if (args[1] === "logout") fs.rmSync(saved, { force: true })
   if (args[1] === "status" && fs.existsSync(`${log}.broken`)) process.exit(1)
   if (args[1] === "status") {
-    say({ loggedIn: login !== null })
+    say({ loggedIn: login !== null, ...(login === null ? {} : { email: `${login}@example.com` }) })
     process.exitCode = login === null ? 1 : 0
   }
 } else {
