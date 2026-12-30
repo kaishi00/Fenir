@@ -76,7 +76,7 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
       // As it is pasted from an email.
       const { status, body } = await give(a, d, ` \n${first}\r\n `)
       assert.equal(status, 200, JSON.stringify(body))
-      assert.deepEqual(await only(a, d), { id: body.account.id, kind: "key", provider: "anthropic", name: "Anthropic", address: null, key: "aaaa", models: null, pending: null })
+      assert.deepEqual(await only(a, d), { id: body.account.id, kind: "key", provider: "anthropic", name: "Anthropic", address: null, key: "aaaa", models: null, pending: null, share: null })
       assert.deepEqual(await names(a, d), [model])
       const c = await chat(a, d, body.account.id)
       await a.send(d, c, "say Hello")
@@ -89,6 +89,8 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
   test("one that is refused isn't saved, and the one in use stays", async (t) => {
     const { a, ana } = await house(t), why = "Anthropic answered with an error (401): Incorrect API key provided: [key]"
     assert.deepEqual(await give(a, ana, wrong), { status: 409, body: { error: why } })
+    // A very short one can't be blanked out without garbling the rest.
+    assert.deepEqual(await give(a, ana, "ey"), { status: 409, body: { error: "Anthropic answered with an error (401)." } })
     assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts")), [])
     const { id } = (await give(a, ana, first)).body.account, before = await only(a, ana)
     for (const [change, error] of [

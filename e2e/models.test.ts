@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
-import { parseAccount, parseBots, parseModels } from "@fenir/protocol"
+import { parseAccount, parseBots, parseModels, parseUses } from "@fenir/protocol"
 import { until } from "../packages/runner/test/helpers.ts"
 import { house } from "./house.ts"
 import { provider } from "./provider.ts"
@@ -69,4 +69,44 @@ test("a person replaces their key while someone else's answer is written, and no
   // He heard nothing of it.
   assert.ok(!JSON.stringify(ben.got).includes(account.ana))
   for (const key of Object.values(keys)) assert.ok(!h.log().includes(key))
+})
+
+test("the owner shares a model with a limit, and turns it off while someone uses it", { tags: ["models.shared", "settings.live"] }, async (t) => {
+  const p = await provider({ slowMs: 40 })
+  t.after(() => p.close())
+  const h = await house(t), ana = await h.owner("Ana"), ben = await h.join(ana, "Ben"), id = randomUUID(), at = `/v1/accounts/${id}`
+  await ana.listen(t)
+  await ben.listen(t)
+  await ana.ok("POST", "/v1/accounts", { id, kind: "address", name: "Family", address: p.address })
+  const { person } = await ben.ok("GET", "/v1/me")
+  await ana.ok("PUT", `${at}/share`, { on: true, limits: [{ person, tokens: 20, days: 1 }] })
+  const chat = {} as Record<"ana" | "ben", string>
+  for (const [name, c] of [["ana", ana], ["ben", ben]] as const) {
+    const shared = parseModels(await c.ok("GET", "/v1/models")).models.find((m) => m.ref.account === id)!
+    assert.equal(shared.from, name === "ana" ? null : "Ana")
+    const [bot] = parseBots(await c.ok("GET", "/v1/bots"))
+    await c.ok("PATCH", `/v1/bots/${bot!.id}`, { model: shared.ref })
+    chat[name] = bot!.chat
+  }
+  await ben.say(chat.ben, "say Where is the key to the shed?")
+  assert.equal((await ben.answered(chat.ben)).state, "done")
+  await ben.say(chat.ben, "say And the ladder?")
+  assert.match((await ben.answered(chat.ben)).problem!, /the limit that Ana set for you on this model\. It opens again in about 24 hours\./)
+  assert.equal(p.asked.length, 1)
+  const uses = await ana.ok("GET", `${at}/uses`)
+  assert.deepEqual(parseUses(uses).map((u) => [u.name, u.totals.final]), [["Ben", { input: 20, output: 8, cached: 5 }]])
+  assert.ok(!/shed|ladder/.test(JSON.stringify(uses)))
+
+  // Without the limit he goes on, until she stops sharing. Hers isn't touched.
+  await ana.ok("PUT", `${at}/share`, { on: true, limits: [] })
+  const text = "The tomatoes need water. ".repeat(20).trim()
+  await ana.say(chat.ana, `slow ${text}`)
+  await ben.say(chat.ben, `slow ${text}`)
+  await until("both answers", () => p.writing === 2 && ben.got.at(-1)?.kind === "text")
+  await ana.ok("PUT", `${at}/share`, { on: false })
+  assert.equal((await ben.answered(chat.ben)).state, "interrupted")
+  await ben.say(chat.ben, "say Hello?")
+  assert.equal((await ben.answered(chat.ben)).problem, "This model isn't there any more. Choose another one.")
+  assert.equal((await ana.answered(chat.ana)).text, text)
+  assert.equal(p.asked.length, 3)
 })

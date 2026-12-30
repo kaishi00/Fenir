@@ -3,11 +3,11 @@
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export type ModelRef = { account: string; model: string }
-/** A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. */
-export type Offered = { ref: ModelRef; name: string; accountName: string; context: number | null }
+/** A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. `from`: who shares it with them. Null if it is their own. */
+export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null }
 /**
  * What `GET /v1/models` answers with, at once, from the lists saved last. `problems`: accounts whose list couldn't
- * be brought up to date, and why. `loading`: those that have none yet. An update says when there is something new.
+ * be brought up to date, and why. Of a shared one it never says why. `loading`: those that have none yet. An update says when there is something new.
  */
 export type Models = { models: Offered[]; problems: { account: string; why: string }[]; loading: string[] }
 const providers = ["openai", "anthropic", "google", "openrouter"] as const
@@ -16,12 +16,21 @@ const providers = ["openai", "anthropic", "google", "openrouter"] as const
  * `key`: the last characters of the one in use, "" if it is too short to show any, null if there is none.
  * `models`: the names that were typed in, null if it says itself which it has. `address` is null for a key.
  */
-export type Account = { id: string; kind: "key" | "address"; provider: (typeof providers)[number]; name: string; address: string | null; key: string | null; models: string[] | null; pending: PendingKey | null }
+export type Account = { id: string; kind: "key" | "address"; provider: (typeof providers)[number]; name: string; address: string | null; key: string | null; models: string[] | null; pending: PendingKey | null; share: Share | null }
 /**
  * A new key that couldn't be tried, because the provider didn't answer. `key` in the account stays in use meanwhile.
  * `again`: when Fenir tries it next. Null: the provider answered and refused it, so it is forgotten, and this only says so.
  */
 export type PendingKey = { key: string; why: string; again: number | null }
+
+/** How others may use an account. Whoever has no limit has none. */
+export type Share = { limits: Limit[] }
+/** At most so many tokens in the last so many days. */
+export type Limit = { person: string; tokens: number; days: number }
+/** Counted by the provider, estimated by Fenir, and not known. They are never added up into one number. */
+export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
+/** What a person used of a shared account on a day, such as 2026-01-05. */
+export type Use = { person: string; name: string; day: string; totals: Totals }
 
 /** `cached`: how much of the input the provider had seen before. Null if nobody said. */
 export type Tokens = { input: number; output: number; cached: number | null }
@@ -137,7 +146,7 @@ export function parseModels(x: unknown): Models {
   return {
     models: list(a.models, "models", (y) => {
       const m = object(y, "model")
-      return { ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), context: m.context === null ? null : integer(m.context, "context") }
+      return { ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), from: m.from === null ? null : text(m.from, "from"), context: m.context === null ? null : integer(m.context, "context") }
     }),
     problems: list(a.problems, "problems", (y) => { const p = object(y, "problem"); return { account: id(p.account, "account"), why: text(p.why, "why") } }),
     loading: list(a.loading, "loading", (y) => id(y, "account")),
@@ -149,8 +158,15 @@ export function parseAccount(x: unknown): Account {
     id: id(a.id), kind: oneOf(a.kind, "kind", ["key", "address"]), provider: oneOf(a.provider, "provider", providers), name: text(a.name, "name"), address: a.address === null ? null : text(a.address, "address"),
     key: a.key === null ? null : text(a.key, "key"), models: a.models === null ? null : list(a.models, "models", (m) => text(m, "model")),
     pending: a.pending === null ? null : parsePending(object(a.pending, "pending")),
+    share: a.share === null ? null : { limits: parseLimits(object(a.share, "share").limits) },
   }
 }
+export const parseLimits = (x: unknown): Limit[] => list(x, "limits", (y) => { const l = object(y, "limit"); return { person: id(l.person, "person"), tokens: integer(l.tokens, "tokens"), days: integer(l.days, "days") } })
+const parseTokens = (x: unknown): Tokens => { const t = object(x, "tokens"); return { input: integer(t.input, "input"), output: integer(t.output, "output"), cached: t.cached === null ? null : integer(t.cached, "cached") } }
+export const parseUses = (x: unknown): Use[] => list(object(x, "answer").uses, "uses", (y) => {
+  const u = object(y, "use"), t = object(u.totals, "totals"), n = object(t.unknown, "unknown")
+  return { person: id(u.person, "person"), name: text(u.name, "name"), day: text(u.day, "day"), totals: { final: parseTokens(t.final), estimated: parseTokens(t.estimated), unknown: { requests: integer(n.requests, "requests"), input: integer(n.input, "input") } } }
+})
 const parsePending = (p: Record<string, unknown>): PendingKey => ({ key: text(p.key, "key"), why: text(p.why, "why"), again: p.again === null ? null : integer(p.again, "again") })
 export const parseAccounts = (x: unknown): Account[] => list(object(x, "answer").accounts, "accounts", parseAccount)
 export const parseBots = (x: unknown): Bot[] => list(object(x, "answer").bots, "bots", parseBot)

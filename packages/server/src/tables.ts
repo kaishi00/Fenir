@@ -31,6 +31,17 @@ CREATE TABLE sessions (
 CREATE TABLE invites (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, expires INTEGER NOT NULL) STRICT;
 CREATE TABLE resets (person TEXT PRIMARY KEY REFERENCES people, fingerprint TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL) STRICT;
 ` },
+  // A model account in someone's space that others may use. `person`: whose it is. A use is saved before its request is
+  // sent, with our estimate, and says who, when and how much, and nothing else.
+  { name: "shares", sql: `
+CREATE TABLE shares (space TEXT NOT NULL, account TEXT NOT NULL, person TEXT NOT NULL REFERENCES people, shared INTEGER NOT NULL, UNIQUE (space, account)) STRICT;
+CREATE TABLE limits (space TEXT NOT NULL, account TEXT NOT NULL, person TEXT NOT NULL REFERENCES people, tokens INTEGER NOT NULL, days INTEGER NOT NULL, UNIQUE (space, account, person)) STRICT;
+CREATE TABLE uses (
+  request TEXT PRIMARY KEY, space TEXT NOT NULL, account TEXT NOT NULL, person TEXT NOT NULL REFERENCES people,
+  started INTEGER NOT NULL, counted TEXT NOT NULL, estimate INTEGER NOT NULL, input INTEGER, output INTEGER, cached INTEGER
+) STRICT;
+CREATE INDEX uses_person ON uses (space, account, person, started);
+` },
 ]
 
 /** Each space.db */

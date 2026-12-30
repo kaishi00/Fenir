@@ -1,10 +1,11 @@
 // The models each person can use. Which there are is saved, so nobody waits for
 // a provider to see them. Each look at the list brings it up to date beside it.
 import { EngineError, type Answer, type Asker, type AskRequest, type Model, type Wait } from "@fenir/engine"
-import type { ModelRef, Models as Listed, Offered } from "@fenir/protocol"
+import type { Account, Count, ModelRef, Models as Listed, Offered } from "@fenir/protocol"
 import { saveList, savedList, type Accounts } from "./accounts.ts"
 import type { ChatGPT } from "./chatgpt.ts"
 import { Refused } from "./commands.ts"
+import type { Shared, Shares } from "./shares.ts"
 import type { Access, Server } from "./storage.ts"
 
 export interface Models {
@@ -16,25 +17,37 @@ export interface Models {
   ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
   again(a: Access | undefined, account: string): void
+  /** An account of theirs was changed, so everyone who can use it hears of it, and the next look asks it again. `shared`: it was until now. */
+  changed(a: Access, account: string, shared?: boolean): void
+  /** What a request came to. Also when it was looked up later. */
+  counted(request: string, count: Count | undefined): void
   /** The person signed out of it, so its list goes too. */
   forget(a: Access, account: string): void
   close(): void
 }
-type Source = { account: string; name: string; models: Asker["models"] | undefined }
+/** `at`: whose account it is. `from`: the name of who shares it, if it isn't the person's own. */
+type Source = { at: Access; from: string | null; account: string; name: string; models: Asker["models"] | undefined }
+const unusable = "This shared model can't be used right now. Choose another one, or try again later."
 /** `problem`: what the last try ended with. */
 type Look = { at: number; busy: boolean; problem?: string | undefined }
 
 /** `standin`: canned answers, for tests and for trying the app without an account. `tell`: says to a person's apps that there is something new. */
-export function openModels(server: Server, accounts: Accounts, chatgpt: ChatGPT, tell: (person: string) => void, o: { standin?: Asker; lookAgainMs?: number } = {}): Models {
+export function openModels(server: Server, accounts: Accounts, shares: Shares, chatgpt: ChatGPT, tell: (person?: string) => void, o: { standin?: Asker; lookAgainMs?: number } = {}): Models {
   const looks = new Map<string, Look>(), closing = new AbortController()
   const key = (a: Access, account: string) => `${a.space}/${account}`
 
   function sources(a: Access): Source[] {
-    const plan: Source[] = chatgpt.allowed(a) && chatgpt.signedIn(a) ? [{ account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) }] : []
-    return [...plan, ...accounts.list(a).filter((x) => x.kind === "address" || x.key !== null).map(({ id, name }) => ({ account: id, name, models: accounts.asks(a, id) }))]
+    const plan: Source[] = chatgpt.allowed(a) && chatgpt.signedIn(a) ? [{ at: a, from: null, account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) }] : []
+    const all = accounts.list(a), usable = (x: Account) => x.kind === "address" || x.key !== null
+    const source = (at: Access, from: string | null, { id, name }: Account): Source => ({ at, from, account: id, name, models: accounts.asks(at, id) })
+    return [
+      ...plan, ...all.filter(usable).map((x) => source(a, null, x)),
+      // Their own goes first, should two have the same ID.
+      ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, x))),
+    ]
   }
 
-  async function renew(a: Access, { account, models }: Source): Promise<void> {
+  async function renew({ at: a, account, models }: Source): Promise<void> {
     const at = key(a, account), before = looks.get(at)
     if (!models || (before && (before.busy || performance.now() - before.at < (o.lookAgainMs ?? 60_000)))) return
     const mine: Look = { at: performance.now(), busy: true, problem: before?.problem }
@@ -47,7 +60,18 @@ export function openModels(server: Server, accounts: Accounts, chatgpt: ChatGPT,
     if (closing.signal.aborted || looks.get(at) !== mine) return // it was changed or removed meanwhile
     Object.assign(mine, { busy: false, problem })
     const differs = got !== undefined && saveList(server.space(a), account, got)
-    if (differs || problem !== before?.problem) tell(a.person)
+    if (differs || problem !== before?.problem) tell(shares.of(a, account) ? undefined : a.person)
+  }
+
+  /** Someone else's account. What is wrong with it is said to nobody but its owner. */
+  async function askShared(a: Access, s: Shared, id: string, r: AskRequest): Promise<Answer | Wait> {
+    const estimate = server.space(a).prepare("SELECT estimate FROM requests WHERE id = ?").get(id)!.estimate as number
+    const { signal, done } = shares.begin(s, a.person, id, estimate)
+    try { return await accounts.ask(s.owner, s.account, { ...r, signal: AbortSignal.any([r.signal, signal]) }) } catch (e) {
+      r.signal.throwIfAborted()
+      if (signal.aborted) throw new EngineError("failed", "This model stopped being shared while this was being written.")
+      throw e instanceof EngineError ? new EngineError(e.reason, unusable, e.status) : e
+    } finally { done() }
   }
 
   let canned: Model[] | undefined
@@ -56,28 +80,34 @@ export function openModels(server: Server, accounts: Accounts, chatgpt: ChatGPT,
   return {
     find(a, ref) {
       const s = ref.account === "stand-in" ? undefined : sources(a).find((s) => s.account === ref.account)
-      const m = (ref.account === "stand-in" ? canned : s && savedList(server.space(a), s.account))?.find((m) => m.id === ref.model)
-      return m && { ref, name: m.name, accountName: s?.name ?? "Stand-in", context: m.context ?? null }
+      const m = (ref.account === "stand-in" ? canned : s && savedList(server.space(s.at), s.account))?.find((m) => m.id === ref.model)
+      return m && { ref, name: m.name, accountName: s?.name ?? "Stand-in", from: s?.from ?? null, context: m.context ?? null }
     },
     async list(a) {
       const all: Listed = { models: [], problems: [], loading: [] }
-      const add = (account: string, accountName: string, models: Model[]) => all.models.push(...models.map((m): Offered => ({ ref: { account, model: m.id }, name: m.name, accountName, context: m.context ?? null })))
-      if (o.standin) add("stand-in", "Stand-in", await o.standin.models(closing.signal))
+      const add = (account: string, accountName: string, from: string | null, models: Model[]) => all.models.push(...models.map((m): Offered => ({ ref: { account, model: m.id }, name: m.name, accountName, from, context: m.context ?? null })))
+      if (o.standin) add("stand-in", "Stand-in", null, await o.standin.models(closing.signal))
       for (const s of sources(a)) {
-        const saved = savedList(server.space(a), s.account), why = looks.get(key(a, s.account))?.problem
-        if (saved) add(s.account, s.name, saved)
-        if (why !== undefined) all.problems.push({ account: s.account, why })
+        const saved = savedList(server.space(s.at), s.account), why = looks.get(key(s.at, s.account))?.problem
+        if (saved) add(s.account, s.name, s.from, saved)
+        if (why !== undefined) all.problems.push({ account: s.account, why: s.from === null ? why : unusable })
         else if (!saved) all.loading.push(s.account)
-        void renew(a, s).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
+        void renew(s).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
       }
       return all
     },
-    async ask(a, ref, { id: _, ...r }) {
+    async ask(a, ref, { id, ...r }) {
       const request = { ...r, model: ref.model }
       if (ref.account === "chatgpt") return chatgpt.ask(a, request)
       if (ref.account === "stand-in" && o.standin) return o.standin.ask(request)
-      return accounts.ask(a, ref.account, request)
+      const s = accounts.has(a, ref.account) ? undefined : shares.others(a).find((x) => x.account === ref.account)
+      return s ? askShared(a, s, id, request) : accounts.ask(a, ref.account, request)
     },
+    changed(a, account, shared = shares.of(a, account) !== null) {
+      looks.delete(key(a, account))
+      tell(shared ? undefined : a.person)
+    },
+    counted: (request, count) => shares.counted(request, count),
     again(a, account) {
       if (a) looks.delete(key(a, account))
       else for (const at of looks.keys()) if (at.endsWith(`/${account}`)) looks.delete(at)

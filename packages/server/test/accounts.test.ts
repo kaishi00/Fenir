@@ -168,8 +168,8 @@ describe("accounts", { tags: ["models.custom"] }, () => {
     const id = randomUUID(), given = { id, kind: "address", provider: "openai", name: "Home server", address: p.address.replace("http://", ""), key: ` ${key}\n` }
     const [one, two] = await Promise.all([a.ok(ana, "POST", "/v1/accounts", given), a.ok(ana, "POST", "/v1/accounts", given)]) // sent again, since no answer had come
     assert.deepEqual(one, two)
-    assert.deepEqual(await accounts(a, ana), [{ id, kind: "address", provider: "openai", name: "Home server", address: p.address, key: "abcd", models: null, pending: null }])
-    assert.deepEqual((await list(a, ana)).models.at(-1), { ref: { account: id, model: "large" }, name: "Large", accountName: "Home server", context: 200_000 })
+    assert.deepEqual(await accounts(a, ana), [{ id, kind: "address", provider: "openai", name: "Home server", address: p.address, key: "abcd", models: null, pending: null, share: null }])
+    assert.deepEqual((await list(a, ana)).models.at(-1), { ref: { account: id, model: "large" }, name: "Large", accountName: "Home server", from: null, context: 200_000 })
 
     const c = await chat(a, ana, id)
     await a.send(ana, c, "say Hello")
@@ -205,7 +205,7 @@ describe("accounts", { tags: ["models.custom"] }, () => {
     await a.ok(ana, "PUT", at, { models: null })
     // Another place, in the other format and without a key.
     const moved = await a.ok(ana, "PUT", at, { address: q.address, provider: "anthropic", key: null })
-    assert.deepEqual(moved.account, { id, kind: "address", provider: "anthropic", name: "The big one", address: q.address.replace("/v1", ""), key: null, models: null, pending: null })
+    assert.deepEqual(moved.account, { id, kind: "address", provider: "anthropic", name: "The big one", address: q.address.replace("/v1", ""), key: null, models: null, pending: null, share: null })
     await a.send(ana, c, "say Moved")
     assert.equal((await a.answered(ana, c)).text, "Moved")
     assert.deepEqual([q.asked[0]!.style, q.asked[0]!.key], ["anthropic", undefined])

@@ -142,6 +142,10 @@ export async function household(t: TestContext) {
   // Ben has a key of his own at a provider.
   home.models = [{ id: mark("ana", "address's model") }]
   const address = (await ok(people.ana.key, "POST", "/v1/accounts", { id: randomUUID(), kind: "address", address: home.address, name: mark("ana", "address's name"), key: mark("ana", "address's key") })).account.id as string
+  // And a second one that she shares with everyone. The others know its name, and nothing else of it.
+  const family = randomUUID()
+  await ok(people.ana.key, "POST", "/v1/accounts", { id: family, kind: "address", address: home.address, name: "Family", models: ["small"], key: mark("ana", "shared address's key") })
+  await ok(people.ana.key, "PUT", `/v1/accounts/${family}/share`, { on: true, limits: [{ person: people.gia.id, tokens: 1_000_000, days: 30 }] })
   const key = (await ok(people.ben.key, "POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider: "openai", name: mark("ben", "key's name"), key: mark("ben", "key") })).account.id as string
   // Ana shares one computer with the project she and Ben are in.
   const project = server.addProject("Garden", [people.ana.id, people.ben.id])
@@ -168,6 +172,14 @@ export async function household(t: TestContext) {
     }
   }
 
+  // Ben and Gia each used the shared one, in a chat with markers in its title, question and answer.
+  for (const p of [people.ben, people.gia]) {
+    const chat = randomUUID()
+    await ok(p.key, "POST", "/v1/chats", { id: chat, bot: p.bot, title: mark(p.name, "title of a chat with a shared model"), model: { account: family, model: "small" } })
+    await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message to a shared model")}` })
+    await until("the answer", async () => (await ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).state === "done")
+  }
+
   /** A refused try has to look just like one for something that doesn't exist. */
   async function same(as: string, method: string, at: string, madeUpAt: string, body?: unknown): Promise<void> {
     const real = await call(as, method, at, body), none = await call(as, method, madeUpAt, body)
@@ -176,7 +188,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    server, house, again, ai, home, address, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    server, house, again, ai, home, address, family, key, people, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...canned.asked.map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */
