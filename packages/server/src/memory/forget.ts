@@ -201,7 +201,7 @@ export function ended(db: Db, message: string, forgets: (id: string) => Forgotte
 }
 
 /** A summary is in a model's words, and each builds on the one before. So those whose model could read this message go, also if it is behind their end, and the chat gets a new one. */
-function dropSummaries(db: Db, chat: string, created: number): void {
+export function dropSummaries(db: Db, chat: string, created: number): void {
   if (db.prepare("DELETE FROM summaries WHERE chat = ? AND (upto >= ? OR created >= ?)").run(chat, created, created).changes) touch(db, chat)
 }
 

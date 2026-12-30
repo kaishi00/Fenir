@@ -27,6 +27,7 @@ export type Options = { first?: boolean; files?: File[]; worker?: URL; againMs?:
 export function openMeaning(server: Server, o: Options = {}, changed: () => void = () => {}) {
   const needed = o.files ?? files, size = needed.reduce((n, f) => n + f.size, 0), all = path.join(server.dir, "meaning"), dir = path.join(all, createHash("sha256").update(model).digest("hex").slice(0, 16))
   const on = () => server.setting("meaning", () => (o.first ? "on" : "off")) === "on"
+  const asked = new Map<string, Promise<Float32Array>>()
   const waiting = new Map<number, PromiseWithResolvers<Float32Array>>(), whenReady: (() => void)[] = []
   let worker: Worker | undefined, ready = false, last = 0, got = 0, problem: string | undefined, loading: AbortController | undefined, closed = false, ending: Promise<unknown> = Promise.resolve(), downloading: Promise<void> = Promise.resolve(), turning: Promise<void> = Promise.resolve(), failed = 0, again: NodeJS.Timeout | undefined
 
@@ -130,10 +131,14 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
     /** It doesn't answer any more. */
     stuck: (): void => { if (worker) broke() },
     onReady(f: () => void): void { whenReady.push(f) },
-    /** What a text means, as numbers. */
+    /** What a text means, as numbers. Who asks for the same while that is worked out gets the same. */
     of(text: string, signal?: AbortSignal): Promise<Float32Array> {
       if (!worker || !ready) return Promise.reject(new Error("It isn't there"))
-      const p = Promise.withResolvers<Float32Array>(), nr = ++last
+      const same = asked.get(text)
+      if (same) return same
+      const p = Promise.withResolvers<Float32Array>(), nr = ++last, done = () => { asked.delete(text) }
+      asked.set(text, p.promise)
+      p.promise.then(done, done)
       waiting.set(nr, p)
       signal?.addEventListener("abort", () => { waiting.delete(nr); p.reject(signal.reason) }, { once: true })
       worker.postMessage({ nr, text: text.slice(0, longest) } satisfies Asked)

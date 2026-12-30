@@ -195,4 +195,12 @@ export const behaviors: Record<string, Behavior> = {
   "memory.meaning": {
     promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
   },
+  "skill.use": {
+    promise: "A bot follows a skill that fits, or the one the person picked, and the person sees which.",
+    joined: true,
+  },
+  "skill.change": {
+    promise: "Once a skill is changed, turned off or deleted, no request holds the old text any more, and the chat still shows what was said.",
+    joined: true,
+  },
 }

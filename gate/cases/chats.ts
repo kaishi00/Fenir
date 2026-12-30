@@ -138,6 +138,12 @@ export const cases: Cases = {
   "message-send": async (h) => {
     const before = await all(h), asked = h.asked().length
     await closed(h, "POST", "/messages", { id: randomUUID(), text: "say Let me in" })
+    // Nor does a skill of somebody else's go along with one's own message.
+    await others(h, async (me, them) => {
+      const [theirs, none] = await Promise.all([them.skill, h.madeUp].map((skill) => h.call(me.key, "POST", `/v1/chats/${me.chat}/messages`, { id: randomUUID(), text: "say With theirs", skills: [skill] })))
+      assert.equal(theirs!.status, 409)
+      assert.deepEqual(theirs, none)
+    })
     assert.deepEqual([await all(h), h.asked().length], [before, asked])
   },
 }

@@ -108,13 +108,21 @@ The results are `ready`, `partly` (only programs are missing, or a tool that Fen
 
 ## B1: Finding one, without a model
 
-`skills/find.ts`: `closest(db, bot, text)` gives the bot's skills that share words with a text, the best first, with memory's `best`. `standsOut` says whether the first is so much better than the rest that a message should name it. Its limits are set with the 26 requests and 340 ordinary messages of the plan's first look, which are in `scripts/stage3/skills-cases.ts`.
+`skills/find.ts`: `closest` is what a bot's search gives, by words as memory's `best` counts them and by meaning. `fitting` names the skills that stand out so much for a message that it should name them, by meaning alone. A skill's name and description get numbers as a memory does (`skill_meanings`). If those or the message's aren't there in time, a message names none.
 
-By meaning, a skill's name and description get numbers as a memory does (`skill_meanings`, they go with it), and the message's own are the ones that memory works out anyway. If those aren't there in time, words alone count.
+**Tried** with `scripts/stage3/skills-find.ts`, 40 made-up skills with a request each and 380 ordinary messages: how near a skill is says what a message is about, not whether the person wants anything done.
+
+| | 40 skills | 200 | 1,000 |
+| --- | --- | --- | --- |
+| Limit 0.3: right one named, one named for nothing | 15%, 4% | 20%, 11% | 23%, 12% |
+| Limit 0.225 | 40%, 19% | 50%, 37% | 55%, 41% |
+| A search with the message's own words has it among five | 73% | 73% | 70% |
+
+So it is 0.3 until E1 has compared none, 0.3 and 0.225 with a real model. Finding adds 7 ms to a message with 1,000 skills, beside the 20 ms for the message's own numbers, which memory needs anyway.
 
 ## B2: In a chat
 
-- **The list** comes after the profile and before the summary: a name and one short line each. Pinned ones first, then those used most, `listed` at most, which starts at 5 until E1 has run. Which ones they are is saved for the chat (`skill_lists`) with its first request, and anew when a summary takes over. What each line says is read when the request is made.
+- **The list** comes after the profile and before the summary: a name and one short line each. Pinned ones first, then those used most, `listed` at most, which starts at 5 until E1 has run. Which ones they are is saved for the chat (`skill_lists`) with its first request, and anew when a summary takes over or if there was none. What each line says is read when the request is made.
 - **The tool `skill`**: `find`, `open`, `file`, `save`. Without skills a bot gets a smaller one that can only save.
 - **Close matches** are saved with the message by the skill's ID (`skill_hints`), each skill once until the next part of a chat, and none that is on the list. Nothing is added that would go over 450 together.
 - **Picked with `/`:** `POST /v1/chats/:chat/messages` takes `skills`, at most 3. Their text goes with that message, so it works for a model without tools too.
@@ -136,16 +144,16 @@ By meaning, a skill's name and description get numbers as a memory does (`skill_
 - What the person sees stays as it is.
 - An answer that is being written goes on. Its next request has the new text.
 - A provider's own checkpoint doesn't exist today. Whoever adds one drops it here.
-- **Some providers want an unfinished answer's hidden notes back.** For each API that `pi.ts` speaks, a test shows what goes out after a change between two steps. Where one would refuse it, the earlier steps go as plain text.
+- **Some providers want an unfinished answer's hidden notes back,** each by other rules: Gemini its signatures, Claudes with a budget their thoughts, OpenAI the reasoning before a call. So steps that lost them go as a text in the notes of the message that they were for, with all that their tools gave. That holds for every provider, so there is one way.
 
 **Behaviors:** `skill.use`: "A bot follows a skill that fits, or the one the person picked, and the person sees which." `skill.change`: "Once a skill is changed, turned off or deleted, no request holds the old text any more, and the chat still shows what was said." Joined.
 
-- [ ] 15 skills and 1,000: the same list size, never more than 450, the same number of requests as without any. What the reader is sent for noticing is the same, byte for byte.
-- [ ] A chat without changes sends what it sent before, byte for byte, also after 20 messages and a restart.
-- [ ] Each change, before an answer, between two steps, while a summary is being written and after a restart: none of the requests that follow holds a word of the old text.
-- [ ] Turned off for one bot, the other's chats send the same bytes as before.
-- [ ] Another bot's and another person's skill: never found, opened, listed or picked.
-- [ ] 1,000 skills, 200 messages: the time that finding adds.
+- [x] 15 skills and 1,000: the same list size, never more than 450, the same number of requests as without any. What the reader is sent for noticing is the same, byte for byte.
+- [x] A chat without changes sends what it sent before, byte for byte, also after 20 messages and a restart.
+- [x] Each change, before an answer, between two steps, while a summary is being written and after a restart: none of the requests that follow holds a word of the old text.
+- [x] Turned off for one bot, the other's chats send the same bytes as before.
+- [x] Another bot's and another person's skill: never found, opened, listed or picked.
+- [x] 1,000 skills, 200 messages: the time that finding adds.
 
 ---
 
@@ -182,7 +190,7 @@ Eric's design rules and "Nobody waits for what they don't need" hold. Every new 
 
 ## E1: How long the list is
 
-`scripts/stage3/skills-list.ts`: 40 requests that need a skill, some for one that isn't on the list, and 150 ordinary messages, with 200 and with 1,000 skills. Sizes 0, 5, 10 and 15, smallest first. The first that finds 90% and opens under 2% for nothing becomes `listed`, and larger ones aren't tried. It saves new and cached tokens as the provider counts them, for a first and a later message, and the time to the first word against the same chat without skills. **Up to 2.4 million tokens, my estimate.**
+`scripts/stage3/skills-list.ts`: 40 requests that need a skill, some for one that isn't on the list, and 150 ordinary messages, with 200 and with 1,000 skills. Sizes 0, 5, 10 and 15, smallest first, each with no names in messages, with a few (0.3) and with more (0.225). The first that finds 90% and opens under 2% for nothing becomes `listed`, and larger ones aren't tried. It saves new and cached tokens as the provider counts them, for a first and a later message, and the time to the first word against the same chat without skills. **Up to 2.4 million tokens, my estimate.**
 
 ## E2: Memory alone against a skill
 

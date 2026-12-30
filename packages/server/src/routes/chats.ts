@@ -1,5 +1,5 @@
 // Chats, their messages, and the connection that keeps an app current.
-import { id, object, parseChoice, text } from "@fenir/protocol"
+import { id, list, object, parseChoice, text } from "@fenir/protocol"
 import { parseZone } from "../days.ts"
 import { route, Stream, type Context } from "../http.ts"
 
@@ -55,5 +55,5 @@ route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answer
 /** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   const a = account(c), b = object(c.body, "body")
-  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone)) }
+  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone), b.skills === undefined ? [] : list(b.skills, "skills", (x) => id(x, "skill"))) }
 })

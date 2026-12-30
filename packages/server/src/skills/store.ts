@@ -9,6 +9,7 @@ import { Refused } from "../commands.ts"
 import { looksSecret } from "../memory/secrets.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
+import { changedIn } from "./changed.ts"
 import { headerOf, written, type Header } from "./header.ts"
 import { fitsNow, needsOf, type Needs } from "./needs.ts"
 import { BadZip, clash, safePath, samePath, unzip, zipped, type File, type Most } from "../zip.ts"
@@ -132,7 +133,7 @@ const same = (a: File[], b: File[]) => { const by = new Map(b.map((f) => [f.path
 const named = (name: string): void => { if (name !== slug(name)) throw new Refused(`A skill's name has small letters, digits and single hyphens. This could be ${slug(name) || "my-skill"}.`) }
 
 /** `has`: the tools that Fenir has now, by name. `changed`: called after a person's skills have changed. */
-export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed: (person: string) => void = () => {}, now: () => number = Date.now) {
+export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed: (a: Access) => void = () => {}, now: () => number = Date.now) {
   const shown = (db: Db, rows: Row[]): Skill[] => {
     const bots = db.prepare("SELECT bot FROM skill_bots x JOIN bots b ON b.id = x.bot WHERE skill = ? ORDER BY b.created, b.rowid"), uses = db.prepare("SELECT bot, count(*) AS times, max(at) AS last FROM skill_uses WHERE skill = ? GROUP BY bot ORDER BY times DESC, bot"), tools = has()
     return rows.map((r) => {
@@ -153,7 +154,7 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
   /** What `f` does is one change, of which the apps hear once it is saved. */
   function change<T>(a: Access, f: (db: Db) => T): T {
     const db = chats.open(a), result = transaction(db, () => f(db))
-    changed(a.person)
+    changed(a)
     return result
   }
 
@@ -210,6 +211,7 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         if (current.version !== o.was || current.version !== row.version) throw new Refused("This skill was changed somewhere else meanwhile. Nothing is overwritten.")
         free(db, r.name, db.prepare("SELECT bot FROM skill_bots WHERE skill = ?").all(skill).map((b) => b.bot as string), skill)
         save(db, skill, files, { ...r, needs: current.origin === "imported" ? r.needs : { ...r.needs, said: true } }, o.by, now())
+        changedIn(db, skill, { gone: false })
         return one(db, skill)
       })
     },
@@ -227,15 +229,18 @@ export function openSkills(chats: Chats, has: () => ReadonlySet<string>, changed
         if (o.bots) {
           for (const bot of o.bots) findBot(db, bot)
           free(db, row.name, o.bots, skill)
+          const lose = db.prepare("SELECT bot FROM skill_bots WHERE skill = ? AND bot NOT IN (SELECT value FROM json_each(?))").all(skill, JSON.stringify(o.bots)).map((r) => r.bot as string)
+          if (lose.length) changedIn(db, skill, { gone: true, bots: lose })
           db.prepare("DELETE FROM skill_bots WHERE skill = ? AND bot NOT IN (SELECT value FROM json_each(?))").run(skill, JSON.stringify(o.bots))
           for (const bot of o.bots) db.prepare("INSERT INTO skill_bots (skill, bot) VALUES (?, ?) ON CONFLICT DO NOTHING").run(skill, bot)
         }
+        if (o.off && !row.off) changedIn(db, skill, { gone: true })
         db.prepare("UPDATE skills SET off = ?, pinned = ? WHERE id = ?").run(Number(o.off ?? row.off === 1), Number(o.pinned ?? row.pinned === 1), skill)
         return one(db, skill)
       })
     },
     remove(a: Access, skill: string): void {
-      change(a, (db) => { find(db, skill); db.prepare("DELETE FROM skills WHERE id = ?").run(skill) })
+      change(a, (db) => { find(db, skill); changedIn(db, skill, { gone: true }); db.prepare("DELETE FROM skills WHERE id = ?").run(skill) })
       emptyLog(chats.open(a))
     },
     /** As a folder in a zip file, with each file as it came. */

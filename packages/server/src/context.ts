@@ -1,6 +1,7 @@
 // What a model is told: who it is and what it is for, what the person wrote about themselves, the
-// chat it answers in, the older part of that in short, and which day it is. With each message goes
-// what was found for it in the bot's memory, which is saved with it.
+// skills it can use, the chat it answers in, the older part of that in short, and which day it is.
+// With each message goes what was found for it in the bot's memory, which is saved with it, and
+// skills, of which only the names are saved: their text is always the one they have now.
 // Nothing else enters a request. The same chat always gives the same request, and the next
 // one starts with all of it, so that a provider can reuse what it has read.
 import type { Message as Said, Request, Tool } from "@fenir/engine"
@@ -11,6 +12,7 @@ import { givenWith } from "./memory/lines.ts"
 import { readable } from "./memory/readable.ts"
 import type { Summary } from "./reader/summaries.ts"
 import { forAnswer } from "./reader/when.ts"
+import { resultOf, skillsWith, type SkillRef } from "./skills/shown.ts"
 import { fingerprint, type Db } from "./storage.ts"
 import { estimate } from "./tokens.ts"
 
@@ -31,9 +33,10 @@ const beforeSummary = "This chat is longer than what follows. This is its older 
 /** The last three are the person's own words, and each may be empty. */
 export type Told = { name: string; personality?: string; instructions?: string; profile?: string }
 /** The summary comes last, since it changes most often. */
-const systemOf = ({ name, personality, instructions, profile }: Told, summary: string | undefined) => [
+const systemOf = ({ name, personality, instructions, profile }: Told, skills: string, summary: string | undefined) => [
   core, `Your name is ${name}.`,
   ...(personality ? [`# Who you are\n\n${personality}`] : []), ...(instructions ? [`# What you are for\n\n${instructions}`] : []), ...(profile ? [`# What they wrote about themselves, for all their bots\n\n${profile}`] : []),
+  ...(skills ? [skills] : []),
   ...(summary === undefined ? [] : [`# This chat so far\n\n${beforeSummary}\n\n<summary>\n${summary}\n</summary>`]),
 ].join("\n\n")
 /** What a model is told that the person didn't write. The core instructions say what the tags mean. */
@@ -57,8 +60,14 @@ export const addedTo = (before: string, text: string): string => (before ? text.
 /** What the model said in the turns of an answer in which it asked for tools. */
 export const turnsOf = (db: Db, message: string): string[] => db.prepare("SELECT text FROM parts WHERE message = ? AND call IS NULL ORDER BY nr").all(message).map((r) => r.text as string)
 
+/**
+ * What a model did in steps that lost their hidden notes, since a skill changed that it had read. Some providers refuse such a turn
+ * without its notes, each by other rules, so it goes with the message that it was for.
+ */
+const asText = (steps: PartRow[]): string => (steps.length ? ["What you did for this already:", ...steps.flatMap((p) => (p.call !== null ? [`- You used ${p.name} with ${p.input}. It gave:\n${p.result ?? unfinished}`] : p.text ? [`- You said: ${p.text}`] : []))].join("\n").replace(/<(?=\s*\/?\s*from-fenir)/gi, "(") : "")
+
 type Row = { id: string; sender: Message["from"]; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
-type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
+type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null; skill: string | null }
 /** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. */
 type Item = { id: string; said: Said; size: number; row?: Row; day?: string | null; given?: string }
 
@@ -80,8 +89,8 @@ export type Fit = Omit<Request, "model"> & {
   /** Of all that stands in front, so that a provider that has read this can use that again if the next one has the same. */
   began: string
 }
-/** `tools`: what the model can call. A chat that used tools goes on without them if there are none. */
-export type For = { bot: Told; ref: Choice; context?: number | null | undefined; tools?: Tool[] }
+/** `tools`: what the model can call. A chat that used tools goes on without them if there are none. `skills`: what it is told of its skills, by the summary that the request begins with. */
+export type For = { bot: Told; ref: Choice; context?: number | null | undefined; tools?: Tool[]; skills?: (summary: string | null) => string }
 /** `answering`: the answer that is being written, which it goes on with. `all`: also what was said last, as for a next message. `summary`: what the request begins with, in place of all that it covers. */
 export type With = { answering?: string | undefined; all?: boolean; summary?: Summary | undefined }
 
@@ -96,16 +105,18 @@ type Read = { items: Item[]; whole: boolean; goesOn: boolean }
  * it is read. `all`: also what was said last, as for a next message.
  */
 function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { answering, all = false, summary }: With): Read {
-  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), clean = readable(db), groups: Item[][] = []
+  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed, skill FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), skillsTo = skillsWith(db), clean = readable(db), groups: Item[][] = []
   let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true
 
-  /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. */
-  function answered(open: boolean): Item[] {
-    const inOrder = answers.toReversed(), items: Item[] = []
+  /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. `before`: the steps that go as a text, see `asText`. */
+  function answered(open: boolean): { items: Item[]; before: string } {
+    const inOrder = answers.toReversed(), items: Item[] = [], before: PartRow[] = []
     answers = []
     const shown = open ? undefined : inOrder.findLast((m) => m.text || (m.steps && tools.length)) ?? inOrder.find((m) => m.kept !== null)
     for (const m of inOrder) {
-      const steps = m.steps && tools.length ? parts.all(m.id) as PartRow[] : []
+      const all = (m.steps && tools.length ? parts.all(m.id) as PartRow[] : []).map((p) => (p.skill === null || p.result === null ? p : { ...p, result: resultOf(db, JSON.parse(p.skill) as SkillRef) }))
+      const bare = all.findLastIndex((p) => p.call === null && p.kept === null), whole = all.findIndex((p, i) => i > bare && p.call === null), from = bare < 0 ? 0 : whole < 0 ? all.length : whole, steps = all.slice(from)
+      before.push(...all.slice(0, from))
       let spoke: Item | undefined
       const put = (said: Said, ...texts: string[]) => { const item = { id: m.id, said, size: estimate(...texts) }; items.push(item); if (said.from === "model") spoke = item }
       for (const p of steps) {
@@ -113,14 +124,14 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
         else put({ from: "tool", call: p.call, name: p.name, text: p.result ?? unfinished, ...(p.failed || p.result === null ? { failed: true } : {}) }, p.input, p.result ?? unfinished)
       }
       if (m === shown) {
-        const text = addedTo(joined(steps.filter((p) => p.call === null).map((p) => p.text)), m.text)
+        const text = addedTo(joined(all.filter((p) => p.call === null).map((p) => p.text)), m.text)
         // Without its tools, an answer that used them is only what the person saw of it.
         if (m.kept !== null && (steps.length || !m.steps)) put({ from: "model", kept: m.kept }, text)
         else if (text) put({ from: "model", text }, text)
       }
       if (spoke && (steps.length || !m.steps)) spoke.row = m
     }
-    return items
+    return { items, before: asText(before) }
   }
   function add(items: Item[]): void { groups.push(items); for (const i of items) size += i.size }
 
@@ -138,13 +149,13 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
       answers.push(m)
       continue
     }
-    const found = givenTo(m.id), newest = !groups.length, codes = newest && !all && tools.length ? askedAbout(db, m.id) : []
-    const given = [groups.length > 1 ? withoutLike(found) : found, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
-    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0), day: m.day, given }, ...answered(!all && !groups.length)])
+    const found = givenTo(m.id), newest = !groups.length, answer = answered(!all && newest), codes = newest && !all && tools.length ? askedAbout(db, m.id) : []
+    const given = [groups.length > 1 ? withoutLike(found) : found, skillsTo(m.id), answer.before, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
+    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0), day: m.day, given }, ...answer.items])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
   }
-  if (answers.length) add(answered(!all && !groups.length))
+  if (answers.length) add(answered(!all && !groups.length).items)
   if (!whole) whole = groups.at(-1)![0]!.id === db.prepare("SELECT id FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, after)!.id
   const items = groups.reverse().flat()
   for (const [i] of newDays(items).slice(1)) items[i]!.size += dateSize // the first is counted with the system prompt, since a request begins with one wherever it begins
@@ -192,7 +203,7 @@ const systemSize = (system: string, tools: Tool[]) => dateSize + estimate(system
  * fits, the model gets the newest messages that do, and `since` says from where.
  */
 export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
-  const { bot, ref, tools = [], context = null } = to, { summary } = o, system = systemOf(bot, summary?.text), room = roomIn(context)
+  const { bot, ref, tools = [], context = null } = to, { summary } = o, system = systemOf(bot, to.skills?.(summary?.id ?? null) ?? "", summary?.text), room = roomIn(context)
   const found = read(db, chat, to, room, o), { items, whole, goesOn } = found, { size, raw } = sizes(db, chat, systemSize(system, tools), found, ref, summary)
   const needs = whole ? size(0) : Infinity
   function given(i: number, full?: true): Fit {

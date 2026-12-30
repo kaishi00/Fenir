@@ -444,4 +444,24 @@ CREATE TRIGGER bots_skills BEFORE DELETE ON bots BEGIN
   DELETE FROM skills WHERE origin = 'bot' AND bot = OLD.id AND NOT EXISTS (SELECT 1 FROM skill_bots WHERE skill = skills.id AND bot <> OLD.id);
 END;
 ` },
+  // Which skills went where in a chat, never their text: that is read when a request is made. `skill` of a part: what a tool gave
+  // of them, as JSON. A picked one that isn't available any more is null. `skill_lists`: those that a chat's requests name since its last
+  // summary, as JSON. `chats.skills` goes up whenever one that the chat has read changes. `skill_meanings`: as `meanings`.
+  { name: "skills-in-chats", sql: `
+ALTER TABLE parts ADD COLUMN skill TEXT;
+CREATE INDEX parts_skill ON parts (message) WHERE skill IS NOT NULL;
+ALTER TABLE chats ADD COLUMN skills INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE skill_picks (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT, PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX skill_picks_skill ON skill_picks (skill) WHERE skill IS NOT NULL;
+CREATE TABLE skill_hints (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL, skill TEXT NOT NULL REFERENCES skills ON DELETE CASCADE, PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX skill_hints_skill ON skill_hints (skill);
+CREATE TABLE skill_lists (chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE, summary TEXT, skills TEXT NOT NULL) STRICT;
+CREATE TABLE skill_meanings (
+  skill TEXT PRIMARY KEY REFERENCES skills ON DELETE CASCADE, version INTEGER NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL
+) STRICT;
+` },
 ]
