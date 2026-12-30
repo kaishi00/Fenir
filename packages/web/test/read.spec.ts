@@ -143,3 +143,25 @@ test("an answer behind the profile on a phone isn't read until that is closed", 
   await expect(page.locator("main")).not.toHaveAttribute("inert", "")
   await expect.poll(() => reads(server.asked).length).toBe(2)
 })
+
+test("what was read without a connection is told even if the saved copy takes long to open", { tag: "@chat.read" }, async ({ page, open }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("busy")) return
+    const r = indexedDB.open("fenir"), until = Date.now() + 2000
+    r.onsuccess = () => { // nobody else gets at it while this one goes on
+      const t = r.result.transaction("saved", "readwrite"), s = t.objectStore("saved"), on = () => { if (Date.now() < until) s.get("head").onsuccess = on }
+      t.oncomplete = () => r.result.close()
+      on()
+    }
+  })
+  const server = await open("first-chat", { ...inChat, path: "/chats" })
+  server.lost = ["PUT .*"]
+  await (await lists(page)).getByRole("link", { name: /New answer$/ }).click()
+  await expect.poll(() => reads(server.asked).length).toBeGreaterThan(0)
+  await page.waitForTimeout(1500) // it saves once a second
+  await page.evaluate(() => sessionStorage.setItem("busy", "1"))
+  await page.goto(`${server.url}/settings/look`)
+  const before = reads(server.asked).length
+  server.lost = []
+  await expect.poll(() => reads(server.asked).length, { timeout: 8000 }).toBeGreaterThan(before)
+})

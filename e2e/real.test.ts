@@ -9,7 +9,7 @@ import { openClaude } from "../packages/server/src/claude.ts"
 import { open, openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { Answered, Broken, type Api } from "../scripts/checks.ts"
-import { account, accounts, chatgpt, claudePlans, mobile, reconnect, search, together, type Live } from "../scripts/stage2/live.ts"
+import { account, accounts, chatgpt, claudePlans, mobile, notified, reconnect, search, together, type Live } from "../scripts/stage2/live.ts"
 import { house, type Client } from "./house.ts"
 import { provider } from "./provider.ts"
 
@@ -89,6 +89,22 @@ test("the checks with a phone take the person's word for what they see, and the 
   phone.tell = (line) => { const text = /from the phone: (.*)$/.exec(line)?.[1]; if (text) ana.say(bot!.chat, text).then(() => ana.say(bot!.chat, text)).catch(lost) }
   await assert.rejects(mobile(phone), (e) => e instanceof Broken && /more than once/.test(e.message))
   assert.deepEqual(failed, [])
+})
+
+test("the check of notifications wants each thing it asks for, and fails at the first that isn't so", async (t) => {
+  const p = await provider(), h = await house(t), ana = await h.owner("Ana")
+  t.after(() => p.close())
+  await ana.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", name: "Home server", address: p.address, models: ["small"] })
+  /** Someone who sees what they should. A tap opens the chat, and that reads it. */
+  const person = (wrong?: RegExp): Live["ask"] => async (q) => {
+    if (/^\n?Tap it/.test(q) && !wrong?.test("reading")) for (const c of (await ana.ok("GET", "/v1/chats")).chats) if (c.answered) await ana.ok("PUT", `/v1/chats/${c.id}/read`, { message: (await ana.ok("GET", `/v1/chats/${c.id}/messages`)).messages.at(-1).id })
+    const good = !/anywhere\?|on another device at once|Did the phone show anything of/.test(q)
+    return good !== !!wrong?.test(q) ? "yes" : "no"
+  }
+  assert.match(await notified(live(ana, ana, person())), /^came to the locked phone/)
+  for (const [wrong, why] of [[/Send a test/, /test notification/], [/locked phone show a notification/, /didn't reach the locked/], [/no more\?/, /take the place/], [/Tap it/, /didn't open/], [/reading/, /count as read/], [/"New answer"/, /can't reach Fenir/], [/anywhere\?/, /hidden beginning/], [/on another device/, /read elsewhere/], [/anything of/, /they had left/]] as const)
+    await assert.rejects(notified({ ...live(ana, ana, person(wrong)), patience: String(wrong) === "/reading/" ? 0.05 : 1 }), (e) => e instanceof Broken && why.test(e.message), String(wrong))
+  assert.equal((await ana.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
 })
 
 test("the check of two Claude plans passes when they are apart, and fails when both are the same", { skip: process.platform === "win32" && "the stand-in for Claude Code is started by a shell script" }, async (t) => {

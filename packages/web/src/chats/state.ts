@@ -37,15 +37,16 @@ export async function askMine(...what: Parameters<typeof ask>): Promise<unknown>
 }
 
 const onTheirWay = (all: Unsent[]): Unsent[] => all.map((u) => (u.how === "sending" ? { ...u, how: "unsure" } : u))
-/** Puts the saved copy on the screen, `still` saying whose turn it is. An app without one starts empty, and says so by `listed`. `late`: what wasn't sent came after all. */
+/** Puts the saved copy on the screen, `still` saying whose turn it is. An app without one starts empty, and says so by `listed`. `late`: what wasn't sent or told came after all. */
 export async function open(person: string, still: () => boolean, late: () => void): Promise<void> {
   const slow = new Promise<undefined>((r) => setTimeout(r, 1000)), reading = saves.read(person), saved = await Promise.race([reading, slow])
   if (!still()) return
-  // Nobody waits longer for the history, which the server has too. What wasn't sent is only here.
+  // Nobody waits longer for the history, which the server has too. What wasn't sent, or read and not told, is only here.
   if (!saved) void reading.then((s) => {
     const more = onTheirWay(s?.unsent ?? []).filter((u) => !app.get().unsent.some((x) => x.id === u.id))
-    if (!more.length || app.get().person !== person) return
-    change((a) => ({ ...a, unsent: [...more, ...a.unsent] }))
+    const reads = s?.head.reads ?? {}
+    if (!(more.length || Object.keys(reads).length) || app.get().person !== person) return
+    change((a) => ({ ...a, unsent: [...more, ...a.unsent], reads: { ...reads, ...Object.fromEntries(Object.entries(a.reads).filter(([c, r]) => !(reads[c]?.created! > r.created))) } }))
     late()
   })
   if (!saved) { app.set({ ...nothing, person }); return }

@@ -11,6 +11,8 @@ import { Said } from "./settings.tsx"
 
 const last = (d: Device) => { const day = dayOf(d.seen); return day === "Today" ? `Last used today at ${timeOf(d.seen)}` : day === "Yesterday" ? "Last used yesterday" : `Last used on ${day}` }
 
+/** What a phone's own service has already taken can't be called back. */
+const late = "If a notification was already on its way there, it can still show."
 export function Devices({ me }: { me: Me }) {
   const all = useList("devices"), rows = useRef<HTMLUListElement>(null), head = useRef<HTMLHeadingElement>(null)
   const [busy, setBusy] = useState<string>(), [said, setSaid] = useState(""), [problem, setProblem] = useState("")
@@ -29,7 +31,7 @@ export function Devices({ me }: { me: Me }) {
         await askMine("DELETE", `/v1/devices/${d.id}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
         put("devices", (now) => now.filter((x) => x.id !== d.id))
       }
-      setSaid(what !== "all" ? `${some[0]!.device} is signed out.` : "The others are signed out.")
+      setSaid(what !== "all" ? `${some[0]!.device} is signed out. ${late}` : `The others are signed out. ${late}`)
       head.current?.focus()
     } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it’s signed out isn’t known yet." : "It’s still signed in."}`) } finally { setBusy(undefined) }
   }
