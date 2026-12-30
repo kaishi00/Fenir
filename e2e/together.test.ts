@@ -10,7 +10,7 @@ import { until } from "../packages/runner/test/helpers.ts"
 import type { Server } from "../packages/server/src/storage.ts"
 import { values } from "../scripts/stage2/live.ts"
 import { answers, expect, house, write, type Client, type Page } from "./house.ts"
-import { provider } from "./provider.ts"
+import { conversation, provider } from "./provider.ts"
 
 type Who = "Ana" | "Ben"
 type Person = { name: Who; client: Client; page: Page; id: string; bot: string; botChat: string; key: string; account: string }
@@ -80,8 +80,9 @@ test("Ana and Ben write 50 messages each side by side, with their own models and
   // Every request had one chat in it, and went out with its own person's key or the shared one.
   assert.equal(p.asked.length, 100)
   for (const a of p.asked) {
-    const has = found(JSON.stringify(a.body), [...words.Ana, ...words.Ben]), who = has[0]!.startsWith("Ana") ? ana : ben, chat = chatOf.get(has.at(-1)!)!
+    const has = found(conversation(a.body), [...words.Ana, ...words.Ben]), who = has[0]!.startsWith("Ana") ? ana : ben, other = who === ana ? words.Ben : words.Ana, chat = chatOf.get(has.at(-1)!)!
     assert.deepEqual([...new Set(has.map((w) => chatOf.get(w)))], [chat])
+    assert.deepEqual(found(JSON.stringify(a.body), other), []) // nor in what the bot remembered
     assert.equal(a.key, chat === who.botChat ? who.key : familyKey)
   }
   await ana.page.waitForTimeout(1500) // both save once a second

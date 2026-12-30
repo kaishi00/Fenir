@@ -288,6 +288,7 @@ test("a search of old messages gives no secrets", async (t) => {
   h.say(a, chat, "The router's password:\nletmein")
   h.say(a, chat, "Router paid with 4111\u00a01111\u00a01111\t1111")
   h.say(a, chat, "Router paid with\n4111 1111\n1111 1111")
+  h.say(a, chat, "Router paid with\r\n4111 1111\r\n1111 1111")
   h.say(a, h.chats.make(a, randomUUID(), bot).id, "Router in room 12\n4111 1111 1111 1111\n34")
   h.say(a, chat, "Router 12 3782 822463 10005 7")
   h.say(a, chat, "Router 12 3056 930902 5904 3")

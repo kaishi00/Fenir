@@ -30,7 +30,9 @@ export function withoutSecrets(text: string): string {
   return looksSecret(left) ? "" : left
 }
 
-export const looksSecret = (text: string): boolean =>
+/** Whether there is one in a text, also if it is split over two of its lines, which can end as Windows does it. */
+export const looksSecret = (text: string): boolean => has(text.replaceAll("\r\n", "\n"))
+const has = (text: string): boolean =>
   patterns.some((p) => p.test(text))
   || (text.match(/(?<!\d)\d(?:[\s-]?\d){12,18}(?!\d)/g) ?? []).some((n) => card(n.replace(/\D/g, "")))
   || cards.some((shape) => text.matchAll(shape).some(([, n]) => card(n!.replace(/\D/g, ""))))

@@ -21,6 +21,9 @@ import { setTimeout as pause } from "node:timers/promises"
 /** What the person wrote of a message, without what Fenir added for the model. */
 export const written = (text: string) => text.replace(/\n\n<from-fenir>\n[^]*\n<\/from-fenir>$/, "")
 
+/** A request without what Fenir added to its messages, such as what the person said to the same bot elsewhere. */
+export const conversation = (body: unknown) => JSON.stringify(body).replace(/<from-fenir>\\n.*?<\/from-fenir>/g, "")
+
 export type Asked = { style: "openai" | "responses" | "anthropic" | "google"; key: string | undefined; text: string; body: any }
 
 export async function provider(o: { key?: string; slowMs?: number; paced?: boolean } = {}) {
