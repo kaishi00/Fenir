@@ -21,7 +21,8 @@ export const ceiling = 450
 const listed = 5
 const mostOpened = 3, mostPicked = 3, mostFound = 5, meaningMs = 150, stuckMs = 60_000
 const main = "SKILL.md"
-const heading = "# Your skills\n\nInstructions for certain work, which the person lets you use. If one fits what they ask, open it with the tool skill before you begin. These aren't all: look for others with find."
+/** `more`: whether there are others than those that the list names. Tried with scripts/stage3/skills-list.ts: told only that it has some, a model does the work without looking. */
+const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain work done. Before you do, write, plan, check or explain something for them, open the skill for it with the tool skill, even if you could do it without.${more ? " There are more than these: if none here is for it, look with find first." : ""} For talk or a quick question you need none.`
 
 const described = {
   name: "skill", description: "Your skills: saved instructions for certain work. If one fits the task, open it first and follow it. If the person asks, save how something is done: give only a name first, to get the rules.",
@@ -53,17 +54,20 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   const byUse = "ORDER BY s.pinned DESC, (SELECT count(*) FROM skill_uses u WHERE u.skill = s.id AND u.bot = ?1) DESC, s.changed DESC, s.id"
   const those = (db: Db, bot: string, ids: string[]): Map<string, Row> => new Map(usable(db, bot, "AND s.id IN (SELECT value FROM json_each(?2))", JSON.stringify(ids)).map((r) => [r.id, r]))
   const toolSize = estimate(JSON.stringify(described))
-  const textOfList = (rows: { name: string; description: string }[]) => (rows.length ? `${heading}\n\n${rows.map((r) => lineOf(r)).join("\n")}` : "")
+  const textOfList = (rows: { name: string; description: string }[], more: boolean) => (rows.length || more ? [heading(more), ...(rows.length ? [rows.map((r) => lineOf(r)).join("\n")] : [])].join("\n\n") : "")
 
   /** Which ones the list names. The same until the chat has another summary, since a provider reads all again when it changes. The first skill of a bot changes its tools anyway. */
   function listIn(db: Db, chat: string, bot: string, summary: string | null): string[] {
     const saved = db.prepare("SELECT summary, skills FROM skill_lists WHERE chat = ?").get(chat), had = saved && saved.summary === summary ? JSON.parse(saved.skills as string) as string[] : []
     if (had.length || !mostListed) return had
     const some: Row[] = []
-    for (const r of usable(db, bot, byUse).take(mostListed)) if (toolSize + estimate(textOfList([...some, r])) <= ceiling) some.push(r)
+    for (const r of usable(db, bot, byUse).take(mostListed)) if (toolSize + estimate(textOfList([...some, r], true)) <= ceiling) some.push(r)
     return some.map((r) => r.id)
   }
-  const inList = (db: Db, chat: string, bot: string, summary: string | null): Row[] => { const ids = listIn(db, chat, bot, summary), all = those(db, bot, ids); return ids.flatMap((id) => all.get(id) ?? []) }
+  const inList = (db: Db, chat: string, bot: string, summary: string | null): { rows: Row[]; text: string } => {
+    const ids = listIn(db, chat, bot, summary), all = those(db, bot, ids), rows = ids.flatMap((id) => all.get(id) ?? [])
+    return { rows, text: textOfList(rows, ids.length >= mostListed && usable(db, bot).some(() => true)) }
+  }
 
   /** What the skills that a bot has mean, as far as that is known. */
   const meanings = (db: Db, bot: string) => db.prepare(`SELECT v.skill AS id, v.vector ${from.replace("WHERE", "JOIN skill_meanings v ON v.skill = s.id AND v.version = s.version AND v.model = ?2 WHERE")}`).all(bot, model).map((r) => ({ id: r.id as string, vector: new Float32Array(new Uint8Array(r.vector as Uint8Array).buffer) }))
@@ -140,7 +144,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     /** Whether it has one that comes from somebody else. */
     hasImported: (db: Db, chat: string, start: number): boolean => db.prepare("SELECT 1 FROM skills WHERE origin = 'imported' AND id IN (SELECT value FROM json_each(?))").get(JSON.stringify(openIn(db, chat, start))) !== undefined,
     /** What a request says of them before the summary that it begins with. */
-    list: (a: Access, chat: string) => (summary: string | null): string => { const db = chats.open(a); return textOfList(inList(db, chat, chats.get(a, chat).bot, summary)) },
+    list: (a: Access, chat: string) => (summary: string | null): string => { const db = chats.open(a); return inList(db, chat, chats.get(a, chat).bot, summary).text },
     /** Once a request has gone out with it. In the caller's transaction. */
     keepList(db: Db, chat: string, summary: string | null): void {
       const ids = listIn(db, chat, db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat)!.bot as string, summary)
@@ -161,9 +165,9 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
       if (!ids.length) return
       const before = db.prepare("SELECT h.message, h.skill FROM skill_hints h JOIN messages m ON m.id = h.message WHERE m.chat = ? AND m.created >= ?").all(chat, start) as { message: string; skill: string }[]
       const { bot } = db.prepare("SELECT bot FROM chats WHERE id = ?").get(chat) as { bot: string }, all = those(db, bot, [...ids, ...before.map((h) => h.skill)]), list = inList(db, chat, bot, summary)
-      const has = new Set([...list.map((r) => r.id), ...before.map((h) => h.skill), ...openIn(db, chat, start)])
+      const has = new Set([...list.rows.map((r) => r.id), ...before.map((h) => h.skill), ...openIn(db, chat, start)])
       const line = (id: string) => { const r = all.get(id); return r ? `\n${lineOf(r)}` : "" }
-      let size = toolSize + estimate(textOfList(list)) + new Set(before.map((h) => h.message)).size * estimate(hinted) + before.reduce((n, h) => n + estimate(line(h.skill)), 0) + estimate(hinted), nr = 0
+      let size = toolSize + estimate(list.text) + new Set(before.map((h) => h.message)).size * estimate(hinted) + before.reduce((n, h) => n + estimate(line(h.skill)), 0) + estimate(hinted), nr = 0
       for (const id of ids) {
         if (has.has(id) || !all.has(id) || size + estimate(line(id)) > ceiling) continue
         size += estimate(line(id))

@@ -82,18 +82,23 @@ export function openTrial(o: Options, people: () => Person[]) {
         await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
       }
     },
-    /** Says something, in a session of its own unless there is one, and waits for the answer. */
-    async say(p: Person, bot: string, text: string, chat: string = randomUUID()): Promise<Said> {
+    /** Says something, in a session of its own unless there is one, and waits for the answer. `enough`: when what is there of it says all that the test wants to know, so that the rest isn't written. */
+    async say(p: Person, bot: string, text: string, chat: string = randomUUID(), enough: (text: string) => boolean = () => false): Promise<Said> {
       const spent = used()
       if (spent.input + spent.output >= o.most) { stopped = true; throw new Enough() }
       const message = randomUUID()
       if (!db(p).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await api(p, "POST", "/v1/chats", { id: chat, bot })
-      let tries = 0, asked = Date.now(), first: number | undefined
+      let tries = 0, asked = Date.now(), first: number | undefined, cut = false
       await api(p, "POST", `/v1/chats/${chat}/messages`, { id: message, text })
       const did: Did[] = [] // an answer that ended early can have done something too
       for (const end = Date.now() + 600_000; ;) {
         const last = (await api(p, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1)
         if (last.from === "model" && last.text) first ??= Date.now()
+        if (last.from === "model" && last.state === "writing" && !cut && enough(last.text)) {
+          cut = true
+          await api(p, "POST", `/v1/chats/${chat}/stop`, { message: last.id }).catch(() => {}) // it can have ended just now
+          continue
+        }
         if (last.from === "model" && last.state !== "writing") {
           if (last.state !== "done" && /\b429\b|rate limit/i.test(last.problem ?? "") && tries < waits.length && Date.now() + waits[tries]! < end) { // nothing was answered, so asking again repeats nothing
             did.push(...last.did ?? [])
@@ -103,7 +108,7 @@ export function openTrial(o: Options, people: () => Person[]) {
             await api(p, "POST", `/v1/chats/${chat}/again`, { message: last.id })
             continue
           }
-          if (last.state !== "done") throw new Error(`An answer ended as ${last.state}: ${last.problem ?? ""}`)
+          if (last.state !== "done" && !(cut && last.state === "stopped")) throw new Error(`An answer ended as ${last.state}: ${last.problem ?? ""}`)
           return { chat, message, last: last.id, text: last.text, did: [...did, ...last.did ?? []], firstMs: (first ?? Date.now()) - asked }
         }
         if (Date.now() > end) throw new Error("An answer took more than ten minutes")
