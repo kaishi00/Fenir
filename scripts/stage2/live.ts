@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { parseAccount, parseAccounts, parseAsked, parseBots, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef } from "@fenir/protocol"
-import { open, type Db } from "../../packages/server/src/storage.ts"
+import { look, type Db } from "../../packages/server/src/storage.ts"
 import { Answered, must, needs, pause, until, type Api } from "../checks.ts"
 
 export type Side = { name: string; api: Api }
@@ -189,7 +189,7 @@ export function search(dir: string, words: string[], space: string): void {
     const at = path.join(dir, file)
     let text: string
     try { text = fs.readFileSync(at, "latin1") } catch { continue } // a folder, or one that just went away
-    if (file.endsWith(".db")) { const db = open(at, []); try { text += values(db) } finally { db.close() } } // a word can be split between two pages of the file
+    if (file.endsWith(".db")) { const db = look(at); try { text += values(db) } finally { db.close() } } // a word can be split between two pages of the file
     const has = words.filter((w) => text.includes(w)).length
     if (file.split(path.sep).includes(space)) own += has
     else must(!has, `Someone's words are in ${path.basename(file)}, outside of their own space`)

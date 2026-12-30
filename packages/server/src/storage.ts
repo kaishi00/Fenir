@@ -66,6 +66,8 @@ export class StepFailed extends Error {
   }
 }
 
+/** Only to read it, also while a server has it open. */
+export const look = (file: string): Db => new DatabaseSync(file, { readOnly: true })
 export function open(file: string, steps: Step[]): Db {
   const db = new DatabaseSync(file)
   // FULL: what was saved before an answer is still there after a power cut.
