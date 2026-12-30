@@ -160,7 +160,7 @@ export const behaviors: Record<string, Behavior> = {
   "claude.sign-in": {
     promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
     real: ["Server", "Mac"],
-    open: "Not tried with a real Claude plan yet. The real Claude Code was, against a stand-in for Anthropic. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
+    open: "One person signed in to their real plan on a Linux server, from their own browser, and it answered (2026-12-30). Two people's real plans at once weren't tried, nor any on a Mac. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
   },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
