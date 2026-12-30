@@ -340,7 +340,7 @@
       "chat": "chat-2",
       "message": "message-2",
       "at": 0,
-      "text": "The person sees this as a card now. It counts once they agree."
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done."
      }
     },
     {
@@ -375,7 +375,7 @@
        "chat": "chat-2",
        "n": 11,
        "created": 1767604140001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -426,7 +426,7 @@
       "chat": "chat-2",
       "n": 11,
       "created": 1767604140001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -489,7 +489,7 @@
        "chat": "chat-2",
        "n": 12,
        "created": 1767604140001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -706,7 +706,7 @@
       "chat": "chat-2",
       "message": "message-4",
       "at": 0,
-      "text": "The person sees this as a card now. It counts once they agree."
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done."
      }
     },
     {
@@ -741,7 +741,7 @@
        "chat": "chat-2",
        "n": 21,
        "created": 1767604380001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -792,7 +792,7 @@
       "chat": "chat-2",
       "n": 12,
       "created": 1767604140001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -831,7 +831,7 @@
       "chat": "chat-2",
       "n": 21,
       "created": 1767604380001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -914,7 +914,7 @@
        "chat": "chat-2",
        "n": 23,
        "created": 1767604380001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -1104,7 +1104,7 @@
       "chat": "chat-2",
       "message": "message-6",
       "at": 0,
-      "text": "The person sees this as a card now. It counts once they agree."
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done."
      }
     },
     {
@@ -1139,7 +1139,7 @@
        "chat": "chat-2",
        "n": 32,
        "created": 1767604560001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -1190,7 +1190,7 @@
       "chat": "chat-2",
       "n": 12,
       "created": 1767604140001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1229,7 +1229,7 @@
       "chat": "chat-2",
       "n": 23,
       "created": 1767604380001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1268,7 +1268,7 @@
       "chat": "chat-2",
       "n": 32,
       "created": 1767604560001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1330,7 +1330,7 @@
        "chat": "chat-2",
        "n": 33,
        "created": 1767604560001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -1520,7 +1520,7 @@
       "chat": "chat-2",
       "message": "message-8",
       "at": 0,
-      "text": "The person sees this as a card now. It counts once they agree."
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done."
      }
     },
     {
@@ -1555,7 +1555,7 @@
        "chat": "chat-2",
        "n": 42,
        "created": 1767604740001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -1606,7 +1606,7 @@
       "chat": "chat-2",
       "n": 12,
       "created": 1767604140001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1645,7 +1645,7 @@
       "chat": "chat-2",
       "n": 23,
       "created": 1767604380001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1684,7 +1684,7 @@
       "chat": "chat-2",
       "n": 33,
       "created": 1767604560001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1723,7 +1723,7 @@
       "chat": "chat-2",
       "n": 42,
       "created": 1767604740001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1831,7 +1831,7 @@
        "chat": "chat-2",
        "n": 43,
        "created": 1767604740001,
-       "text": "The person sees this as a card now. It counts once they agree.",
+       "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -1934,7 +1934,7 @@
       "chat": "chat-2",
       "n": 12,
       "created": 1767604140001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -1973,7 +1973,7 @@
       "chat": "chat-2",
       "n": 23,
       "created": 1767604380001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -2012,7 +2012,7 @@
       "chat": "chat-2",
       "n": 33,
       "created": 1767604560001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",
@@ -2051,7 +2051,7 @@
       "chat": "chat-2",
       "n": 43,
       "created": 1767604740001,
-      "text": "The person sees this as a card now. It counts once they agree.",
+      "text": "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.",
       "from": "model",
       "model": {
        "account": "stand-in",

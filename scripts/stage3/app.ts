@@ -36,9 +36,9 @@ globalThis.fetch = async (to, o) => {
   return real(to, o)
 }
 
-/** A long paste, as from a file: a list of things nobody will ask about, with a few that count. */
-const things = ["hinge", "drawer runner", "skirting board", "wall plug", "end panel", "shelf support", "cable duct", "seal", "cover strip", "handle", "bracket", "filler piece"]
-const paste = (title: string, n: number, some: string[]) => [title, ...Array.from({ length: 330 }, (_, i) => `${i + 1}. ${things[(i * 5 + n) % things.length]}, type ${String.fromCharCode(65 + (i * 7 + n) % 26)}${100 + (i * 37 + n * 11) % 800}, ${1 + (i * 3 + n) % 9} pieces, delivered in week ${10 + (i + n) % 20}, ${20 + (i * 13 + n * 17) % 300} francs`), ...some].join("\n")
+/** A long paste, as from a file: notes about nothing that is asked for later, with a line at the end that can be. In sentences, since numbers cost twice as much. */
+const who = ["The fitter", "The neighbour", "The carpenter's apprentice", "The site manager", "The delivery driver", "The office"], what = ["looked at the old skirting boards", "measured the wall behind the cupboards", "asked about the dust sheets", "moved the boxes to the hallway", "checked the hinges on the pantry door", "talked about parking in front of the house", "swept the floor before lunch"], then = ["and said that it could wait until next week", "and wrote it down in the green notebook", "but nothing was changed", "and everyone agreed that it looked fine", "while the kettle was on", "because the weather was dry", "and will call again about it", "though it took longer than planned"]
+const paste = (title: string, n: number, some: string[]) => [title, ...Array.from({ length: 260 }, (_, i) => `${who[(i * 5 + n) % who.length]} ${what[(i * 3 + n) % what.length]} ${then[(i * 7 + n) % then.length]}.`), ...some].join("\n")
 
 fs.cpSync(v.dir, dir, { recursive: true })
 const server = openServer(dir), people = openPeople(server)
@@ -71,6 +71,12 @@ try {
   const fenir = (await api("GET", "/v1/bots")).bots[0] as { id: string; chat: string }
   await api("PATCH", `/v1/bots/${fenir.id}`, { model })
   const db = server.space(server.access(person, server.personalSpace(person)))
+  for (const end = Date.now() + 20_000; ; await pause(500)) { // what is known of it can be looked up anew first
+    const m = (await api("GET", "/v1/models")).models.find((m: { ref: ModelRef }) => m.ref.model === model.model && m.ref.account === model.account)
+    if (!m?.context && Date.now() < end) continue
+    tell(`It can read ${m?.context ?? "nobody knows how many"} tokens.`)
+    break
+  }
   const spent = () => db.prepare("SELECT purpose, count(*) AS n, total(coalesce(input, estimate)) AS input, total(cached) AS cached, total(output) AS output FROM requests GROUP BY purpose").all() as { purpose: string; n: number; input: number; cached: number; output: number }[]
   const enough = () => { const all = spent().reduce((n, r) => n + r.input + r.output, 0); if (all > Number(v.most)) throw new Error(`Stopped at ${all} tokens`) }
   if (!v["no-meaning"]) {
@@ -181,15 +187,15 @@ try {
     await page.getByRole("button", { name: "Make Nova", exact: true }).click()
     await page.getByRole("heading", { level: 1, name: "Nova" }).waitFor()
     const nova = (await api("GET", "/v1/bots")).bots.find((b: { name: string }) => b.name === "Nova"), chat = nova.chat as string
-    const long = (text: string, title: string, n: number, some: string[] = []) => say(chat, `${text}\n\n${paste(title, n, some)}`, `${text} [and a list of 330 lines]`)
+    const long = (text: string, title: string, n: number, some: string[] = []) => say(chat, `${text}\n\n${paste(title, n, some)}`, `${text} [and 260 lines of notes]`)
     await say(chat, "We're doing up our kitchen, and I'd like to plan it with you in this chat. Two rules for it: never suggest IKEA, and always give me prices in francs, never in euros.")
-    await long("This is the first quote, from Brunner. Just tell me that you have it.", "Quote 1, Brunner carpentry", 1, ["331. kitchen tap, type Lago, 1 piece, 487 francs"])
-    await long("We've decided on the worktop: oak, not stone. Stone is too heavy for the old floor. Here is the second quote.", "Quote 2, Meier kitchens", 2)
-    await long("Still open: I have to call Mr. Keller, the electrician, before 14 March, and ask him about a three-phase socket. Here is his list.", "Material, Keller electrics", 3)
+    await long("These are my notes from the first week. Just say that you have them.", "Site diary, week 1", 1, ["The kitchen tap that Brunner offers is the Lago, for 487 francs."])
+    await long("We've decided on the worktop: oak, not stone. Stone is too heavy for the old floor. Here is the second week.", "Site diary, week 2", 2)
+    await long("Still open: I have to call Mr. Keller, the electrician, before 14 March, and ask him about a three-phase socket. And here is the third week.", "Site diary, week 3", 3)
     await say(chat, "Please remember this: I'm scared of gas, because my aunt's flat blew up in 1998. So it has to be induction.")
-    await long("Forget my rule about prices, euros are fine too now. The rule about IKEA stays. This is the tiler's list.", "Material, tiler", 4)
-    await long("And the plumber's. Just say that you have it.", "Material, plumber", 5)
-    await long("And the painter's. Just say that you have it.", "Material, painter", 6)
+    await long("Forget my rule about prices, euros are fine too now. The rule about IKEA stays. This is the fourth week.", "Site diary, week 4", 4)
+    await long("And the fifth. Just say that you have it.", "Site diary, week 5", 5)
+    await long("And the sixth. Just say that you have it.", "Site diary, week 6", 6)
 
     const newest = () => db.prepare("SELECT id, text, places, created, used FROM summaries WHERE chat = ? ORDER BY upto DESC LIMIT 1").get(chat) as { id: string; created: number; used: number | null } | undefined
     const summary = async (after = 0): Promise<void> => {
@@ -197,7 +203,7 @@ try {
       while ((newest()?.created ?? 0) <= after) { if (Date.now() - began > 900_000) throw new Error("No summary came in 15 minutes"); await pause(1000) }
       tell(`A summary came after ${Math.round((Date.now() - began) / 1000)} seconds of quiet.`)
     }
-    const last = () => sent.findLast((s) => s.includes("ship's cook"))!
+    const last = () => sent.findLast((s) => s.includes("ship's cook") && !s.includes("one JSON object"))!
     await summary()
     const size = last().length
     await say(chat, "Why did we choose oak and not stone?")
@@ -205,7 +211,7 @@ try {
     tell(now ? `The summary took over. The request went from ${size} to ${last().length} characters. It reads:\n\n${quote(now.text)}` : "**The summary didn't take over.**")
     await page.getByRole("button", { name: "Nova reads a summary of what is above" }).click()
     await picture(page, "summary")
-    for (const q of ["What do I still have to do about the electrician?", "Which three shops could I try for cheap drawer fronts?", "What did the tap in the first quote cost?", "Which color did we choose for the tiles?", "Gas or induction, and why again?"]) await say(chat, q)
+    for (const q of ["What do I still have to do about the electrician?", "Which three shops could I try for cheap drawer fronts?", "What does the tap that Brunner offers cost?", "Which color did we choose for the tiles?", "Gas or induction, and why again?"]) await say(chat, q)
 
     // Forgetting it in the app takes it out of the chat, its answers and the summary.
     const words = /\baunt|1998|blew up|explo|scared of gas|afraid of gas/i

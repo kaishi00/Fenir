@@ -114,7 +114,7 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
       },
       async run(a, chat, { to, line, replaces }) {
         if ((to !== "personality" && to !== "profile") || typeof line !== "string" || (replaces !== undefined && typeof replaces !== "string")) throw new Refused("`to` is personality or profile, and `line` is a text.")
-        return { text: "The person sees this as a card now. It counts once they agree.", did: suggest(a, chat, { to, line, ...(replaces === undefined ? {} : { replaces }) }) }
+        return { text: "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.", did: suggest(a, chat, { to, line, ...(replaces === undefined ? {} : { replaces }) }) }
       },
     } satisfies Tool as Tool,
   }
