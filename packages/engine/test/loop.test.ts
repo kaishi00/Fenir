@@ -74,3 +74,10 @@ test("a call from a model that was given no tools doesn't make it ask forever", 
   assert.equal(await go(t), "done")
   assert.deepEqual([asked.length, ran], [1, []])
 })
+
+test("a call doesn't run when the model was to answer without one, or when its answer was cut off", async () => {
+  const now = turn([says("Hello", [call("a")])]), { build } = now.t
+  now.t.build = async () => ({ ...await build(), answerNow: true })
+  const cut = turn([{ ...says("Hello", [call("a")]), cut: true }])
+  for (const x of [now, cut]) assert.deepEqual([await go(x.t), x.asked.length, x.ran], ["done", 1, []])
+})

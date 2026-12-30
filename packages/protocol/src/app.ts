@@ -12,9 +12,9 @@ export type Choice = ModelRef & { effort?: Effort; fast?: true }
 export type Fast = { costs: "plan" | "credits" } | { costs: "price"; times: number }
 /**
  * A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. `from`: who shares it with them. Null if it is their own.
- * `efforts`: what can be chosen for it, the least first. None if there is nothing to choose. `effort`: what it does by itself. Null if nobody said. `fast`: null if it can't, or its owner doesn't let them.
+ * `efforts`: what can be chosen for it, the least first. None if there is nothing to choose. `effort`: what it does by itself. Null if nobody said. `fast`: null if it can't, or its owner doesn't let them. `tools`: whether it can use Fenir's tools.
  */
-export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null; efforts: Effort[]; effort: Effort | null; fast: Fast | null }
+export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null; efforts: Effort[]; effort: Effort | null; fast: Fast | null; tools: boolean }
 /**
  * What `GET /v1/models` answers with, at once, from the lists saved last. `problems`: accounts whose list couldn't
  * be brought up to date, and why. Of a shared one it never says why. `loading`: those that have none yet. An update says when there is something new.
@@ -49,8 +49,8 @@ export type Count =
   | { kind: "estimated"; tokens: Tokens }
   /** It isn't known whether the provider got the request. Our estimate of what was sent. */
   | { kind: "unknown"; input: number }
-/** One request to a model. `count`: null if the provider refused it or never got one. `ended`: null while it is running. */
-export type Asked = { id: string; message: string; model: ModelRef; purpose: string; count: Count | null; started: number; ended: number | null }
+/** One request to a model. An answer that used tools took several. `message`: null for work that belongs to no message. `count`: null if the provider refused it or never got one. `ended`: null while it is running. */
+export type Asked = { id: string; message: string | null; model: ModelRef; purpose: string; count: Count | null; started: number; ended: number | null }
 /** Three kinds of amounts, which are never added up into one. `cached`: null if nobody ever said. `unknown.input`: our estimate of what was sent. */
 export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
 /** `day`: as 2026-12-29, where the person is. */
@@ -74,12 +74,22 @@ export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: n
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   | { from: "person" }
-  /** No `count`: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. */
-  | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count }
+  /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. */
+  | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[] }
 )
+/**
+ * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
+ * `text`: null once it was forgotten. `until`: how long it can be undone, null once it can't.
+ */
+export type Did =
+  | { kind: "remembered"; memory: string; text: string | null; undone: boolean }
+  | { kind: "forgot"; forget: string; count: number; until: number | null }
+  | { kind: "searched" }
+  | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
+const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const
 export type State = (typeof states)[number]
 const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
@@ -131,7 +141,7 @@ function parseTokens(x: unknown): Tokens {
 export const parseAsked = (x: unknown): Asked[] => list(object(x, "answer").requests, "requests", (y) => {
   const r = object(y, "request")
   return {
-    id: id(r.id), message: id(r.message, "message"), model: parseModel(r.model), purpose: text(r.purpose, "purpose"), count: r.count === null ? null : parseCount(r.count),
+    id: id(r.id), message: r.message === null ? null : id(r.message, "message"), model: parseModel(r.model), purpose: text(r.purpose, "purpose"), count: r.count === null ? null : parseCount(r.count),
     started: integer(r.started, "started"), ended: r.ended === null ? null : integer(r.ended, "ended"),
   }
 })
@@ -160,6 +170,17 @@ export function parseChat(x: unknown): Chat {
   }
 }
 
+/** Undefined for one that only a newer server knows. */
+function parseDid(x: unknown): Did | undefined {
+  const d = object(x, "did")
+  switch (d.kind) {
+    case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true }
+    case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until") }
+    case "searched": return { kind: d.kind }
+    case "suggested": return { kind: d.kind, id: id(d.id), to: oneOf(d.to, "to", suggestedTo), line: text(d.line, "line"), replaces: d.replaces === null ? null : text(d.replaces, "replaces"), answer: oneOf(d.answer, "answer", suggestionAnswers) }
+  }
+}
+
 export function parseMessage(x: unknown): Message {
   const m = object(x, "message")
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
@@ -170,6 +191,7 @@ export function parseMessage(x: unknown): Message {
     ...(m.until === undefined ? {} : { until: integer(m.until, "until") }),
     ...(m.since === undefined ? {} : { since: id(m.since, "since") }),
     ...(m.count === undefined ? {} : { count: parseCount(m.count) }),
+    ...(m.did === undefined ? {} : { did: list(m.did, "did", parseDid).filter((d) => d !== undefined) }),
   }
 }
 
@@ -199,7 +221,7 @@ export function parseModels(x: unknown): Models {
       const m = object(y, "model")
       return {
         ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), from: m.from === null ? null : text(m.from, "from"), context: m.context === null ? null : integer(m.context, "context"),
-        efforts: list(m.efforts ?? [], "efforts", known).filter((e) => e !== undefined), effort: known(m.effort) ?? null, fast: parseFast(m.fast ?? {}), // an older server has none of them
+        efforts: list(m.efforts ?? [], "efforts", known).filter((e) => e !== undefined), effort: known(m.effort) ?? null, fast: parseFast(m.fast ?? {}), tools: m.tools !== false, // an older server has none of them
       }
     }),
     problems: list(a.problems, "problems", (y) => { const p = object(y, "problem"); return { account: id(p.account, "account"), why: text(p.why, "why") } }),

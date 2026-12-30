@@ -17,7 +17,7 @@ const page = 100
 type Request = { estimate: number; input: number | null; output: number | null; cached: number | null; provider_id: string | null }
 export type How = { state: "done" | "stopped" | "failed" | "interrupted" | "lost"; ended: number; tokens?: Tokens | null; refused?: boolean }
 
-/** Closes a request's row, and says what its answer shows as its count. */
+/** Closes a request's row, and says what it took. `text`: what came of it. */
 export function settle(db: Db, id: string, text: string, { state, ended, tokens, refused }: How): Count | undefined {
   const r = db.prepare("SELECT estimate, input, output, cached, provider_id FROM requests WHERE id = ?").get(id) as Request
   const arrived = text !== "" || r.provider_id !== null || r.input !== null || r.output !== null || state === "done"
@@ -33,7 +33,16 @@ export function settle(db: Db, id: string, text: string, { state, ended, tokens,
   return count
 }
 
-type Row = { id: string; message: string; account: string; model: string; purpose: string; counted: Count["kind"] | "none"; estimate: number; input: number | null; output: number | null; cached: number | null; started: number; ended: number | null }
+/** What all of an answer's requests took. The least certain of them says how sure the sum is, and one that nobody knows doesn't make it smaller. */
+export function sumOf(db: Db, message: string): Count | undefined {
+  const all = db.prepare("SELECT counted, estimate, input, output, cached FROM requests WHERE message = ? AND ended IS NOT NULL AND counted <> 'none'").all(message) as Pick<Row, "counted" | "estimate" | "input" | "output" | "cached">[]
+  const has = (kind: Count["kind"]) => all.some((r) => r.counted === kind), sum = (n: (r: typeof all[number]) => number) => all.reduce((x, r) => x + n(r), 0)
+  if (!all.length) return undefined
+  if (has("unknown")) return { kind: "unknown", input: sum((r) => (r.counted === "unknown" ? r.estimate : r.input!)) }
+  return { kind: has("estimated") ? "estimated" : "final", tokens: { input: sum((r) => r.input!), output: sum((r) => r.output!), cached: all.some((r) => r.cached !== null) ? sum((r) => r.cached ?? 0) : null } }
+}
+
+type Row = { id: string; message: string | null; account: string; model: string; purpose: string; counted: Count["kind"] | "none"; estimate: number; input: number | null; output: number | null; cached: number | null; started: number; ended: number | null }
 const countOf = (r: Row): Count | null => (r.counted === "none" || r.ended === null ? null
   : r.counted === "unknown" ? { kind: "unknown", input: r.estimate }
   : { kind: r.counted, tokens: { input: r.input!, output: r.output!, cached: r.cached } })
@@ -78,7 +87,7 @@ export function openLookUps(server: Server, chats: Chats, models: Models, o: { n
   let timer: NodeJS.Timeout | undefined
   const everyone = (): Access[] => server.db.prepare("SELECT id, space FROM people").all().map((p) => server.access(p.id as string, p.space as string))
 
-  async function look(a: Access, r: { id: string; message: string; account: string; provider_id: string; looks: number; ended: number }): Promise<void> {
+  async function look(a: Access, r: { id: string; message: string | null; account: string; provider_id: string; looks: number; ended: number }): Promise<void> {
     const db = chats.open(a)
     let tokens: Tokens | undefined, able = true
     try {
@@ -97,7 +106,8 @@ export function openLookUps(server: Server, chats: Chats, models: Models, o: { n
     models.counted(r.id, { kind: "final", tokens }) // first, so that a stop in between leaves it to be asked again
     const found = tokens, changed = transaction(db, () => {
       db.prepare("UPDATE requests SET counted = 'final', input = ?, output = ?, cached = ?, looks = looks + 1, look_at = NULL WHERE id = ?").run(found.input, found.output, found.cached, r.id)
-      return db.prepare("UPDATE messages SET count = ?, n = ? WHERE id = ?").run(JSON.stringify({ kind: "final", tokens: found } satisfies Count), nextN(db), r.message).changes
+      // An answer that goes on adds them up when it ends.
+      return db.prepare("UPDATE messages SET count = ?, n = ? WHERE id = ? AND state <> 'writing'").run(r.message === null ? null : JSON.stringify(sumOf(db, r.message)), nextN(db), r.message).changes
     })
     if (changed) chats.saved(a.space)
   }

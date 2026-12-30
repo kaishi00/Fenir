@@ -4,7 +4,7 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { EngineError, type Asker, type Provider } from "@fenir/engine"
 import { openAccounts, type Accounts } from "./accounts.ts"
-import { openAnswers, type Answers } from "./answers.ts"
+import { openAnswers, type Answers, type Tool } from "./answers.ts"
 import { openChats, type Chats } from "./chats.ts"
 import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openClaude, type Claude } from "./claude.ts"
@@ -90,8 +90,8 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number } = {}): http.Server {
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat. */
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[] } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
@@ -100,7 +100,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     ...o, port: () => (web.address() as AddressInfo | null)?.port,
     changed: (a, id) => models.changed(a, id),
   })
-  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now)
+  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now, o.tools)
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const app = o.web === undefined ? undefined : files(o.web)
 

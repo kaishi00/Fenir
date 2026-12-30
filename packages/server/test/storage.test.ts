@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite"
 import { test } from "node:test"
 import { folder } from "../../runner/test/helpers.ts"
 import { open, openServer } from "../src/storage.ts"
-import type { Step } from "../src/tables.ts"
+import { spaceSteps, type Step } from "../src/tables.ts"
 
 const names = (file: string, sql: string) => {
   const db = new DatabaseSync(file)
@@ -70,4 +70,17 @@ test("the server names a step that failed when it starts", (t) => {
   const said = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "serve", "--dir", dir, "--port", "0"], { encoding: "utf8", timeout: 30_000 })
   assert.equal(said.status, 1)
   assert.match(said.stderr, /server\.db.*step "stage-1"/)
+})
+
+test("requests made before an answer could take several are all still there, in the same order", (t) => {
+  const file = path.join(folder(t), "x.db"), at = spaceSteps.findIndex((s) => s.name === "parts")
+  const before = open(file, spaceSteps.slice(0, at))
+  const add = before.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, state, counted, estimate, input, started, ended, looks, look_at) VALUES (?, 'c', 'm', 'a', 'b', 'chat', 'done', 'final', 3, 4, 5, 6, 2, ?)")
+  for (const id of ["z", "a", "k"]) add.run(id, id === "a" ? 9 : null)
+  before.exec("DELETE FROM requests WHERE id = 'z'")
+  const all = (db: DatabaseSync) => db.prepare("SELECT rowid AS row, * FROM requests ORDER BY rowid").all().map((r) => ({ ...r })), was = all(before), indexes = "SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE 'requests_%' ORDER BY name", had = names(file, indexes)
+  before.close()
+  const after = open(file, spaceSteps)
+  t.after(() => after.close())
+  assert.deepEqual([was.map((r) => r.id), all(after), names(file, indexes)], [["a", "k"], was, had])
 })

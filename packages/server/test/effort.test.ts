@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import { openChatGPTEngine, openEndpoint, type AskRequest, type Effort, type Model, type Provider, type SignIns } from "@fenir/engine"
+import { openChatGPTEngine, openEndpoint, type Asker, type AskRequest, type Effort, type Endpoint, type Model, type Provider, type SignIns } from "@fenir/engine"
 import { parseBots, parseChat, parseModels, type Choice } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { app, follow, model, type App, type Device } from "./app.ts"
@@ -243,4 +243,22 @@ describe("fast mode on a shared model", { tags: ["models.effort", "models.shared
     await share({ on: true, fast: false })
     assert.deepEqual([await offers(ben), await asked(ben, chats.ben), await asked(ana, chats.ana)], [null, "default", "priority"])
   })
+})
+
+test("a model that has to answer now gets its tools as before, and is told not to use them", async (t) => {
+  const p = await provider(), tools = [{ name: "note", description: "Writes something down.", input: { type: "object", properties: {} } }]
+  t.after(() => p.close())
+  const at = (more: object) => openEndpoint({ id: "one", name: "Home", address: p.address, key: "k", ...more } as Endpoint)
+  const all: [Asker, string, (body: any) => unknown, unknown][] = [
+    [at({ style: "openai" }), "small", (b) => b.tool_choice, "none"],
+    [at({ style: "anthropic", address: p.providers.anthropic }), "small", (b) => b.tool_choice, { type: "none" }],
+    [at({ provider: "openai", address: p.providers.openai }), "gpt-5.4", (b) => b.tool_choice, "none"],
+    [at({ provider: "google", address: p.providers.google }), "gemini-2.5-flash", (b) => b.toolConfig.functionCallingConfig.mode, "NONE"],
+  ]
+  for (const [one, model, told, none] of all) {
+    for (const answerNow of [false, true]) await one.ask(request(model, { tools, answerNow }))
+    const [before, after] = p.asked.slice(-2).map((x) => x.body)
+    assert.deepEqual([told(after), JSON.stringify(after.tools)], [none, JSON.stringify(before.tools)], model)
+    assert.ok(JSON.stringify(before.tools).includes("Writes something down."))
+  }
 })

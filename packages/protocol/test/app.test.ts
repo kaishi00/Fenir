@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { apply, emptyState, loaded, parseChats, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
+import { apply, emptyState, loaded, parseChats, parseMessage, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
 
 const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c" }
 const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing", ended: null, read: 0, answered: null })
@@ -116,4 +116,11 @@ test("a chat from an older server says nothing about what was read, and so nothi
   const { read: _, answered: __, ...old } = chat(1)
   assert.deepEqual(parseChats({ chats: [old] }), [chat(1)])
   assert.deepEqual(parseChats({ chats: [{ ...old, read: 3, answered: 5 }] }), [{ ...chat(1), read: 3, answered: 5 }])
+})
+
+test("what an answer did is shown, and what only a newer server knows is left out", () => {
+  const did = [{ kind: "remembered", memory: "a", text: null, undone: false }, { kind: "forgot", forget: "f", count: 2, until: null }, { kind: "searched" }, { kind: "suggested", id: "s", to: "profile", line: "Lives in Lyon", replaces: null, answer: "open" }]
+  const m = parseMessage({ ...answer(1, "Yes", "done"), did: [{ kind: "painted" }, ...did] })
+  assert.deepEqual(m.from === "model" && m.did, did)
+  assert.throws(() => parseMessage({ ...answer(1, "Yes", "done"), did: [{ kind: "remembered" }] }), /Not a valid message/)
 })

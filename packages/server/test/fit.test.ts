@@ -173,7 +173,7 @@ describe("a chat that is too long", () => {
     assert.equal((await talk(a, ana, chat, 90, 90, 1)).since, stopped.since)
     last = await talk(a, ana, chat, 91, 120, 16)
     // Another model has read nothing, so it gets as much as fits, and not the little that was left for this one.
-    const of = (ref: ModelRef, context: number) => contextOf(db, chat, { name: bot!.name, kind: "bot-chat" }, ref, context)
+    const of = (ref: ModelRef, context: number) => contextOf(db, chat, { bot: { name: bot!.name, kind: "bot-chat" }, ref, context })
     await a.send(ana, chat, "hang")
     const [other, same] = [of(model, 2400), of(small, 2400)]
     assert.ok(same.since === last.since && other.messages.length > 1.5 * same.messages.length, `${other.messages.length} and ${same.messages.length} messages`)
@@ -197,16 +197,16 @@ describe("a chat that is too long", () => {
 
   test("a model without room for even the bot's own instructions is refused, also in an empty chat", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), db = a.server.space(a.server.access(ana.person, ana.space))
-    for (const [kind, chat] of [["bot-chat", bot!.chat], ["session", await a.chat(ana)]] as const) assert.equal(contextOf(db, chat, { name: bot!.name, kind }, model, 10).full, "message")
+    for (const [kind, chat] of [["bot-chat", bot!.chat], ["session", await a.chat(ana)]] as const) assert.equal(contextOf(db, chat, { bot: { name: bot!.name, kind }, ref: model, context: 10 }).full, "message")
   })
 
   test("the provider's own count goes before our estimate", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = await a.chat(ana), db = a.server.space(a.server.access(ana.person, ana.space))
     await talk(a, ana, chat, 1, 1)
-    const count = (input: number, output = 100) => db.prepare("UPDATE messages SET count = ? WHERE chat = ? AND sender = 'model'").run(JSON.stringify({ kind: "final", tokens: { input, output, cached: 0 } }), chat)
-    const full = (context: number, kind: "session" | "bot-chat" = "session", ref = model) => contextOf(db, chat, { name: bot!.name, kind }, ref, context).full
+    const count = (input: number, output = 100) => db.prepare("UPDATE requests SET counted = 'final', input = ?, output = ? WHERE chat = ? AND ended IS NOT NULL").run(input, output, chat)
+    const full = (context: number, kind: "session" | "bot-chat" = "session", ref = model) => contextOf(db, chat, { bot: { name: bot!.name, kind }, ref, context }).full
     await a.send(ana, chat, "hang")
-    const estimate = contextOf(db, chat, { name: bot!.name, kind: "session" }, model).estimate
+    const estimate = contextOf(db, chat, { bot: { name: bot!.name, kind: "session" }, ref: model }).estimate
     assert.ok(estimate > 300 && estimate < 600)
     assert.equal(full(1000), undefined)
     count(700) // and so 800 with the answer, where 750 fit

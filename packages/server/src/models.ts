@@ -14,6 +14,8 @@ export interface Models {
   list(a: Access): Promise<Listed>
   /** One of them, from the same lists. Undefined if it isn't there, or no list has come yet. */
   find(a: Access, ref: ModelRef): Offered | undefined
+  /** Whether it can use Fenir's tools, as far as anybody knows. */
+  takesTools(a: Access, ref: ModelRef): boolean
   /** Throws if the model can't answer the way that was chosen. */
   check(a: Access, choice: Choice): void
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. */
@@ -35,6 +37,9 @@ export interface Models {
 /** `at`: whose account it is. `from`: the name of who shares it, if it isn't the person's own. `slow`: they don't let others have faster answers. */
 type Source = { at: Access; from: string | null; account: string; name: string; models: Asker["models"] | undefined; slow?: boolean }
 const unusable = "This shared model can't be used right now. Choose another one, or try again later."
+class NoTools extends EngineError {
+  constructor(status?: number) { super("refused", "This model can't use Fenir's tools, so it didn't answer. Ask again, and it answers without them.", status) }
+}
 /** `problem`: what the last try ended with. */
 type Look = { at: number; busy: boolean; problem?: string | undefined }
 
@@ -86,7 +91,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     signal.addEventListener("abort", () => off.reject(signal.reason), { once: true })
     try {
       // It ends here at once, however long the provider takes to let go, and what still comes is dropped.
-      return await Promise.race([off.promise, accounts.ask(s.owner, s.account, {
+      return await Promise.race([off.promise, askAccount(s.owner, s.account, {
         ...r, signal: AbortSignal.any([r.signal, signal]),
         write(text) { if (!signal.aborted) r.write(text) },
         heard(h) { if (!signal.aborted) r.heard(h) },
@@ -94,15 +99,29 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     } catch (e) {
       r.signal.throwIfAborted()
       if (signal.aborted) throw new EngineError("failed", "This model stopped being shared while this was being written.")
-      throw e instanceof EngineError ? new EngineError(e.reason, unusable, e.status) : e
+      throw e instanceof EngineError && !(e instanceof NoTools) ? new EngineError(e.reason, unusable, e.status) : e
     } finally { done() }
+  }
+
+  /** Models that refused tools, by account. A new look at the account forgets it, and so does a restart. */
+  const toolless = new Set<string>()
+  const toollessKey = (a: Access, account: string, model: string) => `${key(a, account)}/${model}`
+  const takesTools = (at: Access | undefined, account: string, model: string) => account !== "claude" && !(at && toolless.has(toollessKey(at, account, model)))
+  const forgetToolless = (a: Access, account: string) => { for (const k of toolless) if (k.startsWith(`${key(a, account)}/`)) toolless.delete(k) }
+  /** Nobody's list says which models can't use tools, but their answer does. It gets none from then on, and the person decides whether it is asked again. */
+  async function askAccount(at: Access, account: string, r: AskRequest): Promise<Answer | Wait> {
+    try { return await accounts.ask(at, account, r) } catch (e) {
+      if (!r.tools.length || !(e instanceof EngineError) || e.reason !== "refused" || !/\btools?\b|function.?call/i.test(e.message)) throw e
+      toolless.add(toollessKey(at, account, r.model))
+      throw new NoTools(e.status)
+    }
   }
 
   let canned: Model[] | undefined
   void o.standin?.models(closing.signal).then((all) => { canned = all })
 
-  const offered = (s: Pick<Source, "account" | "name" | "from" | "slow">, m: Model): Offered => ({
-    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: m.efforts ?? [], effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null,
+  const offered = (s: Pick<Source, "account" | "name" | "from" | "slow"> & { at?: Access }, m: Model): Offered => ({
+    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: m.efforts ?? [], effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id),
   })
   const standing = { account: "stand-in", name: "Stand-in", from: null }
 
@@ -112,6 +131,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       const m = (ref.account === "stand-in" ? canned : s && savedList(server.space(s.at), s.account))?.find((m) => m.id === ref.model)
       return m && offered(s ?? standing, m)
     },
+    takesTools: (a, ref) => takesTools(sharedWith(a, ref.account)?.owner ?? a, ref.account, ref.model),
     check(a, choice) {
       if (!choice.effort && !choice.fast) return
       const m = this.find(a, choice), name = m?.name ?? "This model"
@@ -138,7 +158,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
         if (ref.account === "claude") return await claude.ask(a, request)
         if (ref.account === "stand-in" && o.standin) return await o.standin.ask(request)
         const s = sharedWith(a, ref.account)
-        return await (s ? askShared(a, s, id, request) : accounts.ask(a, ref.account, request))
+        return await (s ? askShared(a, s, id, request) : askAccount(a, ref.account, request))
       } catch (e) {
         // Perhaps the model lost what was chosen, or what it did by itself. Then the next message goes without it.
         const s = (effort || fast || m?.effort) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined
@@ -149,6 +169,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     has: (a, account) => savedList(server.space(a), account) !== undefined,
     changed(a, account, shared = shares.of(a, account) !== null) {
       looks.delete(key(a, account))
+      forgetToolless(a, account)
       tell(shared ? undefined : a.person)
     },
     counted: (request, count) => shares.counted(request, count),

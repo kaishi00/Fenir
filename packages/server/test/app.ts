@@ -6,20 +6,21 @@ import type http from "node:http"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
 import type { Asker, Provider } from "@fenir/engine"
+import type { Tool } from "../src/answers.ts"
 import type { Transport } from "../src/notices/send.ts"
 import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Message, type Update } from "@fenir/protocol"
 import { folder, until } from "../../runner/test/helpers.ts"
 import { openChats } from "../src/chats.ts"
 import { openPeople, type People } from "../src/people.ts"
 import { serve } from "../src/routes.ts"
-import { openServer, type Role, type Server } from "../src/storage.ts"
+import { openServer, type Db, type Role, type Server } from "../src/storage.ts"
 import { signedIn } from "./session.ts"
 import { standin } from "./standin.ts"
 
 export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
-export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number } = {}) {
+export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[] } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {
@@ -57,6 +58,8 @@ export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: nu
   const self = {
     dir, ai, call, ok, device, start, stop,
     get server() { return server },
+    /** The database of a person's own space. */
+    db: (d: Device): Db => server.space(server.access(d.person, d.space)),
     get people() { return people },
     get base() { return base },
     person: (name: string, role: Role = "member") => device(server.addPerson(name, role)),

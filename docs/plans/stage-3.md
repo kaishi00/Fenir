@@ -57,16 +57,18 @@ CREATE TABLE parts (
   result TEXT, failed INTEGER,            -- null until it ended
   PRIMARY KEY (message, nr)
 ) STRICT;
+ALTER TABLE messages ADD COLUMN did TEXT; -- what its tools did for the person to see, as { kind, id }[]. Not in `parts`, which B5 empties
 ```
 
-- A tool here is `{ name, description, input, run(a: Access, chat, input): Promise<ToolResult & { did?: Did }> }`, in a list that `answers.ts` is given. It gets the asking person's `Access` and the chat from the server, never from the model.
-- At most 8 rounds in one answer. Then the model is asked once more without tools.
+- A tool here is `{ name, description, input, run(a: Access, chat, input): Promise<ToolResult & { did?: DidId }> }`, in the list `tools` that `serve` gives to `answers.ts`. It gets the asking person's `Access` and the chat from the server, never from the model.
+- At most 8 rounds in one answer. Then the model is asked once more and has to answer. It gets the tools in that request too (`answerNow`), since some providers refuse a chat with calls in it without them, and what they have read stays good.
+- Asking again after an answer that broke off goes on from what its tools gave, so none of them is called a second time for the same question.
 - `Message.count` is the sum of the answer's requests, and its kind is the least certain of them. `requests` keeps each. A look-up that comes later (`tokens.ts`) changes its own request and adds the sum up again, instead of writing its count over it.
 - **The sum is for people, not for sizes.** `sizes` in `context.ts` goes by the last request of an answer alone, since each round's input holds the one before.
 - `requests.message` and `requests.chat` may be null, for work that belongs to no message or to several chats (C1). That needs the table built anew, in A's step, and `Asked.message` becomes `string | null`.
 - **What a restart finds** goes by purpose. A request of another purpose is closed and touches no message. An answer that is still `writing` ends as interrupted whether or not a request of it is open, since the server can also stop during a tool or between two rounds. No tool runs again.
 - Stop and a crash end the answer as today. A call with no result is answered in the next request with "This didn't finish. It isn't known whether it took effect."
-- **A chat that used tools can go on with a model that has none.** `context.ts` then leaves out calls and results and keeps the visible text. `claude.ts` refuses both today. `Offered` gets `tools: boolean`: false for a Claude plan, true otherwise. A provider that refuses tools for one model says so in the answer, and nothing is sent again by itself.
+- **A chat that used tools can go on with a model that has none.** `context.ts` then leaves out calls and results and keeps the visible text. `claude.ts` refuses both today. `Offered` gets `tools: boolean`: false for a Claude plan, true otherwise. A provider that refuses tools for one model says so in the answer, and nothing is sent again by itself. From then on that model gets none, until its account changes or the server starts again.
 
 `Message` from the model gets `did?: Did[]`:
 
@@ -78,7 +80,7 @@ export type Did =
   | { kind: "suggested"; id: string; to: "profile" | "personality"; line: string; replaces: string | null; answer: "open" | "added" | "declined" }
 ```
 
-A `Did` is saved with IDs only. Its texts are looked up when it is read, so nothing forgotten stays in it. An app skips one it doesn't know. `Update`'s `changed` gets `"memory"` and `"profile"`; older apps already skip those.
+A `Did` is saved with IDs only. Its texts are looked up when it is read, by what each part registers with `chats.showsDid(kind, look)`, so nothing forgotten stays in it. An app skips one it doesn't know. `Update`'s `changed` gets `"memory"` and `"profile"`; older apps already skip those.
 
 - [ ] A made-up tool runs, its result reaches the model, and the answer goes on. The same after a stop and after a crash at each step, also while the tool runs and between two rounds: no answer stays unfinished.
 - [ ] A made-up tool is offered another person's chat ID by the model, and reaches nothing.
