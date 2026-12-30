@@ -1,5 +1,5 @@
-// Finding what says the same in other words. It needs a small model, which the
-// owner turns on and Fenir then downloads. Everything works without it, and
+// Finding what says the same in other words. It needs a small model, which
+// Fenir downloads unless the owner turns it off. Everything works without it, and
 // goes on with words alone whenever it isn't there, fails or takes too long.
 import { createHash } from "node:crypto"
 import fs from "node:fs"
@@ -18,14 +18,17 @@ const longest = 2000
 /** How long a download may stand still. */
 const stillMs = 30_000
 
-/** Others than the real ones, for tests. */
-export type Options = { files?: File[]; worker?: URL }
+/** How long after a download that failed it tries again, then after the next. The last one goes on. */
+const againMs = [60_000, 600_000, 3_600_000]
+
+/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. */
+export type Options = { first?: boolean; files?: File[]; worker?: URL; againMs?: number[] }
 /** `changed`: called when its state is another, apart from how far a download is. */
 export function openMeaning(server: Server, o: Options = {}, changed: () => void = () => {}) {
   const needed = o.files ?? files, size = needed.reduce((n, f) => n + f.size, 0), all = path.join(server.dir, "meaning"), dir = path.join(all, createHash("sha256").update(model).digest("hex").slice(0, 16))
-  const on = () => server.setting("meaning", () => "off") === "on"
+  const on = () => server.setting("meaning", () => (o.first ? "on" : "off")) === "on"
   const waiting = new Map<number, PromiseWithResolvers<Float32Array>>(), whenReady: (() => void)[] = []
-  let worker: Worker | undefined, ready = false, last = 0, got = 0, problem: string | undefined, loading: AbortController | undefined, closed = false, ending: Promise<unknown> = Promise.resolve(), downloading: Promise<void> = Promise.resolve(), turning: Promise<void> = Promise.resolve()
+  let worker: Worker | undefined, ready = false, last = 0, got = 0, problem: string | undefined, loading: AbortController | undefined, closed = false, ending: Promise<unknown> = Promise.resolve(), downloading: Promise<void> = Promise.resolve(), turning: Promise<void> = Promise.resolve(), failed = 0, again: NodeJS.Timeout | undefined
 
   function end(why: string): void {
     const w = worker
@@ -83,16 +86,19 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
   async function load(): Promise<void> {
     if (loading || worker || closed) return
     const mine = loading = new AbortController()
-    problem = undefined
+    clearTimeout(again)
+    if (problem !== undefined) { problem = undefined; changed() }
     got = 0
     try {
       fs.mkdirSync(dir, { recursive: true })
       for (const f of needed) await fetchOne(f, mine.signal)
-      if (!mine.signal.aborted) start()
+      if (!mine.signal.aborted) { failed = 0; start() }
     } catch (e) {
       if (mine.signal.aborted) return
       console.error(`Search by meaning couldn't be downloaded: ${(e as Error).message}`)
-      problem = "The download didn't finish. Turn it off and on again to try once more."
+      problem = "The download didn't finish. Fenir tries again by itself."
+      const waits = o.againMs ?? againMs
+      again = setTimeout(() => { if (on()) downloading = load() }, waits[Math.min(failed++, waits.length - 1)]!).unref()
       changed()
     } finally {
       if (loading === mine) loading = undefined
@@ -107,6 +113,8 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
       if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.")
       server.changeSetting("meaning", yes ? "on" : "off")
       problem = undefined
+      failed = 0
+      clearTimeout(again)
       changed()
       // One after the other, however fast someone changes it. What it is by then counts.
       if (yes) { turning = turning.then(() => { if (on()) downloading = load() }); return }
@@ -130,7 +138,7 @@ export function openMeaning(server: Server, o: Options = {}, changed: () => void
       worker.postMessage({ nr, text: text.slice(0, longest), kind } satisfies Asked)
       return p.promise
     },
-    async close(): Promise<void> { closed = true; loading?.abort(); end("Fenir is stopping"); await Promise.all([ending, downloading]) },
+    async close(): Promise<void> { closed = true; clearTimeout(again); loading?.abort(); end("Fenir is stopping"); await Promise.all([ending, downloading]) },
   }
 }
 export type Meaning = ReturnType<typeof openMeaning>

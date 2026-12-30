@@ -6,7 +6,9 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import type { Message } from "@fenir/protocol"
-import { until } from "../../runner/test/helpers.ts"
+import { folder, until } from "../../runner/test/helpers.ts"
+import { openMeaning } from "../src/memory/meaning.ts"
+import { openServer } from "../src/storage.ts"
 import { together } from "../src/memory/near.ts"
 import { piecesOf } from "../src/memory/model.ts"
 import { app } from "./app.ts"
@@ -127,6 +129,22 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     assert.equal((await h.state()).ready, false)
     assert.deepEqual(fs.readdirSync(h.folder, { recursive: true }).filter((f) => String(f).includes("two")), [])
     assert.equal((await h.say(await h.open(), "Hello")).state, "done")
+  })
+
+  test("it is on from the start, tries again by itself, and stays off once the owner says so", async (t) => {
+    const server = openServer(folder(t)), owner = server.addPerson("Ana", "owner")
+    let cut = true
+    const files = await meaningStandIn(t, { answer: (_, __, res) => { if (cut) res.destroy(); return cut } }), open = () => openMeaning(server, { ...files, first: true, againMs: [20] })
+    const first = open()
+    await until("it to say so", () => first.state().problem !== undefined)
+    cut = false
+    await until("it to be ready", () => first.state().ready)
+    await first.allow(owner, false)
+    await first.close()
+    const later = open()
+    assert.deepEqual([later.state().on, later.state().ready], [false, false])
+    await later.close()
+    server.close()
   })
 
   test("a download that was cut off is taken up again, without what is there already", async (t) => {

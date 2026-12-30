@@ -1,5 +1,5 @@
-// Search by meaning, which the owner turns on for everyone. It is a download, so
-// this says how large it is before, and how far it is meanwhile.
+// Search by meaning, for everyone here, unless the owner turns it off. It is a download, so
+// this says how large it is, and how far it is meanwhile.
 import { useEffect } from "react"
 import { put, refresh, useList } from "./lists.ts"
 import { Allow } from "./models.tsx"

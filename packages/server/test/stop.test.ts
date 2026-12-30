@@ -12,7 +12,7 @@ const skip = windows && "Windows has no signal for it, and the stand-in for Clau
 test("a server that is told to stop ends a Claude Code that waits for someone to sign in", { skip }, async (t) => {
   const at = folder(t), claude = path.join(at, "claude"), pid = path.join(at, "pid")
   fs.writeFileSync(claude, `#!/bin/sh\necho $$ > "${pid}"\nexec "${process.execPath}" "${path.join(import.meta.dirname, "claude-stand-in.ts")}" "${path.join(at, "log")}" "$@"\n`, { mode: 0o755 })
-  const server = spawn(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "serve", "--dir", path.join(at, "server"), "--port", "0", "--claude", claude], { stdio: ["ignore", "pipe", "inherit"] })
+  const server = spawn(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "serve", "--dir", path.join(at, "server"), "--port", "0", "--no-downloads", "--claude", claude], { stdio: ["ignore", "pipe", "inherit"] })
   t.after(async () => { if (server.exitCode === null && server.signalCode === null) await kill(server) })
   let out = ""
   server.stdout.on("data", (d) => { out += d })

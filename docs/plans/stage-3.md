@@ -605,7 +605,7 @@ If "asked in other words" stays under 90% and the misses are "not found", build 
 
 **Words alone won't reach 90%.** B1's thread tried its 25 cases asked in other words, among about 40 other memories: by words 2 are found within the 300 tokens, by bge-small-en 19 and by multilingual-e5-small 20, at 8 ms a question. A model without tools can't use what isn't found. So the recommendation was to build this right after B2 instead of after E2.
 
-**Built** in `memory/{meaning,meaning-worker,model,near}.ts`, as a switch in Settings, Models that only the owner has. It is off until they turn it on. Without it nothing changes.
+**Built** in `memory/{meaning,meaning-worker,model,near}.ts`, as a switch in Settings, Models that only the owner has. It is on from the start (Eric, 2026-12-30): Fenir downloads it by itself, and tries again if that fails. `serve --no-downloads` starts with it off.
 
 - The model is snowflake-arctic-embed-xs (Apache 2.0), run by onnxruntime-web (MIT) in one worker thread. Five files, 39 MB, from Hugging Face and jsDelivr, each at a fixed version and checked by its SHA-256. No package is added. It knows English best.
 - A text and a question never leave Fenir's computer for it. What a memory means is kept beside it in its person's own database and goes when it goes.

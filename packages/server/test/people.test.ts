@@ -358,7 +358,7 @@ test("no password, secret or code is in a log, an error or a database", async (t
 
 /** The server as its own process. */
 async function started(t: TestContext, dir: string) {
-  const p = spawn(process.execPath, [main, "serve", "--dir", dir, "--port", "0"], { stdio: ["ignore", "pipe", "inherit"] })
+  const p = spawn(process.execPath, [main, "serve", "--dir", dir, "--port", "0", "--no-downloads"], { stdio: ["ignore", "pipe", "inherit"] })
   t.after(async () => { if (p.exitCode === null && p.signalCode === null) await kill(p) })
   let out = ""
   p.stdout.on("data", (d) => { out += d })

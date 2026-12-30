@@ -135,6 +135,7 @@ export async function measure(o: Options): Promise<Measured> {
   server = openServer(o.dir)
   for (const p of openPeople(server).all()) openChats(server).open(server.access(p.id, server.personalSpace(p.id))).exec("DELETE FROM chats")
   server.db.exec("DELETE FROM targets")
+  server.changeSetting("meaning", "off") // it is asked by words alone first
   server.close()
 
   await start(true)

@@ -183,6 +183,6 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "memory.meaning": {
-    promise: "If the owner turns it on, bots also find memories that say something in other words. Without it, or while it is downloading or fails, they find them by their words.",
+    promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
   },
 }

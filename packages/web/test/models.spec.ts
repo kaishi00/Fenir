@@ -254,7 +254,7 @@ test("search by meaning says how large it is, how far it is, and why it isn't th
   await meaning.click()
   await expect(meaning).toBeChecked()
   await expect(page.getByText("Downloading, 12 of 39 MB.")).toBeVisible()
-  now = { ...now, problem: "The download didn't finish. Turn it off and on again to try once more." }
+  now = { ...now, problem: "The download didn't finish. Fenir tries again by itself." }
   await expect(problem(page)).toContainText("The download didn't finish.")
   await meaning.click()
   await expect(problem(page)).toHaveCount(0)
