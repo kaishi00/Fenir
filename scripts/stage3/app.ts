@@ -32,7 +32,7 @@ const pause = (ms: number) => new Promise((go) => setTimeout(go, ms))
 // What really goes to a model, word for word.
 const sent: string[] = [], real = globalThis.fetch
 globalThis.fetch = async (to, o) => {
-  if (o?.method?.toUpperCase() === "POST" && /\/(completions|responses|messages)$/.test(new URL(to instanceof Request ? to.url : String(to)).pathname) && typeof o.body === "string") sent.push(o.body)
+  if (to instanceof Request && to.method === "POST" && /\/(completions|responses|messages)$/.test(new URL(to.url).pathname)) sent.push(await to.clone().text())
   return real(to, o)
 }
 
