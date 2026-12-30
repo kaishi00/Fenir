@@ -13,7 +13,7 @@ import { parseArgs } from "node:util"
 import readline from "node:readline/promises"
 import type { System } from "../../contract/behaviors.ts"
 import { record, type Check } from "../../contract/checks.ts"
-import { Broken, chatgpt, chatgptAnswers, goesOff, offShows, outOfReach, unconfirmed, type Api, type Live } from "./live.ts"
+import { answerWithin, Broken, chatgpt, chatgptAnswers, goesOff, offShows, outOfReach, unconfirmed, type Api, type Live } from "./live.ts"
 import { save, type Row } from "./results.ts"
 
 const root = path.join(import.meta.dirname, "..", "..")
@@ -76,7 +76,7 @@ async function live(): Promise<void> {
   if (!address || !name || !password) throw new Error("Set FENIR_SERVER to the server's address, and FENIR_NAME and FENIR_PASSWORD to yours first")
   let secret = ""
   const api: Api = async (method, at, body) => {
-    const r = await fetch(new URL(at, address), { method, headers: secret ? { authorization: `Bearer ${secret}` } : {}, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const r = await fetch(new URL(at, address), { method, signal: AbortSignal.timeout(answerWithin), headers: secret ? { authorization: `Bearer ${secret}` } : {}, ...(body ? { body: JSON.stringify(body) } : {}) })
     const answer = await r.json() as any
     if (!r.ok) throw new Error(answer.error ?? `The server answered ${r.status}`)
     return answer
