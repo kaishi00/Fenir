@@ -27,6 +27,7 @@ const only = v.only?.split(","), out = path.resolve(v.out)
 fs.mkdirSync(out, { recursive: true })
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-app-"))
 process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true })) // it holds a key, so it goes however this ends
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(1))
 const lines: string[] = []
 const tell = (line: string) => { lines.push(line); console.log(line); fs.writeFileSync(path.join(out, "seen.md"), lines.join("\n\n") + "\n") }
 const quote = (text: string) => text.trim().split("\n").map((l) => `> ${l}`).join("\n")
