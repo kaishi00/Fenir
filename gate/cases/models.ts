@@ -4,12 +4,15 @@ import { until } from "../../packages/runner/test/helpers.ts"
 import type { Cases, Household } from "../household.ts"
 
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (_: Household): string[] => ["/v1/models", "/v1/accounts"]
+export const reads = (h: Household): string[] => ["/v1/models", "/v1/accounts", `/v1/accounts/${h.family}/uses`]
 
 /** Whatever was tried, Ana's address and Ben's key are as they were, and nobody has another. */
 async function untouched(h: Household): Promise<void> {
   const { ana, ben, gia } = h.people, { accounts } = await h.ok(ana.key, "GET", "/v1/accounts")
-  assert.deepEqual(accounts.map((a: any) => [a.id, a.name, a.address]), [[h.address, h.markers.find((m) => m.where === "address's name")!.text, h.home.address]])
+  assert.deepEqual(accounts.map((a: any) => [a.id, a.name, a.address, a.share]), [
+    [h.address, h.markers.find((m) => m.where === "address's name")!.text, h.home.address, null],
+    [h.family, "Family", h.home.address, { limits: [{ person: gia.id, tokens: 1_000_000, days: 30 }] }],
+  ])
   const [his, ...more] = (await h.ok(ben.key, "GET", "/v1/accounts")).accounts, marker = (where: string) => h.markers.find((m) => m.where === where)!.text
   assert.deepEqual([his.id, his.name, his.key, his.pending, more], [h.key, marker("key's name"), marker("key").slice(-4), null, []])
   assert.deepEqual((await h.ok(gia.key, "GET", "/v1/accounts")).accounts, [])
@@ -20,7 +23,7 @@ export const cases: Cases = {
     const { ana, ben, gia } = h.people
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "GET", "/v1/models")).status, 401)
     // Gia has no plan, and nobody else's plan or address shows up in her list.
-    for (const [p, has] of [[ana, ["chatgpt", h.address]], [ben, ["chatgpt"]], [gia, []]] as const) {
+    for (const [p, has] of [[ana, ["chatgpt", h.address, h.family]], [ben, ["chatgpt", h.family]], [gia, [h.family]]] as const) {
       const before = h.ai.sent.length
       let accounts: string[] = []
       await until("the list", async () => {
@@ -58,15 +61,37 @@ export const cases: Cases = {
   "account-change": async (h) => {
     const { ana, ben, gia } = h.people, at = (id: string) => `/v1/accounts/${id}`
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at(h.address), { name: "Mine" })).status, 401)
-    for (const p of [ben, gia]) await h.same(p.key, "PUT", at(h.address), at(h.madeUp), { name: "Mine" })
+    for (const p of [ben, gia]) for (const id of [h.address, h.family]) await h.same(p.key, "PUT", at(id), at(h.madeUp), { name: "Mine" })
     // Not the owner either.
     for (const p of [ana, gia]) for (const change of [{ name: "Mine" }, { key: "a-key-of-someone-else" }, { pending: null }]) await h.same(p.key, "PUT", at(h.key), at(h.madeUp), change)
     await untouched(h)
   },
+  "account-share": async (h) => {
+    const { ana, ben, gia } = h.people, at = (id: string) => `/v1/accounts/${id}/share`
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at(h.family), { on: false })).status, 401)
+    // Neither one that is shared with them nor one that isn't, and Ana can't share Ben's.
+    for (const p of [ben, gia]) for (const id of [h.address, h.family]) for (const body of [{ on: true }, { on: false }, { on: true, limits: [] }]) await h.same(p.key, "PUT", at(id), at(h.madeUp), body)
+    await h.same(ana.key, "PUT", at(h.key), at(h.madeUp), { on: true })
+    assert.deepEqual(await h.call(ben.key, "PUT", at(h.key), { on: true }), { status: 409, body: { error: "Only the owner can share a model." } })
+    await untouched(h)
+  },
+  "account-uses": async (h) => {
+    const { ana, ben, gia } = h.people, at = (id: string) => `/v1/accounts/${id}/uses`
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "GET", at(h.family))).status, 401)
+    for (const p of [ben, gia]) for (const id of [h.address, h.family]) await h.same(p.key, "GET", at(id), at(h.madeUp))
+    await h.same(ana.key, "GET", at(h.key), at(h.madeUp))
+    // Who, when and how much, and nothing of any chat.
+    const { uses } = await h.ok(ana.key, "GET", at(h.family)), text = JSON.stringify(uses)
+    assert.deepEqual(uses.map((u: any) => [u.person, Object.keys(u).sort()]), [ben, gia].map((p) => [p.id, ["day", "name", "person", "totals"]]))
+    for (const m of h.markers) assert.ok(!text.includes(m.text), m.where)
+    for (const p of [ben, gia]) for (const { id } of (await h.ok(p.key, "GET", "/v1/chats")).chats) assert.ok(!text.includes(id))
+    const saved = JSON.stringify(["shares", "limits", "uses"].map((table) => h.server.db.prepare(`SELECT * FROM ${table}`).all()))
+    for (const m of h.markers) assert.ok(!saved.includes(m.text), m.where)
+  },
   "account-remove": async (h) => {
     const { ana, ben, gia } = h.people, at = (id: string) => `/v1/accounts/${id}`
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "DELETE", at(h.address))).status, 401)
-    for (const p of [ben, gia]) await h.same(p.key, "DELETE", at(h.address), at(h.madeUp))
+    for (const p of [ben, gia]) for (const id of [h.address, h.family]) await h.same(p.key, "DELETE", at(id), at(h.madeUp))
     for (const p of [ana, gia]) await h.same(p.key, "DELETE", at(h.key), at(h.madeUp))
     await untouched(h)
   },

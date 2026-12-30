@@ -67,7 +67,8 @@ export function whyIn(problem: string): string | undefined {
 /** What an endpoint said about an error, for people to read. */
 export function said(to: Endpoint, status: number | undefined, body: string): string {
   let why = whyIn(body) ?? (status === undefined ? body : "")
-  if (to.key && to.key.length > 3) for (const k of [to.key, encodeURIComponent(to.key)]) why = why.replaceAll(k, "[key]")
+  // Blanked out, a very short one would leave the rest unreadable, so then nothing is quoted.
+  for (const k of to.key ? [to.key, encodeURIComponent(to.key)] : []) why = to.key!.length > 3 ? why.replaceAll(k, "[key]") : why.includes(k) ? "" : why
   why = why.replace(/\s+/g, " ").trim()
   return `${to.name} answered with an error${status === undefined ? "" : ` (${status})`}${why ? `: ${why.length > 300 ? `${why.slice(0, 300)}…` : why}` : "."}`
 }
@@ -141,9 +142,9 @@ export async function lookedUp(to: Endpoint, id: string, signal: AbortSignal): P
     throw e
   }
   const count = (name: string) => (Number.isSafeInteger(given?.[name]) && (given![name] as number) >= 0 ? given![name] as number : null)
-  // Its own counts are the provider's. The others are made with one tokenizer for all models.
+  // Its own counts are the provider's. The others are made with one tokenizer for all models. A zero is one that nobody counted.
   const input = count("native_tokens_prompt"), output = count("native_tokens_completion")
-  return input && output !== null ? { input, output, cached: count("native_tokens_cached") } : undefined
+  return input && output ? { input, output, cached: count("native_tokens_cached") } : undefined
 }
 
 /** Asks which models there are. It costs nothing anywhere. */

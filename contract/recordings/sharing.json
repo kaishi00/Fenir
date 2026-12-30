@@ -1,0 +1,340 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "people"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/accounts",
+    "body": {
+     "id": "account-1",
+     "kind": "address",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "a-key-of-the-home-server",
+     "models": [
+      "small"
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "rver",
+     "models": [
+      "small"
+     ],
+     "pending": null,
+     "share": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/accounts/account-1/share",
+    "body": {
+     "on": true
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "rver",
+     "models": [
+      "small"
+     ],
+     "pending": null,
+     "share": {
+      "limits": []
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts/account-1/uses?zone=UTC"
+   },
+   "status": 200,
+   "answer": {
+    "uses": [
+     {
+      "person": "person-2",
+      "name": "Ben",
+      "day": "2026-01-05",
+      "totals": {
+       "final": {
+        "input": 20,
+        "output": 6,
+        "cached": 5
+       },
+       "estimated": {
+        "input": 0,
+        "output": 0,
+        "cached": null
+       },
+       "unknown": {
+        "requests": 0,
+        "input": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/accounts/account-1/share",
+    "body": {
+     "on": true,
+     "limits": [
+      {
+       "person": "person-2",
+       "tokens": 20,
+       "days": 7
+      }
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "rver",
+     "models": [
+      "small"
+     ],
+     "pending": null,
+     "share": {
+      "limits": [
+       {
+        "person": "person-2",
+        "tokens": 20,
+        "days": 7
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/accounts"
+   },
+   "status": 200,
+   "answer": {
+    "accounts": [
+     {
+      "id": "account-1",
+      "kind": "address",
+      "provider": "openai",
+      "name": "Home server",
+      "address": "http://homeserver:11434/v1",
+      "key": "rver",
+      "models": [
+       "small"
+      ],
+      "pending": null,
+      "share": {
+       "limits": [
+        {
+         "person": "person-2",
+         "tokens": 20,
+         "days": 7
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/accounts/account-1/share",
+    "body": {
+     "on": false
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "address",
+     "provider": "openai",
+     "name": "Home server",
+     "address": "http://homeserver:11434/v1",
+     "key": "rver",
+     "models": [
+      "small"
+     ],
+     "pending": null,
+     "share": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  }
+ ]
+}

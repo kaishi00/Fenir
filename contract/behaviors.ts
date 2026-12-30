@@ -121,6 +121,10 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
     open: "Not tried with a real key on a real server yet. Comes with the end of stage 2.",
   },
+  "models.shared": {
+    promise: "The owner can let others use a model, up to a limit if they set one, and sees how much each person used but nothing of what they said.",
+    joined: true,
+  },
   "chatgpt.sign-in": {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],

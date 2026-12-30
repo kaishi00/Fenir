@@ -80,7 +80,7 @@ test("a key sent again after a lost answer is the one that was typed last", { ta
     if (q.method() === "GET") return r.fallback()
     asked.push({ method: q.method(), path: new URL(q.url()).pathname, body: q.postDataJSON() })
     if (asked.length === 1) return r.abort()
-    return r.fulfill({ json: { account: { id: asked[0]!.body.id, kind: "key", provider: "anthropic", name: "Anthropic", key: q.method() === "PUT" ? "cond" : "irst", address: null, models: null, pending: null } } })
+    return r.fulfill({ json: { account: { id: asked[0]!.body.id, kind: "key", provider: "anthropic", name: "Anthropic", key: q.method() === "PUT" ? "cond" : "irst", address: null, models: null, pending: null, share: null } } })
   })
   await open("first-chat", { signedIn: true, after: "GET /v1/bots", path: "/settings/models" })
   await page.getByRole("button", { name: /^Anthropic/ }).click()
@@ -125,7 +125,7 @@ test("someone who isn't the owner can't add an address, or decide for others", a
 })
 
 test("with hundreds of models, one finds the right one by typing", async ({ page, open }) => {
-  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 400 }, (_, i) => ({ ref: { account: "stand-in", model: i === 333 ? "stand-in" : `m-${i}` }, name: i === 333 ? "Stand-in" : `Model ${i}`, accountName: "OpenRouter", context: null })) } }))
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 400 }, (_, i) => ({ ref: { account: "stand-in", model: i === 333 ? "stand-in" : `m-${i}` }, name: i === 333 ? "Stand-in" : `Model ${i}`, accountName: "OpenRouter", context: null, from: null })) } }))
   await open("first-chat", { signedIn: true, after: "GET /v1/chats" })
   await page.getByRole("button", { name: /model$/ }).click()
   await expect(page.getByRole("menuitemradio")).toHaveCount(50)
@@ -146,7 +146,7 @@ test("with hundreds of models, one finds the right one by typing", async ({ page
 })
 
 test("a bot's own model is picked from many beside its chat, all in sight", async ({ page, open }) => {
-  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 40 }, (_, i) => ({ ref: { account: "a", model: `m-${i}` }, name: `Model ${i}`, accountName: "OpenRouter", context: null })) } }))
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 40 }, (_, i) => ({ ref: { account: "a", model: `m-${i}` }, name: `Model ${i}`, accountName: "OpenRouter", context: null, from: null })) } }))
   await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/chat/chat-1" })
   const about = page.getByRole("button", { name: /^(About|Profile)/ }).first()
   await about.click()

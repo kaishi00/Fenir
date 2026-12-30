@@ -94,6 +94,7 @@ export function openLookUps(server: Server, chats: Chats, models: Models, o: { n
       db.prepare("UPDATE requests SET looks = looks + 1, look_at = ? WHERE id = ?").run(next === undefined ? null : Math.max(r.ended + next, now() + minute), r.id)
       return
     }
+    models.counted(r.id, { kind: "final", tokens }) // first, so that a stop in between leaves it to be asked again
     const found = tokens, changed = transaction(db, () => {
       db.prepare("UPDATE requests SET counted = 'final', input = ?, output = ?, cached = ?, looks = looks + 1, look_at = NULL WHERE id = ?").run(found.input, found.output, found.cached, r.id)
       return db.prepare("UPDATE messages SET count = ?, n = ? WHERE id = ?").run(JSON.stringify({ kind: "final", tokens: found } satisfies Count), nextN(db), r.message).changes

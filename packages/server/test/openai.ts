@@ -49,8 +49,9 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
   let made = 0, asked = 0
   const real = globalThis.fetch
   t.mock.method(globalThis, "fetch", async (input: any, init: any) => {
-    const request = new Request(input, init), url = request.url
+    const url = input instanceof Request ? input.url : String(input)
     if (new URL(url).hostname === "127.0.0.1") return real(input, init)
+    const request = new Request(input, init)
     const raw = await request.text()
     const token = request.headers.get("authorization")?.replace("Bearer ", "")
     const body = url.includes("/oauth/") ? Object.fromEntries(new URLSearchParams(raw)) : raw ? JSON.parse(raw) : undefined
