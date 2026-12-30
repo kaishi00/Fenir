@@ -7,8 +7,9 @@ import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.t
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
+import type { MemoryRow } from "./memory/rank.ts"
 import { forgotIn, readable } from "./memory/readable.ts"
-import type { Memory } from "./memory/store.ts"
+import type { Boundary } from "./memory/boundary.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
 import { profileOf } from "./profile.ts"
@@ -38,8 +39,8 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
   if (changes) note(db, message, o.state, now)
 }
 
-/** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. */
-type Begun = { forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number }
+/** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. */
+type Begun = { looking?: Promise<MemoryRow[]>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number }
 
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
@@ -48,7 +49,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Memory, "give" | "ended">) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -89,23 +90,28 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw)
     return id
   }
+  /** What the person said since the last answer, and from when on messages were sent for that. */
+  function askedIn(db: Db, chat: string, answer?: string): { message: string; text: string; start: number } | undefined {
+    const last = db.prepare("SELECT id, created FROM messages m WHERE chat = ? AND sender = 'model' AND EXISTS (SELECT 1 FROM requests WHERE message = m.id) ORDER BY created DESC LIMIT 1").get(chat) as { id: string; created: number } | undefined
+    const asks = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND created < coalesce((SELECT created FROM messages WHERE id = ?), 9e15) AND sender = 'person' ORDER BY created").all(chat, last?.created ?? -1, answer ?? null) as { id: string; text: string }[], read = readable(db)
+    return asks.length ? { message: asks.at(-1)!.id, text: asks.map((m) => read(m.id, m.text)).join("\n\n"), start: last ? sentFrom(db, last.id) : 0 } : undefined
+  }
   /**
    * What the model gets for a new answer. The first time that a message is sent, what the bot remembers about it is saved
    * with it. After that it goes out as it was. If the chat, or what came after its summary, only fits without that, it goes without.
+   * `found`: what was found for it before. `answer`: the one that is about to be written, if it is saved already.
    */
-  function withMemory(db: Db, a: Access, chat: string, ref: Choice): ReturnType<typeof next> {
-    const last = db.prepare("SELECT id, created FROM messages m WHERE chat = ? AND sender = 'model' AND EXISTS (SELECT 1 FROM requests WHERE message = m.id) ORDER BY created DESC LIMIT 1").get(chat) as { id: string; created: number } | undefined
-    const asks = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'person' ORDER BY created").all(chat, last?.created ?? -1) as { id: string; text: string }[], read = readable(db)
-    const message = asks.at(-1)?.id
-    if (!memory || !message) return next(db, a, chat, ref)
-    const text = asks.map((m) => read(m.id, m.text)).join("\n\n"), start = last ? sentFrom(db, last.id) : 0
-    const without = () => { db.prepare("DELETE FROM given WHERE message = ?").run(message); return next(db, a, chat, ref) }
+  function withMemory(db: Db, a: Access, chat: string, ref: Choice, found?: MemoryRow[], answer?: string): ReturnType<typeof next> {
+    const asked = askedIn(db, chat, answer)
+    if (!memory || !asked) return next(db, a, chat, ref, answer)
+    const { message, text, start } = asked
+    const without = () => { db.prepare("DELETE FROM given WHERE message = ?").run(message); return next(db, a, chat, ref, answer) }
     try {
-      memory.give(a, chat, message, text, start)
-      const first = next(db, a, chat, ref), begins = beginOf(db, first.fit.since, first.fit.summary)
+      memory.give(a, chat, message, text, start, found)
+      const first = next(db, a, chat, ref, answer), begins = beginOf(db, first.fit.since, first.fit.summary)
       if (begins === start) return first
-      memory.give(a, chat, message, text, begins) // what was left out with the old messages, or is in the summary now, counts as not sent
-      const { fit, request } = next(db, a, chat, ref), short = inUse(db, chat)
+      memory.give(a, chat, message, text, begins, found) // what was left out with the old messages, or is in the summary now, counts as not sent
+      const { fit, request } = next(db, a, chat, ref, answer), short = inUse(db, chat)
       // What neither the summary nor the messages have would be lost to the model.
       return short && (fit.since !== undefined || fit.summary !== short.id) ? without() : { fit, request }
     } catch (e) {
@@ -113,12 +119,21 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       return without()
     }
   }
-  /** Saves an answer that is still empty and the request for it. */
+  /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
   function begin(db: Db, a: Access, chat: string): Begun {
-    const ref = chats.modelOf(a, chat)!, { fit, request } = withMemory(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat), forgot = forgotIn(db, chat)
+    const ref = chats.modelOf(a, chat)!, asked = askedIn(db, chat), looking = asked && memory?.before(a, chat, asked.text)
+    const { fit, request } = looking ? next(db, a, chat, ref) : withMemory(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat), forgot = forgotIn(db, chat)
     touch(db, chat)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, since) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?)").run(message, chat, nextN(db), created, ref.account, ref.model, fit.since ?? null)
-    return { id: enter(db, chat, message, ref, fit), sent: true, message, ref, request, before: "", text: "", rounds: 0, forgot, began: forgot }
+    const b = { message, ref, request, before: "", text: "", rounds: 0, forgot, began: forgot }
+    return looking ? { ...b, id: "", sent: false, looking } : { ...b, id: enter(db, chat, message, ref, fit), sent: true }
+  }
+  /** Saves the first request of an answer that waited for it. What was found before something was forgotten isn't used. */
+  function firstRequest(db: Db, a: Access, chat: string, b: Begun, found: MemoryRow[]): void {
+    const forgot = forgotIn(db, chat), { fit, request } = withMemory(db, a, chat, b.ref, forgot === b.forgot ? found : [], b.message)
+    delete b.looking
+    db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
+    Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, request, forgot, began: forgot })
   }
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
@@ -248,6 +263,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         r.writing = b
         chats.live.set(b.message, { space: a.space, chat, text: "" })
         chats.saved(a.space)
+        if (b.looking) {
+          const found = await b.looking
+          signal.throwIfAborted()
+          transaction(db, () => firstRequest(db, a, chat, b, found))
+        }
         return b.request
       },
       ask: () => ask(db, a, chat, r.writing!, signal),

@@ -11,9 +11,10 @@ import type { Transport } from "../src/notices/send.ts"
 import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Message, type Update } from "@fenir/protocol"
 import { folder, until } from "../../runner/test/helpers.ts"
 import { openChats } from "../src/chats.ts"
+import type { OtherMemory } from "../src/memory/boundary.ts"
 import { openPeople, type People } from "../src/people.ts"
 import { serve } from "../src/routes.ts"
-import { openServer, type Db, type Role, type Server } from "../src/storage.ts"
+import { openServer, type Access, type Db, type Role, type Server } from "../src/storage.ts"
 import { signedIn } from "./session.ts"
 import { standin } from "./standin.ts"
 
@@ -21,7 +22,7 @@ export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
 /** `memory`: its bots have the tools for that. Most tests are about something else, and count what a request holds. */
-export async function app(t: TestContext, o: { small?: number; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[]; memory?: boolean } = {}) {
+export async function app(t: TestContext, o: { small?: number; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[]; memory?: boolean; otherMemory?: (a: Access) => OtherMemory | undefined } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {

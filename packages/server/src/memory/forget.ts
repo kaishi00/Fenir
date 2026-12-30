@@ -16,11 +16,11 @@ const whole = 2 ** 40
 const together = 50
 
 type Full = MemoryRow & { nr: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
-/** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. */
-export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[] }
+/** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. `elsewhere`: what another memory than Fenir's own had. */
+export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[]; elsewhere: MemoryRow[] }
 type Suggestion = Record<"id" | "bot" | "chat" | "field" | "line" | "answer", string> & { replaces: string | null }
-/** `memories`: with their history. `text`: a fact that no memory has. */
-export type Named = { bot: string; memories: string[]; text?: string | undefined }
+/** `memories`: with their history. `text`: a fact that no memory has. `elsewhere`: what another memory has, which deletes that itself. */
+export type Named = { bot: string; memories: string[]; text?: string | undefined; elsewhere?: MemoryRow[] | undefined }
 
 const inBot = "FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?"
 const key = (p: Place) => `${p.message} ${p.start} ${p.length}`
@@ -32,13 +32,13 @@ const withHistory = (db: Db, bot: string, ids: string[]): Full[] =>
   db.prepare("WITH RECURSIVE old (id) AS (SELECT value FROM json_each(?1) UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id) SELECT * FROM memories WHERE id IN old AND bot = ?2 ORDER BY nr").all({ 1: JSON.stringify(ids), 2: bot }) as Full[]
 
 /** The words that a memory was saved from, and those that replaced what it says. */
-function sourcesOf(db: Db, m: Full): Place[] {
+function sourcesOf(db: Db, m: MemoryRow & Partial<Pick<Full, "change" | "change_chat">>): Place[] {
   const found: Place[] = [], text = m.message === null ? undefined : db.prepare("SELECT text FROM messages WHERE id = ?").get(m.message)?.text as string | undefined
   if (text !== undefined) {
     const at = m.quote === null ? undefined : placeOf(m.message!, text, m.quote), near = at ? [at] : placesIn(db, [factOf(m.text)], [{ id: m.message!, text }])
     found.push(...(near.length ? near : [{ message: m.message!, start: 0, length: text.length }])) // it was saved with the button on that message
   }
-  if (m.change !== null && m.change_chat !== null) for (const r of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person'").iterate(m.change_chat)) {
+  if (m.change && m.change_chat) for (const r of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person'").iterate(m.change_chat)) {
     if (quoted(r.text as string, m.change)) found.push(placeOf(r.id as string, r.text as string, m.change) ?? { message: r.id as string, start: 0, length: (r.text as string).length })
   }
   return found
@@ -55,27 +55,34 @@ function could<T>(db: Db, select: string, column: string, facts: Fact[], bot: st
 }
 
 /** What forgetting takes: the memories, the words they are from, and the other places that say the same. */
-export function lookFor(db: Db, { bot, memories: ids, text }: Named): { memories: Full[]; facts: Fact[]; sources: Place[]; others: Place[] } {
+export function lookFor(db: Db, { bot, memories: ids, text, elsewhere = [] }: Named): { memories: Full[]; facts: Fact[]; sources: Place[]; others: Place[] } {
   let memories = withHistory(db, bot, ids)
-  const sources = memories.flatMap((m) => sourcesOf(db, m)), own = [...memories.map((m) => factOf(m.text)), ...(text === undefined ? [] : [factOf(text)])]
+  const sources = [...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)), own = [...[...memories, ...elsewhere].map((m) => factOf(m.text)), ...(text === undefined ? [] : [factOf(text)])]
   // Another memory goes too if it is from the same words, or says all of it again, also in when it applies. One that is only similar stays.
   const has = new Set(memories.map((m) => m.id)), rest = (db.prepare("SELECT * FROM memories WHERE bot = ?").all(bot) as Full[]).filter((m) => !has.has(m.id))
   const again = about(db, own, rest.map((m) => m.text), Infinity), when = about(db, own, rest.map((m) => (m.applies === null ? "" : `${m.text}\n${m.applies}`)), Infinity), from = new Set(sources.map((s) => s.message))
   const same = rest.filter((m, i) => again[i] || (m.message !== null && from.has(m.message) && sourcesOf(db, m).some((p) => sources.some((s) => overlap(p, s))))), more = [...same, ...rest.filter((_, i) => when[i])]
   // What only applies because of it is about something else, so that isn't looked for.
-  const facts = [...(same.length ? withHistory(db, bot, [...ids, ...same.map((m) => m.id)]).map((m) => factOf(m.text)) : own), ...(same.length && text !== undefined ? [factOf(text)] : [])]
+  const facts = [...(same.length ? withHistory(db, bot, [...ids, ...same.map((m) => m.id)]).map((m) => factOf(m.text)) : own), ...(same.length ? [...elsewhere.map((m) => m.text), ...(text === undefined ? [] : [text])].map(factOf) : [])]
   if (more.length) memories = withHistory(db, bot, [...ids, ...more.map((m) => m.id)])
-  const all = once(memories.flatMap((m) => sourcesOf(db, m))), known = new Set(all.map(key))
+  const all = once([...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m))), known = new Set(all.map(key))
   const messages = new Map(could<{ id: string; text: string }>(db, `SELECT m.id, m.text ${inBot} AND m.state IS NOT 'writing'`, "m.text", facts, bot).map((m) => [m.id, m]))
   return { memories, facts, sources: all, others: once(placesIn(db, facts, [...messages.values()])).filter((p) => !known.has(key(p))) }
 }
 
+/** Deletes what Fenir's own memory has. */
+function drop(db: Db, forget: string, memories: Full[]): void {
+  const gone = JSON.stringify(memories.map((m) => m.id))
+  db.prepare("DELETE FROM memories WHERE id IN (SELECT value FROM json_each(?))").run(gone)
+  db.prepare("UPDATE forgotten SET forget = ? WHERE id IN (SELECT value FROM json_each(?))").run(forget, gone)
+}
+
 /**
- * In the caller's transaction. `asked`: the chat it was asked for in. `keep`: places that aren't about it. Undefined if
- * there is nothing to forget.
+ * Hides it in all that was said, whichever memory has it, and deletes it from Fenir's own. In the caller's transaction.
+ * `asked`: the chat it was asked for in. `keep`: places that aren't about it. Undefined if there is nothing to forget.
  */
 export function forget(db: Db, named: Named, o: { at: number; asked?: string | undefined; keep?: Place[] | undefined }): Forgotten | undefined {
-  const { bot } = named, { memories, facts, sources, others } = lookFor(db, named), kept = new Set(o.keep?.map(key))
+  const { bot, elsewhere = [] } = named, { memories, facts, sources, others } = lookFor(db, named), kept = new Set(o.keep?.map(key))
   const lines = could<{ message: string; nr: number; text: string }>(db, "SELECT g.message, g.nr, g.text FROM given g JOIN messages m ON m.id = g.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?", "g.text", facts, bot), says = about(db, facts, lines.map((l) => l.text), Infinity)
   // Whatever a tool was given or gave goes as a whole, so its lines don't have to say it one by one.
   const used = could<{ chat: string; created: number; text: string }>(db, "SELECT m.chat, m.created, p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, '') AS text FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND NOT (m.state = 'writing' AND p.result IS NULL)", "(p.text || char(10) || coalesce(p.input, '') || char(10) || coalesce(p.result, ''))", facts, bot), holds = about(db, facts, used.map((u) => u.text))
@@ -83,8 +90,8 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const last = o.asked === undefined ? [] : placesIn(db, facts, db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[], 1)
   // Nobody knows yet what these will say.
   const writing = db.prepare(`SELECT m.id, m.chat ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string }[]
-  if (![memories, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true)) return undefined
-  const id = randomUUID(), gone = JSON.stringify(memories.map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
+  if (![memories, elsewhere, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true)) return undefined
+  const id = randomUUID(), gone = JSON.stringify([...memories, ...elsewhere].map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
 
   // From the first message on that has it or was given it, an answer can have it in thoughts that nobody sees, and in what its tools were given.
   const first = new Map<string, number>(), since = (m: { chat: string; created: number }) => { if (m.created < (first.get(m.chat) ?? Infinity)) first.set(m.chat, m.created) }
@@ -109,11 +116,10 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
   db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)
   hide(db, id, hiding)
-  db.prepare("DELETE FROM memories WHERE id IN (SELECT value FROM json_each(?))").run(gone)
-  db.prepare("UPDATE forgotten SET forget = ? WHERE id IN (SELECT value FROM json_each(?))").run(id, gone)
+  drop(db, id, memories)
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
   showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string)) // apps have the text of these
-  return { id, facts, memories, suggestions }
+  return { id, facts, memories, suggestions, elsewhere }
 }
 
 function hide(db: Db, forget: string, places: Place[]): void {

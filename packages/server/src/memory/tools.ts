@@ -12,7 +12,7 @@ import { changedSince } from "./given.ts"
 import { quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { withoutSecrets } from "./secrets.ts"
-import type { Memory } from "./store.ts"
+import type { Boundary } from "./boundary.ts"
 
 /** Tokens that one search gives at most, and how many of them its memories take if there are messages too. */
 const most = 800, mostMemories = 400
@@ -59,7 +59,7 @@ function saidIn(db: Db, chat: string, words: string | undefined): string | undef
 }
 
 /** `outside`: whether a tool reads something from outside Fenir. */
-export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string) => boolean): Tool[] {
+export function memoryTools(memory: Boundary, chats: Chats, outside: (tool: string) => boolean): Tool[] {
   chats.showsDid("remembered", (a, id) => ({ kind: "remembered", memory: id, ...memory.look(a, id) }))
   chats.showsDid("forgot", (a, id) => ({ kind: "forgot", forget: id, ...memory.lookForgot(a, id) }))
 
@@ -87,7 +87,7 @@ export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string
     const found = await memory.search(a, bot, words), db = chats.open(a), start = writing(db, chat)?.start ?? 0
     const lines: string[] = [], fits = (line: string, room: number) => { const ok = estimate([...lines, line].join("\n")) <= room; if (ok) lines.push(line); return ok }
     const passages = found.passages.filter((p) => !(p.chat === chat && p.created >= start)) // the rest of this chat is there anyway
-    for (const m of found.memories) fits(memoryLine(m, memory.history(a, bot, m.id).slice(0, 2)), passages.length ? mostMemories : most)
+    for (const m of found.memories) fits(memoryLine(m, (await memory.history(a, bot, m.id)).slice(0, 2)), passages.length ? mostMemories : most)
     for (const p of passages) fits(passageLine(p), most)
     return lines.length ? lines.join("\n") : "Nothing about this is in your memory or your old chats with them."
   }
@@ -108,7 +108,7 @@ export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string
         const fact = given(input, "text"), applies = given(input, "applies"), quote = given(input, "quote"), change = given(input, "change"), names: unknown = input.replaces ?? [], gone = input.forget ?? undefined
         if (fact === undefined && gone === undefined) throw new Refused("There is nothing to remember.")
         for (const [name, codes] of Object.entries({ replaces: names, forget: gone ?? [] } as Record<string, unknown>)) if (!Array.isArray(codes) || codes.some((x) => typeof x !== "string")) throw new Refused(`"${name}" has to be a list of codes.`)
-        const known = memory.shown(a, chat, now?.start ?? 0)
+        const known = await memory.shown(a, chat, now?.start ?? 0)
         const named = (codes: string[]) => codes.map((name) => {
           const id = known.get(idOf("m", name) ?? "")
           if (id === undefined) throw new Refused(`Not saved: you haven't seen a memory ${name.slice(0, 20)} here. Look for it with search_memory first.`)
@@ -117,20 +117,20 @@ export function memoryTools(memory: Memory, chats: Chats, outside: (tool: string
         // What comes from outside could be written to be remembered.
         if (now && db.prepare("SELECT DISTINCT name FROM parts WHERE message = ? AND call IS NOT NULL").all(now.id).some((p) => outside(p.name as string))) throw new Refused("Not saved: this answer read something from outside Fenir. Tell the person what you would remember or forget. If they want that, you can do it in your next answer.")
         if (gone !== undefined) {
-          const done = memory.forget(a, bot, named(gone as string[]), { text: fact, asked: chat })
+          const done = await memory.forget(a, bot, named(gone as string[]), { text: fact, asked: chat })
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), message = said ?? changed
         const m = { text: fact!, ...(applies === undefined ? {} : { applies }), chat, ...(message === undefined ? { basis: "noticed" as const } : { basis: "said" as const, message, quote: said === undefined ? change! : quote! }) }
         if (!(names as string[]).length) {
           if (change !== undefined) throw new Refused('Not saved: "change" only goes with "replaces". Name the memories that aren\'t true any more, or leave it out.')
-          const { memory: saved, known, similar } = memory.add(a, bot, m)
+          const { memory: saved, known, similar } = await memory.add(a, bot, m)
           if (known) return { text: `This was remembered already: ${memoryLine(saved).slice(2)}` } // so there is nothing to take back
           return { text: `Saved. ${memoryLine(saved).slice(2)}${similar.length ? `\nThese stay as they are. If the person said that one isn't true any more, save this again with "replaces" and "change":\n${similar.map((s) => memoryLine(s)).join("\n")}` : ""}`, did: { kind: "remembered", id: saved.id } }
         }
         if (changed === undefined) throw new Refused('Not saved: "change" has to be words that the person wrote in this chat.')
         const old = named(names as string[])
-        const saved = memory.replace(a, bot, old, m, change!)
+        const saved = await memory.replace(a, bot, old, m, change!)
         return { text: `Saved. ${memoryLine(saved).slice(2)}. It takes the place of ${[...new Set(old)].map((id) => codeOf("m", id)).join(" and ")}. Everything else stays as it is.`, did: { kind: "remembered", id: saved.id } }
       },
     },
