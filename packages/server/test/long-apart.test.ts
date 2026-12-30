@@ -38,8 +38,8 @@ test("a reader gets at no file, address, database or program", async (t) => {
 
 test("a reader that never ends, takes too much or breaks is ended, and the reason is said", async () => {
   const why = (address: string, o: Partial<Limits> = {}) => readApart(reader("misbehaves"), none, { address }, going(), { ...limits, ...o }).then(() => "read", (e) => { assert.ok(e instanceof Refused); return e.message })
-  assert.deepEqual(await Promise.all([why("never", { ms: 1500 }), why("waits", { ms: 1500 }), why("text"), why("leaves"), why("breaks")]), [
-    "It couldn't be read: it takes too long.", "It couldn't be read: it takes too long.", "It couldn't be read: there is too much text in it.", "It couldn't be read. It may be damaged.", "It couldn't be read. It may be damaged.",
+  assert.deepEqual(await Promise.all([why("never", { ms: 1500 }), why("waits", { ms: 1500 }), why("text"), why("leaves"), why("breaks"), why("nonsense")]), [
+    "It couldn't be read: it takes too long.", "It couldn't be read: it takes too long.", "It couldn't be read: there is too much text in it.", "It couldn't be read. It may be damaged.", "It couldn't be read. It may be damaged.", "It couldn't be read. It may be damaged.",
   ])
   for (const what of ["objects", "bytes"]) assert.equal(await why(what, { megabytes: 200 }), "It couldn't be read: it takes too much memory.")
 })
@@ -47,6 +47,10 @@ test("a reader that never ends, takes too much or breaks is ended, and the reaso
 test("text that can't be saved ends with that, however much there is", { timeout: 20_000 }, async (t) => {
   const a = await app(t)
   await assert.rejects(readInto(path.join(a.dir, "nowhere", "x.text"), html, new TextEncoder().encode("<p>Some words here".repeat(300_000)), {}, going()), { code: "ENOENT" })
+})
+
+test("what a reader prints goes nowhere and doesn't hold it up", async () => {
+  assert.deepEqual(await readApart(reader("misbehaves"), none, { address: "prints" }, going(), { ...limits, ms: 10_000 }), { texts: [{ text: "done" }] })
 })
 
 test("Stop ends a tool that never ends, and closes what it had open", { tags: ["work.stop"] }, async (t) => {

@@ -60,7 +60,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 - [x] A stand-in that would go on by itself gets no chance to.
 - [x] Two people with a plan each: neither's tools, results or folder reach the other.
 - [x] A chat with calls goes on from a Claude plan to another model, and back.
-- [ ] On a real plan, in Fenir's own chats on the test server: remember something and find it in a new session. The number of requests is what Fenir counted.
+- [x] On a real plan, in Fenir's own chats on the test server: remember something and find it in a new session. The number of requests is what Fenir counted. (Eric's plan, 2026-12-30 at 4994bc4: remembering took 2 requests, and the second one reused 8,562 of 8,709 tokens. The question in a new session took 1.)
 
 ## A2: Counting steps
 
