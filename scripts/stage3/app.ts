@@ -21,9 +21,12 @@ import { signedIn } from "../../packages/server/test/session.ts"
 
 const { values: v } = parseArgs({ options: { dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "seen" }, only: { type: "string" }, most: { type: "string", default: "700000" }, "no-meaning": { type: "boolean", default: false } } })
 if (!v.dir || !v.account) throw new Error("Usage: app.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--only personality,suggestions,long] [--most <tokens>] [--no-meaning] [--out <folder>]")
+const most = Number(v.most)
+if (!(most > 0)) throw new Error("--most takes a number")
 const only = v.only?.split(","), out = path.resolve(v.out)
 fs.mkdirSync(out, { recursive: true })
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-app-"))
+process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true })) // it holds a key, so it goes however this ends
 const lines: string[] = []
 const tell = (line: string) => { lines.push(line); console.log(line); fs.writeFileSync(path.join(out, "seen.md"), lines.join("\n\n") + "\n") }
 const quote = (text: string) => text.trim().split("\n").map((l) => `> ${l}`).join("\n")
@@ -31,9 +34,13 @@ const pause = (ms: number) => new Promise((go) => setTimeout(go, ms))
 
 // What really goes to a model, word for word.
 const sent: string[] = [], real = globalThis.fetch
+/** The provider said that this was too often. Someone a model is shared with only hears that it didn't answer. */
+let tooOften = false
 globalThis.fetch = async (to, o) => {
   if (to instanceof Request && to.method === "POST" && /\/(completions|responses|messages)$/.test(new URL(to.url).pathname)) sent.push(await to.clone().text())
-  return real(to, o)
+  const res = await real(to, o)
+  if (to instanceof Request && res.status === 429) tooOften = true
+  return res
 }
 
 /** A long paste, as from a file: notes about nothing that is asked for later, with a line at the end that can be. In sentences, since numbers cost twice as much. */
@@ -56,6 +63,7 @@ try {
   }
   if (!found) throw new Error("No such account or model here")
   server.db.exec("DELETE FROM targets")
+  if (v["no-meaning"]) server.changeSetting("meaning", "off")
   const { owner, model } = found, person = server.addPerson("Robin", "member"), secret = signedIn(server, person).secret
   web = serve(server, { people, web: path.join(import.meta.dirname, "..", "..", "packages", "web", "dist"), meaning: { first: !v["no-meaning"] } })
   web.listen(0, "127.0.0.1")
@@ -77,8 +85,9 @@ try {
     tell(`It can read ${m?.context ?? "nobody knows how many"} tokens.`)
     break
   }
-  const spent = () => db.prepare("SELECT purpose, count(*) AS n, total(coalesce(input, estimate)) AS input, total(cached) AS cached, total(output) AS output FROM requests GROUP BY purpose").all() as { purpose: string; n: number; input: number; cached: number; output: number }[]
-  const enough = () => { const all = spent().reduce((n, r) => n + r.input + r.output, 0); if (all > Number(v.most)) throw new Error(`Stopped at ${all} tokens`) }
+  const spent = () => db.prepare("SELECT purpose, count(*) AS n, total(coalesce(input, estimate)) AS input, CASE WHEN count(*) = count(cached) THEN total(cached) END AS cached, total(output) AS output FROM requests GROUP BY purpose").all() as { purpose: string; n: number; input: number; cached: number | null; output: number }[]
+  /** Asked before each message, so the last answer and what goes on beside it can go beyond it. */
+  const enough = () => { const all = spent().reduce((n, r) => n + r.input + r.output, 0); if (all > most) throw new Error(`Stopped at ${all} tokens`) }
   if (!v["no-meaning"]) {
     if (!(await api("GET", "/v1/meaning", undefined, asOwner)).on) await api("PUT", "/v1/meaning", { on: true }, asOwner)
     for (const end = Date.now() + 600_000; ;) {
@@ -116,7 +125,7 @@ try {
       if (Date.now() > end) throw new Error("An answer took more than ten minutes")
       const all = (await api("GET", `/v1/chats/${chat}/messages`)).messages, last = all.at(-1)
       if (all.length === before || last.from !== "model" || last.state === "writing") continue
-      if (last.state !== "done" && /\b429\b|rate limit/i.test(last.problem ?? "") && tries++ < 6) { await pause(20_000 * tries); await api("POST", `/v1/chats/${chat}/again`, { message: last.id }); continue }
+      if (last.state !== "done" && tooOften && tries++ < 6) { tooOften = false; await pause(20_000 * tries); await api("POST", `/v1/chats/${chat}/again`, { message: last.id }); continue }
       if (last.state !== "done") throw new Error(`An answer ended as ${last.state}: ${last.problem ?? ""}`)
       const did = (last.did ?? []) as Answer["did"]
       tell(`**Robin:** ${show}`)
@@ -208,7 +217,7 @@ try {
     const size = last().length
     await say(chat, "Why did we choose oak and not stone?")
     const now = (await api("GET", `/v1/chats/${chat}/summary`)).summary
-    tell(now ? `The summary took over. The request went from ${size} to ${last().length} characters. It reads:\n\n${quote(now.text)}` : "**The summary didn't take over.**")
+    tell(now ? `A summary is in use. From the last request before the wait to this one it went from ${size} to ${last().length} characters. It reads:\n\n${quote(now.text)}` : "**No summary is in use.**")
     await page.getByRole("button", { name: "Nova reads a summary of what is above" }).click()
     await picture(page, "summary")
     for (const q of ["What do I still have to do about the electrician?", "Which three shops could I try for cheap drawer fronts?", "What does the tap that Brunner offers cost?", "Which color did we choose for the tiles?", "Gas or induction, and why again?"]) await say(chat, q)
@@ -243,11 +252,10 @@ try {
   })
 
   // Every request, so that what background work costs can be told from the answers.
-  tell(`## Tokens\n\n| For | Requests | Read | of them cached | Written |\n| --- | --- | --- | --- | --- |\n${spent().map((r) => `| ${r.purpose} | ${r.n} | ${r.input} | ${r.cached} | ${r.output} |`).join("\n")}`)
+  tell(`## Tokens\n\n| For | Requests | Read | of them cached | Written |\n| --- | --- | --- | --- | --- |\n${spent().map((r) => `| ${r.purpose} | ${r.n} | ${r.input} | ${r.cached ?? "not known"} | ${r.output} |`).join("\n")}`)
   fs.writeFileSync(path.join(out, "requests.json"), JSON.stringify(db.prepare("SELECT purpose, state, counted, input, cached, output, estimate, started, ended, summary FROM requests ORDER BY started").all(), null, 1))
 } finally {
   await browser?.close()
   if (web) { const closed = once(web, "close"); web.close(); web.closeAllConnections(); await closed }
   server.close()
-  fs.rmSync(dir, { recursive: true, force: true })
 }
