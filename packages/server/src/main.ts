@@ -54,7 +54,10 @@ if (action === "reset-password") {
   const server = openServer(values.dir), claude = openClaude(server, [values.claude])
   try {
     const p = whoIn(openPeople(server), who)
-    if (p) {
+    if (p && !claude.on()) {
+      console.log("The owner hasn't turned on Claude plans.")
+      process.exitCode = 1
+    } else if (p) {
       console.log(`${claudeNote}\n\nThis signs ${p.name} in. ${p.name} has to do it with their own Claude plan.\n`)
       const done = await claude.signIn(server.access(p.id, server.personalSpace(p.id)))
       console.log(done ? `${p.name} is signed in. Their models show up in Fenir's settings.` : `${p.name} isn't signed in.`)

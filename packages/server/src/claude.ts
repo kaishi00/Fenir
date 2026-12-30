@@ -95,7 +95,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     const { promise: over, resolve, reject } = Promise.withResolvers<number | null>()
     running.add(mine)
     signal.addEventListener("abort", end, { once: true })
-    child.on("error", () => reject(new EngineError("refused", "Claude Code couldn't be started. It has to be installed on Fenir's computer.")))
+    child.on("error", () => reject(new EngineError("refused", "Claude Code couldn't be started. It has to be installed on Fenir's computer. If it is, start Fenir with --claude and the program's full path.")))
     child.on("close", resolve)
     if (child.stdout) createInterface({ input: child.stdout }).on("line", (line) => { if (!signal.aborted) hear(line, end) })
     child.stdin?.on("error", () => {}) // it can end before it has read everything
@@ -113,8 +113,15 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     try { return JSON.parse(line) as Line } catch { return undefined }
   }
 
+  /** One check at a time for each person, however many of their apps ask. */
+  const checks = new Map<string, Promise<boolean>>()
   async function signedIn(a: Access, signal?: AbortSignal): Promise<boolean> {
-    return hasFolder(a) && (await run(a, ["auth", "status", "--json"], signal, "pipe")) === 0
+    if (!hasFolder(a)) return false
+    const check = checks.get(a.space) ?? run(a, ["auth", "status", "--json"], AbortSignal.timeout(30_000), "pipe").then((code) => code === 0).finally(() => checks.delete(a.space))
+    checks.set(a.space, check)
+    const is = await check
+    signal?.throwIfAborted()
+    return is
   }
 
   return {

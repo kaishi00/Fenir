@@ -154,7 +154,7 @@ describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
   }
 
   test("turning it off ends what runs and refuses the rest, and turning it on again needs no new sign-in", async (t) => {
-    const { a, ana, ben, signIn } = await house(t)
+    const { a, ana, ben, signIn, all } = await house(t)
     assert.equal((await a.call(ben, "PUT", "/v1/claude/plans", { on: true })).status, 409)
     await a.ok(ana, "PUT", "/v1/claude/plans", { on: true })
     assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
@@ -180,7 +180,14 @@ describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
     await a.ok(ana, "PUT", "/v1/claude/plans", { on: true })
     await a.send(ben, chat, "say Hi again")
     assert.equal((await a.answered(ben, chat)).text, "Hi again")
+    // Many of his apps ask at once, and Claude Code is asked once.
+    const checks = () => all().filter((l) => l.args[1] === "status").length, before = checks()
+    assert.ok((await Promise.all(Array.from({ length: 5 }, () => a.ok(ben, "GET", "/v1/claude")))).every((x) => x.signedIn))
+    assert.ok(checks() - before < 5)
+    const cut = await writing(a, ben)
     assert.equal((await a.ok(ben, "DELETE", "/v1/claude")).signedOut, true)
+    const end = await a.answered(ben, cut)
+    assert.deepEqual([end.state, end.text, end.problem], ["interrupted", "So far", "You signed out of Claude while this was being written."])
     assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
   })
 })
