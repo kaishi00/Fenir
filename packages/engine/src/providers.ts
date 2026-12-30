@@ -76,7 +76,7 @@ export function said(to: Endpoint, status: number | undefined, body: string): st
 const length = (ms: number) => (ms < 120_000 ? `${Math.max(1, Math.round(ms / 1000))} seconds` : `${Math.round(ms / 60_000)} minutes`)
 const mostBytes = 64 << 20
 
-/** Google leaves the count out when it is none, so nothing is looked for there. Whether what is read says how much of the input was cached, also when that is none. The library makes no difference between none and not a word. */
+/** Google leaves the count out when it is none, so nothing is looked for there: what a tool is asked for could look like one. Whether what is read says how much of the input was cached, also when that is none. The library makes no difference between none and not a word. */
 export function cacheWord(): { read(part: Uint8Array): void; said(): boolean } {
   const decoder = new TextDecoder()
   let last = "", said = false
@@ -142,7 +142,7 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
     // A clear no, also when its reason breaks off. After an error of its own, nobody knows how far it got.
     throw (found = new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status))
   }
-  return { fetch: guardedFetch as typeof fetch, found: () => found, saidCached: cached.said }
+  return { fetch: guardedFetch as typeof fetch, found: () => found, saidCached: () => to.provider !== "google" && cached.said() }
 }
 
 /** Whether a provider can say later what a request took. OpenAI only does for answers it stores, and Fenir has it store none. */

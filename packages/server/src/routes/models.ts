@@ -46,6 +46,7 @@ route("account-remove", "DELETE", "/v1/accounts/:account", (c) => {
   c.accounts.remove(a, account)
   c.shares.forget(a, account)
   c.pins.forget(a, account)
+  c.reader.forget(a, account)
   c.models.changed(a, account, shared)
 })
 route("account-share", "PUT", "/v1/accounts/:account/share", (c) => {

@@ -25,7 +25,7 @@ route("memory-correct", "PATCH", "/v1/bots/:bot/memory/:memory", async (c) => {
 route("memory-undo", "POST", "/v1/bots/:bot/memory/:memory/undo", async (c) => { await c.memory.undo(account(c), c.params.bot!, c.params.memory!) })
 
 /** What forgetting it would hide besides the words it is from. */
-route("memory-places", "GET", "/v1/bots/:bot/memory/:memory/places", async (c) => ({ places: await c.memory.places(account(c), c.params.bot!, c.params.memory!) }))
+route("memory-places", "GET", "/v1/bots/:bot/memory/:memory/places", (c) => c.memory.places(account(c), c.params.bot!, c.params.memory!))
 /** `keep`: places that aren't about it. `until`: how long it can be taken back, null once it can't. */
 route("memory-forget", "DELETE", "/v1/bots/:bot/memory/:memory", (c) => {
   const keep = c.body === undefined ? undefined : object(c.body, "body").keep

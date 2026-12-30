@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { parseBots, type Bot } from "@fenir/protocol"
+import { until } from "../packages/runner/test/helpers.ts"
 import { house, type Client } from "./house.ts"
 import { provider } from "./provider.ts"
 
@@ -77,4 +78,41 @@ test("what is forgotten never reaches the provider again, also after a restart, 
   assert.ok(p.asked.length >= before + 6)
   assert.doesNotMatch(JSON.stringify(p.asked.slice(before).map((r) => r.body)), /walnut/i)
   assert.equal((await ana.ok("GET", `/v1/chats/${one}/messages`)).messages[0].text, "I'm allergic to walnuts")
+})
+
+test("what a person says in passing is there in their next chats, without asking for it, also after the server was killed meanwhile", { tags: ["memory.notice"] }, async (t) => {
+  const p = await provider(), h = await house(t), go = Promise.withResolvers<void>()
+  t.after(() => p.close())
+  const ana = await h.owner("Ana"), ben = await h.join(ana, "Ben"), account = randomUUID()
+  await Promise.all([ana.listen(t), ben.listen(t)])
+  await ana.ok("POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Home server", address: p.address })
+  await ana.ok("PUT", `/v1/accounts/${account}/share`, { on: true, limits: [] })
+  let held = 0
+  p.sums = async (asks) => {
+    if (!held++) await go.promise
+    return JSON.stringify({ remember: ["green", "yellow"].filter((c) => asks.includes(`my ${c} kayak`)).map((c) => ({ text: `Paddles a ${c} kayak`, quote: `my ${c} kayak`, stated: true })) })
+  }
+  const bots = new Map<Client, string>(), open = async (c: Client) => { const id = randomUUID(); await c.ok("POST", "/v1/chats", { id, bot: bots.get(c)! }); return id }
+  const say = async (c: Client, chat: string, text: string) => { await c.say(chat, text); return c.answered(chat) }
+  const remembered = async (c: Client): Promise<string[]> => (await c.ok("GET", `/v1/bots/${bots.get(c)}/memory`)).memories.map((m: { text: string }) => m.text)
+  for (const c of [ana, ben]) {
+    bots.set(c, parseBots(await c.ok("GET", "/v1/bots"))[0]!.id)
+    await c.ok("PATCH", `/v1/bots/${bots.get(c)}`, { model: { account, model: "large" } })
+  }
+  await say(ana, await open(ana), "I took out my green kayak")
+  const second = await open(ana)
+  await until("the reader's question", () => p.read.length)
+  await say(ana, second, "This is answered while that is read")
+  await h.kill()
+  go.resolve()
+  await h.start()
+  await say(ben, await open(ben), "I took out my yellow kayak")
+  await open(ben)
+  await open(ana)
+  await until("both memories", async () => (await remembered(ana)).length && (await remembered(ben)).length)
+  assert.deepEqual([await remembered(ana), await remembered(ben)], [["Paddles a green kayak"], ["Paddles a yellow kayak"]])
+  await say(ana, await open(ana), "What color is my kayak?")
+  assert.match(JSON.stringify(p.asked.at(-1)!.body.messages), /Paddles a green kayak/)
+  assert.doesNotMatch(JSON.stringify(p.asked.at(-1)!.body), /yellow/)
+  for (const r of p.read) assert.ok(!(r.text.includes("green kayak") && r.text.includes("yellow kayak")))
 })

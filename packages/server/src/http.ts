@@ -110,7 +110,10 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
   const remembers = (person: string) => updates.tell("memory", person), memory = openBoundary(openMemory(server, chats, o.now, remembers), chats, remembers, o.now, o.otherMemory)
   const own: Tool[] = [...memoryTools(memory, chats, (name) => tools.some((t) => t.name === name && t.outside)), profile.tool], tools: Tool[] = o.tools?.(own) ?? own
-  const reader = openReader(server, chats, models, asksOf(chats, models, tools), o), answers = openAnswers(chats, models, updates, reader, o.now, tools, memory)
+  const reader = openReader(server, chats, models, memory, {
+    now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
+  }, asksOf(chats, models, tools), o)
+  const answers = openAnswers(chats, models, updates, reader, o.now, tools, memory)
   const pins = openPins(server, updates.say)
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const app = o.web === undefined ? undefined : files(o.web)

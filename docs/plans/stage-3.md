@@ -75,7 +75,7 @@ ALTER TABLE messages ADD COLUMN did TEXT; -- what its tools did for the person t
 ```typescript
 export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean }   // null once forgotten
-  | { kind: "forgot"; forget: string; count: number; until: number | null }        // until: how long it can be undone. Null: not any more
+  | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }        // until: how long it can be undone. Null: not any more
   | { kind: "searched" }
   | { kind: "suggested"; id: string; to: "profile" | "personality"; line: string; replaces: string | null; answer: "open" | "added" | "declined" }
 ```
@@ -205,7 +205,7 @@ export interface Memory {                                  // every function tak
 | `GET /v1/bots/:bot/memory?words=&before=` | A page of them, the newest first, or what matches |
 | `POST /v1/bots/:bot/memory` `{ id, text, message? }` | Saves one, by hand or with the button on a message |
 | `PATCH /v1/bots/:bot/memory/:memory` `{ text }` | Corrects it. The old text becomes its history |
-| `GET /v1/bots/:bot/memory/:memory/places` | What forgetting it would hide besides its own words: `{ places: { message, start, length, text }[] }` (B5) |
+| `GET /v1/bots/:bot/memory/:memory/places` | What forgetting it would hide besides its own words: `{ places: { chat, message, start, length, text }[], texts }` (B5). `texts`: which of the person's own texts say it too, of `profile`, `personality` and `instructions`. Those stay as they are |
 | `DELETE /v1/bots/:bot/memory/:memory` `{ keep?: places }` | Forgets it with its history (B5), except the places the person wants to keep. Gives `{ forget, until }` |
 | `POST /v1/bots/:bot/memory/:memory/undo` | Takes back what a bot just saved or corrected |
 | `POST /v1/bots/:bot/forgets/:forget/undo` | Takes back a forget. Within 10 minutes and until the server stops, because what was forgotten is kept in the server's memory only. After that it says that it can't any more |
@@ -339,6 +339,7 @@ A person can use a memory plugin instead of Fenir's own memory (Eric, 2026-12-30
 - A memory that can't delete one fact: Fenir lists all of that bot's, keeps the list until it is done, empties the memory, and saves back all but the forgotten ones as they are now. Reading the chats again wouldn't do, since a fact added on the memory page has no message, and corrections would be lost.
 - A memory with its own `notice` takes the place of the reader's function, and a summary then doesn't notice. It gets only readable messages, with secrets taken out before they are sent. Each batch has an ID, and the same batch twice saves once. If it stops halfway, no message is lost or marked as read. If noticing is turned off or something is forgotten while it runs, what it saved from that batch is deleted.
 - What a chat shows of another memory while it opens: the text of "Remembered" lines, the count, and "also forget what came from this chat". Opening a chat may not wait for a plugin, so this needs a decision of its own.
+- What Fenir's reader notices by itself is saved in one transaction with how far it read, so it still goes to Fenir's own memory. For another one, each find needs a kept queue with its ID, and the reader's search has to be asked through the boundary too.
 - `empty` for a bot or a person that is gone is asked again until it is confirmed. Until then, a bot that can't be emptied isn't deleted.
 - Saving everything back loses the history of corrections, and the person is told before.
 - Loading an add-on as a memory, a separate copy for each person, the choice for each person, copying memories over on a switch, saying where memories are sent before it is turned on, and showing on the memory page which memory is in use and only what it can do.
@@ -404,6 +405,21 @@ The model answers with a list of `{ text, quote, message, applies?, about?, repl
 - [ ] **Five messages, then nothing.** The next day, in a new session with that bot, the answer uses what was said. The same with a server restart in between, and with the session opened 1 minute later, before the reader is done.
 - [ ] A request for both jobs keeps the same memories as two separate ones, on the cases of B4.
 - [ ] 100 short chats in a day cost less than a set number of background tokens, counted by the test's provider.
+
+**Built, where it differs from the above:**
+
+- The model doesn't name the message. The server looks for the quote, and for `change`, among the person's messages that were in the request and weren't read before, the newest first.
+- "Opens another chat" is a new session with that bot. Going back to an old one isn't, or somebody who goes to and fro between two would have each message read by itself. Until it is read, what was said there is found among the old messages.
+- A message goes along with the end of the answer it follows, since "yes, that one" says nothing alone. Lines that look like a secret are left out.
+- After two requests in a row without a known outcome, a bot's messages wait for something new. That is counted by model, so another model is asked right away.
+- A model for it can also be read, with `GET /v1/reader`. It counts for summaries too, and the chat's own takes its place while it can't be used.
+- Turning a bot's noticing on again marks all that was said as read, by a trigger on the column.
+- If a summary's answer says nothing usable about what to remember, it still counts, and those messages are read by themselves.
+- How the person wants to be talked to comes in the same answer, as `talk`. It becomes a suggestion for the bot's personality, shown at that chat's last answer. The request says how the bot talks already.
+- If the bot forgot something while the model was reading, nothing of the answer counts, and the messages are read again without it.
+- Open: whether one request for both jobs keeps the same memories as two, on B4's cases. Only a real model can show it.
+- Noticing begins with what is said after the update that brings it. Older chats count as read, since reading years of them would cost their person a lot, unasked. `search_memory` still finds them.
+- For B6: `remember` in `reader/run.ts` gets messages and calls `done`. Which messages are due and what was read stays outside of it, and a summary asks for this only if it is given `beside`.
 
 ## C2: Summaries
 
@@ -538,7 +554,7 @@ A page `/bot/new` with name, personality (a starting point that can be written o
 - Forgetting shows the other places first, ticked, with a way to each one, and says what can be missed (B5). If there are none, it asks nothing more.
 - The page and the lines get everything through the routes and assume nothing about the store, so that another memory (B6) can stand behind them. No choice of memory on screen before stage 6.
 - A line in the chat where the summary ends: "Fenir reads a summary of what is above", which opens it.
-- When deleting a chat with memories: "Also forget the 3 things Fenir remembered from it".
+- When deleting a chat with memories: "Also forget the 3 things Fenir remembered from it, also where your other chats say it".
 
 ## D4: The profile
 

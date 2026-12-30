@@ -42,6 +42,7 @@ const shelf = (f: (s: IDBObjectStore) => void): Promise<void> => new Promise((do
 const still = (t: Telling) => telling.get()?.device === t.device
 /** Only in its turn. */
 const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") })
+/** Only in its turn too: Chrome drops a notification for good if it is asked for them while it is just showing that one. */
 const notifications = async (): Promise<Notification[]> => await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
 
 /** Nothing of whoever was told here stays. One part that fails doesn't keep the others, and all of it is tried again. False: something is left. */

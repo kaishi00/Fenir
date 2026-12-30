@@ -74,9 +74,11 @@ export async function play(from: string | Recording, o: { after?: string; signed
   // The app makes its own ids, and the recording has others. Each side sees its own.
   const theirs = new Map<string, string>(), ours = new Map<string, string>()
   const pair = (recorded: unknown, given: unknown) => { if (typeof recorded === "string" && typeof given === "string") { theirs.set(recorded, given); ours.set(given, recorded) } }
+  /** What can be taken back for some minutes was recorded long ago. So the minutes begin now. */
+  const lately = <T>(x: T): T => (x === undefined ? x : JSON.parse(JSON.stringify(x), (_, v) => (typeof v?.forget === "string" && typeof v.until === "number" ? { ...v, until: Date.now() + 10 * 60_000 } : v)) as T)
   const swap = <T>(x: T, by: Map<string, string>): T => (by.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v === "string" ? by.get(v) ?? v : v)) as T : x)
   /** What the app gets: with its own ids, and with what it has read. */
-  const given = <T>(x: T): T => swap(readTo.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v?.read === "number" && readTo.has(v.id) ? { ...v, read: Math.max(v.read, readTo.get(v.id)!) } : v)) as T : x, theirs)
+  const given = <T>(x: T): T => lately(swap(readTo.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v?.read === "number" && readTo.has(v.id) ? { ...v, read: Math.max(v.read, readTo.get(v.id)!) } : v)) as T : x, theirs))
   /** The app says what was read when it was, which is another moment than in the recording. So that is kept here. */
   const readTo = new Map<string, number>()
   const known = (where: string) => where.replace(/&zone=[^&]*/, "").split("/").map((p) => ours.get(p) ?? p).join("/")
@@ -93,7 +95,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     const [, chat, before] = /^\/v1\/chats\/([^/]+)\/messages(?:\?before=(.+))?$/.exec(where) ?? []
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
     const one = /^\/v1\/chats\/([^/]+)$/.exec(where)?.[1]
-    if (one) return { chat: now().chats[one] }
+    if (one) return { chat: now().chats[one], memories: (steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === `GET ${where}`)?.answer as { memories?: number } | undefined)?.memories ?? 0 }
     if (/^\/v1\/chats(\?|$)/.test(where)) {
       const from = where.split("before=")[1], chats = Object.values(now().chats)
       const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
@@ -154,6 +156,9 @@ export async function play(from: string | Recording, o: { after?: string; signed
       // Sent twice with the same id, it is there once.
       const id = (body as { id?: string } | undefined)?.id, before = id !== undefined && steps.slice(0, at + 1).filter(isAsked).find((s) => s.status === 200 && what(s) === key && (s.ask.body as { id?: string }).id === id)
       if (before) return { ...before, answer: given(before.answer) }
+      // What is forgotten twice was forgotten once, and the answer is the same.
+      const same = steps[at]
+      if (method === "DELETE" && where.includes("/memory/") && same && isAsked(same) && what(same) === key && isDeepStrictEqual(same.ask.body, body)) return { ...same, answer: given(same.answer) }
       const plain = (x: unknown) => (x === undefined ? {} : { ...(x as object), device: "", id: "", zone: "" }) // each browser has a name, ids and a time zone of its own
       const i = steps.findIndex((s, i) => i > at && isAsked(s) && what(s) === key && isDeepStrictEqual(plain(s.ask.body), plain(body)))
       if (i >= 0) {

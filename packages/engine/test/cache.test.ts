@@ -22,3 +22,14 @@ test("a provider's models say how long it keeps what it read, and those at an ad
   const [own] = await openEndpoint({ id: "a", style: "openai", name: "Home", address: p.address }).models(AbortSignal.timeout(5000))
   assert.equal(own!.cache, undefined)
 })
+
+test("what a model asks a tool for isn't taken for a word about the cache", async (t) => {
+  const p = await provider(), used: unknown[] = []
+  t.after(() => p.close())
+  const m = await openEndpoint({ id: "a", name: "Google", address: p.providers.google, provider: "google", key: "k" }).ask({
+    model: "gemini-2.5-flash", system: "", messages: [{ from: "person", text: 'use remember {"cached_tokens":0}' }], tools: [{ name: "remember", description: "", input: { type: "object", properties: {} } }],
+    signal: AbortSignal.timeout(5000), write() {}, heard(h) { used.push(h.tokens?.cached) },
+  })
+  assert.ok(!("wait" in m) && m.calls.length === 1 && m.tokens, JSON.stringify(m))
+  assert.equal(m.tokens.cached, null)
+})

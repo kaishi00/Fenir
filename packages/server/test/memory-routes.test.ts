@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
 import { parseMemories, parseMemory, parseNext, type Memory } from "@fenir/protocol"
 import { app } from "./app.ts"
+import { spaceSteps } from "../src/tables.ts"
 
 async function home(t: TestContext) {
   const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern"), at = `/v1/bots/${bot.id}/memory`
@@ -83,6 +84,11 @@ test("taking a correction back leaves what was remembered before it", { tags: ["
   for (const [old, there] of [[boston, lyon], [lyon, cat]] as const) {
     const { memory } = await a.ok(ana, "PATCH", `${at}/${old.id}`, { id: randomUUID(), text: there.text })
     assert.equal(memory.id, there.id)
+    if (old === boston) { // as if it was corrected before the server kept that
+      const db = a.db(ana), step = spaceSteps.find((s) => s.name === "own-bots")!.sql
+      db.prepare("UPDATE memories SET joined = NULL, created = created - 5000 WHERE id IN (?, ?)").run(old.id, there.id)
+      db.exec(/^UPDATE memories SET joined.*;/m.exec(step)![0])
+    }
     for (let i = 0; i < 2; i++) await a.ok(ana, "POST", `${at}/${there.id}/undo`)
     assert.deepEqual(texts(await page()).sort(), ["Has a cat", "Lives in Boston", "Lives in Lyon"])
   }

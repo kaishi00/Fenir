@@ -3,7 +3,7 @@
 // has. A memory is never changed: a correction is a new one, and the old one
 // becomes its history.
 import { randomUUID } from "node:crypto"
-import { isId, most, type Memory as Remembered } from "@fenir/protocol"
+import { isId, most, writtenFor, type ForgetPlaces, type Memory as Remembered } from "@fenir/protocol"
 import { showAgain, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
@@ -12,7 +12,7 @@ import { countOf, ended, forget, lookFor, staysGone, takeBack, type Forgotten } 
 import { changedSince, give, sentIn, shown } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
-import { about, factOf, type Place } from "./places.ts"
+import { about, factOf, placesIn, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
@@ -247,11 +247,15 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (!done) throw new Refused("There is nothing about this in your memory or your old chats with them.")
       return done()
     },
-    /** Where else it was said, besides the words it was saved from. `elsewhere`: what another memory has. */
-    places(a: Access, bot: string, named: string, elsewhere: MemoryRow[] = []): (Place & { chat: string; text: string })[] {
+    /** Where else it was said, besides the words it was saved from. `texts`: what the person wrote for the bot that says it too. Forgetting leaves those as they are. `elsewhere`: what another memory has. */
+    places(a: Access, bot: string, named: string, elsewhere: MemoryRow[] = []): ForgetPlaces {
       const db = open(a, bot), id = meant(db, named), text = db.prepare("SELECT chat, text FROM messages WHERE id = ?")
       if (!elsewhere.length && !get(db, bot, id)) throw new NotFound()
-      return lookFor(db, { bot, memories: [id], elsewhere }).others.map((p) => { const m = text.get(p.message) as { chat: string; text: string }; return { ...p, chat: m.chat, text: m.text.slice(p.start, p.start + p.length) } })
+      const { facts, others } = lookFor(db, { bot, memories: [id], elsewhere }), wrote = db.prepare("SELECT (SELECT text FROM profile) AS profile, personality, instructions FROM bots WHERE id = ?").get(bot) as Record<(typeof writtenFor)[number], string>
+      return {
+        places: others.map((p) => { const m = text.get(p.message) as { chat: string; text: string }; return { ...p, chat: m.chat, text: m.text.slice(p.start, p.start + p.length) } }),
+        texts: writtenFor.filter((t) => placesIn(db, facts, [{ id: t, text: wrote[t] }]).length),
+      }
     },
     /** What another memory had of a forget that is about to be taken back. */
     wouldBeBack(a: Access, bot: string, id: string): MemoryRow[] { const db = open(a, bot), b = undoable(a, db, bot, id); return b ? staysGone(db, b.f, b.later).back : [] },
@@ -282,7 +286,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     ended: (a: Access, message: string): void => ended(chats.open(a), message, (id) => { const f = forgets.get(id); return f?.space === a.space ? f : undefined }),
     /** Goes up with each forget. Whoever sends a bot's messages to a model notes it before, and gives it with what came back. */
     forgot: (a: Access, bot: string): number => forgot(open(a, bot), bot),
-    lookForgot(a: Access, id: string): { count: number; until: number | null } { return { count: countOf(chats.open(a), id), until: until(a.space, id) } },
+    lookForgot(a: Access, id: string): { count: number; until: number | null; undone: boolean } { const db = chats.open(a); return { count: countOf(db, id), until: until(a.space, id), undone: !!db.prepare("SELECT undone FROM forgets WHERE id = ?").get(id)?.undone } },
     /** What is remembered about a text, as much as `tokens` hold. */
     find(a: Access, bot: string, text: string, tokens: number): MemoryRow[] {
       let left = tokens

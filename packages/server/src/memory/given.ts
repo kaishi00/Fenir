@@ -44,17 +44,17 @@ export function shown(db: Db, bot: string, chat: string, start: number): Map<str
 }
 
 /**
- * What the person said to this bot lately that isn't in the messages being sent, as far as it has to do with a text.
+ * What the person said to this bot lately that wasn't read for its memory yet and isn't in the messages being sent, as far as it has to do with a text.
  * The index of all messages would take longer the more there are, and what was said just now can still be waiting for
  * it. So these few get one of their own for a moment, in memory.
  */
 function lately(db: Db, { bot, chat, text, start }: Asked): OldMessage[] {
   const newest = db.prepare(`
     SELECT m.id AS message, m.created, m.day, coalesce(w.text, m.text) AS text, w.text IS NULL AS raw FROM messages m LEFT JOIN indexed i ON i.message = m.id LEFT JOIN message_words w ON w.rowid = i.nr
-    WHERE m.chat = ? AND m.sender = 'person' AND m.created < ? ORDER BY m.created DESC LIMIT ?`)
+    WHERE m.chat = ? AND m.sender = 'person' AND m.created < ? AND m.created > ? ORDER BY m.created DESC LIMIT ?`)
   const all: { message: string; created: number; day: string | null; text: string }[] = [], read = readable(db, "…")
-  for (const c of db.prepare("SELECT id FROM chats WHERE bot = ? ORDER BY active DESC LIMIT ?").all(bot, chatsBack)) {
-    for (const { raw, ...m } of newest.all(c.id!, c.id === chat ? start : Number.MAX_SAFE_INTEGER, eachChat) as { message: string; created: number; day: string | null; text: string; raw: number }[]) all.push(raw ? { ...m, text: withoutSecrets(read(m.message, m.text)).normalize("NFC") } : m)
+  for (const c of db.prepare("SELECT id, noticed FROM chats WHERE bot = ? ORDER BY active DESC LIMIT ?").all(bot, chatsBack)) {
+    for (const { raw, ...m } of newest.all(c.id!, c.id === chat ? start : Number.MAX_SAFE_INTEGER, c.noticed!, eachChat) as { message: string; created: number; day: string | null; text: string; raw: number }[]) all.push(raw ? { ...m, text: withoutSecrets(read(m.message, m.text)).normalize("NFC") } : m)
     if (all.length >= messagesBack) break
   }
   if (!all.length) return []

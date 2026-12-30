@@ -243,3 +243,4 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
   }
 }
 export type Boundary = ReturnType<typeof openBoundary>
+export type { Noticed } from "./store.ts"

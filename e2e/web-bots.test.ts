@@ -148,3 +148,46 @@ test("what Ana has a bot remember is shown, used in its other chats, corrected o
   await expect(answers(page).first()).toContainText("Not remembered")
   await expect(other.getByText("Allergic to walnuts", { exact: true })).toHaveCount(0)
 })
+
+test("what Ana forgets on its page is gone from what the model gets in every chat, and is still there for her to read", { tags: ["memory.forget"] }, async (t) => {
+  const { p, client, fenir, enter, last } = await start(t), page = await enter("computer"), known = page.getByRole("list", { name: "What Fenir remembers" }).locator(":scope > li")
+  await bot(page, "Fenir").click()
+  await write(page, `use remember ${JSON.stringify({ text: "Allergic to walnuts", quote: "Allergic to walnuts" })}`)
+  await expect(answers(page).last()).toContainText("Remembered: Allergic to walnuts")
+  await says(page, "No walnuts for the allergic")
+  await says(page, "My neighbour is allergic to walnuts too")
+  await page.goto(`${new URL(page.url()).origin}/bot/${fenir.id}/memory`)
+  const forget = async () => { await button(page, "More for “Allergic to walnuts”").click(); await page.getByRole("menuitem", { name: "Forget it" }).click(); await expect(page.getByRole("checkbox").first()).toBeVisible() }
+  await forget()
+  for (const one of await page.getByRole("checkbox", { name: /neighbour/ }).all()) await one.uncheck()
+  await button(page, "Forget it").click()
+  await expect(known.first()).toContainText("Forgotten: Allergic to walnuts")
+
+  // The same chat goes on, and only what she kept is still in it.
+  await bot(page, "Fenir").click()
+  await expect(answers(page).first()).toContainText("What was remembered here was forgotten.")
+  await expect(page.getByText("No walnuts for the allergic").first()).toBeVisible()
+  await says(page, "And what now")
+  assert.doesNotMatch(last(), /Allergic to walnuts|No walnuts/)
+  assert.match(last(), /My neighbour is allergic to walnuts too/)
+
+  // She takes it back, and then forgets it with the chat it is from.
+  await button(page, "Profile").click()
+  await page.getByRole("link", { name: "What it remembers" }).click()
+  await button(page, "Undo: Allergic to walnuts").click()
+  await expect(button(page, "More for “Allergic to walnuts”")).toBeVisible()
+  await bot(page, "Fenir").click()
+  await says(page, "Once more")
+  assert.match(last(), /No walnuts for the allergic/)
+  await page.getByRole("link", { name: "New session" }).first().click()
+  await write(page, `use remember ${JSON.stringify({ text: "Plays the cello", quote: "Plays the cello" })}`)
+  await expect(answers(page).last()).toContainText("Remembered: Plays the cello")
+  await button(page, "Delete this session").click()
+  await page.getByRole("checkbox", { name: "Also forget the one thing Fenir remembered from it" }).check()
+  await button(page, "Delete").click()
+  await expect.poll(async () => (await client.ok("GET", `/v1/bots/${fenir.id}/memory`)).memories.map((m: { text: string }) => m.text)).toEqual(["Allergic to walnuts"])
+  const before = p.asked.length
+  await bot(page, "Fenir").click()
+  await says(page, "Any music")
+  assert.doesNotMatch(JSON.stringify(p.asked.slice(before).map((r) => r.body)), /cello/)
+})
