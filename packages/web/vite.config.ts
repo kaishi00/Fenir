@@ -2,9 +2,25 @@ import react from "@vitejs/plugin-react"
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { defineConfig, type Plugin } from "vite"
+import { defineConfig, type Plugin, type Rolldown } from "vite"
 
 const here = import.meta.dirname
+/** What draws formulas, colors and diagrams (src/chats/rich) is as large as the rest together, so only who needs it gets it. All that only this brings along. */
+function later(bundle: Rolldown.OutputBundle): Set<string> {
+  const chunks = Object.values(bundle).filter((f) => f.type === "chunk"), of = new Map(chunks.map((c) => [c.fileName, c])), first = new Set<string>()
+  const go = (name: string) => {
+    const c = of.get(name)
+    if (!c || first.has(name)) return
+    first.add(name)
+    for (const next of [...c.imports, ...c.dynamicImports]) if (!of.get(next)?.facadeModuleId?.replaceAll("\\", "/").includes("/src/chats/rich/") || c.imports.includes(next)) go(next)
+  }
+  for (const c of chunks) if (c.isEntry) go(c.fileName)
+  const brings = (c: Rolldown.OutputChunk) => [c.fileName, ...(c.viteMetadata?.importedCss ?? []), ...(c.viteMetadata?.importedAssets ?? [])], now = new Set(chunks.filter((c) => first.has(c.fileName)).flatMap(brings))
+  return new Set(chunks.filter((c) => !first.has(c.fileName)).flatMap(brings).filter((f) => !now.has(f)))
+}
+/** Every browser Fenir runs in reads woff2. */
+const oneFont: Plugin = { name: "one-font", enforce: "pre", transform: { filter: { id: /katex\.css/ }, handler: (code) => code.replace(/,\s*url\([^)]*\.(woff|ttf)\)\s*format\([^)]*\)/g, "") } }
+
 /** Writes keep.js with the names of all that was built. It is another file as soon as one of them is. */
 const keep: Plugin = {
   name: "keep", enforce: "post",
@@ -14,14 +30,14 @@ const keep: Plugin = {
     const still = fs.readdirSync(path.join(here, "public")), sum = createHash("sha256")
     for (const f of still) sum.update(fs.readFileSync(path.join(here, "public", f)))
     for (const f of Object.values(bundle)) sum.update(f.fileName).update(f.type === "chunk" ? f.code : f.source)
-    const files = [...still, ...Object.keys(bundle)].map((f) => `/${f}`).sort()
+    const not = later(bundle), files = [...still, ...Object.keys(bundle).filter((f) => !not.has(f))].map((f) => `/${f}`).sort()
     const code = fs.readFileSync(path.join(here, "src", "keep.js"), "utf8")
     this.emitFile({ type: "asset", fileName: "keep.js", source: code.replace("__NAME__", `fenir-${sum.digest("hex").slice(0, 16)}`).replace('"__FILES__"', JSON.stringify(files)) })
   } },
 }
 
 export default defineConfig({
-  plugins: [react(), keep],
+  plugins: [react(), oneFont, keep],
   worker: { format: "es" },
   build: { assetsInlineLimit: 0 }, // the server's rules let a page load nothing that is written into it
   // `pnpm dev` at the root starts a server to try things on.

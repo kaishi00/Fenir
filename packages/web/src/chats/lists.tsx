@@ -7,7 +7,7 @@ import { useDoing, Sign, Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { moreChats } from "./load.ts"
-import { plain } from "./markdown.tsx"
+import { plain } from "./split.ts"
 import { app, inOrder, messagesIn, sessions } from "./state.ts"
 import { dayOf } from "./when.ts"
 
