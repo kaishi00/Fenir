@@ -58,8 +58,8 @@
     "system": "Server",
     "check": "A ChatGPT plan",
     "date": "2026-12-30",
-    "commit": "ea411f3",
-    "saw": "gpt-6.3-astra: a whole answer final, 217 in and 11 out. One cut off estimated, 243 in and 26 out",
+    "commit": "af4ff32",
+    "saw": "gpt-6.3-astra: a whole answer final, 217 in and 11 out. One cut off estimated, 243 in and 7 out",
     "shows": {
       "chat.reply": "passed",
       "tokens.every-request": "passed"
@@ -69,8 +69,8 @@
     "system": "Server",
     "check": "An address for OpenAI's format",
     "date": "2026-12-30",
-    "commit": "ea411f3",
-    "saw": "glm-4.5: a whole answer final, 226 in and 75 out. One cut off estimated, 316 in and 39 out. A wrong address was refused, and it went on",
+    "commit": "af4ff32",
+    "saw": "glm-4.5: a whole answer final, 225 in and 64 out. One cut off estimated, 304 in and 10 out. A wrong address was refused, and it went on",
     "shows": {
       "chat.reply": "passed",
       "models.custom": "passed",

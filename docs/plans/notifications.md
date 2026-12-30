@@ -36,7 +36,7 @@ Today each device keeps `unread` for itself (`chats/state.ts`), because the serv
 
 ## F2: What is worth a notification
 
-**Files:** `packages/server/src/notices/policy.ts` (decides, and knows no database and no network), `notices/store.ts` (saves), `notices/send.ts` (hands to a transport), `packages/server/src/routes/notices.ts`, `gate/cases/notices.ts`, steps in `tables.ts`.
+**Files:** `packages/server/src/notices/policy.ts` (decides, and knows no database and no network), `notices/store.ts` (saves), `notices/send.ts` (hands to a transport), `packages/server/src/routes/notices.ts`, `gate/cases/notices.ts`, steps in `tables.ts`, and `packages/server/src/answers.ts`, where answers end.
 
 ```typescript
 // policy.ts
@@ -58,27 +58,27 @@ export interface Transport {
 }
 ```
 
-- **Tables.** In the person's space: `notices (id, chat, message UNIQUE, why, created, due)`, which goes with its chat, and `deliveries (notice, device, state, tries, again)`. In `server.db`: `targets (id, session, person, transport, address UNIQUE, preview, created)`, with `address` sealed and a fingerprint for UNIQUE. No table holds a second copy of an answer: the preview is made from the message when it is sent.
-- **A notice is saved in the transaction that ends its answer,** wherever that is: `finish`, `refuse`, and the step in `onOpen` that finds answers cut off by a restart. That step runs only when a space is first opened, so at its start the server opens each space with a request that is still `sent`, one after the other and beside everything else.
-- **After `settleMs` it looks once more.** Read by then, deleted, or older than `lastsMs`: dropped. Otherwise it goes to each of the person's devices. The time to look is saved, so it survives a restart. Each try looks again first.
-- A newer notice of the same chat takes the place of one that hasn't gone out.
+- **Tables.** In the person's space: `notices (id, chat, message UNIQUE, why, created, shared)`, which goes with its chat, and `deliveries (notice, device, tries, again)`, a row for each device that still has to be told. In `server.db`: `targets (id, person, session, transport, sealed, fingerprint UNIQUE, preview, created)`, with the address sealed and a fingerprint for UNIQUE. An app makes the `id`, so it is unique for a person and not for the server. A target goes with its session, whoever ends that. No table holds a second copy of an answer: the preview is made from the message when it is sent.
+- **A notice is saved in the transaction that ends its answer,** wherever that is: `finish`, `refuse`, and the step in `onOpen` that finds answers cut off by a restart. That step runs only when a space is first opened, so at its start the server opens every person's space, one after the other and beside everything else. That also finds what was saved and not sent yet.
+- **After `settleMs` it looks once more.** Read by then, deleted, or older than `lastsMs`: dropped. Otherwise it goes to each of the person's devices. When it was made is saved, so a restart changes nothing about it. Each try looks again first.
+- A newer notice of the same chat takes the place of the one before, also where that is still being tried, so an old one never covers a newer one.
 - **Tries.** `again` waits as long as the service says, and else 30 seconds, doubling up to an hour, until `lastsMs`. `unknown` is tried again in the same way. That isn't blind, because the notice keeps its ID and the device shows an ID once. `gone` removes the device, `refused` gives up.
 - A device belongs to one session, and a session can have several, since an iPhone's Home Screen app can start with Safari's cookie. Before every send the session is looked up again, for one ended by another process.
-- Sending has its own queue, four at a time and 10 seconds each. No answer, click or other person waits for it.
+- Each person has four on their way at most, for 10 seconds each. No answer, click or other person waits for it.
 
 | Route | |
 | --- | --- |
-| `GET /v1/notices/key` | What a browser needs to subscribe |
+| `GET /v1/notices/key` | What a browser needs to subscribe. Comes with F3 |
 | `PUT /v1/notices/device` | `{ id, transport, address, preview }`, for the session that asks. The app makes the `id`. The same address moves to this session |
 | `DELETE /v1/notices/device/:id` | Its own only |
 | `POST /v1/notices/device/:id/test` | Sends one to this device now, and answers with how it went |
 
-- [ ] Each way an answer can end, and a stop: the right notice or none.
-- [ ] Fenir in front in another chat, or in this one without a sign of the person, doesn't hold one back. Reading within 10 seconds does, from any device.
-- [ ] The server is killed before the notice is saved, between saving and sending, and between sending and its record. It goes out after the start, with the same ID.
-- [ ] A transport that takes 10 seconds holds up no answer and no list.
-- [ ] The third client, which isn't a browser, gets notices through a transport made for the test. `policy.ts` and `store.ts` import neither web push nor any transport.
-- [ ] Gate: with markers in everyone's chats, nobody's device is told another person's. Nobody lists, changes, tests or removes another person's device. A device of an ended session gets nothing.
+- [x] Each way an answer can end, and a stop: the right notice or none.
+- [x] Fenir in front in another chat, or in this one without a sign of the person, doesn't hold one back. Reading within 10 seconds does, from any device.
+- [x] The server is killed before the notice is saved, between saving and sending, and between sending and its record. It goes out after the start, with the same ID.
+- [x] A transport that takes 10 seconds holds up no answer and no list.
+- [x] The third client, which isn't a browser, gets notices through a transport made for the test. `policy.ts` and `store.ts` import neither web push nor any transport.
+- [x] Gate: with markers in everyone's chats, nobody's device is told another person's. Nobody lists, changes, tests or removes another person's device. A device of an ended session gets nothing.
 
 ## F3: Browser push
 

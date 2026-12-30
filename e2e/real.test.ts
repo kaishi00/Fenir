@@ -6,7 +6,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { parseBots } from "@fenir/protocol"
 import { openClaude } from "../packages/server/src/claude.ts"
-import { openServer, type Server } from "../packages/server/src/storage.ts"
+import { open, openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { Answered, Broken, type Api } from "../scripts/checks.ts"
 import { account, accounts, chatgpt, claudePlans, mobile, reconnect, search, together, type Live } from "../scripts/stage2/live.ts"
@@ -58,10 +58,19 @@ test("the search finds words outside of their own space, and says when it found 
   const dir = folder(t)
   fs.mkdirSync(path.join(dir, "spaces", "a"), { recursive: true })
   assert.throws(() => search(dir, ["heron1"], "a"), /shows nothing/)
-  fs.writeFileSync(path.join(dir, "spaces", "a", "space.db"), "heron1")
+  fs.writeFileSync(path.join(dir, "spaces", "a", "a file"), "heron1")
   search(dir, ["heron1"], "a")
-  fs.writeFileSync(path.join(dir, "server.db"), "a heron1 here")
+  fs.writeFileSync(path.join(dir, "another"), "a heron1 here")
   assert.throws(() => search(dir, ["heron1"], "a"), Broken)
+  fs.rmSync(path.join(dir, "another"))
+  // In a database a word can be in two pieces, so that nobody finds it in the file.
+  const far = `heron${"1".repeat(9000)}`, db = open(path.join(dir, "server.db"), [])
+  db.exec("CREATE TABLE words (word TEXT)")
+  db.prepare("INSERT INTO words VALUES (?)").run(far)
+  db.close()
+  assert.ok(!fs.readFileSync(path.join(dir, "server.db"), "latin1").includes(far))
+  fs.writeFileSync(path.join(dir, "spaces", "a", "a file"), far)
+  assert.throws(() => search(dir, [far], "a"), Broken)
 })
 
 test("the checks with a phone take the person's word for what they see, and the server's for what was saved", async (t) => {
@@ -74,11 +83,12 @@ test("the checks with a phone take the person's word for what they see, and the 
   assert.match(await reconnect(live(ana, ana, async (q) => { asked.push(q); return /anything there twice/.test(q) ? "no" : "yes" })), /once and whole/)
   assert.ok(asked.some((q) => /to its last line, ".*The end \w{4}"/.test(q)))
   await assert.rejects(reconnect(live(ana, ana, async (q) => (/once, to its last line/.test(q) ? "no" : "yes"))), Broken)
-  const phone = live(ana, ana)
-  phone.tell = (line) => { const text = /from the phone: (.*)$/.exec(line)?.[1]; if (text) void ana.say(bot!.chat, text) }
+  const phone = live(ana, ana), failed: unknown[] = [], lost = (e: unknown) => { failed.push(e) }
+  phone.tell = (line) => { const text = /from the phone: (.*)$/.exec(line)?.[1]; if (text) ana.say(bot!.chat, text).catch(lost) }
   assert.match(await mobile(phone), /saved once$/)
-  phone.tell = (line) => { const text = /from the phone: (.*)$/.exec(line)?.[1]; if (text) void ana.say(bot!.chat, text).then(() => ana.say(bot!.chat, text)) }
+  phone.tell = (line) => { const text = /from the phone: (.*)$/.exec(line)?.[1]; if (text) ana.say(bot!.chat, text).then(() => ana.say(bot!.chat, text)).catch(lost) }
   await assert.rejects(mobile(phone), (e) => e instanceof Broken && /more than once/.test(e.message))
+  assert.deepEqual(failed, [])
 })
 
 test("the check of two Claude plans passes when they are apart, and fails when both are the same", { skip: process.platform === "win32" && "the stand-in for Claude Code is started by a shell script" }, async (t) => {
