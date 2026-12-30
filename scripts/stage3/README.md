@@ -48,6 +48,18 @@ at `--most` tokens, 2.4 million unless it says otherwise.
 
     node scripts/stage3/skills-list.ts --dir ~/fenir-stage3-data --account Z.ai --model glm --out list
 
+[skills-against-memory.ts](skills-against-memory.ts) finds out for which kinds of
+work a skill does better than memory alone, since only those may ever be saved by
+a bot by itself. [skills-tasks.ts](skills-tasks.ts) has nine tasks: how a person
+wants each, and five times they ask for it. Two bots are told how, and one saves
+it as a skill too. Then both do each five times, in new sessions, and code checks
+every answer for what the person said. The two reports need web search to be on in
+the data folder; without it they are left out, and the report says so. It stops
+at `--most` tokens, 2 million unless it says otherwise. `--tasks format.contacts
+--times 1` tries that it works.
+
+    node scripts/stage3/skills-against-memory.ts --dir ~/fenir-stage3-data --account Z.ai --model glm --out against
+
 [skills-find.ts](skills-find.ts) and [skills-same.ts](skills-same.ts) are about
 finding alone, without a model that costs anything. [trial.ts](trial.ts) is what
 the tests with a real model share.

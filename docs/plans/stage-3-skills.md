@@ -202,6 +202,13 @@ Built. A skill that is imported again can replace the one with its name, and tha
 
 `scripts/stage3/skills-against-memory.ts`: nine tasks, five times each way, 90 runs. Two each of reports from the web, files into a fixed format, and planning with a checklist, and three where memory should be enough. Checks by code where possible. Better means right more often, or as often with at least 20% fewer tokens or steps. **1 to 2 million tokens, my estimate.**
 
+**Built**, with a scripted model in CI, not run yet.
+
+- What a person wants is told to both bots in the same words and remembered by both. One saves it as a skill too, itself, when it is asked. So it shows what a skill adds, and a skill that a bot writes badly counts as that.
+- All nine are checked by code, each for what the person said. The five times are five different requests.
+- Notes and lists to be put into a format are in the message, and the answer is the result. So this needs no files, only the two reports need the web. The tool `make_file` isn't offered in it.
+- Both ways are asked right after each other, so an early end leaves as many of each.
+
 ---
 
 # Part F: By themselves
