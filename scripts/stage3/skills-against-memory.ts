@@ -1,5 +1,7 @@
 // Whether a skill does better than memory alone, for each kind of work, with a
 // real model. A person says once how they want something and has it remembered.
+// What a bot does with that is its own: a memory holds one short fact, so for a
+// long method it can also be the old chat that it finds again.
 // Another bot is told the same, and saves it as a skill too. Then both are asked
 // for it five times, in new sessions.
 //   node scripts/stage3/skills-against-memory.ts --dir <data folder> --account "Z.ai" --model glm --out against
@@ -15,9 +17,9 @@ import { onCopy, openTrial, spent, type Options as TrialOptions, type Person, ty
 
 export type Way = "memory" | "skill"
 const ways: Way[] = ["memory", "skill"]
-export type Run = { task: string; kind: Kind; way: Way; ask: string; answer: string; /** What wasn't as they want it. */ missed: string[]; opened: boolean; tokens: number; /** Of them, new ones of the input. Null if the provider didn't say. */ fresh: number | null; steps: number; firstMs: number }
+export type Run = { task: string; kind: Kind; way: Way; ask: string; answer: string; /** What wasn't as they want it. */ missed: string[]; opened: boolean; /** Whether it looked in its memories and old chats. */ looked: boolean; tokens: number; /** Of them, new ones of the input. Null if the provider didn't say. */ fresh: number | null; steps: number; firstMs: number }
 export type Verdict = { kind: Kind; better: boolean; why: string }
-export type Measured = { runs: Run[]; verdicts: Verdict[]; /** What the bots saved. */ saved: { task: string; memories: string[]; skill: string | null }[]; /** Tasks that couldn't be tried, since web search is off. */ without: string[]; failed: string[]; tokens: Used; stopped: boolean }
+export type Measured = { runs: Run[]; verdicts: Verdict[]; /** What the bots saved. */ saved: { task: string; /** What the one without a skill said to it, and each call it made. */ said: string; calls: string[]; memories: string[]; skill: string | null }[]; /** Tasks that couldn't be tried, since web search is off. */ without: string[]; failed: string[]; tokens: Used; stopped: boolean }
 export type Options = TrialOptions & { owner: string; model: ModelRef; tasks?: Task[]; /** How often each way. */ times?: number }
 
 const right = (runs: Run[]) => runs.filter((r) => !r.missed.length).length
@@ -47,12 +49,13 @@ export async function measure(o: Options): Promise<Measured> {
     const bots = new Map<string, Record<Way, string>>()
     trial.begin()
     await trial.each(all, (t) => t.id, async (t) => {
-      const made = {} as Record<Way, string>, kept: Measured["saved"][number] = { task: t.id, memories: [], skill: null }
+      const made = {} as Record<Way, string>, kept: Measured["saved"][number] = { task: t.id, said: "", calls: [], memories: [], skill: null }
       for (const way of ways) {
         const bot = made[way] = randomUUID()
         await api(me, "POST", "/v1/bots", { id: bot, name: "Fenir", model: o.model, notices: false })
         for (const text of alsoTold.slice(0, 20)) await api(me, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text })
-        const { chat } = await say(me, bot, `${t.method} Please remember that. I don't need one now.`)
+        const { chat, last, text } = await say(me, bot, `${t.method} Please remember that. I don't need one now.`)
+        if (way === "memory") Object.assign(kept, { said: text, calls: db(me).prepare("SELECT name, input, result, failed FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr").all(last).map((r) => `${r.name} ${r.input}${r.failed ? `, refused: ${r.result}` : ""}`) })
         if (way === "memory") kept.memories = db(me).prepare("SELECT text FROM memories WHERE bot = ? AND chat = ? AND replaced_by IS NULL").all(bot, chat).map((r) => r.text as string)
         else {
           await say(me, bot, "Please also save how to do that as a skill.", chat)
@@ -72,7 +75,7 @@ export async function measure(o: Options): Promise<Measured> {
       for (const way of n % 2 ? ways.toReversed() : ways) {
         const bot = bots.get(t.id)![way], said = await say(me, bot, ask.say), used = db(me).prepare("SELECT count(*) AS steps, total(coalesce(input, estimate)) + total(output) AS tokens, CASE WHEN count(*) = count(cached) THEN total(input) - total(cached) END AS fresh FROM requests WHERE message = ?").get(said.last) as Pick<Run, "steps" | "tokens" | "fresh">
         const given = { text: said.text, seen: db(me).prepare("SELECT result FROM parts WHERE message = ?").all(said.last).map((r) => r.result ?? "").join("\n"), today: new Date().toISOString().slice(0, 10) }
-        both.push({ task: t.id, kind: t.kind, way, ask: ask.say, answer: said.text, missed: Object.entries(ask.checks).filter(([, ok]) => !ok(given)).map(([name]) => name), opened: said.did.some((d) => d.kind === "skill" && d.what === "used"), ...used, firstMs: said.firstMs })
+        both.push({ task: t.id, kind: t.kind, way, ask: ask.say, answer: said.text, missed: Object.entries(ask.checks).filter(([, ok]) => !ok(given)).map(([name]) => name), opened: said.did.some((d) => d.kind === "skill" && d.what === "used"), looked: db(me).prepare("SELECT 1 FROM parts WHERE message = ? AND name = 'search_memory'").get(said.last) !== undefined, ...used, firstMs: said.firstMs })
         await trial.undone(me, bot, said)
       }
       runs.push(...both)
@@ -87,9 +90,9 @@ export function report(m: Measured, who: string): string {
   const quoted = (t: string) => t.split("\n").map((l) => `  > ${l}`).join("\n"), missed = m.runs.filter((r) => r.missed.length)
   return [
     `# A skill against memory alone\n\n${who}. ${spent(m.tokens)}${m.stopped ? " **It stopped early, since that was as much as it could use.**" : ""}${m.without.length ? ` Not tried, because web search is off: ${m.without.join(", ")}.` : ""}${m.failed.length ? ` Something went wrong in: ${m.failed.join(", ")}.` : ""}`,
-    `Both bots remember how the person wants it. One has it as a skill too. A skill is better if it is right more often, or as often with at least 20% fewer tokens or steps, over a kind's tasks together, and right less often in none.\n\n${m.verdicts.map((v) => `- **${v.kind}: ${v.better ? "the skill is better" : "no"}**, ${v.why}`).join("\n")}`,
-    `| | Memory: right | Tokens | Steps | First word | Skill: right | Tokens | Steps | First word | Opened |\n|${" --- |".repeat(10)}\n${[...new Set(m.runs.map((r) => r.task))].sort().map((t) => { const s = m.runs.filter((r) => r.task === t && r.way === "skill"); return `| ${t} | ${row(t)} | ${s.filter((r) => r.opened).length} of ${s.length} |` }).join("\n")}`,
-    `## What the bots saved\n\n${m.saved.map((s) => `- **${s.task}**\n${quoted(`${s.memories.map((x) => `- ${x}`).join("\n") || "Remembered nothing."}\n\n${s.skill ?? "No skill."}`)}`).join("\n\n")}`,
+    `Both bots were told how the person wants it and asked to remember that. They have what they kept of it, below, and that old chat to look in. One has it as a skill too. A skill is better if it is right more often, or as often with at least 20% fewer tokens or steps, over a kind's tasks together, and right less often in none.\n\n${m.verdicts.map((v) => `- **${v.kind}: ${v.better ? "the skill is better" : "no"}**, ${v.why}`).join("\n")}`,
+    `| | Memory: right | Tokens | Steps | First word | Skill: right | Tokens | Steps | First word | Opened | Looked back, without and with |\n|${" --- |".repeat(11)}\n${[...new Set(m.runs.map((r) => r.task))].sort().map((t) => { const s = m.runs.filter((r) => r.task === t && r.way === "skill"); return `| ${t} | ${row(t)} | ${s.filter((r) => r.opened).length} of ${s.length} | ${m.runs.filter((r) => r.task === t && r.way === "memory" && r.looked).length}, ${s.filter((r) => r.looked).length} |` }).join("\n")}`,
+    `## What the bots saved\n\n${m.saved.map((s) => `- **${s.task}**\n${quoted(`${s.memories.map((x) => `- ${x}`).join("\n") || "Remembered nothing."}\n\nIt said: ${s.said}\n${s.calls.map((c) => `- ${c}`).join("\n")}\n\n${s.skill ?? "No skill."}`)}`).join("\n\n")}`,
     ...(missed.length ? [`## Every answer that wasn't right\n\n${missed.map((r) => `- **${r.task}**, ${r.way}${r.way === "skill" && !r.opened ? ", not opened" : ""}: ${r.missed.join(", ")}\n${quoted(`${r.ask}\n\n${r.answer}`)}`).join("\n\n")}`] : []),
   ].join("\n\n") + "\n"
 }

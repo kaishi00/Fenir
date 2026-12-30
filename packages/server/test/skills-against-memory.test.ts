@@ -38,7 +38,7 @@ test("an answer that is as the person wants it passes every check, and what is o
 })
 
 test("a skill is better if it is right more often, or as often for a fifth less, and worse in no task", () => {
-  const kind = "planning with a checklist", run = (task: string, way: Run["way"], ok: boolean, more: Partial<Run> = {}): Run => ({ task, kind, way, ask: "", answer: "", missed: ok ? [] : ["x"], opened: way === "skill", tokens: 1000, fresh: null, steps: 2, firstMs: 0, ...more })
+  const kind = "planning with a checklist", run = (task: string, way: Run["way"], ok: boolean, more: Partial<Run> = {}): Run => ({ task, kind, way, ask: "", answer: "", missed: ok ? [] : ["x"], opened: way === "skill", looked: false, tokens: 1000, fresh: null, steps: 2, firstMs: 0, ...more })
   const of = (...runs: Run[]) => verdict(kind, runs, ["a", "b"], 1)
   assert.equal(of(run("a", "memory", false), run("b", "memory", true), run("a", "skill", true), run("b", "skill", true)).better, true)
   assert.match(of(run("a", "memory", true), run("b", "memory", false), run("a", "skill", false), run("b", "skill", true)).why, /less often in a/)
