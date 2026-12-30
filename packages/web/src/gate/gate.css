@@ -1,0 +1,34 @@
+/* Getting in. The same surface as the app, and no box around the form. */
+.gate { height: 100%; overflow: auto; display: grid; grid-template-rows: 64px minmax(0, 1fr) auto; background: var(--bg); }
+.gate-word { display: flex; align-items: center; padding: 0 24px 0 58px; }
+.gate-in { display: grid; grid-template-columns: auto minmax(0, 392px); gap: clamp(24px, 5vw, 84px); align-items: center; justify-content: center; min-height: min-content; padding: 8px 28px 48px; }
+.form { min-height: 372px; display: grid; align-content: center; }
+.form h1 { font: 600 2rem/1.15 "Red Hat Display Variable", sans-serif; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.form > div, .form form { display: grid; gap: 18px; align-content: start; }
+.form h1 + .muted { margin-top: -8px; text-wrap: pretty; }
+.heading { display: flex; align-items: center; gap: 14px; min-height: 48px; }
+.heading h1 { flex: 1; }
+.who { display: grid; gap: 4px; margin-left: -12px; }
+.who .pick { min-height: 64px; padding: 0 12px; gap: 16px; color: var(--ink); font-size: 1.0625rem; border-radius: calc(14px * var(--k)); }
+/* Only the button that is checking counts then. */
+.form[aria-busy="true"] .text-button:not([aria-expanded], .password *) { opacity: 0.5; cursor: default; }
+.submit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.submit .button { min-height: 46px; padding: 0 22px; font-size: 1rem; border-radius: calc(12px * var(--k)); }
+.forgot { display: grid; gap: 12px; justify-items: start; animation: open 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.forgot code { width: 100%; padding: 9px 12px; overflow-x: auto; white-space: pre; border-radius: calc(8px * var(--k)); background: var(--raised); }
+@keyframes open { from { opacity: 0; transform: translateY(-10px); } }
+.gate-foot { min-height: 24px; padding: 0 24px 24px; color: var(--muted); font-size: 0.875rem; }
+.gate-foot b { color: var(--ink); }
+
+/* The copy that leaves while the app is already underneath. */
+.leaving { position: fixed; z-index: 30; pointer-events: none; }
+.gate.leaving { inset: 0; z-index: 20; }
+
+@media (max-width: 760px) {
+  .gate { grid-template-rows: 56px minmax(0, 1fr) auto; }
+  .gate-word { padding: 0 16px; }
+  .gate-in { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; padding: 0 20px 28px; }
+  .gate-in .mark { justify-self: center; }
+  .form { min-height: 0; }
+  .form h1 { font-size: 1.6875rem; }
+}

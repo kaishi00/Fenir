@@ -5,7 +5,7 @@ import type { System } from "./behaviors.ts"
 import type { TestResult } from "./matrix.ts"
 
 const root = path.join(import.meta.dirname, "..")
-const systems: Partial<Record<NodeJS.Platform, System>> = { linux: "Linux", darwin: "Mac", win32: "Windows" }
+export const systems: Partial<Record<NodeJS.Platform, System>> = { linux: "Linux", darwin: "Mac", win32: "Windows" }
 
 export default async function* reporter(events: AsyncIterable<TestEvent>): AsyncGenerator<string> {
   for await (const { type, data } of events) {

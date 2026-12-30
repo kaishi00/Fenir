@@ -8,8 +8,8 @@ keeps each person's life separate.
 your own computers, contained, and picks up safely after a crash, and the
 owner's ChatGPT plan answering from it. The owner can let others use plans of
 their own. It is now being
-[tried on real computers](scripts/stage1/README.md). There is no app and
-nothing to install yet.
+[tried on real computers](scripts/stage1/README.md). The web app is being
+built, and there is nothing to install yet.
 
 ## What it will be
 
