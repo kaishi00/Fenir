@@ -240,7 +240,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
     },
 
     // What Fenir does itself, or can only ask its own memory while a chat is shown or a reader saves.
-    ended: own.ended, forgot: own.forgot, sameThing: own.sameThing, lookForgot: own.lookForgot, look: own.look, from: own.from, notice: own.notice, find: own.find,
+    ended: own.ended, check: own.check, forgot: own.forgot, sameThing: own.sameThing, lookForgot: own.lookForgot, look: own.look, from: own.from, notice: own.notice, find: own.find,
     async close(): Promise<void> { closing.abort(); await own.close() },
   }
 }

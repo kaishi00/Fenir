@@ -170,7 +170,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   const forgets = new Map<string, Forgotten & { space: string; until: number; timer: NodeJS.Timeout }>()
   const until = (space: string, id: string): number | null => { const f = forgets.get(id); return f && f.space === space && f.until > now() ? f.until : null }
   const forgot = (db: Db, bot: string) => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot ?? 0)
-  type Asked = { text?: string | undefined; messages?: string[] | undefined; asked?: string | undefined; keep?: Place[] | undefined; elsewhere?: MemoryRow[] | undefined }
+  type Asked = { text?: string | undefined; messages?: string[] | undefined; asked?: string | undefined; keep?: Place[] | undefined; elsewhere?: MemoryRow[] | undefined; ask?: string | undefined }
   /** In the caller's transaction. Gives what to do once that is saved. */
   function forgetting(a: Access, db: Db, bot: string, memories: string[], { text, messages, elsewhere, ...o }: Asked): (() => { forget: string; until: number | null }) | undefined {
     const f = forget(db, { bot, memories, messages, text, elsewhere }, { at: now(), ...o })
@@ -267,7 +267,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     },
     /**
      * Those that are named, with their history and all that says the same. `text`: something that no memory may have. `messages`: old ones that go too.
-     * `asked`: the chat it was asked for in. `keep`: places that aren't about it. `elsewhere`: what another memory has of it, which deletes that itself. Asked again,
+     * `asked`: the chat it was asked for in. `keep`: places that aren't about it. `elsewhere`: what another memory has of it, which deletes that itself. `ask`: the card that they agreed to. Asked again,
      * it says the same.
      */
     forget(a: Access, bot: string, ids: string[], o: Asked = {}): { forget: string; until: number | null } {

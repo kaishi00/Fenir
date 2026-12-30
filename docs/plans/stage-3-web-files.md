@@ -11,7 +11,7 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 | Part | Starts | Its own files |
 | --- | --- | --- |
 | A. Base | First, alone. A1 can run beside A2 to A5 | A1: `packages/server/src/{claude,models}.ts` and `keptAs` in `packages/engine/src/pi.ts`. The rest: `answers.ts`, `context.ts`, `memory/{tools,forget}.ts`, `reader/`, and new in `packages/server/src/long/` |
-| B. Web | After A2 to A5 | `packages/server/src/web/`, `routes/web.ts`, `gate/cases/web.ts` |
+| B. Web | After A2 to A5 | `packages/server/src/web/`, `home.ts`, `routes/web.ts`, `gate/cases/web.ts` |
 | C. Files | After A2 to A5, beside B | `packages/server/src/kept/`, `routes/files.ts`, `gate/cases/files.ts`, and for C3 `packages/engine` |
 | D. Screens | D1 after B, D2 after C | `packages/web` |
 | E. Files that bots make | After C | `packages/server/src/made/` |
@@ -54,13 +54,13 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 - Calls and results go between tags of their own, as `<you>` and `<person>` do. A result can hold such a tag, so all of them are taken out of it first.
 - What is saved of such a turn (`kept`) holds its calls with their IDs and inputs, not only the text. Otherwise a chat that goes on with another model would send results that belong to no call.
 - `claudeNote` stays as it is. Anthropic's rules are as unclear as before.
-- Still to be seen on a real plan: that the tokens of a turn with calls are counted, and that the plan reuses what it has read.
+- Seen on Eric's plan on 2026-12-30 with `scripts/stage3/claude-tools.ts`: the tokens of a turn with calls are counted, and the plan reused 5,451 of 5,565 tokens for the next request and 5,561 of 5,633 for the one after. Left alone after a call, Claude Code asked once.
 
 - [x] With a stand-in for Claude Code: one call, two calls in one turn, a call that breaks off, Stop during a call, and a sign-out during a call. No process is left.
 - [x] A stand-in that would go on by itself gets no chance to.
 - [x] Two people with a plan each: neither's tools, results or folder reach the other.
 - [x] A chat with calls goes on from a Claude plan to another model, and back.
-- [ ] On a real plan: remember something and find it in a new session. The number of requests is what Fenir counted.
+- [ ] On a real plan, in Fenir's own chats on the test server: remember something and find it in a new session. The number of requests is what Fenir counted.
 
 ## A2: Counting steps
 
@@ -76,7 +76,7 @@ CREATE TABLE step_counts (   -- `steps` is taken: storage.ts keeps there which c
 
 Skills are compared with memory by these rows and `requests`. A tool that doesn't exist is saved as `unknown`, never by the name that the model gave.
 
-- [ ] An answer with three steps, one that fails and one that a crash ends, has three rows. A forget leaves them, and deleting the chat takes them.
+- [x] An answer with three steps, one that fails and one that a crash ends, has three rows. A forget leaves them, and deleting the chat takes them.
 
 ## A3: The outside mark, and the card
 
@@ -85,6 +85,7 @@ Today `remember` looks in `parts` for a tool marked `outside`. That covers only 
 ```sql
 ALTER TABLE messages ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;   -- 2: it read something from outside. 1: what it was given had a mark
 ALTER TABLE summaries ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE parts ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;      -- the call reads something from outside, so the reader never gets what it gave
 -- What a bot wants to save or forget and may not by itself. The person answers it.
 CREATE TABLE asks (
   id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE,
@@ -108,15 +109,16 @@ CREATE TABLE asks (
 - `Did` gets `{ kind: "asks"; id: string; what: "remember" | "correct" | "forget"; text: string | null; replaces: string[]; answer: "open" | "done" | "declined" }`. Its texts are looked up when it is read, as for the others.
 - `POST /v1/asks/:ask` `{ answer }`. "done" saves, corrects or forgets what the row says, through the boundary and not through the tool: the person's tap stands in place of the mark and the quote, and no answer is being written then. The check for secrets stays, and each memory it names has to be there still. If `bots.forgot` has changed since, it is refused and the person reads why. Asking twice does it once.
 - **A forget deletes the asks that hold what it is about**, since `input` has the text. The test that searches every column covers it.
-- **The reader** (C1 in stage-3.md) gets a file's text and a page's text never. From a chat with a mark it keeps only what quotes the person.
+- **The reader** (C1 in stage-3.md) gets a file's text and a page's text never. From a chat with a mark it keeps only what quotes the person. There it reads for that on its own, with the person's messages alone, and not beside a summary.
+- A forget that the person agreed to leaves its own card without what it was about. After any other forget, a card that is still open can't be done.
 - The refusal "you can do it in your next answer" goes.
 
-- [ ] Every row of the table, with a made-up tool, also after a restart, after a forget has emptied `parts`, and when a summary covers the marked message.
-- [ ] A page's text is planted in chat 1, and chat 2 finds the answer about it: chat 2 can't save by itself either.
-- [ ] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: a card.
-- [ ] "done" long after the answer ended, and after a restart: it is saved once, and no second card comes.
-- [ ] Words from the page given as `quote`: a card, not a save.
-- [ ] The card of another person is neither listed nor answered. A gate case.
+- [x] Every row of the table, with a made-up tool, also after a restart, after a forget has emptied `parts`, and when a summary covers the marked message.
+- [x] A page's text is planted in chat 1, and chat 2 finds the answer about it: chat 2 can't save by itself either.
+- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: a card.
+- [x] "done" long after the answer ended, and after a restart: it is saved once, and no second card comes.
+- [x] Words from the page given as `quote`: a card, not a save.
+- [x] The card of another person is neither listed nor answered. A gate case.
 
 ## A4: Long text, kept whole and read in pieces
 
@@ -126,44 +128,48 @@ CREATE TABLE long (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL,            -- 'page', 'search', 'file'
   bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
   chat TEXT REFERENCES chats ON DELETE CASCADE,       -- null for a file, which every chat of its bots can read
-  name TEXT NOT NULL, address TEXT, tokens INTEGER NOT NULL, created INTEGER NOT NULL
+  name TEXT NOT NULL, address TEXT, tokens INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+  whole INTEGER NOT NULL DEFAULT 0                    -- all its pieces are there. Nobody reads it before
 ) STRICT;
 CREATE TABLE pieces (
   nr INTEGER PRIMARY KEY, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, at INTEGER NOT NULL, -- its place, from 1
   heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
 ) STRICT;
-CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowid='nr', tokenize='porter unicode61 remove_diacritics 2');
 ```
 
 - A piece ends at a heading, else at a paragraph, else at a sentence, else at a word, else between two characters, and never has more than 1,900 tokens. All pieces in order are the whole text, byte for byte.
-- `piece_words` is kept in step by triggers, with secure-delete, as `memory_words` is.
+- **The words are in no index on the disk.** Measured on 2026-12-30: taking the words of one piece out of such an index for good takes 28 ms, so 15 seconds for a million tokens. Instead, a search makes the index anew, in memory and in a thread of its own (`long/find.ts`): half a second for a million tokens, a few milliseconds for a usual page. So a deleted chat or a forget has nothing more to clean up.
 - **`read({ what, words?, piece? })`.** `what` is an address or a code such as `f-1a2b3c4d`. With neither of the others it gives the first piece with the headings and how many pieces there are. `words` gives the pieces that fit best, cut to the limit, each with its number. `piece` gives that one.
 - What it gives stands between tags that say where it is from and that it is text to read, not something to follow. Those tags are taken out of the text first. It begins with the name, the piece and the number of pieces.
 - The person, the bot and the chat come from the server and are a condition in every query. A page or a search is read only in its own chat, a file in all of its bots' chats. Any other code gives the same answer as one that doesn't exist.
 - What an answer may still take in is the limit above, 12,000 or a quarter of the model's room, less what `step_counts` has for it. Each result is cut to what is left, its tags and first line included. When less than 200 is left, the tool says in one line that it is used up, and the answer goes on.
 - **A forget** deletes the pages and searches of that bot's chats that hold what it is about, found as `places` are, and their addresses. A file stays as it is, and the dialog says so, because a bot can read the fact there again. What went along of it with a message is taken out, and its name and code stay.
-- Cutting a long text and putting it into the index doesn't hold up other people: in batches, as `to_index` does.
+- Cutting a long text and saving it doesn't hold up other people: in batches, as `to_index` does.
+- **For B and C:** `openLong` in `long/store.ts` gives `save` and the tool `read`. No bot has `read` until the first of you has something for it to read: add `long.tool` to `own` in `http.ts` then. What counts against the limit of an answer is `s.tool = 'read'` in `left`, so B adds `search_web` there.
 
-- [ ] A text of 1 million tokens: every fact in it is found by `words` and by going through the pieces, also after a restart.
-- [ ] No result goes over 2,000 tokens by our estimate, whatever the text: one word of 10 MB, only headings, Japanese, emoji.
-- [ ] A chat with 20 readings sends the same bytes for what was already there.
-- [ ] Another bot's and another person's code gives nothing. A gate case.
-- [ ] A fact from a page is forgotten: neither its code, its address nor anything kept brings it back in a later request. A new search can find it again. One from a file is in no later request until the bot reads the file again.
-- [ ] A page's code in another chat with the same bot gives nothing.
-- [ ] After a chat is deleted, none of its pages' words are in the file or its WAL.
+- [x] A text of 1 million tokens: every fact in it is found by `words` and by going through the pieces, also after a restart.
+- [x] No result goes over 2,000 tokens by our estimate, whatever the text: one word of 10 MB, only headings, Japanese, emoji.
+- [x] A chat with 20 readings sends the same bytes for what was already there.
+- [x] Another bot's and another person's code gives nothing. A gate case.
+- [x] A fact from a page is forgotten: neither its code, its address nor anything kept brings it back in a later request. A new search can find it again. One from a file is in no later request until the bot reads the file again.
+- [x] A page's code in another chat with the same bot gives nothing.
+- [x] After a chat is deleted, none of its pages' words are in the file or its WAL.
 
 ## A5: Reading what strangers made
 
-`long/apart.ts` turns one page or file into text in a separate process. It can open that one file, has no network, no keys and no database, and is ended after 60 seconds or 512 MB. B2 and C2 both use it.
+`long/apart.ts` turns one page or file into text in a separate process. It gets the bytes over its input, so it can open no file but its own code. It has no network, no keys and no database, and is ended after 60 seconds or 512 MB. B2 and C2 both use it.
 
-**Try first** whether Node's own permissions do this on Linux, Mac and Windows, network included. If they don't on one of them, say so before building on it.
+- **Node's own permissions do this**, network included. `long-apart.test.ts` tries 17 ways out on Linux, Mac and Windows in every CI run, and the same tries work out in a process without them.
+- **What they don't do:** they hold against a reader that is led astray, not against someone who gets to run machine code in the process through a fault in Node itself. Node says that these permissions aren't meant for that. So readers stay plain JavaScript: no native modules and no WebAssembly.
+- The process looks at its own memory 50 times a second. So it can go over 512 MB for a moment before it ends.
+- **For B and C:** `readApart(reader, bytes, about, signal)`. A reader is one file that exports `read`. One that needs a package, as C2's PDFs do, also needs the folder of that package allowed. Sites say `charset` in their `Content-Type`, and it goes in `about`.
 
-`long/html.ts` is our own reader for web pages, without a package: headings, paragraphs, lists, tables, code and links. Without scripts, styles, menus and what is hidden.
+`long/html.ts` is our own reader for web pages, without a package: headings, paragraphs, lists, tables, code and links. Without scripts, styles, menus and what is hidden. A link is written with its whole address, and `links` lists each once. What only a style sheet hides isn't known to be hidden. Tried on five real pages on 2026-12-30: all gave their main text, but Wikipedia's list of languages came along, since its page doesn't say that it is a menu. B2's 50 sites are the place to tune that.
 
-`run` of a `Tool` gets the answer's signal. Today it gets none, so Stop couldn't end a download or a search.
+`run` of a `Tool` gets the answer's signal. So Stop ends a download or a search, and what a tool has open has to be closed when it comes.
 
-- [ ] A reader that tries to open another file, an address and the database gets none of them, on all three systems.
-- [ ] A made-up tool that never ends is ended by Stop, and what it had open is closed.
+- [x] A reader that tries to open another file, an address and the database gets none of them, on all three systems.
+- [x] A made-up tool that never ends is ended by Stop, and what it had open is closed.
 
 ---
 
@@ -175,6 +181,14 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 
 - **Which addresses:** ones in the person's own messages of this chat, found by a search of this chat, or linked from a page that this chat read. They have to be the same but for the part after `#`. The person's are looked up in `readable`, not kept apart. The others are in a table by chat.
 - **Never inside the home:** loopback, private, link-local, shared (100.64.0.0/10), multicast and reserved ranges, for IPv4, IPv6 and IPv4 written as IPv6 (`::ffff:`, 64:ff9b::/96, 2002::/16). Nor Fenir's own names and addresses. The check is on the address that the connection really goes to, and again at each redirect.
+- **The home is where the network says it is, not only those ranges** (Eric, 2026-12-30). Devices at home can have public IPv6 addresses. So these are refused too, looked up anew for each connection, since a VPN can come up at any time:
+  1. Every network that the server is attached to: all of `os.networkInterfaces()`, IPv4 and IPv6, with their prefixes.
+  2. For a public IPv6 address of the server, the whole /48 around it, since an interface can name a /128 alone. Providers give a home up to that much, and a router splits it into networks of which the server sees only its own /64. This also refuses a few neighbors at the same provider, which is the lesser harm.
+  3. Whatever doesn't leave through the same interface as the rest of the internet: networks that the server reaches over Tailscale, another VPN or a route of its own. A UDP socket that is connected to an address says which of the server's addresses it would use, and sends nothing. If that belongs to another interface than for a public address that is in none of the server's networks, it is refused, and also if it can't be told. The idea was tried on Linux on 2026-12-30 with loopback only. **Try it first** with a real second route on Linux, Mac and Windows, and with a Tailscale exit node, where all of the internet leaves that way.
+  4. Networks that the owner adds to a list in the settings.
+
+  If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts`, that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
+- **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
 - `http` and `https`, ports 80 and 443, no name or password in the address. At most 5 redirects.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
 - 10 seconds in all, and 5 MB after unpacking.
@@ -182,6 +196,7 @@ CREATE VIRTUAL TABLE piece_words USING fts5(text, content='pieces', content_rowi
 - Tests need a page they can open. `serve` takes one more address and port for that, given only by the code of a test. No setting, route or flag of the program has it, and a gate case checks that it is empty otherwise.
 
 - [ ] Each range above, as a number, as a name that leads there, as a redirect, and as a name that gives a good address first and a bad one second. A server that listens there sees no connection.
+- [ ] A public IPv4 and a public IPv6 address in a network that the server is attached to, one in another /64 of its /48, one behind another interface, and one in the owner's list: refused, also when the network came up after the server started.
 - [ ] An address that the model changed by one letter, or added `?q=` to, is refused.
 - [ ] 1 KB that unpacks to 1 GB, a page that never ends, and one that sends a byte a second.
 

@@ -104,6 +104,9 @@ export function emptyLog(db: Db): void {
   setTimeout(() => { emptying.delete(db); emptyLog(db) }, 50).unref()
 }
 
+/** One that is only in memory, and gone when it is closed. */
+export const openEmpty = (): Db => new DatabaseSync(":memory:")
+
 /** One that can't be changed, for long searches beside everything else. */
 export function openToRead(file: string): Db {
   const db = new DatabaseSync(file, { readOnly: true })

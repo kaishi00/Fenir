@@ -12,20 +12,21 @@ import { forgotIn, readable } from "./memory/readable.ts"
 import type { Boundary } from "./memory/boundary.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
+import { markFor, readOutside } from "./outside.ts"
 import { profileOf } from "./profile.ts"
 import { limitsOf, nextOf } from "./reader/next.ts"
 import type { Reader } from "./reader/run.ts"
 import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
-import { settle, sumOf, type How } from "./tokens.ts"
+import { estimate, settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 
 const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir. */
-export type Tool = Described & { outside?: true; run(a: Access, chat: string, input: Record<string, unknown>): Promise<ToolResult & { did?: DidId }> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. */
+export type Tool = Described & { outside?: true; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -39,8 +40,8 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
   if (changes) note(db, message, o.state, now)
 }
 
-/** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. */
-type Begun = { looking?: () => Promise<MemoryRow[]>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number }
+/** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. */
+type Begun = { looking?: () => Promise<MemoryRow[]>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number; step?: number }
 
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
@@ -88,6 +89,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const id = randomUUID()
     db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, raw) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?, ?, ?, ?)")
       .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw)
+    markFor(db, message, fit)
     return id
   }
   /** What the person said since the last answer, and from when on messages were sent for that. */
@@ -228,6 +230,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     r.stop.abort()
   }
 
+  const toolOf = (c: ToolCall) => tools.find((t) => t.name === c.name)
+  /** Counts a step of an answer from here on. Its row says nothing of an end until there is one. A name that a model made up isn't saved. */
+  function step(db: Db, message: string, c: ToolCall): number {
+    return Number(db.prepare("INSERT INTO step_counts (message, nr, tool, started) SELECT ?1, coalesce(max(nr), 0) + 1, ?2, ?3 FROM step_counts WHERE message = ?1 RETURNING nr").get({ 1: message, 2: toolOf(c)?.name ?? "unknown", 3: now() })!.nr)
+  }
+
   /** Saves a turn in which the model asked for tools, with its calls, before any of them runs. */
   function called(db: Db, chat: string, b: Begun, said: Answer, calls: ToolCall[]): void {
     const text = joined([b.before, said.text])
@@ -237,14 +245,19 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (forgotIn(db, chat) !== b.forgot) return // none of them runs, and the model is asked anew
       let nr = Number(db.prepare("SELECT coalesce(max(nr), 0) AS nr FROM parts WHERE message = ?").get(b.message)!.nr)
       db.prepare("INSERT INTO parts (message, nr, kept, text) VALUES (?, ?, ?, ?)").run(b.message, ++nr, said.kept, said.text)
-      for (const c of calls) db.prepare("INSERT INTO parts (message, nr, text, call, name, input) VALUES (?, ?, '', ?, ?, ?)").run(b.message, ++nr, c.id, c.name, JSON.stringify(c.input))
+      for (const c of calls) {
+        const outside = toolOf(c)?.outside ?? false
+        db.prepare("INSERT INTO parts (message, nr, text, call, name, input, outside) VALUES (?, ?, '', ?, ?, ?, ?)").run(b.message, ++nr, c.id, c.name, JSON.stringify(c.input), Number(outside))
+        if (outside) readOutside(db, b.message)
+      }
     })
     Object.assign(b, { sent: false, before: text, text, rounds: b.rounds + 1 })
   }
 
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */
-  async function runTool(a: Access, chat: string, c: ToolCall): Promise<ToolResult & { did?: DidId }> {
-    try { return await tools.find((t) => t.name === c.name)!.run(a, chat, c.input) } catch (e) {
+  async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> {
+    try { return await toolOf(c)!.run(a, chat, c.input, signal) } catch (e) {
+      if (signal.aborted) throw e // nobody waits for it any more
       if (e instanceof Refused || e instanceof NotFound) return { text: e.message, failed: true }
       console.error(`A tool failed: ${(e as Error).name}`)
       return { text: "Something went wrong on the server. It isn't known whether this took effect.", failed: true }
@@ -292,20 +305,23 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       async runTool(c) {
         // Something was forgotten since the model was asked. What it wants to do could bring that back, and it gets to decide anew.
         const b = r.writing!
+        b.step = step(db, b.message, c)
         if (forgotIn(db, chat) !== b.forgot) return { text: "This didn't run.", failed: true }
         const stopped = Promise.withResolvers<never>(), stop = () => stopped.reject(signal.reason)
         signal.addEventListener("abort", stop, { once: true })
         // What a stopped one still gives is dropped: the model hears that nobody knows how it ended.
         try {
-          const given = await Promise.race([stopped.promise, runTool(a, chat, c)])
+          const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal)])
           if (given.did?.kind === "forgot") b.forgot = forgotIn(db, chat) // it did that itself, so what else it asked for still goes
           return given
         } finally { signal.removeEventListener("abort", stop) }
       },
       async saveResult(c, given: ToolResult & { did?: DidId }) {
         signal.throwIfAborted()
-        const { message } = r.writing!
+        const b = r.writing!, { message } = b
         transaction(db, () => {
+          db.prepare("UPDATE step_counts SET ms = ? - started, failed = ?, tokens = ? WHERE message = ? AND nr = ?").run(now(), Number(given.failed ?? false), estimate(given.text), message, b.step ?? step(db, message, c)) // one that couldn't run has no row yet
+          delete b.step
           // In order, since a model can give two calls the same ID.
           db.prepare("UPDATE parts SET result = ?2, failed = ?3 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: message, 2: given.text, 3: Number(given.failed ?? false) })
           if (given.did) db.prepare("UPDATE messages SET did = json_insert(coalesce(did, '[]'), '$[#]', json(?)), n = ? WHERE id = ?").run(JSON.stringify(given.did), nextN(db), message)
