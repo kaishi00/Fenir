@@ -43,6 +43,7 @@ test("the checks of keys, addresses and two people at once pass when all is well
   await assert.rejects(account(l, key!), (e) => e instanceof Broken && e.message === "A wrong key was taken")
   p.down = true
   await assert.rejects(account(l, key!), (e) => !(e instanceof Broken))
+  assert.deepEqual(await accounts(l.owner).then((all) => all.map((a) => a.id)), [key!.id, home]) // no wrong one stays, taken or not
 })
 
 test("the search finds words outside of their own space, and says when it found nothing at all", (t) => {

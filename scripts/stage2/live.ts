@@ -58,7 +58,6 @@ export async function account(l: Live, a: Account | typeof chatgpt): Promise<str
   const s = l.owner, { models } = parseModels(await s.api("GET", "/v1/models")), all = models.filter((m) => m.ref.account === a.id)
   const model = all.find((m) => wanted(l, m))
   needs(model, `${a.name} has no model${l.model ? ` called ${l.model}` : ""}. It has: ${all.map((m) => m.name).join(", ") || "none"}`)
-  needs(a.kind !== "key" || !a.pending, `${a.name} still has a new key to try, which this check would replace`)
   l.tell(`Asking ${model.name} at ${a.name}.`)
   return session(s, model.ref, async (chat) => {
     const requests = async () => parseAsked(await s.api("GET", `/v1/chats/${chat}/requests`))
@@ -91,12 +90,18 @@ export async function account(l: Live, a: Account | typeof chatgpt): Promise<str
     const saw = `${model.ref.model}: a whole answer ${one.count.kind}, ${counted(one)}. One cut off ${cut}${later}`
     if (a.kind === "plan") return saw
 
-    // What doesn't work says why, and leaves what does.
+    // What doesn't work says why, and leaves what does. It is tried as an account of its own, so that nothing can happen to the real one.
     const wrong = async (): Promise<string> => {
-      if (a.kind === "key") return s.api("PUT", `/v1/accounts/${a.id}`, { key: "sk-not-a-key-that-works-0000" }).then((x) => { const { pending } = parseAccount(x.account); needs(!pending, `${a.name} didn't answer about the wrong key: ${pending?.why}`); return "" }, refusal)
-      const id = randomUUID(), at = new URL(a.address!)
-      at.port = "49151" // one that nothing uses, and that Node doesn't refuse by itself
-      return s.api("POST", "/v1/accounts", { id, kind: "address", provider: a.provider, name: "A check", address: at.href }).then(async () => { await s.api("DELETE", `/v1/accounts/${id}`); return "" }, refusal)
+      const id = randomUUID(), at = a.kind === "address" ? new URL(a.address!) : undefined
+      if (at) at.port = "49151" // one that nothing uses, and that Node doesn't refuse by itself
+      try {
+        const x = await s.api("POST", "/v1/accounts", at ? { id, kind: "address", provider: a.provider, name: "A check", address: at.href } : { id, kind: "key", provider: a.provider, name: "A check", key: "sk-not-a-key-that-works-0000" })
+        const made = parseAccount(x.account)
+        needs(made.kind !== "key" || !made.pending, `${a.name} didn't answer about the wrong key`)
+        return ""
+      } catch (e) { return refusal(e as Error) } finally {
+        if ((await accounts(s)).some((x) => x.id === id)) await s.api("DELETE", `/v1/accounts/${id}`)
+      }
     }
     const why = await wrong()
     must(why, a.kind === "key" ? "A wrong key was taken" : "An address where nothing is was taken")
