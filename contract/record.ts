@@ -467,7 +467,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
   // A small model. A session comes to its end, and a Bot Chat goes on with its newest messages.
   "chat-full": async (h, ana) => {
-    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), small = { ...model, model: "stand-in-small" }, story = (n: number) => `no count ${`Part ${n} of the story. `.repeat(118).trim()}`
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), small = { ...model, model: "stand-in-small" }, story = (n: number) => `no count ${`Part ${n} of the story. `.repeat(110).trim()}`
     await ana.ask("PATCH", one, { model: small })
     await ana.updates(kind("chat"))
     for (const n of [1, 2]) { await say(ana, one, story(n)); await ana.updates(done) }
