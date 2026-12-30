@@ -115,4 +115,12 @@ ALTER TABLE accounts ADD COLUMN why TEXT;
 ALTER TABLE accounts ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE accounts ADD COLUMN again INTEGER;
 ` },
+  // `look_at`: when to ask the provider what a request took. `looks`: how often it was asked.
+  { name: "look-ups", sql: `
+ALTER TABLE requests ADD COLUMN looks INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE requests ADD COLUMN look_at INTEGER;
+CREATE INDEX requests_look_at ON requests (look_at) WHERE look_at IS NOT NULL;
+CREATE INDEX requests_started ON requests (started);
+CREATE INDEX requests_chat ON requests (chat, started);
+` },
 ]

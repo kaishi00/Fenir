@@ -17,7 +17,8 @@ export interface Shares {
   begin(s: Shared, person: string, request: string, estimate: number): { signal: AbortSignal; done: () => void }
   /** What a request came to, now or when it was looked up later. Without a count it cost nothing. */
   counted(request: string, count: Count | undefined): void
-  uses(a: Access, account: string, since: number, zone: string | undefined): Use[]
+  /** `since`: or the last 30 days. `zone`: whose days, such as Europe/Berlin. */
+  uses(a: Access, account: string, since: number | undefined, zone: string): Use[]
 }
 export type Shared = { account: string; owner: Access; from: string }
 type Row = { person: string; name: string; started: number; counted: string; estimate: number; input: number | null; output: number | null; cached: number | null }
@@ -47,6 +48,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
       return { limits: db.prepare("SELECT person, tokens, days FROM limits WHERE space = ? AND account = ? ORDER BY rowid").all(a.space, account) as Limit[] }
     },
     set(a, account, on, limits) {
+      if (!on && limits) throw new Refused("Limits can only be set while it is shared.")
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role !== "owner") throw new Refused("Only the owner can share a model.")
       if (limits) {
         const known = db.prepare("SELECT 1 FROM people WHERE id = ? AND id <> ?")
@@ -94,8 +96,8 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
       db.prepare("UPDATE uses SET counted = ?, input = ?, output = ?, cached = ? WHERE request = ?").run(count?.kind ?? "none", t?.input ?? null, t?.output ?? null, t?.cached ?? null, request)
     },
     uses(a, account, since, zone) {
-      const date = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", ...(zone === undefined ? {} : { timeZone: zone }) })
-      const rows = db.prepare("SELECT u.person, p.name, u.started, u.counted, u.estimate, u.input, u.output, u.cached FROM uses u JOIN people p ON p.id = u.person WHERE u.space = ? AND u.account = ? AND u.started >= ? AND u.counted <> 'none' ORDER BY u.started, u.rowid").all(a.space, account, since) as Row[]
+      const date = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone })
+      const rows = db.prepare("SELECT u.person, p.name, u.started, u.counted, u.estimate, u.input, u.output, u.cached FROM uses u JOIN people p ON p.id = u.person WHERE u.space = ? AND u.account = ? AND u.started >= ? AND u.counted <> 'none' ORDER BY u.started, u.rowid").all(a.space, account, since ?? now() - 30 * day) as Row[]
       const all = new Map<string, Use>()
       for (const r of rows) {
         const on = date.format(r.started), at = `${on} ${r.person}`

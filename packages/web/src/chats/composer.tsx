@@ -1,0 +1,127 @@
+// The message box. On Home it says where a message goes: on in a bot's Bot Chat, or into a new session.
+import type { Bot, ModelRef } from "@fenir/protocol"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { Icon } from "../icon.tsx"
+import { move, onPhone, spring } from "../motion.ts"
+import { go, pathOf, type Place } from "../places.ts"
+import { Choice } from "../settings/settings.tsx"
+import { useStore } from "../store.ts"
+import { Face } from "./bot.tsx"
+import { line } from "./connection.ts"
+import { bringBack } from "./back.ts"
+import { draft, keep } from "./drafts.ts"
+import { Menu } from "./menu.tsx"
+import { ModelMenu } from "./model.tsx"
+import { flights } from "./message.tsx"
+import { send, startWith, stop } from "./send.ts"
+import { app, chatIn, messagesIn, modelFor } from "./state.ts"
+import { dayOf } from "./when.ts"
+
+const touch = matchMedia("(pointer: coarse)")
+/** What Home remembers while one looks elsewhere. */
+const home = { bot: undefined as string | undefined, fresh: false }
+
+export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat" | "new" }> }) {
+  const bots = useStore(app, (a) => a.data.bots), told = useStore(line, (l) => l.told)
+  const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: ModelRef | null }>(), [problem, setProblem] = useState("")
+  const where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
+  const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
+  const all = Object.values(bots).sort((x, y) => (x.name === "Fenir" ? -1 : y.name === "Fenir" ? 1 : x.name < y.name ? -1 : 1))
+  const bot: Bot | undefined = bots[(place.id === "chat" ? chat?.bot : place.id === "new" ? place.bot : target.bot) ?? ""] ?? (place.id === "chat" ? undefined : all[0])
+  const fresh = place.id === "new" || (place.id === "home" && target.fresh)
+  const box = useRef<HTMLFormElement>(null), text = useRef<HTMLTextAreaElement>(null), press = useRef<HTMLButtonElement>(null), at = useRef<DOMRect>(undefined)
+  const writing = useStore(app, (a) => { const m = chatId && messagesIn(a, chatId).findLast((x) => x.from === "model" && x.state === "writing"); return m ? m.id : undefined })
+  const waits = useStore(app, (a) => (chatId ? a.unsent.find((u) => u.chat === chatId && (u.how === "waiting" || u.how === "sending" || u.how === "unsure"))?.id : undefined))
+  // The server has the message, and hasn't said yet that it answers.
+  const owed = useStore(app, (a) => !!chatId && messagesIn(a, chatId).at(-1)?.from === "person")
+  // `wish`: Stop was pressed in this chat before there was an answer to stop.
+  const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
+  /** The page now, for an answer that comes when one is elsewhere. */
+  const now = useRef(where), tell = (why: string) => { if (now.current === where) setProblem(why) }
+  const goesTo = useStore(app, (a) => (fresh ? undefined : chatId ? chatIn(a, chatId) : bot && a.data.chats[bot.chat]))
+  const model = fresh ? choice ?? bot?.model ?? null : modelFor(app.get(), goesTo, bot)
+
+  // Its size follows its text, where the browser doesn't do that by itself.
+  const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
+  useLayoutEffect(() => {
+    now.current = where
+    text.current!.value = draft(where)
+    fit()
+    setProblem("")
+    if (!onPhone() && !touch.matches && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
+  }, [where])
+  // The same box goes along to the next page, and only its size changes.
+  useLayoutEffect(() => {
+    const now = box.current!.getBoundingClientRect(), was = at.current
+    at.current = now
+    if (was && was.width && now.width && Math.abs(was.x - now.x) + Math.abs(was.width - now.width) > 2) move(box.current, [{ transform: `translateX(${was.x - now.x}px)`, width: `${was.width}px` }, { transform: "none", width: `${now.width}px` }], 320)
+  }, [where])
+  useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
+
+  const point = (o: Partial<typeof home>) => { Object.assign(home, o); setTarget({ ...home }); if (!touch.matches) text.current!.focus() }
+  function submit(e?: React.FormEvent) {
+    e?.preventDefault()
+    const said = text.current!.value
+    if (!said.trim()) return
+    // A chat opened by its address can be written in before anything about it has come. The server knows its bot.
+    if (!bot && !chatId) { setProblem("Your bots are still on their way. Try again in a moment."); return }
+    if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
+    setProblem("")
+    const from = text.current!.getBoundingClientRect()
+    keep(where, "")
+    text.current!.value = ""
+    fit()
+    if (fresh && bot) {
+      const { chat, message } = startWith(bot.id, choice, said)
+      flights.set(message, from)
+      if (place.id === "home") point({ fresh: false })
+      setPicked(undefined)
+      go({ id: "chat", chat })
+    } else {
+      const to = chatId ?? bot!.chat
+      flights.set(send(to, said), from)
+      if (place.id === "home") go({ id: "chat", chat: to })
+    }
+  }
+  async function halt() {
+    if (!writing) {
+      // One that isn't on its way yet comes back. Any other gets its answer stopped as soon as there is one.
+      if (!waits || !bringBack(waits)) setWish(where)
+      return
+    }
+    if (stopping === writing) return
+    setStopping(writing)
+    setProblem("")
+    try { await stop(chatId!, writing) } catch (e) { tell(`${(e as Error).message} It may still be writing.`) } finally { setStopping(undefined) }
+  }
+  useEffect(() => {
+    if (wish === undefined || (wish === where && (busy || owed) && !writing)) return
+    setWish(undefined)
+    if (wish === where && writing) void halt()
+  }, [wish, where, busy, owed, writing])
+  const last = useStore(app, (a) => (bot && messagesIn(a, bot.chat).at(-1)) || (bot && a.data.chats[bot.chat]?.active !== a.data.chats[bot.chat]?.created ? a.data.chats[bot.chat] : undefined))
+  const hint = fresh ? "Starts empty. The Bot Chat stays as it is" : last ? `Goes on from ${dayOf("active" in last ? last.active : last.created).replace(/^(To|Yester)day$/, (d) => d.toLowerCase())}` : "Your first message"
+  const ask = fresh ? `Start a session with ${bot?.name ?? "Fenir"}` : chat?.kind === "session" ? `Reply to ${bot?.name ?? "Fenir"}` : `Message ${bot?.name ?? "Fenir"}`
+
+  return <>
+    <p className="problem small" role="alert">{problem}</p>
+    <form className="composer" ref={box} onSubmit={submit} data-busy={busy && !told ? "" : undefined}>
+      {place.id === "home" && <div className="composer-top">
+        <Menu side="left" label={`${bot?.name ?? "Fenir"}, bot`} button={<><Face bot={bot} size="small" /><b>{bot?.name ?? "Fenir"}</b><Icon name="down" size={15} /></>}
+          items={all.map((b) => ({ id: b.id, name: b.name, before: <Face bot={b} /> }))} chosen={bot?.id} onChoose={(id) => point({ bot: id })} />
+        <Choice label="Where your message goes" all={[["chat", "Bot Chat"], ["new", "New session"]] as const} chosen={fresh ? "new" : "chat"} onChoose={(x) => point({ fresh: x === "new" })} />
+        <span className="muted small hint">{hint}</span>
+      </div>}
+      <label htmlFor="message" className="unseen">Message</label>
+      <textarea id="message" ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
+      <div className="composer-end">
+        <span className="space" />
+        <ModelMenu key={spot} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: ModelRef | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
+        {/* While an answer comes in, a message that is written already can still go out. */}
+        {busy && <button type="button" className="go halt" ref={press} aria-label="Stop" title="Stop" aria-disabled={wish === where || (stopping === writing && !!writing)} onClick={() => void halt()}><Icon name="stop" /></button>}
+        <button className={busy ? "go also" : "go"} {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>
+      </div>
+    </form>
+  </>
+}

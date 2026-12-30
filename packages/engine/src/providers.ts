@@ -1,7 +1,7 @@
 // Where a request goes, and what is let through on the way there and back. An
 // address that someone typed in can be anything, so nothing it does may hold
 // Fenir up, lead a request elsewhere or put the key into an error.
-import { EngineError, type Model } from "./types.ts"
+import { EngineError, type Model, type Tokens } from "./types.ts"
 
 export const styles = ["openai", "anthropic"] as const
 export type Style = (typeof styles)[number]
@@ -126,6 +126,25 @@ export function guarded(to: Endpoint, quietMs = 4 * 60_000, most = mostBytes): {
     throw (found = new EngineError(res.status < 500 ? "refused" : "failed", said(to, res.status, why), res.status))
   }
   return { fetch: guardedFetch as typeof fetch, found: () => found }
+}
+
+/** Whether a provider can say later what a request took. OpenAI only does for answers it stores, and Fenir has it store none. */
+export const looksUp = (to: Endpoint) => to.provider === "openrouter" || to.style === "openai" && URL.parse(to.address)?.origin === "https://openrouter.ai"
+/** Asks OpenRouter for the counts of one request. */
+export async function lookedUp(to: Endpoint, id: string, signal: AbortSignal): Promise<Tokens | undefined> {
+  const { fetch } = guarded(to, 15_000, 1 << 20)
+  let given: Record<string, unknown> | undefined
+  try {
+    const res = await fetch(`${to.address}/generation?id=${encodeURIComponent(id)}`, { headers: { "user-agent": "fenir", ...(to.key === undefined ? {} : { authorization: `Bearer ${to.key}` }) }, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) })
+    given = (await res.json() as { data?: Record<string, unknown> } | null)?.data
+  } catch (e) {
+    if (e instanceof EngineError && e.status === 404) return undefined // it takes a moment until it is there
+    throw e
+  }
+  const count = (name: string) => (Number.isSafeInteger(given?.[name]) && (given![name] as number) >= 0 ? given![name] as number : null)
+  // Its own counts are the provider's. The others are made with one tokenizer for all models. A zero is one that nobody counted.
+  const input = count("native_tokens_prompt"), output = count("native_tokens_completion")
+  return input && output ? { input, output, cached: count("native_tokens_cached") } : undefined
 }
 
 /** Asks which models there are. It costs nothing anywhere. */

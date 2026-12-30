@@ -15,6 +15,8 @@ export interface Models {
   find(a: Access, ref: ModelRef): Offered | undefined
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. */
   ask(a: Access, ref: ModelRef, r: Omit<AskRequest, "model"> & { id: string }): Promise<Answer | Wait>
+  /** Asks an account what one of the person's requests took. Undefined if it has no way to say. */
+  looksUp(a: Access, account: string): Asker["lookUp"]
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
   again(a: Access | undefined, account: string): void
   /** An account of theirs was changed, so everyone who can use it hears of it, and the next look asks it again. `shared`: it was until now. */
@@ -62,6 +64,9 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     const differs = got !== undefined && saveList(server.space(a), account, got)
     if (differs || problem !== before?.problem) tell(shares.of(a, account) ? undefined : a.person)
   }
+
+  /** Undefined if they have it themselves, or nobody shares it with them. */
+  const sharedWith = (a: Access, account: string): Shared | undefined => (accounts.has(a, account) ? undefined : shares.others(a).find((x) => x.account === account))
 
   /** Someone else's account. What is wrong with it is said to nobody but its owner. */
   async function askShared(a: Access, s: Shared, id: string, r: AskRequest): Promise<Answer | Wait> {
@@ -111,7 +116,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       const request = { ...r, model: ref.model }
       if (ref.account === "chatgpt") return chatgpt.ask(a, request)
       if (ref.account === "stand-in" && o.standin) return o.standin.ask(request)
-      const s = accounts.has(a, ref.account) ? undefined : shares.others(a).find((x) => x.account === ref.account)
+      const s = sharedWith(a, ref.account)
       return s ? askShared(a, s, id, request) : accounts.ask(a, ref.account, request)
     },
     changed(a, account, shared = shares.of(a, account) !== null) {
@@ -119,6 +124,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       tell(shared ? undefined : a.person)
     },
     counted: (request, count) => shares.counted(request, count),
+    looksUp: (a, account) => (account === "chatgpt" ? undefined : account === "stand-in" ? o.standin?.lookUp : accounts.looksUp(sharedWith(a, account)?.owner ?? a, account)),
     again(a, account) {
       if (a) looks.delete(key(a, account))
       else for (const at of looks.keys()) if (at.endsWith(`/${account}`)) looks.delete(at)

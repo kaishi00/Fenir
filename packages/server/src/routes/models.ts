@@ -1,6 +1,6 @@
 // The models a person can choose from, and where they come from.
 import { providerIds } from "@fenir/engine"
-import { id, list, object, oneOf, parseLimits, text } from "@fenir/protocol"
+import { bad, id, integer, list, object, oneOf, parseLimits, text } from "@fenir/protocol"
 import type { Given } from "../accounts.ts"
 import { BadRequest, route, type Context } from "../http.ts"
 import type { Access } from "../storage.ts"
@@ -43,10 +43,8 @@ route("account-share", "PUT", "/v1/accounts/:account/share", (c) => {
   c.updates.tell("models")
   return { account: c.accounts.get(a, account) }
 })
-// Days are those of `zone`, such as Europe/Berlin, or else of the server.
 route("account-uses", "GET", "/v1/accounts/:account/uses", (c) => {
-  const a = own(c), account = c.accounts.get(a, c.params.account!).id, zone = c.query.get("zone") ?? undefined, since = Number(c.query.get("since") ?? 0)
-  if (!Number.isSafeInteger(since) || since < 0) throw new BadRequest("since has to be a time in milliseconds")
-  try { new Intl.DateTimeFormat("en", zone === undefined ? {} : { timeZone: zone }) } catch { throw new BadRequest("There is no such time zone") }
-  return { uses: c.shares.uses(a, account, since, zone) }
+  const a = own(c), account = c.accounts.get(a, c.params.account!).id, zone = c.query.get("zone") ?? "UTC", since = c.query.get("since")
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }) } catch { bad("zone") }
+  return { uses: c.shares.uses(a, account, since === null ? undefined : integer(since === "" ? NaN : Number(since), "since"), zone) }
 })

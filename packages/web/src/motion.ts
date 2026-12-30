@@ -10,6 +10,7 @@ export const calm = () => still.matches
 export const useCalm = () => useSyncExternalStore((f) => { still.addEventListener("change", f); return () => still.removeEventListener("change", f) }, calm)
 const phone = matchMedia("(max-width: 760px)")
 export const onPhone = () => phone.matches
+export const usePhone = () => useSyncExternalStore((f) => { phone.addEventListener("change", f); return () => phone.removeEventListener("change", f) }, onPhone)
 
 /** Undefined if this person's system asks for no motion. */
 export function move(e: Element | null | undefined, frames: Keyframe[], ms = 220, o: KeyframeAnimationOptions = {}): Animation | undefined {

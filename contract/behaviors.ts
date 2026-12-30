@@ -62,12 +62,10 @@ export const behaviors: Record<string, Behavior> = {
   "chat.reply": {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
-    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
   "chat.recover": {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
     joined: true,
-    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
   "chat.switch-model": {
     promise: "A person gives a chat another model at any time. It takes over at the next message, with all that was said, or Fenir says why it can't.",
@@ -81,29 +79,33 @@ export const behaviors: Record<string, Behavior> = {
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],
-    open: "Not tried on a phone yet, because there is no web app to try. Comes with the end of stage 2.",
+    open: "Not tried on a phone yet. Comes with the end of stage 2.",
   },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,
-    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
   "chat.activity": {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,
-    open: "There is no web app yet. Comes with its first screens.",
   },
   "app.saved-copy": {
     promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",
     real: ["Phone"],
     joined: true,
-    open: "There is no web app yet. Comes with its first screens.",
+    open: "Not tried on a phone yet. Comes with the end of stage 2.",
   },
   "app.slow-connection": {
     promise: "On a slow connection, what a person sends shows at once and is saved once, and what they are looking at loads before anything else.",
     real: ["Phone"],
     joined: true,
-    open: "There is no web app yet. Comes with its first screens.",
+    open: "Not tried on a phone yet. Comes with the end of stage 2.",
+  },
+  "tokens.every-request": {
+    promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero.",
+    real: ["Server"],
+    joined: true,
+    open: "No joined test in a browser yet, because there is no web app, and not checked against a real provider. Comes with the end of stage 2.",
   },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",

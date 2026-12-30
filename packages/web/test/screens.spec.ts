@@ -14,6 +14,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "an invitation": (_, open) => open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-1" }),
   "a dead link": (_, open) => open("invite-and-join", { after: "DELETE /v1/sign-in", path: "/join#code-3" }),
   "Home": (_, open) => open("sign-in", inside),
+  "Home with chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" }),
+  "a session": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }),
+  "answers that failed": (_, open) => open("failed-answer", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" }),
+  "a bot's profile": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await button(page, "Profile").click() },
+  "a new session": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/new" }); await page.getByRole("button", { name: /model$/ }).click() },
+  "a chat that isn't there": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/nobody" }),
+  "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
@@ -53,8 +60,8 @@ test("everything works by keyboard alone, and one always sees where one is", asy
       await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab") // Safari goes to links only so
       // After the last one the browser itself has it, and then it starts over.
       await expect.poll(() => page.evaluate(() => {
-        const e = document.activeElement!, mark = e.querySelector("i")
-        return e === document.body || getComputedStyle(e).outlineStyle !== "none" || (mark && getComputedStyle(mark).opacity !== "0") ? "seen" : e.outerHTML.slice(0, 200)
+        const e = document.activeElement!, mark = e.querySelector("i"), around = e.closest(".composer")
+        return e === document.body || getComputedStyle(e).outlineStyle !== "none" || (mark && getComputedStyle(mark).opacity !== "0") || (around && e.id === "message" && getComputedStyle(around).backgroundImage.includes("95deg")) ? "seen" : e.outerHTML.slice(0, 200)
       })).toBe("seen")
       if (await page.getByRole(role, { name }).evaluate((e) => e === document.activeElement)) return
     }
@@ -92,6 +99,9 @@ test("the list is as wide as one drags it, collapses, and stays so", async ({ pa
   await open("sign-in", inside)
   const edge = page.getByRole("separator", { name: "Width of the list" }), width = async () => (await page.getByRole("navigation", { name: "Main" }).boundingBox())!.width
   expect(await width()).toBe(252)
+  // What a heading names stands right below it.
+  const under = await page.getByRole("heading", { name: "Bots" }).evaluate((h) => h.nextElementSibling!.getBoundingClientRect().top - h.getBoundingClientRect().bottom)
+  expect(under).toBeLessThan(10)
   const box = (await edge.boundingBox())!
   await page.mouse.move(box.x + 6, 300)
   await page.mouse.down()

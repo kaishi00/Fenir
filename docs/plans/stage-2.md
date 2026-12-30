@@ -357,7 +357,7 @@ A quarter of the model's room, at most 8,192 tokens, stays free for the answer. 
 
 ## B4: Token counts
 
-`GET /v1/chats/:chat/requests` and `GET /v1/tokens?since=`, a person's own totals by day, account and purpose:
+`GET /v1/chats/:chat/requests`, the last one first and a page at a time, and `GET /v1/tokens?since=&zone=`, a person's own totals by day in their time zone, account and purpose. Without `since` it is the last 30 days. A request that is still running is in no total yet, and a deleted chat's requests stay in them:
 
 ```typescript
 export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
@@ -372,7 +372,7 @@ export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: nu
 
 - Our estimate is one token for 4 bytes of what is sent or received. It can't see hidden reasoning, so the app says "at least about".
 - The three are never added up into one number, in the API or on a screen.
-- **Looking it up later.** `lookUp?(id: string): Promise<Tokens | undefined>` in the adapter asks about one request by the provider's id. It never sends the request again. Fenir tries after 1 minute, 10 minutes, 1 hour and 1 day, also after a restart, and then keeps the estimate. OpenRouter has this (`GET /api/v1/generation`). OpenAI has it only for answers it stores, and Fenir keeps `store: false`. Anthropic says its input at the start and its output as it goes, and has no lookup.
+- **Looking it up later.** `lookUp?(id, signal): Promise<Tokens | undefined>` in the adapter asks about one request by the provider's id. It never sends the request again. Fenir tries after 1 minute, 10 minutes, 1 hour and 1 day, also after a restart, and then keeps the estimate. OpenRouter has this (`GET /api/v1/generation`). OpenAI has it only for answers it stores, and Fenir keeps `store: false`. Anthropic says its input at the start and its output as it goes, and has no lookup.
 - A lookup that succeeds turns the row `final` and sends an update, so open apps show it.
 
 **Behavior:** `tokens.every-request`, joined (`real: ["Server"]`).
@@ -425,7 +425,7 @@ Anyone in the house can add a key, in their own space. A provider says no to a k
 
 No limit unless the owner sets one. At the limit, the next request is refused with when it opens again. The one that crosses it finishes. Estimated and unknown ones count with their estimates, and the owner sees the three apart as well. A count that is looked up later corrects it. ChatGPT and Claude plans can't be shared.
 
-A use is only of someone else's account, and names no chat and no model. `counted(request, count)` says what a request came to, at its end and when a count is looked up later. A limit is for one person, in the last so many days, and is part of the share: `PUT .../share` takes `{ on, limits? }`, and `Account.share` shows it. Turning sharing off keeps the limits and what was used. Removing the account removes both. `Offered.from` names who shares a model. A member never hears why a shared one doesn't work, only that it doesn't. Others can ask only the models on the owner's list, and an account without a name of its own never shows them its address. Fenir shows the owner nothing of what others said, but whoever runs the model's address gets what is sent there, so an owner who runs it themselves could read it. The recordings are `sharing` (the owner's side) and `shared-limit` (the other one's).
+A use is only of someone else's account, and names no chat and no model. `counted(request, count)` says what a request came to, at its end and when a count is looked up later. A limit is for one person, in the last so many days, and is part of the share: `PUT .../share` takes `{ on, limits? }`, and `Account.share` shows it. `GET .../uses` gives the last 30 days unless `since` says otherwise. Turning sharing off keeps the limits and what was used. Removing the account removes both. `Offered.from` names who shares a model. A member never hears why a shared one doesn't work, only that it doesn't. Others can ask only the models on the owner's list, and an account without a name of its own never shows them its address. Fenir shows the owner nothing of what others said, but whoever runs the model's address gets what is sent there, so an owner who runs it themselves could read it. The recordings are `sharing` (the owner's side) and `shared-limit` (the other one's).
 
 **Behaviors:** `models.shared`, `settings.live`, both joined.
 

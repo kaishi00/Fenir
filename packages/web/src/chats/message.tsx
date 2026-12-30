@@ -1,0 +1,108 @@
+// One message. A person's stands in a bubble, and a bot's answer on the page itself.
+import type { Bot, Count, Message, Models } from "@fenir/protocol"
+import { memo, useLayoutEffect, useRef, useState } from "react"
+import { move, rise, spring } from "../motion.ts"
+import { useStore } from "../store.ts"
+import { Sign, useSteady, type Doing } from "../status.tsx"
+import { Face } from "./bot.tsx"
+import { line } from "./connection.ts"
+import { bringBack } from "./back.ts"
+import { Markdown } from "./markdown.tsx"
+import type { Unsent } from "./saves.ts"
+import { again, tryAgain } from "./send.ts"
+import { nameOf, unkept } from "./state.ts"
+import { dateOf, sameDay, timeOf } from "./when.ts"
+
+/** Where the message box was for messages that were just sent from it, so that they come out of it. */
+export const flights = new Map<string, DOMRect>()
+
+function useFlight(id: string) {
+  const bubble = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    const from = flights.get(id), e = bubble.current
+    flights.delete(id)
+    if (!from || !e) return
+    const to = e.getBoundingClientRect()
+    move(e, [{ transform: `translate(${from.x - to.x}px,${from.y - to.y}px)`, background: "transparent" }, { offset: 0.35, background: "var(--raised-more)" }, { transform: "none" }], 440)
+  }, [id])
+  return bubble
+}
+export const Said = memo(function Said({ id, text }: { id: string; text: string }) {
+  const bubble = useFlight(id)
+  return <p className="said" ref={bubble}><span className="unseen">You: </span>{text}</p>
+})
+
+/** Under a message that is still on its way. */
+export function Way({ of: u }: { of: Unsent }) {
+  const told = useStore(line, (l) => l.told), only = useStore(unkept)
+  if (u.how === "refused") return <div className="not-sent" role="alert">
+    <p><b>Not sent.</b> <span className="muted">{u.why}</span></p>
+    <div className="buttons">
+      <button className="button quiet-button" onClick={() => bringBack(u.id)}>Take it back</button>
+      <button className="button first" onClick={() => tryAgain(u.id)}>Try again</button>
+    </div>
+  </div>
+  const words = u.how === "unsure" ? (told ? "Not confirmed yet" : "Checking whether it arrived") : told ? "Waits for the connection" : "Sending"
+  return <p className="way small muted" role="status">{words}{only && ". Keep this page open: this browser can’t save it"}</p>
+}
+
+const number = (n: number) => n.toLocaleString("en-US")
+/** Counted, estimated and not known are never mixed up. */
+export function tokens(c: Count | undefined): string {
+  if (!c) return ""
+  if (c.kind === "unknown") return "tokens not known"
+  const n = c.tokens.input + c.tokens.output
+  return c.kind === "final" ? `${number(n)} tokens` : `at least about ${number(n)} tokens`
+}
+
+type Answer = Extract<Message, { from: "model" }>
+const ends: Partial<Record<Answer["state"], { sign: Doing; title: (empty: boolean) => string; more: (empty: boolean) => string }>> = {
+  stopped: { sign: "stopped", title: (empty) => (empty ? "Stopped before it wrote anything." : "Stopped. What was written stays."), more: () => "" },
+  interrupted: { sign: "failed", title: () => "The answer was cut off.", more: (empty) => `${empty ? "" : "What arrived is saved. "}Nothing is asked again unless you say so.` },
+  failed: { sign: "failed", title: () => "There’s no answer.", more: () => "Your message is saved." },
+  "too-long": { sign: "idle", title: () => "The answer reached the longest this model can write.", more: () => "" },
+}
+
+const now = { doing: { doing: "thinking", words: "thinking" }, writes: { doing: "writing", words: "writing" }, lost: { doing: "disconnected", words: "" } } as const
+function Now({ lost, wrote, model }: { lost: boolean; wrote: boolean; model: string }) {
+  const s = useSteady(lost ? now.lost : wrote ? now.writes : now.doing)
+  return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : `${model} is ${s.words}`}</p>
+}
+
+function Again({ of: m }: { of: Message }) {
+  const [asking, setAsking] = useState(false), [problem, setProblem] = useState("")
+  async function ask() {
+    if (asking) return
+    setAsking(true)
+    setProblem("")
+    try { await again(m.chat, m.id) } catch (e) { setProblem((e as Error).message) } finally { setAsking(false) }
+  }
+  return <><div className="buttons"><button className="button" aria-disabled={asking} onClick={() => void ask()}>{asking ? "Asking" : "Ask again"}</button></div><p className="problem small" role="alert">{problem}</p></>
+}
+/** Under the last question, when the server stopped before it came to that one. */
+export function Unanswered({ of }: { of: Message }) {
+  return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
+}
+
+export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean }) {
+  const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
+  const writing = m.state === "writing", came = useRef(writing), model = nameOf(models, m.model), end = ends[m.state], count = tokens(m.count)
+  useLayoutEffect(() => {
+    if (!came.current) return
+    move(all.current!.querySelector(".face"), [{ transform: "scale(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], 320, { easing: spring, delay: 120 })
+    for (const e of [...all.current!.children].slice(1)) move(e, [{ opacity: 0 }, { opacity: 1 }], 200, { delay: 200 })
+  }, [])
+  const card = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
+  return <article className="reply" ref={all} aria-busy={writing}>
+    <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+    {m.text && <Markdown text={m.text} live={writing} />}
+    {writing && <Now lost={told} wrote={m.text !== ""} model={model} />}
+    {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
+      <Sign of={end.sign} />
+      <div><p><b>{end.title(!m.text)}</b>{(end.more(!m.text) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>
+        {last && m.state !== "too-long" && <Again of={m} />}</div>
+    </div>}
+    {!writing && <p className="small muted by">{[model, count].filter(Boolean).join(", ")}</p>}
+  </article>
+})

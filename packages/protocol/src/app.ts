@@ -27,8 +27,6 @@ export type PendingKey = { key: string; why: string; again: number | null }
 export type Share = { limits: Limit[] }
 /** At most so many tokens in the last so many days. */
 export type Limit = { person: string; tokens: number; days: number }
-/** Counted by the provider, estimated by Fenir, and not known. They are never added up into one number. */
-export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
 /** What a person used of a shared account on a day, such as 2026-01-05. */
 export type Use = { person: string; name: string; day: string; totals: Totals }
 
@@ -41,6 +39,12 @@ export type Count =
   | { kind: "estimated"; tokens: Tokens }
   /** It isn't known whether the provider got the request. Our estimate of what was sent. */
   | { kind: "unknown"; input: number }
+/** One request to a model. `count`: null if the provider refused it or never got one. `ended`: null while it is running. */
+export type Asked = { id: string; message: string; model: ModelRef; purpose: string; count: Count | null; started: number; ended: number | null }
+/** Three kinds of amounts, which are never added up into one. `cached`: null if nobody ever said. `unknown.input`: our estimate of what was sent. */
+export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
+/** `day`: as 2026-12-29, where the person is. */
+export type Spent = { day: string; account: string; purpose: string; totals: Totals }
 /**
  * A profile that a person talks to. `model` is what its conversations use, unless one has a model of its own.
  * `chat` is its Bot Chat, the one that keeps going. `n` rises with every change in the person's account, so
@@ -90,9 +94,28 @@ export { parseModel as parseModelRef }
 function parseCount(x: unknown): Count {
   const c = object(x, "count"), kind = oneOf(c.kind, "count's kind", ["final", "estimated", "unknown"])
   if (kind === "unknown") return { kind, input: integer(c.input, "input") }
-  const t = object(c.tokens, "tokens")
-  return { kind, tokens: { input: integer(t.input, "input"), output: integer(t.output, "output"), cached: t.cached === null ? null : integer(t.cached, "cached") } }
+  return { kind, tokens: parseTokens(c.tokens) }
 }
+
+function parseTokens(x: unknown): Tokens {
+  const t = object(x, "tokens")
+  return { input: integer(t.input, "input"), output: integer(t.output, "output"), cached: t.cached === null ? null : integer(t.cached, "cached") }
+}
+export const parseAsked = (x: unknown): Asked[] => list(object(x, "answer").requests, "requests", (y) => {
+  const r = object(y, "request")
+  return {
+    id: id(r.id), message: id(r.message, "message"), model: parseModel(r.model), purpose: text(r.purpose, "purpose"), count: r.count === null ? null : parseCount(r.count),
+    started: integer(r.started, "started"), ended: r.ended === null ? null : integer(r.ended, "ended"),
+  }
+})
+const parseTotals = (x: unknown): Totals => {
+  const t = object(x, "totals"), u = object(t.unknown, "unknown")
+  return { final: parseTokens(t.final), estimated: parseTokens(t.estimated), unknown: { requests: integer(u.requests, "requests"), input: integer(u.input, "input") } }
+}
+export const parseSpent = (x: unknown): Spent[] => list(object(x, "answer").days, "days", (y) => {
+  const d = object(y, "day")
+  return { day: text(d.day, "day"), account: id(d.account, "account"), purpose: text(d.purpose, "purpose"), totals: parseTotals(d.totals) }
+})
 
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")
@@ -162,10 +185,9 @@ export function parseAccount(x: unknown): Account {
   }
 }
 export const parseLimits = (x: unknown): Limit[] => list(x, "limits", (y) => { const l = object(y, "limit"); return { person: id(l.person, "person"), tokens: integer(l.tokens, "tokens"), days: integer(l.days, "days") } })
-const parseTokens = (x: unknown): Tokens => { const t = object(x, "tokens"); return { input: integer(t.input, "input"), output: integer(t.output, "output"), cached: t.cached === null ? null : integer(t.cached, "cached") } }
 export const parseUses = (x: unknown): Use[] => list(object(x, "answer").uses, "uses", (y) => {
-  const u = object(y, "use"), t = object(u.totals, "totals"), n = object(t.unknown, "unknown")
-  return { person: id(u.person, "person"), name: text(u.name, "name"), day: text(u.day, "day"), totals: { final: parseTokens(t.final), estimated: parseTokens(t.estimated), unknown: { requests: integer(n.requests, "requests"), input: integer(n.input, "input") } } }
+  const u = object(y, "use")
+  return { person: id(u.person, "person"), name: text(u.name, "name"), day: text(u.day, "day"), totals: parseTotals(u.totals) }
 })
 const parsePending = (p: Record<string, unknown>): PendingKey => ({ key: text(p.key, "key"), why: text(p.why, "why"), again: p.again === null ? null : integer(p.again, "again") })
 export const parseAccounts = (x: unknown): Account[] => list(object(x, "answer").accounts, "accounts", parseAccount)

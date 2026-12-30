@@ -1,9 +1,10 @@
 // What the web app's tests start from: a browser, and a player for each recording that is asked for.
 import { test as base, expect, type Page } from "@playwright/test"
+import type { Recording } from "../../../contract/recording.ts"
 import { play, type Player } from "./player.ts"
 
 export { expect }
-export const test = base.extend<{ open: (recording: string, o?: Parameters<typeof play>[1] & { path?: string }) => Promise<Player> }>({
+export const test = base.extend<{ open: (recording: string | Recording, o?: Parameters<typeof play>[1] & { path?: string }) => Promise<Player> }>({
   open: async ({ page }, use) => {
     const players: Player[] = [], errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
@@ -36,3 +37,26 @@ export async function signIn(page: Page): Promise<void> {
 }
 /** The settings are at the side on a computer and at the bottom on a phone. */
 export const settings = (page: Page) => page.getByRole("link", { name: /Settings$/ })
+
+/** Where one writes a message. */
+export const box = (page: Page) => page.getByLabel("Message", { exact: true })
+export async function write(page: Page, text: string): Promise<void> {
+  await box(page).fill(text)
+  await button(page, "Send").click()
+}
+/** The chat on the screen, and one message in it, by its words. */
+export const chat = (page: Page) => page.getByRole("region", { name: "Chat" })
+export const answers = (page: Page) => chat(page).getByRole("article")
+/** A bot or a session, in the list beside every page. On a phone that is a page of its own. */
+export async function lists(page: Page) {
+  if (page.viewportSize()!.width > 760) return page.getByRole("navigation", { name: "Main" })
+  const back = page.getByRole("link", { name: "Back to the chats" })
+  if (await back.isVisible()) await back.click()
+  else if (new URL(page.url()).pathname !== "/chats") await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click()
+  return page.getByRole("main")
+}
+/** Picks from a menu, such as the one for the model. */
+export async function pick(page: Page, menu: RegExp, what: RegExp): Promise<void> {
+  await page.getByRole("button", { name: menu }).click()
+  await page.getByRole("menuitemradio", { name: what }).click()
+}

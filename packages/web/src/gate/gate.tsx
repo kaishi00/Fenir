@@ -137,7 +137,7 @@ function Who({ show, ended }: Shared & { ended: boolean }) {
     <Title>Who’s here?</Title>
     {ended && <p className="muted">This device was signed out. Your chats are safe in Fenir.</p>}
     <ul className="who">
-      {names().map((n) => <li key={n}><button className="pick" onClick={() => show({ at: "password", name: n })}><span className="person large" data-letter={n[0]} /><b>{n}</b></button></li>)}
+      {names().map((n) => <li key={n}><button className="pick" onClick={() => show({ at: "password", name: n })}><span className="person large" data-letter={[...n][0]} /><b>{n}</b></button></li>)}
       <li><button className="pick" onClick={() => show({ at: "password", name: undefined })}><span className="person large"><Icon name="plus" /></span>Someone else</button></li>
     </ul>
   </>
@@ -163,7 +163,7 @@ function SignIn({ busy, problem, check, show, name: known }: Shared & { name: st
   }
   return <form onSubmit={submit(send)}>
     <div className="heading">
-      {known === undefined ? <Title>Sign in</Title> : <><span className="person large" data-letter={known[0]} /><Title>{known}</Title></>}
+      {known === undefined ? <Title>Sign in</Title> : <><span className="person large" data-letter={[...known][0]} /><Title>{known}</Title></>}
       {names().length > 0 && <button type="button" className="text-button" onClick={() => show({ at: "who" }, { back: true })}>{known === undefined ? "Back" : "Not you?"}</button>}
     </div>
     {known === undefined ? <Field label="Name" ref={nameInput} value={name} onChange={setName} autoComplete="username" autoCapitalize="words" spellCheck={false} /> : <Whose name={known} />}

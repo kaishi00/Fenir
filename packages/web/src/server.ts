@@ -1,5 +1,7 @@
 // Asking the server. Nothing here asks a second time by itself.
 
+import { kindOf, note } from "./chats/log.ts"
+
 /** The server answered, and it was no. `message` is a sentence to show. */
 export class Refused extends Error {
   readonly status: number
@@ -12,16 +14,18 @@ export class NoAnswer extends Error {}
 
 /** Called when the server says that this browser isn't signed in. */
 export const signedOut = { tell: () => {} }
-/** Goes up when someone comes in, so that an older question's answer says nothing about them. */
+/** Goes up when someone comes in or leaves, so that an older question's answer says nothing about them. */
 export const entered = { times: 0 }
 
 export async function ask(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<unknown> {
-  const { times } = entered
+  const { times } = entered // whoever comes next finds nothing of it in their log
   let res: Response, answer: any
+  const at = Date.now(), took = (status: number | null) => { if (Date.now() - at > 2000 && times === entered.times) note({ what: "slow", at, asked: kindOf(method, path), took: Date.now() - at, status }) }
   try {
     res = await fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(60_000) })
     answer = await res.json()
-  } catch (e) { throw new NoAnswer("There’s no connection to Fenir.", { cause: e }) }
+  } catch (e) { took(null); throw new NoAnswer("There’s no connection to Fenir.", { cause: e }) }
+  took(res.status)
   if (res.ok) return answer
   // Something between the browser and Fenir may answer too, and then nobody said that the session has ended.
   if (typeof answer?.error !== "string") throw new NoAnswer("There’s no connection to Fenir.")

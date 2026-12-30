@@ -84,7 +84,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     for (const [body, status] of [
       [{}, 400], [{ on: "yes" }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 1.5, days: 1 }] }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 0, days: 1 }] }, 409],
       [{ on: true, limits: [{ person: ben.person, tokens: 5, days: 0 }] }, 409], [{ on: true, limits: [{ person: ana.person, tokens: 5, days: 1 }] }, 409], [{ on: true, limits: [{ person: randomUUID(), tokens: 5, days: 1 }] }, 409],
-      [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
+      [{ on: false, limits: [] }, 409], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
     ] as const) assert.equal((await a.call(ana, "PUT", `${at}/share`, body)).status, status, JSON.stringify(body))
   })
 
@@ -180,6 +180,26 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     await a.ok(ana, "DELETE", at)
     assert.equal((await a.call(ana, "GET", `${at}/uses`)).status, 404)
     for (const table of ["shares", "limits", "uses"]) assert.equal(a.server.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n, 0, table)
+  })
+
+  test("a count that OpenRouter gives later corrects what the person used, with the owner's key", async (t) => {
+    const clock = { now: Date.now() }, p = await provider({ key: "sk-or-secret-0123456789" }), id = randomUUID(), at = `/v1/accounts/${id}`, model = "z-ai/glm-5v-turbo"
+    t.after(() => p.close())
+    p.models = [{ id: model, name: "GLM" }]
+    const a = await app(t, { providers: p.providers, lookAgainMs: 0, lookUpEveryMs: 10, now: () => clock.now }), ana = a.person("Ana", "owner"), ben = a.person("Ben")
+    await a.ok(ana, "POST", "/v1/accounts", { id, kind: "key", provider: "openrouter", key: p.key })
+    await a.ok(ana, "PUT", `${at}/share`, { on: true })
+    await until("the list", async () => (await shown(a, ben)).models.length)
+    const c = await a.chat(ben)
+    await a.ok(ben, "PATCH", `/v1/chats/${c}`, { model: { account: id, model } })
+    assert.equal((await said(a, ben, c, "end early This breaks off")).count!.kind, "estimated")
+    const used = async () => parseUses(await a.ok(ana, "GET", `${at}/uses`))[0]!.totals
+    assert.deepEqual((await used()).final, { input: 0, output: 0, cached: null })
+    clock.now += 61_000
+    await until("the count", async () => (await used()).final.input > 0)
+    assert.deepEqual(await used(), { final: { input: 20, output: 7, cached: 5 }, estimated: { input: 0, output: 0, cached: null }, unknown: { requests: 0, input: 0 } })
+    assert.equal((await a.answered(ben, c)).count!.kind, "final")
+    assert.equal(p.asked.length, 1)
   })
 
   test("a use is saved before its request is sent, and stays over a stop of the server", async (t) => {
