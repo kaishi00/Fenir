@@ -1,0 +1,92 @@
+// Looks through a bot's old messages. With years of them that takes a moment, so
+// it happens in a thread of its own, worker.ts.
+import { Worker } from "node:worker_threads"
+import type { Db } from "../storage.ts"
+import { looksFor } from "./words.ts"
+
+export type Passage = { chat: string; message: string; from: "person" | "model"; created: number; text: string }
+export type Asked = { nr: number; file: string; bot: string; words: string[] }
+export type Answered = { nr: number; passages: Passage[] } | { nr: number; failed: string }
+
+const mostChats = 5, eachChat = 2, longest = 600
+/** How much the best messages of a chat count for it, the best first. Tried with scripts/stage3/words.ts. */
+const counts = [1, 0.7, 0.5, 0.3]
+
+/** Only what is in the index, since that holds what a model may read. The bot is given by the server. */
+const from = "message_words w JOIN indexed i ON i.nr = w.rowid JOIN messages m ON m.id = i.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?2"
+
+/** The best passages, of a few chats. */
+export function passagesOf(db: Db, bot: string, words: string[]): Passage[] {
+  const any = db.prepare(`SELECT 1 FROM ${from} AND message_words MATCH ?1 LIMIT 1`), matches: string[] = [], inside: string[] = []
+  for (const word of words) for (const look of looksFor(word)) {
+    if ("inside" in look) inside.push(look.inside)
+    else if (any.get({ 1: look.match, 2: bot })) { matches.push(look.match); break }
+  }
+  const scores = new Map<number, { chat: string; score: number }>()
+  const put = (r: Record<string, unknown>, score: number) => scores.set(r.nr as number, { chat: r.chat as string, score: score + (scores.get(r.nr as number)?.score ?? 0) })
+  if (matches.length) for (const r of db.prepare(`SELECT i.nr, m.chat, bm25(message_words) AS score FROM ${from} AND message_words MATCH ?1 ORDER BY score LIMIT 200`).all({ 1: matches.join(" OR "), 2: bot })) put(r, -Number(r.score))
+  // These aren't words of the index, so all of the bot's texts there are read once.
+  if (inside.length) {
+    const has = inside.map((_, i) => `(w.text LIKE ?${i + 3})`), given = Object.fromEntries(inside.map((x, i) => [i + 3, x]))
+    for (const r of db.prepare(`SELECT i.nr, m.chat, ${has.join(" + ")} AS words FROM ${from} AND (${has.join(" OR ")}) ORDER BY words DESC, m.created DESC LIMIT 200`).all({ 2: bot, ...given })) put(r, 5 * Number(r.words))
+  }
+  const chats = Map.groupBy([...scores].sort(([, a], [, b]) => b.score - a.score), ([, s]) => s.chat)
+  const best = [...chats.values()].map((all) => ({ all, score: counts.reduce((n, count, i) => n + count * (all[i]?.[1].score ?? 0), 0) })).sort((a, b) => b.score - a.score).slice(0, mostChats)
+  const get = db.prepare("SELECT m.id AS message, m.chat, m.sender AS \"from\", m.created, w.text FROM indexed i JOIN messages m ON m.id = i.message JOIN message_words w ON w.rowid = i.nr WHERE i.nr = ?")
+  return best.flatMap(({ all }) => all.slice(0, eachChat)).map(([nr]) => { const p = get.get(nr) as Passage; return { ...p, text: around(p.text, words) } })
+}
+
+/** The part of a long message that has the most of the words. */
+function around(text: string, words: string[]): string {
+  if (text.length <= longest) return text
+  const low = text.toLowerCase(), at = low.length === text.length ? words.flatMap((w) => {
+    const found: { at: number; w: string }[] = [], part = w.length > 5 ? w.slice(0, -1) : w
+    for (let i = low.indexOf(part); i >= 0 && found.length < 50; i = low.indexOf(part, i + 1)) found.push({ at: i, w })
+    return found
+  }) : []
+  let start = 0, most = 0
+  for (const { at: from } of at) {
+    const n = new Set(at.filter((x) => x.at >= from && x.at < from + longest - 100).map((x) => x.w)).size
+    if (n > most) { most = n; start = Math.max(0, from - 80) }
+  }
+  start = Math.min(start, text.length - longest)
+  const cut = text.slice(start, start + longest).replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "")
+  return `${start ? "…" : ""}${cut}${start + longest < text.length ? "…" : ""}`
+}
+
+/** The way there from the server. The thread starts with the first search, and again if it broke. */
+export function openSearch() {
+  const waiting = new Map<number, PromiseWithResolvers<Passage[]>>()
+  let worker: Worker | undefined, last = 0
+
+  function start(): Worker {
+    const w = new Worker(new URL("./worker.ts", import.meta.url))
+    const over = (why: Error) => {
+      if (worker !== w) return
+      worker = undefined
+      for (const p of waiting.values()) p.reject(why)
+      waiting.clear()
+    }
+    w.on("message", (a: Answered) => {
+      const p = waiting.get(a.nr)
+      waiting.delete(a.nr)
+      if (!waiting.size) w.unref() // so that it doesn't keep a program from ending
+      if ("failed" in a) p?.reject(new Error(`A search failed: ${a.failed}`))
+      else p?.resolve(a.passages)
+    })
+    w.on("error", over)
+    w.on("exit", () => over(new Error("The search ended early")))
+    return w
+  }
+  return {
+    passages(file: string, bot: string, words: string[]): Promise<Passage[]> {
+      const p = Promise.withResolvers<Passage[]>(), nr = ++last
+      worker ??= start()
+      worker.ref()
+      waiting.set(nr, p)
+      worker.postMessage({ nr, file, bot, words } satisfies Asked)
+      return p.promise
+    },
+    async close(): Promise<void> { await worker?.terminate() },
+  }
+}

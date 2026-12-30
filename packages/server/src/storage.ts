@@ -37,6 +37,8 @@ export interface Server {
   runnerAccess(runner: string, space: string): Access
   runnerSpaces(runner: string): string[]
   space(a: Access): Db
+  /** Where a space's database is, for `openToRead` in another thread. */
+  fileOf(a: Access): string
   close(): void
 }
 
@@ -87,6 +89,13 @@ export function open(file: string, steps: Step[]): Db {
   return db
 }
 
+/** One that can't be changed, for long searches beside everything else. */
+export function openToRead(file: string): Db {
+  const db = new DatabaseSync(file, { readOnly: true })
+  db.exec("PRAGMA busy_timeout = 5000")
+  return db
+}
+
 export function openServer(dir: string): Server {
   fs.mkdirSync(path.join(dir, "spaces"), { recursive: true, mode: 0o700 })
   const secrets = openSecrets(dir)
@@ -112,6 +121,8 @@ export function openServer(dir: string): Server {
     db.prepare("INSERT INTO spaces (id, kind, name) VALUES (?, ?, ?)").run(id, kind, name)
   }
   const join = (space: string, person: string) => db.prepare("INSERT INTO members (space, person) VALUES (?, ?)").run(space, person)
+
+  const fileOf = (space: string) => path.join(dir, "spaces", space, "space.db")
 
   return {
     dir, db, secrets,
@@ -155,12 +166,16 @@ export function openServer(dir: string): Server {
       if (!checks.get(a)?.() || !isId(a.space)) throw new NotFound()
       let found = spaces.get(a.space)
       if (!found) {
-        const at = path.join(dir, "spaces", a.space)
-        fs.mkdirSync(at, { recursive: true, mode: 0o700 })
-        found = open(path.join(at, "space.db"), spaceSteps)
+        const file = fileOf(a.space)
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+        found = open(file, spaceSteps)
         spaces.set(a.space, found)
       }
       return found
+    },
+    fileOf(a) {
+      this.space(a) // checks who asks
+      return fileOf(a.space)
     },
     close() {
       for (const s of spaces.values()) s.close()

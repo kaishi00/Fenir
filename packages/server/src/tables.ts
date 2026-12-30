@@ -131,4 +131,41 @@ UPDATE chats SET read = coalesce((SELECT max(created) FROM messages WHERE chat =
   { name: "sessions-by-use", sql: `
 CREATE INDEX chats_active ON chats (active) WHERE kind = 'session'; -- so that a page of them takes as long with years of them
 ` },
+  // What a bot remembers, and the words of that and of its old messages. `nr` is there because SQLite may give other rowids
+  // to a table without one. `message_words` holds a text of its own: what a model may read. Only memory/ puts it there,
+  // a little at a time, from the messages that wait in `to_index`.
+  { name: "memory", sql: `
+CREATE TABLE memories (
+  nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  text TEXT NOT NULL,                         -- never changes: a correction is another one
+  basis TEXT NOT NULL CHECK (basis IN ('said', 'noticed')),
+  chat TEXT, message TEXT, quote TEXT,        -- where it comes from. Null once that chat is gone, or if typed in by hand
+  created INTEGER NOT NULL, about INTEGER,    -- when it was true, if that is another time
+  applies TEXT,                               -- the situation it holds for. Null: always
+  replaced_by TEXT, replaced INTEGER, change TEXT -- the person's words that replaced it
+) STRICT;
+CREATE INDEX memories_bot ON memories (bot);
+CREATE INDEX memories_chat ON memories (chat);
+CREATE INDEX memories_replaced_by ON memories (replaced_by);
+CREATE VIRTUAL TABLE memory_words USING fts5(text, content='memories', content_rowid='nr', tokenize='porter unicode61 remove_diacritics 2');
+INSERT INTO memory_words (memory_words, rank) VALUES ('secure-delete', 1);
+CREATE TRIGGER memories_in AFTER INSERT ON memories BEGIN INSERT INTO memory_words (rowid, text) VALUES (NEW.nr, NEW.text); END;
+CREATE TRIGGER memories_out AFTER DELETE ON memories BEGIN INSERT INTO memory_words (memory_words, rowid, text) VALUES ('delete', OLD.nr, OLD.text); END;
+CREATE TRIGGER chats_out BEFORE DELETE ON chats BEGIN -- a memory stays, without the words of the chat
+  UPDATE memories SET change = NULL WHERE replaced_by IN (SELECT id FROM memories WHERE chat = OLD.id);
+  UPDATE memories SET chat = NULL, message = NULL, quote = NULL WHERE chat = OLD.id;
+END;
+CREATE TABLE indexed (nr INTEGER PRIMARY KEY, message TEXT NOT NULL UNIQUE REFERENCES messages ON DELETE CASCADE) STRICT;
+CREATE VIRTUAL TABLE message_words USING fts5(text, tokenize='porter unicode61 remove_diacritics 2');
+INSERT INTO message_words (message_words, rank) VALUES ('secure-delete', 1);
+CREATE TRIGGER indexed_out AFTER DELETE ON indexed BEGIN DELETE FROM message_words WHERE rowid = OLD.nr; END;
+CREATE TABLE to_index (nr INTEGER PRIMARY KEY, message TEXT NOT NULL UNIQUE REFERENCES messages ON DELETE CASCADE) STRICT;
+INSERT INTO to_index (message) SELECT id FROM messages WHERE text <> '' AND state IS NOT 'writing' ORDER BY rowid;
+-- An answer changes every second while it is written, so it waits here only once it has ended.
+CREATE TRIGGER messages_in AFTER INSERT ON messages WHEN NEW.text <> '' AND NEW.state IS NOT 'writing' BEGIN INSERT INTO to_index (message) VALUES (NEW.id); END;
+CREATE TRIGGER messages_changed AFTER UPDATE OF text ON messages BEGIN
+  DELETE FROM indexed WHERE message = NEW.id;
+  INSERT INTO to_index (message) SELECT NEW.id WHERE NEW.text <> '' AND NEW.state IS NOT 'writing' ON CONFLICT DO NOTHING;
+END;
+` },
 ]
