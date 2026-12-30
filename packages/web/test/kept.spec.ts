@@ -1,6 +1,6 @@
 // What someone wrote is never lost, never held up and never sent twice, and what they see is what the server has.
 import type { BrowserContext, Page } from "@playwright/test"
-import { answers, box, button, chat, expect, lists, pick, test, write } from "./app.ts"
+import { answers, box, button, chat, expect, lists, pick, pickModel, test, write } from "./app.ts"
 
 const inChat = { signedIn: true, after: "PATCH /v1/chats/chat-2", path: "/chat/chat-2" }
 const posts = (asked: string[]) => asked.filter((a) => a.startsWith("POST"))
@@ -182,10 +182,10 @@ test("what came between a chat's messages and the first update is loaded too", a
 test("a model picked for one bot's session isn't taken along to another bot", async ({ page, open }) => {
   await open("bots", { signedIn: true, after: "PATCH /v1/bots/bot-2" })
   await page.getByRole("radio", { name: "New session" }).click()
-  await pick(page, /model$/, /^Another stand-in/)
+  await pickModel(page, /^Another stand-in/)
   await expect(page.getByRole("button", { name: "Another stand-in, model" })).toBeVisible()
   await pick(page, /, bot$/, /^Kiko/)
-  await expect(page.getByRole("button", { name: "Stand-in, model", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Stand-in, .*model$/ })).toBeVisible()
 })
 
 test("a menu with nothing in it closes with Escape", async ({ page, open }) => {
@@ -240,7 +240,7 @@ test("a slow answer and a chat's title stay with whoever they were for", { tag: 
   await expect(answers(page)).toHaveCount(1)
   let go = () => {}
   await page.route("**/v1/bots/bot-1", async (r) => { await new Promise<void>((done) => { go = done }); await r.fulfill({ json: { bot: { id: "bot-1", n: 5000, name: "Fenir", model: null, chat: "chat-1" } } }) })
-  await pick(page, /model$/, /^Another stand-in/)
+  await pickModel(page, /^Another stand-in/)
   await page.waitForTimeout(2100)
   server.end()
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))

@@ -125,6 +125,11 @@ export const behaviors: Record<string, Behavior> = {
   },
   "models.effort": {
     promise: "A person chooses how much a model thinks, and whether it answers faster for more, from what that model has. Until they do, it does what it does by itself.",
+    joined: true,
+  },
+  "models.pins": {
+    promise: "A person pins models, and finds them first on all of their devices, each with the effort they last used with it.",
+    joined: true,
   },
   "models.shared": {
     promise: "The owner can let others use a model, up to a limit if they set one, and sees how much each person used but nothing of what they said.",

@@ -160,4 +160,8 @@ ALTER TABLE bots ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE chats ADD COLUMN effort TEXT;
 ALTER TABLE chats ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
+  // The models the person keeps at hand, and how each last answered them.
+  { name: "pins", sql: `
+CREATE TABLE pins (account TEXT NOT NULL, model TEXT NOT NULL, effort TEXT, fast INTEGER NOT NULL, UNIQUE (account, model)) STRICT;
+` },
 ]

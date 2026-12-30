@@ -9,8 +9,10 @@ import { provider } from "./provider.ts"
 
 async function choose(page: Page, model: string): Promise<void> {
   await page.getByRole("button", { name: "Choose a model, model" }).click()
-  await page.getByRole("menuitemradio", { name: new RegExp(`^${model}`) }).click()
-  await expect(page.getByRole("button", { name: `${model}, model` })).toBeVisible()
+  const picker = page.getByRole("dialog", { name: "Model" })
+  await picker.getByRole("listitem").getByRole("button", { name: model, exact: true }).click()
+  await expect(page.getByRole("button", { name: new RegExp(`^${model}, .*model$`) })).toBeVisible()
+  await page.keyboard.press("Escape")
 }
 
 test("on a new server Ana adds her first model, and Fenir answers with it", { tags: ["models.custom"] }, async (t) => {
@@ -120,4 +122,39 @@ test("Ana allows Claude plans, signs in to hers from her browser, and her bot an
   await choose(page, "Sonnet")
   await write(page, "say Good morning, Ana")
   await expect(answers(page)).toContainText("Good morning, Ana")
+})
+
+test("Ana chooses how much her model thinks and pins it, and finds it like that on her phone", { tags: ["models.effort", "models.pins"] }, async (t) => {
+  const p = await provider(), h = await house(t, "--provider-at", `openai=${p.providers.openai}`), owner = await h.owner("Ana")
+  t.after(() => p.close())
+  p.models = ["gpt-5.5", "gpt-6.3-astra"].map((id) => ({ id }))
+  await owner.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider: "openai", key: "sk-secret-of-Ana-0001" })
+  const [computer, phone] = await Promise.all((["computer", "phone"] as const).map(async (kind) => {
+    const page = await h.browser(kind)
+    await page.goto(h.base)
+    await page.getByLabel("Name").fill("Ana")
+    await page.getByLabel("Password", { exact: true }).fill("Ana's own password")
+    await page.getByRole("button", { name: "Sign in", exact: true }).click()
+    await home(page, "Ana")
+    return page
+  })) as [Page, Page], pinned = (page: Page) => page.getByRole("group", { name: "Pinned" }).getByRole("listitem")
+  await choose(computer, "GPT-5.5")
+  await write(computer, "say Hello")
+  await expect(answers(computer)).toContainText("Hello")
+  assert.deepEqual([p.asked[0]!.body.reasoning, p.asked[0]!.body.service_tier], [undefined, "default"]) // nobody chose yet
+
+  // On the phone the picker is open while it is changed on the computer.
+  await phone.getByRole("button", { name: /model$/ }).click()
+  await expect(pinned(phone)).toHaveCount(0)
+  await computer.getByRole("button", { name: /model$/ }).click()
+  await computer.getByRole("button", { name: "Pin GPT-5.5" }).first().click()
+  await expect(pinned(phone)).toHaveText([/^GPT-5\.5/])
+  await computer.getByRole("radio", { name: "High", exact: true }).click()
+  await computer.getByRole("switch", { name: /^Fast mode/ }).click()
+  await expect(pinned(phone)).toHaveText([/High/])
+  await computer.keyboard.press("Escape")
+  await expect(computer.getByRole("button", { name: "GPT-5.5, high effort, fast mode, model" })).toBeVisible()
+  await write(computer, "say Hello again")
+  await expect(answers(computer).last()).toContainText("Hello again")
+  assert.deepEqual([p.asked[1]!.body.reasoning.effort, p.asked[1]!.body.service_tier], ["high", "priority"])
 })

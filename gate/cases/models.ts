@@ -46,6 +46,18 @@ export const cases: Cases = {
       await h.ok(p.key, "DELETE", `/v1/chats/${chat}`)
     }
   },
+  "model-pin": async (h) => {
+    const { ana, ben, gia } = h.people, at = "/v1/models/pins", pins = async (p: typeof ana) => (await h.ok(p.key, "GET", "/v1/models")).pins, family = { account: h.family, model: "small" }
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at, { model: family, on: true })).status, 401)
+    // What isn't theirs to use is as good as made up, and the same model is pinned for each on their own.
+    for (const [p, account] of [[ben, h.address], [gia, h.address], [ana, h.key], [gia, h.key]] as const) assert.deepEqual(await h.call(p.key, "PUT", at, { model: { account, model: "gpt-5.4" }, on: true }), await h.call(p.key, "PUT", at, { model: { account: h.madeUp, model: "gpt-5.4" }, on: true }))
+    await h.ok(ben.key, "PUT", at, { model: family, on: true })
+    assert.deepEqual([await pins(ana), await pins(ben), await pins(gia)], [[], [family], []])
+    await h.ok(gia.key, "PUT", at, { model: family, on: false })
+    assert.deepEqual(await pins(ben), [family])
+    await h.ok(ben.key, "PUT", at, { model: family, on: false })
+    await untouched(h)
+  },
   "accounts": async (h) => {
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/accounts")).status, 401)
     await untouched(h)

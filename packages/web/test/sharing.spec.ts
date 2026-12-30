@@ -1,5 +1,5 @@
 // Letting others use a model: the owner's side, and what the others see.
-import { button, expect, problem, test } from "./app.ts"
+import { button, expect, models, problem, test } from "./app.ts"
 
 test("the owner shares a model, sees what each person used, and sets a limit", { tag: "@models.shared" }, async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
@@ -124,14 +124,34 @@ test("what someone typed is still there when sharing couldn't be turned off", as
   await expect(page.getByLabel("At most this many tokens")).toHaveValue("75,000")
 })
 
+test("the owner lets others use fast mode, if the shared account has it", { tag: "@models.effort" }, async ({ page, open }) => {
+  const asked: unknown[] = [], account = { id: "account-1", kind: "key", provider: "openai", name: "OpenAI", key: "erver", address: null, models: null, pending: null, share: { limits: [], fast: false } }
+  await page.route("**/v1/accounts", (r) => r.fulfill({ json: { accounts: [account] } }))
+  await page.route("**/v1/people", (r) => r.fulfill({ json: { people: [] } }))
+  await page.route("**/uses?*", (r) => r.fulfill({ json: { uses: [] } }))
+  await page.route("**/share", (r) => { const b = r.request().postDataJSON(); asked.push(b); account.share.fast = b.fast; return r.fulfill({ json: { account } }) })
+  await open("effort", { signedIn: true, after: "GET /v1/models", path: "/settings/models" })
+  await button(page, "Change OpenAI").click()
+  const fast = page.getByRole("switch", { name: "Let others use fast mode" })
+  await expect(page.getByText("cost you about 1.75 to 2.5 times as much")).toBeVisible()
+  await expect(fast).not.toBeChecked()
+  await fast.click()
+  await expect(fast).toBeChecked()
+  await fast.click()
+  await expect(fast).not.toBeChecked()
+  expect(asked).toEqual([{ on: true, fast: true }, { on: true, fast: false }])
+})
+
 test("someone else sees whose model it is, and when their limit opens again", { tag: "@models.shared" }, async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
   await open("shared-limit", { signedIn: true, after: "POST /v1/join", path: "/settings/models" })
   await expect(page.getByRole("listitem").filter({ hasText: "Home server" })).toContainText("From Ana, for Small")
   await expect(page.getByRole("button", { name: /^Change/ })).toHaveCount(0)
   await page.getByRole("link", { name: "Home", exact: true }).click()
-  await page.getByRole("button", { name: /model$/ }).click()
-  await page.getByRole("menuitemradio", { name: "Small Home server, from Ana" }).click()
+  const { picker, model } = await models(page)
+  await picker.getByRole("button", { name: /^Home server, from Ana/ }).click()
+  await model("Small").first().click()
+  await page.keyboard.press("Escape")
   await page.getByLabel("Message", { exact: true }).fill("say Hello from Ana's model")
   await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByRole("article").first()).toContainText("Hello from Ana's model")

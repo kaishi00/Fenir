@@ -219,44 +219,6 @@ test("someone who isn't the owner can't add an address, or decide for others", a
   await expect(page.getByRole("switch")).toHaveCount(0)
 })
 
-test("with hundreds of models, one finds the right one by typing", async ({ page, open }) => {
-  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 400 }, (_, i) => ({ ref: { account: "stand-in", model: i === 333 ? "stand-in" : `m-${i}` }, name: i === 333 ? "Stand-in" : `Model ${i}`, accountName: "OpenRouter", context: null, from: null })) } }))
-  await open("first-chat", { signedIn: true, after: "GET /v1/chats" })
-  await page.getByRole("button", { name: /model$/ }).click()
-  await expect(page.getByRole("menuitemradio")).toHaveCount(50)
-  await expect(page.getByText("And 350 more. Type to find them.")).toBeVisible()
-  const find = page.getByLabel("Find one")
-  await find.fill("nothing like it")
-  await expect(page.getByText("None is called that.")).toBeVisible()
-  await find.fill("router stand")
-  await expect(page.getByRole("menuitemradio")).toHaveCount(1)
-  // Enter that only ends a word in a Japanese or Chinese keyboard chooses nothing.
-  await find.evaluate((e) => e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true })))
-  await expect(find).toBeVisible()
-  await find.fill("model 39")
-  await page.keyboard.press("ArrowUp")
-  await expect(page.getByRole("menuitemradio").last()).toBeFocused()
-  await page.keyboard.press("Escape")
-  await expect(find).toHaveValue("")
-  await expect(find).toBeFocused()
-  await page.keyboard.press("Escape")
-  await expect(page.getByRole("button", { name: /model$/ })).toBeFocused()
-})
-
-test("a bot's own model is picked from many beside its chat, all in sight", async ({ page, open }) => {
-  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 40 }, (_, i) => ({ ref: { account: "a", model: `m-${i}` }, name: `Model ${i}`, accountName: "OpenRouter", context: null, from: null })) } }))
-  await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/chat/chat-1" })
-  const about = page.getByRole("button", { name: /^(About|Profile)/ }).first()
-  await about.click()
-  const from = page.locator(".all-models").getByRole("button").first()
-  await from.click()
-  await expect(page.getByLabel("Find one")).toBeInViewport({ ratio: 1 })
-  await expect.poll(async () => {
-    const m = (await page.locator(".all-models .menu").boundingBox())!, b = (await from.boundingBox())!
-    return Math.min(Math.abs(m.y + m.height - b.y), Math.abs(m.y - b.y - b.height))
-  }).toBeLessThan(16)
-})
-
 test("a key can be added on a page without HTTPS, as in most homes", async ({ page, open }) => {
   await page.addInitScript(() => Object.defineProperty(crypto, "randomUUID", { value: undefined }))
   const asked: unknown[] = []

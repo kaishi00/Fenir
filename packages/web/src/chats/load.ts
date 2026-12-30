@@ -5,7 +5,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
-import { app, askMine, change, Over, putBots, putChat, putChats, putMessages, shown } from "./state.ts"
+import { app, askMine, change, Over, pressed, putBots, putChat, putChats, putMessages, putPins, shown } from "./state.ts"
 
 /** Chats that aren't there, or are someone else's. Nobody says which. */
 export const missing = store<readonly string[]>([])
@@ -86,16 +86,21 @@ export function moreChats(): Promise<void> {
     if (app.get().next === next) putChats(parseChats(x), parseNext(x), false)
   }, true)
 }
-export const models = (): Promise<void> => once("models", async () => {
+/** `again`: what is here may be wrong. */
+export function models(again = false): Promise<void> {
+  if (again) modelsOld = true
+  return once("models", bringModels)
+}
+async function bringModels(): Promise<void> {
   // What changes while they are on their way asks again, or it would be missed.
   while (modelsOld) {
     modelsOld = false
     try {
       const models = parseModels(await askMine("GET", "/v1/models"))
-      change((a) => ({ ...a, models }))
+      change((a) => ({ ...a, models: pressed.pins && a.models ? { ...models, pins: a.models.pins } : models }))
     } catch (e) { modelsOld = true; throw e }
   }
-})
+}
 let modelsOld = true, opened = 0
 
 /** Whatever is missing or old, the open chat first. */
@@ -110,7 +115,8 @@ export async function bring(): Promise<void> {
 onUpdate((u) => {
   if (u.kind === "changed" && u.what === "models") modelsOld = true
   if (u.kind === "changed" && u.what === "me") void look()
-  if (u.kind !== "message" && u.kind !== "bot" && u.kind !== "chat") void bring()
+  if (u.kind === "pins" && !pressed.pins) putPins(u.pins)
+  if (u.kind !== "message" && u.kind !== "bot" && u.kind !== "chat" && u.kind !== "pins") void bring()
 })
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 

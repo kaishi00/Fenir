@@ -520,10 +520,13 @@ A choice that the model doesn't have is refused. One that it had and lost is lef
 
 The two tables in `pi.ts`, what each Claude does by itself and what is fast at each provider, are read again when the library is updated. A new model that isn't in them has no fast mode, and its default isn't shown.
 
-**Behavior:** `models.effort`.
+The picker shows, from the top: a search, the chosen model with its effort and fast mode, the pinned models, and then each provider as a drop down, OpenRouter's by who made them. Pins are the person's, in their own space: `PUT /v1/models/pins` with `{ model, on }` answers with all of them, `GET /v1/models` has them as `pins`, and an update of the kind `pins` tells their other devices. A pin keeps the choice that was last used with its model, in a chat or for a bot, and picking the model from anywhere brings that back. It goes with its account.
+
+**Behaviors:** `models.effort`, `models.pins`.
 
 - [ ] For every provider: no effort asks for none, a chosen one is what the provider gets, and only what its list allows is offered.
 - [ ] A choice counts from the next message, for the bot or for one chat, on all of the person's devices.
+- [ ] A model pinned on one device is first on the other, with the effort used last, and nobody else sees it.
 - [ ] Someone a model is shared with can't use fast mode until its owner allows it, and not after they take it back.
 
 ## E1: The rest of the joined tests

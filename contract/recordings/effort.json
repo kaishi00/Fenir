@@ -1,0 +1,1056 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/accounts",
+    "body": {
+     "id": "account-1",
+     "kind": "key",
+     "provider": "openai",
+     "key": "a-key-of-the-home-server"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "account": {
+     "id": "account-1",
+     "kind": "key",
+     "provider": "openai",
+     "name": "OpenAI",
+     "address": null,
+     "key": "rver",
+     "models": null,
+     "pending": null,
+     "share": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "models"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/models"
+   },
+   "status": 200,
+   "answer": {
+    "models": [
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "name": "Stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": null,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high"
+      ],
+      "effort": "medium",
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "name": "Another stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": null,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": 1000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-5.5"
+      },
+      "name": "GPT-5.5",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 272000,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 2.5
+      }
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-6.3-astra"
+      },
+      "name": "GPT-6.3 Astra",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 272000,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-4.1"
+      },
+      "name": "GPT-4.1",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 1047576,
+      "efforts": [],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 1.75
+      }
+     }
+    ],
+    "problems": [],
+    "loading": [],
+    "pins": []
+   }
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "gpt-5.5"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-1",
+     "n": 3,
+     "name": "Fenir",
+     "model": {
+      "account": "account-1",
+      "model": "gpt-5.5"
+     },
+     "chat": "chat-1"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 3,
+       "name": "Fenir",
+       "model": {
+        "account": "account-1",
+        "model": "gpt-5.5"
+       },
+       "chat": "chat-1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/models/pins",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "gpt-5.5"
+     },
+     "on": true
+    }
+   },
+   "status": 200,
+   "answer": {
+    "pins": [
+     {
+      "account": "account-1",
+      "model": "gpt-5.5"
+     }
+    ]
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "pins",
+      "pins": [
+       {
+        "account": "account-1",
+        "model": "gpt-5.5"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/models/pins",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "gpt-6.3-astra"
+     },
+     "on": true
+    }
+   },
+   "status": 200,
+   "answer": {
+    "pins": [
+     {
+      "account": "account-1",
+      "model": "gpt-5.5"
+     },
+     {
+      "account": "account-1",
+      "model": "gpt-6.3-astra"
+     }
+    ]
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "pins",
+      "pins": [
+       {
+        "account": "account-1",
+        "model": "gpt-5.5"
+       },
+       {
+        "account": "account-1",
+        "model": "gpt-6.3-astra"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "gpt-5.5",
+      "effort": "high"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-1",
+     "n": 4,
+     "name": "Fenir",
+     "model": {
+      "account": "account-1",
+      "model": "gpt-5.5",
+      "effort": "high"
+     },
+     "chat": "chat-1"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 4,
+       "name": "Fenir",
+       "model": {
+        "account": "account-1",
+        "model": "gpt-5.5",
+        "effort": "high"
+       },
+       "chat": "chat-1"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "pins",
+      "pins": [
+       {
+        "account": "account-1",
+        "model": "gpt-5.5",
+        "effort": "high"
+       },
+       {
+        "account": "account-1",
+        "model": "gpt-6.3-astra"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/bots/bot-1",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "gpt-5.5",
+      "effort": "high",
+      "fast": true
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "bot": {
+     "id": "bot-1",
+     "n": 5,
+     "name": "Fenir",
+     "model": {
+      "account": "account-1",
+      "model": "gpt-5.5",
+      "effort": "high",
+      "fast": true
+     },
+     "chat": "chat-1"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "bot",
+      "bot": {
+       "id": "bot-1",
+       "n": 5,
+       "name": "Fenir",
+       "model": {
+        "account": "account-1",
+        "model": "gpt-5.5",
+        "effort": "high",
+        "fast": true
+       },
+       "chat": "chat-1"
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "pins",
+      "pins": [
+       {
+        "account": "account-1",
+        "model": "gpt-5.5",
+        "effort": "high",
+        "fast": true
+       },
+       {
+        "account": "account-1",
+        "model": "gpt-6.3-astra"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/models"
+   },
+   "status": 200,
+   "answer": {
+    "models": [
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "name": "Stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": null,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high"
+      ],
+      "effort": "medium",
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "name": "Another stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": null,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": 1000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-5.5"
+      },
+      "name": "GPT-5.5",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 272000,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 2.5
+      }
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-6.3-astra"
+      },
+      "name": "GPT-6.3 Astra",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 272000,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-4.1"
+      },
+      "name": "GPT-4.1",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 1047576,
+      "efforts": [],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 1.75
+      }
+     }
+    ],
+    "problems": [],
+    "loading": [],
+    "pins": [
+     {
+      "account": "account-1",
+      "model": "gpt-5.5",
+      "effort": "high",
+      "fast": true
+     },
+     {
+      "account": "account-1",
+      "model": "gpt-6.3-astra"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-1/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say Good morning"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-1",
+     "n": 6,
+     "created": 1767604380000,
+     "text": "say Good morning",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-1",
+       "n": 6,
+       "created": 1767604380000,
+       "text": "say Good morning",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 8,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604380000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-1",
+       "n": 9,
+       "created": 1767604380001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "account-1",
+        "model": "gpt-5.5"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 10,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604380000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-2",
+      "at": 0,
+      "text": "Good "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-2",
+      "at": 5,
+      "text": "morni"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-1",
+      "message": "message-2",
+      "at": 10,
+      "text": "ng"
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 11,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604380001
+      }
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-1",
+       "n": 12,
+       "created": 1767604380001,
+       "text": "Good morning",
+       "from": "model",
+       "model": {
+        "account": "account-1",
+        "model": "gpt-5.5"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 3,
+         "cached": 5
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/chats/chat-1",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "gpt-6.3-astra"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-1",
+     "bot": "bot-1",
+     "kind": "bot-chat",
+     "n": 13,
+     "title": "",
+     "model": {
+      "account": "account-1",
+      "model": "gpt-6.3-astra"
+     },
+     "created": 1767603720000,
+     "active": 1767604380000,
+     "doing": "nothing",
+     "ended": "done",
+     "read": 0,
+     "answered": 1767604380001
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 13,
+       "title": "",
+       "model": {
+        "account": "account-1",
+        "model": "gpt-6.3-astra"
+       },
+       "created": 1767603720000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604380001
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/models/pins",
+    "body": {
+     "model": {
+      "account": "account-1",
+      "model": "gpt-6.3-astra"
+     },
+     "on": false
+    }
+   },
+   "status": 200,
+   "answer": {
+    "pins": [
+     {
+      "account": "account-1",
+      "model": "gpt-5.5",
+      "effort": "high",
+      "fast": true
+     }
+    ]
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "pins",
+      "pins": [
+       {
+        "account": "account-1",
+        "model": "gpt-5.5",
+        "effort": "high",
+        "fast": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/models"
+   },
+   "status": 200,
+   "answer": {
+    "models": [
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "name": "Stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": null,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high"
+      ],
+      "effort": "medium",
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-2"
+      },
+      "name": "Another stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": null,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": null
+     },
+     {
+      "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "from": null,
+      "context": 1000,
+      "efforts": [],
+      "effort": null,
+      "fast": null
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-5.5"
+      },
+      "name": "GPT-5.5",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 272000,
+      "efforts": [
+       "off",
+       "low",
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 2.5
+      }
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-6.3-astra"
+      },
+      "name": "GPT-6.3 Astra",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 272000,
+      "efforts": [
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 2
+      }
+     },
+     {
+      "ref": {
+       "account": "account-1",
+       "model": "gpt-4.1"
+      },
+      "name": "GPT-4.1",
+      "accountName": "OpenAI",
+      "from": null,
+      "context": 1047576,
+      "efforts": [],
+      "effort": null,
+      "fast": {
+       "costs": "price",
+       "times": 1.75
+      }
+     }
+    ],
+    "problems": [],
+    "loading": [],
+    "pins": [
+     {
+      "account": "account-1",
+      "model": "gpt-5.5",
+      "effort": "high",
+      "fast": true
+     }
+    ]
+   }
+  }
+ ]
+}

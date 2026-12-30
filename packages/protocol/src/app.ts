@@ -18,8 +18,9 @@ export type Offered = { ref: ModelRef; name: string; accountName: string; from: 
 /**
  * What `GET /v1/models` answers with, at once, from the lists saved last. `problems`: accounts whose list couldn't
  * be brought up to date, and why. Of a shared one it never says why. `loading`: those that have none yet. An update says when there is something new.
+ * `pins`: those the person keeps at hand, the newest last, each with the way they last had it answer. One that isn't in `models` can't be used now.
  */
-export type Models = { models: Offered[]; problems: { account: string; why: string }[]; loading: string[] }
+export type Models = { models: Offered[]; problems: { account: string; why: string }[]; loading: string[]; pins: Choice[] }
 const providers = ["openai", "anthropic", "google", "openrouter"] as const
 /**
  * Where models come from: a key at a provider, or an address of one's own, which speaks the format of `provider`.
@@ -94,6 +95,8 @@ export type Update =
   /** Goes into the message's text at `at`, in place of all that was there and after. One that would leave no more text than before came late, and changes nothing. */
   | { kind: "text"; chat: string; message: string; at: number; text: string }
   | { kind: "gone"; chat: string }
+  /** All that are pinned now. */
+  | { kind: "pins"; pins: Choice[] }
   /** Ask for it again. */
   | { kind: "changed"; what: (typeof asked)[number] }
 
@@ -173,7 +176,7 @@ export function parseMessage(x: unknown): Message {
   }
 }
 
-const updates = ["start", "start-over", "far-behind", "bot", "chat", "message", "text", "gone", "changed"] as const
+const updates = ["start", "start-over", "far-behind", "bot", "chat", "message", "text", "gone", "pins", "changed"] as const
 /** One that only a newer server sends. */
 function unfamiliar(x: unknown): boolean {
   const { kind, what } = object(x, "update"), among = (all: readonly string[], v: unknown) => typeof v !== "string" || all.includes(v)
@@ -189,9 +192,12 @@ export function parseUpdate(x: unknown): Update {
     case "message": return { kind, message: parseMessage(u.message) }
     case "text": return { kind, chat: id(u.chat, "chat"), message: id(u.message, "message"), at: integer(u.at, "at"), text: text(u.text, "text") }
     case "gone": return { kind, chat: id(u.chat, "chat") }
+    case "pins": return { kind, pins: parsePins(u) }
     case "changed": return { kind, what: oneOf(u.what, "what", asked) }
   }
 }
+/** Of an older server, which has none, too. */
+export const parsePins = (x: unknown): Choice[] => list(object(x, "answer").pins ?? [], "pins", parseChosen)
 export function parseModels(x: unknown): Models {
   const a = object(x, "answer")
   return {
@@ -203,7 +209,7 @@ export function parseModels(x: unknown): Models {
       }
     }),
     problems: list(a.problems, "problems", (y) => { const p = object(y, "problem"); return { account: id(p.account, "account"), why: text(p.why, "why") } }),
-    loading: list(a.loading, "loading", (y) => id(y, "account")),
+    loading: list(a.loading, "loading", (y) => id(y, "account")), pins: parsePins(a),
   }
 }
 export function parseAccount(x: unknown): Account {
@@ -250,7 +256,7 @@ const drop = (state: AppState, chat: string): AppState => ({
  */
 export function apply(state: AppState, u: Update): AppState {
   switch (u.kind) {
-    case "start": case "changed": return state
+    case "start": case "changed": case "pins": return state
     case "start-over": return emptyState
     case "far-behind": {
       const next = u.gone.reduce((s, chat) => apply(s, { kind: "gone", chat }), state)
