@@ -80,8 +80,8 @@ test("a chat that is deleted in time, and an answer to a deleted chat, tell noth
   await a.ok(d, "DELETE", `/v1/chats/${chat}`)
   await a.send(d, other, `slow ${"word ".repeat(4)}`)
   await a.ok(d, "DELETE", `/v1/chats/${other}`)
-  time.on(quick.settleMs)
-  await pause(700)
+  // Twice, because a notice made only now would have its own time to wait.
+  for (let i = 0; i < 2; i++) { time.on(quick.settleMs); await pause(400) }
   assert.deepEqual(c.sent, [])
 })
 

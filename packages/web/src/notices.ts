@@ -38,6 +38,8 @@ const shelf = (f: (s: IDBObjectStore) => void): Promise<void> => new Promise((do
     t.onabort = () => { r.result.close(); fail(t.error) }
   }
 })
+/** Whether it is still for them. Everything that waited asks this in its turn, before it writes anything down. */
+const still = (t: Telling) => telling.get()?.device === t.device
 /** Only in its turn. */
 const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") })
 const notifications = async (): Promise<Notification[]> => await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
@@ -94,9 +96,11 @@ export async function turnOn({ person, session }: Whose): Promise<boolean> {
     // In one turn, because the worker lets go of a subscription that is nobody's, and a push from before can come at any time.
     s = await inTurn(async () => {
       // New keys too, so nothing that was for someone before can be opened.
+      here()
       if (!await clean()) throw new Error("This browser still holds on to notifications from before. Try again.")
       here()
       const s = await subscribe(r, key)
+      try { here() } catch (e) { await clean(); throw e }
       put(t)
       await bind(t)
       return s
@@ -114,16 +118,20 @@ export async function showPreview(preview: boolean): Promise<void> {
   const now = { ...t, preview: t.preview && preview, endpoint: "" } // if no answer comes, the server is told this again the next time
   put(now)
   if (!preview) {
-    await inTurn(() => bind(now))
-    for (const n of await r.getNotifications()) if (n.data?.plain && n.body !== n.data.plain) {
-      n.close()
-      await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: n.data, icon: n.icon, silent: true })
-    }
+    await inTurn(async () => {
+      if (!still(t)) return
+      await bind(now)
+      for (const n of await r.getNotifications()) if (n.data?.plain && n.body !== n.data.plain) {
+        n.close()
+        await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: n.data, icon: n.icon, silent: true })
+      }
+    })
+    if (!still(t)) return
   }
   await tell({ ...t, preview }, s)
   if (telling.get() !== now) return
   put({ ...t, preview })
-  if (preview) await inTurn(() => bind({ ...t, preview }))
+  if (preview) await inTurn(async () => { if (still(t)) await bind({ ...t, preview }) })
 }
 export async function turnOff(): Promise<void> {
   const t = telling.get()
@@ -165,9 +173,16 @@ export async function keepUp({ person, session }: Whose): Promise<void> {
     if (cannot() || Notification.permission !== "granted") return await turnOff()
     const r = await navigator.serviceWorker.getRegistration()
     if (!r) return
-    const s = await r.pushManager.getSubscription() ?? await subscribe(r, await serverKey())
-    if (s.endpoint === t.endpoint && t.session === session) return
-    await inTurn(() => bind(t)) // turning it on may have been cut off before this
+    const had = await r.pushManager.getSubscription()
+    const key = had ? "" : await serverKey()
+    const s = await inTurn(async () => {
+      if (!still(t)) return
+      const s = had ?? await subscribe(r, key)
+      if (!still(t) || (s.endpoint === t.endpoint && t.session === session)) return
+      await bind(t) // turning it on may have been cut off before this
+      return s
+    })
+    if (!s || !still(t)) return
     await tell(t, s)
     if (telling.get() === t) put({ ...t, session, endpoint: s.endpoint })
   } catch (e) { if (e instanceof Refused && e.status === 409) await quiet() } // otherwise the next time
