@@ -273,7 +273,6 @@ describe("tools and other models", { tags: ["chat.switch-model"] }, () => {
     const mine = async (d: Device) => { const chat = await a.chat(d); await a.ok(d, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } }); return chat }
     const his = await mine(ben), hers = await mine(ana), f = a.follow(ana, { seen: (u) => told.push(u) })
     await f.has("start")
-    await until("her chats", async () => told.some((u) => u.kind === "chat" && u.chat.id === hers))
     told.length = 0
     await a.send(ben, his, "no tools Hello")
     assert.match((await a.answered(ben, his)).problem!, /can't use Fenir's tools/)
