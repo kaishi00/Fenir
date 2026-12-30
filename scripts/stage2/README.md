@@ -48,7 +48,8 @@ such as a cheaper one.
 `reconnect` and `mobile` say what to do on the phone, and ask what it showed.
 
 For `claude`, Claude Code has to be installed on that computer. The owner turns
-Claude plans on under Settings, Models, and each of the two signs in there:
-`pnpm fenir-server claude-sign-in <name> --dir ~/fenir-stage2`. It needs two
-plans of two people, once on Linux and once on a Mac, where Claude Code keeps
-sign-ins in the Keychain. It ends by signing the second person out.
+Claude plans on under Settings, Models. Each of the two then signs in on their
+own device, under Settings, Models, Claude plan: the page shows Claude Code's
+link, and takes the code that Claude's page gives. It needs two plans of two
+people, once on Linux and once on a Mac, where Claude Code keeps sign-ins in the
+Keychain. It ends by signing the second person out.
