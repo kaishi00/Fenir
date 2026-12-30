@@ -82,7 +82,6 @@ export const behaviors: Record<string, Behavior> = {
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],
-    open: "Not tried on a phone yet. Comes with the end of stage 2.",
   },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
@@ -112,19 +111,16 @@ export const behaviors: Record<string, Behavior> = {
     promise: "When an answer ends and isn't read, Fenir tells each device the person chose, as far as its delivery service gets it there, and a tap opens that chat.",
     real: ["Phone"],
     joined: true,
-    open: "Not tried on a phone yet. Comes with the end of stage 2.",
   },
   "app.saved-copy": {
     promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",
     real: ["Phone"],
     joined: true,
-    open: "Not tried on a phone yet. Comes with the end of stage 2.",
   },
   "app.slow-connection": {
     promise: "On a slow connection, what a person sends shows at once and is saved once, and what they are looking at loads before anything else.",
     real: ["Phone"],
     joined: true,
-    open: "Not tried on a phone yet. Comes with the end of stage 2.",
   },
   "tokens.every-request": {
     promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero.",
