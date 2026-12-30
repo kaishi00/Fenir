@@ -90,7 +90,7 @@ The results are `ready`, `partly` (only programs are missing, or a tool that Fen
 | `POST /v1/skills` `{ id, bots, zip, files or text, anyway? }` | Saves a new one. The app makes the ID |
 | `PUT /v1/skills/:skill` `{ was, zip, files or text, anyway? }` | A new version. `was`: the version it was made from. If there is a newer one, it is refused |
 | `PATCH /v1/skills/:skill` `{ bots?, off?, pinned? }` | |
-| `POST /v1/skills/:skill/back` `{ version }` | Makes an older version the newest |
+| `POST /v1/skills/:skill/back` `{ version, was }` | Makes an older version the newest |
 | `DELETE /v1/skills/:skill` | |
 | `GET /v1/skills/:skill/export` | The zip, as base64 in JSON |
 

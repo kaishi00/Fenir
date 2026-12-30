@@ -31,6 +31,9 @@ describe("a header", () => {
     ["plain", "name: trip\ndescription: Plan a trip", { name: "trip", description: "Plan a trip" }],
     ["with a colon in it", "description: Use it: always", { description: "Use it: always" }],
     ["in double quotes", 'description: "Say \\"hi\\"\\n\\u00fc: # no comment"', { description: 'Say "hi"\nü: # no comment' }],
+    ["with all the signs that quotes can hold", 'description: "\\U0001F600 a\\x41\\_b"', { description: "\u{1F600} aA\u00a0b" }],
+    ["with its key in quotes", '"name": trip\n\'description\': x', { name: "trip", description: "x" }],
+    ["literal, saying how far in it begins", "description: |2+\n  one\n  two\n", { description: "one\ntwo" }],
     ["in single quotes", "description: 'It''s here'", { description: "It's here" }],
     ["in quotes, over two lines", 'description: "one\n  two"', { description: "one two" }],
     ["plain, over several lines", "description: one\n  two\n\n  three\nname: x", { description: "one two\nthree", name: "x" }],
@@ -65,6 +68,13 @@ test("what a skill needs", () => {
   assert.deepEqual(now("Bash(git add *) WebSearch Write", "", []), { how: "partly", missing: ["make_file", "programs", "search_web"] })
   assert.deepEqual(now("WebSearch", "", [], ["search_web"]), { how: "ready", missing: [] })
   assert.deepEqual(now("mcp__github__issues, Read", "", []), { how: "not-yet", missing: ["mcp__github__issues"] })
+  assert.deepEqual(now("Bash(echo $(date)) Read", "", []), { how: "partly", missing: ["programs"] })
+  assert.deepEqual(now(undefined, "Run this in `Bash`, then use `Write`", []), { how: "partly", missing: ["make_file", "programs"] })
+  assert.deepEqual(now(undefined, "Write a letter. Read it and Edit it.", []), { how: "unclear", missing: [] })
+  assert.deepEqual(now(undefined, "Use mcp__my-server__find", []), { how: "partly", missing: ["mcp__my-server__find"] })
+  const start = performance.now()
+  now("Bash(".repeat(100_000), "`Bash(".repeat(100_000), [])
+  assert.ok(performance.now() - start < 1000)
   assert.deepEqual(now(undefined, "If there is one, use mcp__github__issues", []), { how: "partly", missing: ["mcp__github__issues"] })
 })
 
@@ -83,7 +93,7 @@ describe("a skill", () => {
   })
 
   test("a folder comes back byte for byte, after 25 changes and a restart, and so does what was imported", async (t) => {
-    const { a, ana, add, get, files } = await home(t)
+    const { a, ana, add, get, files, refused } = await home(t)
     const first = [file("SKILL.md", md("trip", "First", "metadata:\n  odd: [1, 2]\nlicense: MIT\n").replaceAll("\n", "\r\n")), { path: "assets/pic.png", data: Buffer.from([0, 255, 1, 254, 13, 10]) }, file("references/a b.md", "ü\n"), file("scripts/run.py", "print(1)")]
     const { id } = await add({ zip: packed([...first.map((f) => ({ ...f, path: `trip/${f.path}` })), file("__MACOSX/trip/._SKILL.md", "x"), file("trip/.DS_Store", "x")]) })
     assert.deepEqual(await files(id), first.map((f) => ({ ...f, path: `trip/${f.path}` })))
@@ -98,8 +108,14 @@ describe("a skill", () => {
     assert.equal((await a.call(ana, "GET", `/v1/skills/${id}/file?path=SKILL.md&version=5`)).status, 404)
     assert.match((await a.ok(ana, "GET", `/v1/skills/${id}/file?path=SKILL.md&version=1`)).text, /First/)
     assert.deepEqual([(await a.ok(ana, "GET", `/v1/skills/${id}/file?path=assets/pic.png`)).text, (await a.ok(ana, "GET", `/v1/skills/${id}/file?path=references/a%20b.md`)).text], [null, "ü\n"])
-    await a.ok(ana, "POST", `/v1/skills/${id}/back`, { version: 1 })
+    await a.ok(ana, "POST", `/v1/skills/${id}/back`, { version: 1, was: 26 })
     assert.deepEqual([(await get(id)).version, await files(id)], [27, first.map((f) => ({ ...f, path: `trip/${f.path}` }))])
+    // Asked again because the answer was lost, it doesn't undo what came after.
+    await a.ok(ana, "POST", `/v1/skills/${id}/back`, { version: 1, was: 26 })
+    assert.equal((await get(id)).version, 27)
+    await a.ok(ana, "PUT", `/v1/skills/${id}`, { was: 27, text: md("trip", "Newer") })
+    await refused("POST", `/v1/skills/${id}/back`, { version: 1, was: 26 }, /changed somewhere else/)
+    assert.match((await get(id)).text, /Newer/)
   })
 
   test("two devices change the same version: the second loses nothing", async (t) => {
@@ -111,8 +127,8 @@ describe("a skill", () => {
   })
 
   test("no bot has two of one name", async (t) => {
-    const { a, ana, fern, moss, add, refused } = await home(t), one = await add({ text: md("trip") }), other = await add({ text: md("Trip"), bots: [moss.id] })
-    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [moss.id, fern.id], text: md("TRIP") }, /already has a skill called/)
+    const { a, ana, fern, moss, add, refused } = await home(t), one = await add({ text: md("trip") }), other = await add({ zip: packed([file("SKILL.md", md("Trip"))]), bots: [moss.id] })
+    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [moss.id, fern.id], zip: packed([file("SKILL.md", md("TRIP"))]) }, /already has a skill called/)
     await refused("PATCH", `/v1/skills/${one.id}`, { bots: [fern.id, moss.id] }, /Moss already has/)
     const third = await add({ text: md("tour") })
     await refused("PUT", `/v1/skills/${third.id}`, { was: 1, text: md("trip") }, /Fern already has/)
@@ -122,11 +138,23 @@ describe("a skill", () => {
     await a.ok(ana, "PATCH", `/v1/skills/${one.id}`, { bots: [fern.id, moss.id] })
   })
 
+  test("what is written here keeps the standard's names, and what doesn't fit is refused whole", async (t) => {
+    const { a, ana, add, refused } = await home(t), one = (files: File[]) => ({ id: randomUUID(), bots: [], zip: packed(files) }), main = file("SKILL.md", md("trip"))
+    for (const name of ["My Trip", "a--b", "-a"]) await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], text: md(name) }, /small letters/)
+    await refused("POST", "/v1/skills", one([main, file("assets", "x"), file("Assets/icon.png", "x")]), /twice/)
+    await refused("POST", "/v1/skills", one([main, file("x".repeat(301), "x")]), /at most 300/)
+    await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], files: [{ path: "../SKILL.md", data: main.data.toString("base64") }] }, /path can't be used/)
+    assert.equal((await a.call(ana, "POST", "/v1/skills", { id: randomUUID(), bots: [], files: [{ path: "SKILL.md", data: "YWJjZ" }] })).status, 400)
+    // The longest path that fits comes back from an export too.
+    const { id } = await add(one([main, file("y".repeat(300), "x")])), { zip } = await a.ok(ana, "GET", `/v1/skills/${id}/export`)
+    assert.equal((await add({ zip })).name, "trip")
+  })
+
   test("an import is looked at before anything is saved", async (t) => {
     const { a, ana, add, list, refused } = await home(t)
-    const files = [file("SKILL.md", md("mail", "Send it.\nThe password: hunter2-secret\n", "compatibility: Needs a mail program\nlicense: MIT\nallowed-tools: Bash Read\n")), file("run.sh", "echo hi")], asked = { files: files.map((f) => ({ path: f.path, data: f.data.toString("base64") })) }
+    const files = [file("SKILL.md", md("mail", "Send it.\nThe password: hunter2-secret\n", "compatibility: Needs a mail program\nlicense: MIT\nallowed-tools: Bash Read\n")), file("run.sh", "echo hi"), file("two.md", "a\nThe card is 4111 1111\n1111 1111\n")], asked = { files: files.map((f) => ({ path: f.path, data: f.data.toString("base64") })) }
     const { look } = await a.ok(ana, "POST", "/v1/skills/look", asked)
-    assert.deepEqual({ ...look, text: "", tokens: 0 }, { name: "mail", description: "What mail is for", text: "", compatibility: "Needs a mail program", also: ["license"], files: [{ path: "SKILL.md", size: files[0]!.data.length }, { path: "run.sh", size: 7 }], fits: { how: "partly", missing: ["programs"] }, tokens: 0, secrets: [{ path: "SKILL.md", line: 10 }], taken: [] })
+    assert.deepEqual({ ...look, text: "", tokens: 0 }, { name: "mail", description: "What mail is for", text: "", compatibility: "Needs a mail program", also: ["license"], files: [{ path: "SKILL.md", size: files[0]!.data.length }, { path: "run.sh", size: 7 }, { path: "two.md", size: files[2]!.data.length }], fits: { how: "partly", missing: ["programs"] }, tokens: 0, secrets: [{ path: "SKILL.md", line: 10 }, { path: "two.md", line: 2 }], taken: [] })
     assert.deepEqual(await list(), [])
     await refused("POST", "/v1/skills", { id: randomUUID(), bots: [], ...asked }, /Line 10 of SKILL\.md looks like a password/)
     assert.deepEqual(await list(), [])

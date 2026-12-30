@@ -7,7 +7,7 @@ import type { File } from "../zip.ts"
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 const yes = (x: unknown, what: string): boolean => (typeof x === "boolean" ? x : bad(what))
-const bytes = (x: unknown, what: string): Buffer => { const t = text(x, what); return /^[A-Za-z0-9+/]*={0,2}$/.test(t) ? Buffer.from(t, "base64") : bad(what) }
+const bytes = (x: unknown, what: string): Buffer => { const t = text(x, what); return t.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(t) ? Buffer.from(t, "base64") : bad(what) }
 /** What a skill with all its files takes as JSON. */
 const largest = Math.ceil(most.bytes / 3) * 4 + (1 << 20)
 
@@ -44,7 +44,8 @@ route("skill-set", "PATCH", "/v1/skills/:skill", (c) => {
   const a = account(c), b = object(c.body, "body")
   return { skill: c.skills.set(a, c.params.skill!, { ...(b.bots === undefined ? {} : { bots: bots(b.bots) }), ...(b.off === undefined ? {} : { off: yes(b.off, "off") }), ...(b.pinned === undefined ? {} : { pinned: yes(b.pinned, "pinned") }) }) }
 })
-route("skill-back", "POST", "/v1/skills/:skill/back", (c) => ({ skill: c.skills.back(account(c), c.params.skill!, integer(object(c.body, "body").version, "version", 1)) }))
+/** `was`: as above. */
+route("skill-back", "POST", "/v1/skills/:skill/back", (c) => { const b = object(c.body, "body"); return { skill: c.skills.back(account(c), c.params.skill!, integer(b.version, "version", 1), integer(b.was, "was", 1)) } })
 route("skill-remove", "DELETE", "/v1/skills/:skill", (c) => { c.skills.remove(account(c), c.params.skill!) })
 /** `zip`: in base64. */
 route("skill-export", "GET", "/v1/skills/:skill/export", (c) => { const { name, zip } = c.skills.export(account(c), c.params.skill!); return { name, zip: zip.toString("base64") } })

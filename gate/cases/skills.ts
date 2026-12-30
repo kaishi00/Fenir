@@ -53,6 +53,6 @@ export const cases: Cases = {
     await closed(h, "PATCH", "", { off: true })
     await others(h, async (me, them) => h.same(me.key, "PATCH", `/v1/skills/${me.skill}`, `/v1/skills/${h.madeUp}`, { bots: [them.bot] }))
   },
-  "skill-back": (h) => closed(h, "POST", "/back", { version: 1 }),
+  "skill-back": (h) => closed(h, "POST", "/back", { version: 1, was: 2 }),
   "skill-remove": (h) => closed(h, "DELETE", ""),
 }

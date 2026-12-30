@@ -36,12 +36,13 @@ describe("a zip file", () => {
     assert.deepEqual(unzip(fs.readFileSync(theirs), most), [file("a/b.md", "x".repeat(1000)), file("c.md", "ü")])
   })
   test("paths that lead somewhere else", () => {
-    for (const p of ["../x", "/etc/passwd", "a/../../x", "a//b", "./a", "C:/x", "a\\b", "a\nb", "a/.. /b", "x.", "a:b", `${"x".repeat(301)}`]) refused(zipped([file(p)]), /path can't be used/)
-    for (const [a, b] of [["a.md", "a.md"], ["a.md", "A.md"], ["\u00fc", "u\u0308"]] as const) refused(zipped([file(a), file(b)]), /twice/)
+    for (const p of ["../x", "/etc/passwd", "a/../../x", "a//b", "./a", "C:/x", "a\\b", "a\nb", "a/.. /b", "x.", "a:b", "x".repeat(401), "a?", "CON", "a/nul.txt", "com1.md"]) refused(zipped([file(p)]), /path can't be used/)
+    for (const [a, b] of [["a.md", "a.md"], ["a.md", "A.md"], ["\u00fc", "u\u0308"], ["a", "a/b"], ["A/b", "a"], ["\u03bf\u03c3", "\u03bf\u03c2"]] as const) refused(zipped([file(a), file(b)]), /twice/)
   })
   test("links, encrypted ones, and ways of packing that nobody uses", () => {
     const zip = zipped([file("a", "/etc/passwd")])
     refused(changed(zip, 38, (b, at) => b.writeUInt32LE((0o120777 << 16) >>> 0, at)), /link/)
+    refused(changed(changed(zip, 38, (b, at) => b.writeUInt32LE((0o120777 << 16) >>> 0, at)), 5, (b, at) => b.writeUInt8(19, at)), /link/)
     refused(changed(zip, 8, (b, at) => b.writeUInt16LE(1, at)), /encrypted/)
     refused(changed(zip, 10, (b, at) => b.writeUInt16LE(99, at)), /doesn't know/)
   })
@@ -55,6 +56,12 @@ describe("a zip file", () => {
     // Nothing is unpacked before it is asked for.
     const [entry] = entriesIn(bomb, 1)
     assert.deepEqual([entry!.path, entry!.size, entry!.read().length], ["a", 50 * 2 ** 20, 50 * 2 ** 20])
+  })
+  test("names from before UTF-8, and a file that says it is empty and isn't", () => {
+    const zip = zipped([file("aX.md", "x".repeat(99))]), at = zip.readUInt32LE(zip.length - 6)
+    refused(changed(zip, 24, (b, i) => b.writeUInt32LE(0, i)), /more than it says/)
+    zip[at + 47] = 0x81
+    assert.deepEqual(entriesIn(zip, 1).map((e) => e.path), ["aü.md"])
   })
   test("one that is damaged, wherever that is", () => {
     const zip = zipped([file("SKILL.md", "some text that is packed, that is packed, that is packed"), file("b")])

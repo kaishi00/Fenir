@@ -183,7 +183,7 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     assert.ok(f.open)
     // So much would keep a slow connection busy for minutes, with everything new behind it.
     const back = a.follow(ana, { after: place })
-    await until("what has no place", () => back.got.length === 7)
+    await until("what has no place", () => back.got.length === 8)
     assert.deepEqual([back.got[0]!.kind, back.place], ["far-behind", f.place])
   })
 

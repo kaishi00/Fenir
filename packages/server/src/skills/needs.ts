@@ -16,18 +16,28 @@ const program = /(?:^|\/)scripts\/|\.(?:py|sh|bash|zsh|js|mjs|cjs|ts|rb|pl|ps1|b
 
 /** By Fenir's names, or by their own if Fenir has none. `must`: without these it can't be used at all. `said`: whether it says anything of what it needs. */
 export type Needs = { must: string[]; may: string[]; said: boolean }
+/** Without what is in brackets, which can hold others. */
+function outside(text: string): string {
+  let out = "", deep = 0
+  for (const c of text) {
+    if (c === "(") { deep++; out += " " } else if (c === ")") deep = Math.max(0, deep - 1)
+    else if (!deep) out += c
+  }
+  return out
+}
 /** `text`: the instructions. */
 export function needsOf(header: Pick<Header, "allowed-tools" | "compatibility">, text: string, paths: string[]): Needs {
   const must = new Set<string>(), may = new Set<string>(), tools = header["allowed-tools"]
   if (paths.some((p) => program.test(p))) may.add(programs)
   // "Bash(git add *) Read", with commas or without.
-  for (const [name] of (tools ?? "").replace(/\([^)]*\)/g, " ").matchAll(/[A-Za-z][\w:.-]*/g)) {
+  for (const [name] of outside(tools ?? "").matchAll(/[A-Za-z][\w:.-]*/g)) {
     const own = called[name] === undefined ? name : called[name]
     if (own !== null) (ours.has(own) ? may : must).add(own)
   }
   // One that is only named in the text may be one of several ways to do it.
-  for (const [name] of text.matchAll(/\bmcp__\w+/g)) if (!must.has(name)) may.add(name)
-  for (const [, name] of text.matchAll(/\b(Bash|WebSearch|WebFetch)`? tool\b/g)) may.add(called[name!]!)
+  for (const [name] of text.matchAll(/\bmcp__\w[\w-]*/g)) if (!must.has(name)) may.add(name)
+  // "Write" is also a word, so it only counts where it is set apart or called a tool.
+  for (const [, code, tool] of text.matchAll(/`([A-Z]\w+)(?:\([^`\n]{0,200}\))?`|\b([A-Z]\w+) tool\b/g)) { const own = called[code ?? tool!]; if (own) may.add(own) }
   return { must: [...must].sort(), may: [...may].sort(), said: tools !== undefined || header.compatibility !== undefined || may.size > 0 }
 }
 
