@@ -502,7 +502,7 @@ Until B or C has recorded a scenario, D uses a copy it wrote by hand in `package
 
 Asked for by Eric on 2026-12-30: choose how much a model thinks, from what that model really has, and answers that come faster for more.
 
-What can be chosen comes with each model in `GET /v1/models`, so no app keeps a list of its own: `efforts` (the least first, empty if there is nothing to choose), `effort` (what it does by itself, null if nobody said) and `fast` (what a faster answer costs, null if it has none).
+What can be chosen comes with each model in `GET /v1/models`, so no app keeps a list of its own: `efforts` (the least first, empty if there is nothing to choose), `guessed` (nobody says which it has, so these are all there are), `effort` (what it does by itself, null if nobody said) and `fast` (what a faster answer costs, null if it has none).
 
 | Where a model comes from | Effort | Fast mode |
 | --- | --- | --- |
@@ -512,9 +512,11 @@ What can be chosen comes with each model in `GET /v1/models`, so no app keeps a 
 | OpenRouter, a key | The library's, less what OpenRouter's list leaves out. None if it says nothing of efforts | OpenAI's and Anthropic's models that OpenRouter sells that way, read for each on 2026-12-30 |
 | ChatGPT plan | What the plan's list says | What the plan's list says. It uses the plan up sooner |
 | Claude plan | What Claude Code says | What Claude Code says. It is paid for on top of the plan |
-| An address of one's own | None | None |
+| An address of one's own | What the library knows, if the address is one that it knows, such as Z.ai's or DeepSeek's. For any other model, every effort there is | None |
 
 A choice is part of `model` on a bot or a chat: `{ account, model, effort?, fast? }`. So it belongs to that model, and another one starts from what it does by itself. Without an effort Fenir asks for none, and the model does what its provider has it do. Anthropic's models hear an effort with every message, so without a chosen one they are told what their list says they do by themselves. Anthropic's own list doesn't say it, so there it comes from a table. Until this, Fenir asked every model not to think where it could.
+
+Eric, 2026-12-30: "if we can't determine what the model's effort settings are, we should fall back to just the full range". So "no effort setting" is said only of a model that is known to have none. Where every effort is offered, the one that was chosen goes out in the words that most servers know (`reasoning_effort`, or `output_config.effort` in Anthropic's format), or in the ones that the library knows for that address. A server can refuse it, and then what it said is shown with a note that the effort may be why. It can also ignore it, which nobody can see.
 
 A choice that the model doesn't have is refused. One that it had and lost is left out of the next request, which then goes ahead. If the provider refuses a request, Fenir reads that account's list again at once, so the next message goes without what the model lost. Others can use fast mode on a shared account only while its owner lets them: `PUT .../share` takes `fast`, off at first, and turning it off sets their chats back to the normal speed.
 

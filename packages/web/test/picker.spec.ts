@@ -6,8 +6,8 @@ import { answers, button, expect, models, problem, settings, test, write } from 
 const inChat = { signedIn: true, after: "GET /v1/models", path: "/chat/chat-1" }
 /** What it says on the button, and to a screen reader. */
 const says = (page: Page, name: string) => expect(page.getByRole("button", { name: /model$/ })).toHaveAccessibleName(name)
-const one = (account: string, name: string, o: { from?: string; efforts?: Effort[]; effort?: Effort; fast?: Fast } = {}): Offered => ({
-  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], effort: o.effort ?? null, fast: o.fast ?? null, tools: true,
+const one = (account: string, name: string, o: { from?: string; efforts?: Effort[]; guessed?: boolean; effort?: Effort; fast?: Fast } = {}): Offered => ({
+  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], guessed: o.guessed ?? false, effort: o.effort ?? null, fast: o.fast ?? null, tools: true,
 })
 /** These instead of the recording's. Gives what the app sent to the pins. */
 async function have(page: Page, all: Offered[], pins: unknown[] = []) {
@@ -24,7 +24,7 @@ test("a model thinks as much as one chooses, and answers faster, if it can", { t
   await picker.getByRole("button", { name: /^OpenAI/ }).click()
   await model("GPT-5.5").click()
   // Only what this model has. It hasn't said what it does by itself.
-  await expect(effort.getByRole("radio")).toHaveText(["Off", "Low", "Medium", "High", "Extra high"])
+  await expect(effort.getByRole("radio")).toHaveText(["Off", "Low", "Medium", "High", "Extra"])
   await expect(effort.getByRole("radio", { checked: true })).toHaveCount(0)
   await expect(picker.getByText("Left to the model")).toBeVisible()
   await expect(fast).toContainText("About 2.5 times the price")
@@ -44,9 +44,26 @@ test("a model thinks as much as one chooses, and answers faster, if it can", { t
   const again = await models(page)
   await again.model(/^GPT-6\.3 Astra/).first().click()
   await expect(again.picker.getByText("OpenAI, only for this chat")).toBeVisible()
-  await expect(effort.getByRole("radio")).toHaveText(["Low", "Medium", "High", "Extra high", "Max"])
+  await expect(effort.getByRole("radio")).toHaveText(["Low", "Medium", "High", "Extra", "Max"])
   await expect(effort.getByRole("radio", { checked: true })).toHaveCount(0)
   await expect(fast).not.toBeChecked()
+})
+
+test("every effort is offered where nobody says which a model has, and none only where that is known", { tag: "@models.effort" }, async ({ page, open }) => {
+  await have(page, [one("home", "Guess", { from: "Home server", efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true }), one("home", "Plain", { from: "Home server" })])
+  await open("effort", inChat)
+  const { picker, model } = await models(page), effort = picker.getByRole("radiogroup", { name: "Effort" })
+  // What was pressed shows at once, whatever becomes of it.
+  for (const at of ["bots/bot-1", "chats/chat-1"]) await page.route(`**/v1/${at}`, (r) => (r.request().method() === "PATCH" ? new Promise(() => {}) : r.fallback()))
+  await model("Plain").click()
+  await expect(picker.getByText("Plain has no effort setting.")).toBeVisible()
+  await model("Guess").click()
+  await expect(effort.getByRole("radio")).toHaveText(["Off", "Min", "Low", "Medium", "High", "Extra", "Max"])
+  await expect(effort.getByRole("radio", { checked: true })).toHaveCount(0)
+  await expect(effort).toHaveAccessibleDescription("Fenir can’t tell which of these it has. If one doesn’t work, choose another.")
+  await effort.getByRole("radio", { name: "Extra high" }).click()
+  await expect(effort.getByRole("radio", { checked: true })).toHaveAccessibleName("Extra high")
+  await expect(page.getByRole("button", { name: /^Guess, extra high effort/ })).toBeVisible()
 })
 
 test("pinned models come first, each with what was used last, also after a reload", { tag: "@models.pins" }, async ({ page, open }) => {
@@ -82,6 +99,16 @@ test("the first models can come while the picker is open, and then they are ther
   await expect(model("Sonnet")).toBeHidden()
   server.tell({ kind: "changed", what: "models" })
   await expect(model("Sonnet")).toBeHidden()
+})
+
+test("while the first models are loading, nobody is told to choose one", async ({ page, open }) => {
+  let there = false
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], pins: [], loading: there ? [] : ["plan"], models: there ? [one("plan", "Sonnet", { from: "Claude plan" })] : [] } }))
+  const server = await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/new" })
+  await expect(button(page, "Models are loading, model")).toBeVisible()
+  there = true
+  server.tell({ kind: "changed", what: "models" })
+  await expect(button(page, "Choose a model, model")).toBeVisible()
 })
 
 test("without a model, the picker says how to get one", async ({ page, open }) => {

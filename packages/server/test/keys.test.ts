@@ -86,6 +86,17 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     assert.equal((await a.ok(ana, "PUT", `/v1/accounts/${(await only(a, ana)).id}`, { name: "Work" })).account.name, "Work")
   })
 
+  test("a list from before efforts were always said doesn't count as unknown", { tags: ["models.effort"] }, async (t) => {
+    const { p, a, ana } = await house(t), { id } = (await give(a, ana, first)).body.account
+    await names(a, ana)
+    p.down = true
+    assert.equal(a.db(ana).prepare("UPDATE lists SET models = ? WHERE account = ?").run(JSON.stringify([{ id: model, name: "Saved" }]), id).changes, 1)
+    await a.stop()
+    await a.start()
+    const saved = parseModels(await a.ok(ana, "GET", "/v1/models")).models.find((m) => m.ref.account === id)!
+    assert.deepEqual([saved.name, saved.efforts, saved.guessed], ["Saved", [], false])
+  })
+
   test("one that is refused isn't saved, and the one in use stays", async (t) => {
     const { a, ana } = await house(t), why = "Anthropic answered with an error (401): Incorrect API key provided: [key]"
     assert.deepEqual(await give(a, ana, wrong), { status: 409, body: { error: why } })

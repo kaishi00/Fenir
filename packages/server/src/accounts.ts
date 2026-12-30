@@ -24,7 +24,7 @@ export interface Accounts {
   remove(a: Access, id: string): void
   has(a: Access, id: string): boolean
   get(a: Access, id: string): Account
-  /** Those that say themselves which models they have. */
+  /** Which models it has, asked anew. For names that were typed in, only what is known of them is. */
   asks(a: Access, id: string): Asker["models"] | undefined
   ask(a: Access, id: string, r: AskRequest): Promise<Answer | Wait>
   /** Undefined if the account is gone or can't say what a request took. */
@@ -97,10 +97,10 @@ export function openAccounts(server: Server, shares: Shares, o: {
     try { return keyOf(a, row) } catch { throw new EngineError("refused", `The key of ${row.name} can't be opened any more. Type it in again.`) }
   }
   const open = (a: Access, row: Row): Asker => openEndpoint(endpoint(row, opened(a, row)), o)
-  /** All of it, for seeing whether it was changed. A list that nobody typed in changes by itself, and so does what the tries at a new key found. */
+  /** All of it, for seeing whether it was changed. A list that nobody typed in changes by itself, and so does what is known of one that somebody did, and what the tries at a new key found. */
   function whole(a: Access, id: string): string {
     const { why: _, tries: __, again: ___, ...row } = get(a, id)
-    return JSON.stringify([row, row.typed && savedList(server.space(a), id)])
+    return JSON.stringify([row, row.typed && savedList(server.space(a), id)!.map((m) => m.id)])
   }
 
   function shown(a: Access, row: Row): Account {
@@ -230,7 +230,7 @@ export function openAccounts(server: Server, shares: Shares, o: {
       return { row, models }
     }
     // Where it does have a list, that says more about those that were typed in.
-    return { row, models: (names ?? savedList(server.space(a), id)!.map((m) => m.id)).map((m) => models?.find((x) => x.id === m) ?? { id: m, name: m }) }
+    return { row, models: await openEndpoint(endpoint(row, key), o).knows((names ?? savedList(server.space(a), id)!.map((m) => m.id)).map((m) => models?.find((x) => x.id === m) ?? { id: m, name: m })) }
   }
 
   // Those that were waiting when the server stopped.
@@ -288,7 +288,8 @@ export function openAccounts(server: Server, shares: Shares, o: {
     get: (a, id) => shown(a, get(a, id)),
     asks(a, id) {
       const row = find(a, id)
-      return row && !row.typed ? (signal) => open(a, row).models(signal) : undefined
+      // The address isn't asked about names that were typed in, but the library may know more of them than it did.
+      return row && (row.typed ? () => openEndpoint(endpoint(row, undefined), o).knows(savedList(server.space(a), id)!) : (signal) => open(a, row).models(signal))
     },
     looksUp(a, id) {
       const row = find(a, id)

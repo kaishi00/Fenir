@@ -142,7 +142,7 @@ export const behaviors: Record<string, Behavior> = {
     open: "Not tried with a real key, because nobody here has one. `scripts/stage2/run-all.ts models` tries each that is added.",
   },
   "models.effort": {
-    promise: "A person chooses how much a model thinks, and whether it answers faster for more, from what that model has. Until they do, it does what it does by itself.",
+    promise: "A person chooses how much a model thinks, and whether it answers faster for more, from what that model has, or from every level where nobody says which it has. Until they do, it does what it does by itself.",
     joined: true,
   },
   "models.pins": {
@@ -160,7 +160,7 @@ export const behaviors: Record<string, Behavior> = {
   "claude.sign-in": {
     promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
     real: ["Server", "Mac"],
-    open: "One person signed in to their real plan on a Linux server, from their own browser, and it answered (2026-12-30). Two people's real plans at once weren't tried, nor any on a Mac. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
+    open: "One person signed in to their real plan on a Linux server, from their own browser, and it answered (2026-12-30). A second person signed in to the same plan: both answered at once, and signing one out left the other signed in. Two different plans at once weren't tried, nor any on a Mac. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
   },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",

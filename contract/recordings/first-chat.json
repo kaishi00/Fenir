@@ -117,6 +117,7 @@
        "medium",
        "high"
       ],
+      "guessed": false,
       "effort": "medium",
       "fast": {
        "costs": "price",
@@ -140,6 +141,7 @@
        "xhigh",
        "max"
       ],
+      "guessed": false,
       "effort": null,
       "fast": null,
       "tools": true
@@ -154,6 +156,7 @@
       "from": null,
       "context": 4000,
       "efforts": [],
+      "guessed": false,
       "effort": null,
       "fast": null,
       "tools": true

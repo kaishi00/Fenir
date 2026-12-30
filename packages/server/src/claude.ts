@@ -73,7 +73,7 @@ export function nameOf(said: string, is: string | undefined): string {
   const [, family, major, minor] = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(is ?? "") ?? []
   if (!family) return said
   const name = `${family[0]!.toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`
-  if (said.includes(name)) return said
+  if (new RegExp(`\\b${family} *\\d`, "i").test(said)) return said // it says one already
   const word = new RegExp(`\\b${family}\\b`, "i")
   return word.test(said) ? said.replace(word, name) : `${said.replace(/ *\(recommended\)$/, "")} (${name})`
 }
