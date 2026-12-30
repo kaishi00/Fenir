@@ -101,6 +101,16 @@ test("the first models can come while the picker is open, and then they are ther
   await expect(model("Sonnet")).toBeHidden()
 })
 
+test("while the first models are loading, nobody is told to choose one", async ({ page, open }) => {
+  let there = false
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], pins: [], loading: there ? [] : ["plan"], models: there ? [one("plan", "Sonnet", { from: "Claude plan" })] : [] } }))
+  const server = await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/new" })
+  await expect(button(page, "Models are loading, model")).toBeVisible()
+  there = true
+  server.tell({ kind: "changed", what: "models" })
+  await expect(button(page, "Choose a model, model")).toBeVisible()
+})
+
 test("without a model, the picker says how to get one", async ({ page, open }) => {
   await have(page, [])
   const server = await open("effort", inChat), picker = page.getByRole("dialog", { name: "Model" })

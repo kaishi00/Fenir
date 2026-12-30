@@ -183,6 +183,7 @@ let sold: Promise<Map<string | undefined, PiModel<Api>[]>> | undefined
 /** What the library knows of a model at an address of someone's own, which can be one that it knows, such as Z.ai's. */
 async function knownAt(to: Endpoint, id: string): Promise<PiModel<Api> | undefined> {
   sold ??= import("@earendil-works/pi-ai/providers/all").then(({ builtinProviders }) => Map.groupBy(builtinProviders().flatMap((p) => p.getModels()), (m) => URL.parse(m.baseUrl)?.host))
+    .catch((e) => { sold = undefined; throw e }) // or it would never be tried again
   const all = (await sold).get(new URL(to.address).host)?.filter((m) => m.id === id), api = apiOf(to)
   return all?.find((m) => m.api === api) ?? all?.[0]
 }
@@ -205,7 +206,7 @@ async function atAddress(to: Endpoint, { model: id, effort }: AskRequest): Promi
     // Nothing is said of thinking until someone chooses, so it does what it does by itself.
     reasoning: !!effort && (known?.reasoning ?? true), thinkingLevelMap: known ? wordsOf(known, same) : words,
     // Anthropic's format has to say how long an answer may get, and older models take no more than this. Thinking counts too, and those that do it take more.
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: effort && effort !== "off" ? known?.maxTokens ?? 32_000 : 8192,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: known?.maxTokens ?? (effort && effort !== "off" ? 32_000 : 8192),
     compat: openai ? { supportsReasoningEffort: true, ...way, supportsStore: new URL(to.address).host === "api.openai.com", supportsDeveloperRole: false } // a small server may refuse what it doesn't know
       : same ? { ...way } : { forceAdaptiveThinking: true },
   }
@@ -234,12 +235,14 @@ function withKey(to: Endpoint, provider: Provider): { models: Models; find(id: s
   }
 }
 
-/** An address of someone's own, or a provider with a key. */
-export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: number } = {}): Asker {
+/** An address of someone's own, or a provider with a key. `knows`: what can be chosen for models of an address, as far as the library says. Nobody is asked for that. */
+export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: number } = {}): Asker & { knows(all: Model[]): Promise<Model[]> } {
+  const knows = (all: Model[]) => Promise.all(all.map(async (m) => { const known = await knownAt(to, m.id); return known ? { ...m, efforts: choicesAt(to, known) } : m }))
   return {
+    knows,
     async models(signal) {
       const all = await listed(to, signal, o.listMs)
-      if (!to.provider) return Promise.all(all.map(async (m) => { const known = await knownAt(to, m.id); return known ? { ...m, efforts: choicesAt(to, known) } : m }))
+      if (!to.provider) return knows(all)
       const { find } = withKey(to, to.provider)
       return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...cacheOf(known), ...choices(known, m) }] : [] })
     },

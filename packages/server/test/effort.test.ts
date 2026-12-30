@@ -144,6 +144,11 @@ describe("effort and fast mode", { tags: ["models.effort"] }, () => {
     const other = await at("anthropic", "https://api.z.ai/api/anthropic", "glm-5.4")
     assert.deepEqual(other.models, { "glm-5.4": "low high max" })
     assert.deepEqual((await other.sent("glm-5.4", "max")).at(-1), { effort: "max" })
+    // How long an answer can get has to be said there, and it isn't cut short because someone chose not to think.
+    const hy = "accounts/fireworks/models/hy4p1-flash", fireworks = await at("anthropic", "https://api.fireworks.ai/inference", hy)
+    assert.deepEqual(fireworks.models, { [hy]: "off high" })
+    assert.deepEqual((await fireworks.sent(hy, "off"))[2], { type: "disabled" })
+    assert.equal(p.asked.at(-1)!.body.max_tokens, 65_536)
     // Some only think or don't, and some only answer.
     const together = await at("openai", "https://api.together.ai/v1", "deepseek-ai/DeepSeek-V4.1-Flash")
     assert.deepEqual(together.models, { "deepseek-ai/DeepSeek-V4.1-Flash": "off high" })
@@ -202,6 +207,26 @@ describe("a chosen effort", { tags: ["models.effort"] }, () => {
     assert.equal(parseChat((await a.ok(ana, "POST", "/v1/chats", { ...make, model: { ...another, effort: "minimal" } })).chat).model!.effort, "max")
     assert.deepEqual(await say(a, ana, id), ["stand-in-2", "max", undefined])
     assert.ok(apps.got.some((u) => u.kind === "chat" && u.chat.model?.effort === "high") && apps.got.some((u) => u.kind === "bot" && u.bot.model?.fast))
+  })
+
+  test("names that were typed in: what the library knows of them, also if it didn't when they were saved, and the address isn't asked", async (t) => {
+    const real = globalThis.fetch, id = randomUUID(), asked: string[] = []
+    t.mock.method(globalThis, "fetch", async (r: Request | string, o?: RequestInit) => {
+      const url = typeof r === "string" ? r : r.url
+      if (!url.startsWith("https://api.z.ai/")) return real(r, o)
+      asked.push(url)
+      return new Response("{}", { status: 404 })
+    })
+    const a = await app(t, { lookAgainMs: 0 }), ana = a.person("Ana", "owner")
+    const all = async () => parseModels(await a.ok(ana, "GET", "/v1/models")).models.filter((m) => m.ref.account === id).map((m) => [m.name, m.efforts.join(" "), m.guessed]), every = "off minimal low medium high xhigh max"
+    await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", provider: "openai", address: "https://api.z.ai/api/paas/v4", models: ["glm-5.4", "glm-4.6"] })
+    assert.deepEqual([await all(), asked.length], [[["glm-5.4", "low high max", false], ["glm-4.6", every, true]], 1])
+    const apps = follow(a.base, ana)
+    await apps.has("start")
+    a.db(ana).prepare("UPDATE lists SET models = ? WHERE account = ?").run(JSON.stringify([{ id: "glm-5.4", name: "glm-5.4" }]), id)
+    assert.deepEqual(await all(), [["glm-5.4", every, true]])
+    await apps.has("changed")
+    assert.deepEqual([await all(), asked.length], [[["glm-5.4", "low high max", false]], 1])
   })
 
   test("that the model doesn't have is refused, and nothing changes", async (t) => {

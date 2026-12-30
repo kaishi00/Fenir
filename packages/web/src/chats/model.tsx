@@ -16,7 +16,7 @@ import { able, effortName, effortOf, fastOf, Level, Tune } from "./tune.tsx"
 export function ModelMenu(where: Where) {
   const { bot, chat, everywhere, onProblem } = where, models = useStore(app, (a) => a.models), presses = useStore(app, (a) => a.presses), { now, choose, until, saving, forBot, done, unknown } = useChoice(where)
   const m = now ? models?.models.find((m) => same(m.ref, now)) : undefined, effort = effortOf(m, now), fast = fastOf(m, now)
-  const name = unknown ? "Model" : now ? nameOf(models, now) : models && !models.models.length && !models.loading.length ? "No model yet" : "Choose a model"
+  const name = unknown ? "Model" : now ? nameOf(models, now) : models?.models.length ? "Choose a model" : !models || models.loading.length ? "Models are loading" : "No model yet"
   return <Pop side={where.side ?? (everywhere ? "left" : "right")} kind="dialog" look="picker" most={680} title="Model" onClose={done}
     label={unknown ? name : `${name}${effort ? `, ${effortName(effort).toLowerCase()} effort` : ""}${fast ? ", fast mode" : ""}, ${saving ? "saving" : until ? "waiting to take over, model" : "model"}`}
     button={<><span className={saving ? "words saving" : "words"}>{name}</span>{m && effort && <>{" "}<Level of={m} effort={effort} /><span className="how">{effortName(effort)}</span></>}{fast && <span className="faster"><Icon name="bolt" size={14} /></span>}<Icon name="down" size={15} /></>}
