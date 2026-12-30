@@ -73,7 +73,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     db.prepare("INSERT INTO chats (id, bot, kind, n, title, created, active) VALUES (?, ?, 'bot-chat', ?, '', ?, ?)").run(randomUUID(), id, nextN(db), now(), now())
   }
   function doing(a: Access, chat: string): Chat["doing"] {
-    for (const l of live.values()) if (l.space === a.space && l.chat === chat) return l.text ? "writing" : "thinking"
+    for (const [id, l] of live) if (l.space === a.space && l.chat === chat) return open(a).prepare("SELECT 1 FROM approvals WHERE message = ? AND answer IS NULL").get(id) ? "asks" : l.text ? "writing" : "thinking"
     return "nothing"
   }
   /** The last answer in a chat that isn't being written any more. Prepared once for all chats of a list. */

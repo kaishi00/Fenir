@@ -5,7 +5,7 @@
 // question back. Whoever carries it out checks for itself what was allowed.
 import { randomUUID } from "node:crypto"
 import type { Did } from "@fenir/protocol"
-import { addDid, showAgain, type Chats } from "./chats.ts"
+import { addDid, showAgain, touch, type Chats } from "./chats.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 
@@ -61,6 +61,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
         transaction(db, () => {
           db.prepare("INSERT INTO approvals (id, message, of, value, title, may) VALUES (?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.title, JSON.stringify(q.may))
           addDid(db, message, { kind: "approval", id })
+          touch(db, chat)
           unread(db, message, true, now())
         })
       } catch (e) { waiting.delete(key(a, id)); throw e }

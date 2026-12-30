@@ -394,6 +394,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     let acted = false
     try {
       if (a.do === "click" || a.do === "type" || a.do === "choose" || a.do === "key") {
+        // The model made it up. Waiting for it to turn up helps nobody.
+        if ("ref" in a && !await page.locator(`aria-ref=${a.ref}`).count()) return no("There is nothing called that on this page.")
         const field = "ref" in a ? await page.locator(`aria-ref=${a.ref}`).elementHandle(options) : undefined, frame = field ? await field.ownerFrame() : await focused(page)
         const site = b.sites.asks(page.url(), a.may) ?? (frame ? b.sites.asks(frame.url(), a.may) : undefined)
         if (site) return { ...no(`This was not done. The browser is signed in to ${site}, and acting there needs the person's yes.`), site }

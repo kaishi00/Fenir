@@ -69,7 +69,10 @@ describe("a person's browser, asked for by the server", real, () => {
     assert.equal(after.done, "no")
     assert.ok(!JSON.stringify(after).includes("walnut"))
     assert.ok(!out.seen.includes("/bought"))
-    assert.equal((await b.act(a, chat, { do: "click", ref: ref(after.page!.text, /Buy/), page: after.page!.number })).done, "yes")
+    // The person typed there, so it may be signed in now, and acting takes their yes.
+    const click = { do: "click", ref: ref(after.page!.text, /Buy/), page: after.page!.number } as const, asks = await b.act(a, chat, click)
+    assert.deepEqual([asks.done, asks.site, out.seen.includes("/bought")], ["no", "shop.test", false])
+    assert.equal((await b.act(a, chat, { ...click, page: asks.page?.number ?? click.page, may: ["shop.test"] })).done, "yes")
     stop.abort()
     await watching
   })

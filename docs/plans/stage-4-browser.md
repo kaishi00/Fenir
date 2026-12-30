@@ -39,10 +39,24 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   the fields themselves are still known. A site can show a secret in another form, and nothing catches that.
 - **Short results.** At most about 2,000 tokens. After an action, only what changed, unless that is most of the page.
 
+## In a chat
+
+- Each bot has a switch, "Its own browser", off at first. The tool is there only for people whose runner on Fenir's own
+  computer is there and can keep a browser apart. Today that is Linux. Everywhere else it is refused, not only hidden.
+- Where a person typed or signed in, the site counts as signed in, and the bot's clicks and typing there wait for a yes:
+  for this chat, or always. The runner holds that, not the model. A message instead of an answer, a stop or a restart
+  withdraws the question, and words in a chat are never a yes. "Always" is taken back in the bot's profile.
+  These approvals (`approvals.ts`) are made for commands too.
+- The live view stands beside the chat, or covers it on a phone. At most two pictures are on their way, and the next one
+  comes once the app has drawn one, so a slow line gets fewer pictures and not later ones. None is ever saved.
+- Taking over is one press. What the person does goes to the page in order. If a request is lost, what was still waiting
+  is dropped, because the page may be another one by then. Whoever closes the view still has the browser, and the line
+  above the message box says so.
+
 ## Still to come
 
-1. The tool, its own switch for each bot, and the refusal where the environment is missing (S5).
-2. The live view in the app, and asking first on signed-in sites (S6).
+1. After it was given back, a bot whose answer had ended goes on only when the person writes.
+2. A try on a real phone, and with the household's own filter on a real computer.
 
 Not built: pictures for the bot, files and downloads, a full desktop. Two browsers run at once for one person. A limit
 for the whole household belongs to the household environment.

@@ -82,8 +82,8 @@ export const most = { name: 40, personality: 2500, instructions: 8000, profile: 
 /** A text that was there before, and until when. */
 export type Version = { text: string; until: number }
 const kinds = ["bot-chat", "session"] as const
-/** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
-const doings = ["nothing", "thinking", "writing"] as const
+/** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. "asks": its bot waits for the person's yes. */
+const doings = ["nothing", "thinking", "writing", "asks"] as const
 /**
  * One conversation with a bot. A Bot Chat has no title: it goes by its bot's name. `model`: null for the bot's.
  * `ended`: how its last answer ended. Null before the first one, and while Fenir does something in it.
