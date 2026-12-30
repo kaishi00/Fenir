@@ -14,7 +14,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   return <div className="about">
     <header><Face bot={bot} size="large" /><h3>{bot.name}</h3></header>
     {chat.kind === "session" && <Session key={chat.id} chat={chat} />}
-    <Default bot={bot} />
+    <Default key={bot.id} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
     <div><a className="button" {...linkTo({ id: "new", bot: bot.id })}><Icon name="plus" size={16} />New session</a></div>
   </div>

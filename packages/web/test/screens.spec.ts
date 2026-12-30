@@ -1,7 +1,7 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
-import { button, expect, password, secret, settings, signIn, test } from "./app.ts"
+import { button, expect, invite, password, secret, settings, signIn, test } from "./app.ts"
 
 type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
 const inside = { after: "PUT /v1/me/password", signedIn: true }
@@ -17,11 +17,14 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Home with chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" }),
   "a session": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }),
   "answers that failed": (_, open) => open("failed-answer", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" }),
+  "a long Bot Chat": (_, open) => open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1" }),
   "a bot's profile": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await button(page, "Profile").click() },
   "a new session": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/new" }); await page.getByRole("button", { name: /model$/ }).click() },
   "a chat that isn't there": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/nobody" }),
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
+  "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
+  "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 
@@ -70,7 +73,7 @@ test("everything works by keyboard alone, and one always sees where one is", asy
   await to("link", /Settings$/)
   await page.keyboard.press("Enter")
   await to("tab", /Account/)
-  await page.keyboard.press("ArrowRight")
+  await page.keyboard.press("ArrowLeft") // around to the last one
   await expect(page.getByRole("tab", { name: "Look" })).toBeFocused()
   await expect(page.getByRole("radio", { name: "Fenir" })).toBeChecked()
   await to("radio", /^Fenir$/)

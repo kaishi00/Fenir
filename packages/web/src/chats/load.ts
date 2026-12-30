@@ -57,12 +57,21 @@ export function details(chat: string): Promise<void> {
   })
 }
 export function older(chat: string): Promise<void> {
-  const before = app.get().older[chat]
-  if (!before) return Promise.resolve()
-  return once(`older ${chat}`, async () => {
-    const x = await askMine("GET", `/v1/chats/${chat}/messages?before=${before}`)
-    if (app.get().older[chat] === before) putMessages(chat, parseMessages(x), parseNext(x), "older")
-  }, true)
+  const page = async (first: boolean): Promise<void> => {
+    const before = app.get().older[chat]
+    if (!before) return
+    try {
+      const x = await askMine("GET", `/v1/chats/${chat}/messages?before=${before}`)
+      if (app.get().older[chat] === before) putMessages(chat, parseMessages(x), parseNext(x), "older")
+    } catch (e) {
+      if (!first || !(e instanceof Refused) || e.status !== 404) throw e
+      // Either the chat is gone, or only the message that was asked from. The latest ones tell, and where to go on.
+      change((a) => ({ ...a, data: { ...a.data, reload: [...a.data.reload, chat], old: [...a.data.old, chat] } }))
+      await messages(chat)
+      if (!missing.get().includes(chat) && !stale(chat)) await page(false)
+    }
+  }
+  return app.get().older[chat] ? once(`older ${chat}`, () => page(true), true) : Promise.resolve()
 }
 const lists = () => once("lists", async () => {
   const [bots, chats] = await Promise.all([askMine("GET", "/v1/bots"), askMine("GET", "/v1/chats")])

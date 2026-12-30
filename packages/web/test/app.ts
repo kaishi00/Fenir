@@ -60,3 +60,10 @@ export async function pick(page: Page, menu: RegExp, what: RegExp): Promise<void
   await page.getByRole("button", { name: menu }).click()
   await page.getByRole("menuitemradio", { name: what }).click()
 }
+/** On the page for people. */
+export async function invite(page: Page, name: string, role = "Member"): Promise<void> {
+  await button(page, "Invite someone").click()
+  await page.getByLabel("Their name").fill(name)
+  await page.getByRole("radio", { name: role }).click()
+  await button(page, "Make the link").click()
+}

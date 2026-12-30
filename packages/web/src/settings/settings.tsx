@@ -4,9 +4,10 @@ import { move, useGlide } from "../motion.ts"
 import { go, places } from "../places.ts"
 import { Account } from "./account.tsx"
 import { LookPage } from "./look.tsx"
+import { People } from "./people.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
-const pages: Record<(typeof tabs)[number]["id"], (p: { me: Me }) => ReactElement> = { account: Account, look: LookPage }
+const pages: Record<(typeof tabs)[number]["id"], (p: { me: Me }) => ReactElement> = { account: Account, people: People, look: LookPage }
 
 export function SettingsTabs({ tab }: { tab: string }) {
   const all = useRef<HTMLDivElement>(null)

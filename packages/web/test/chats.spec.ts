@@ -141,6 +141,18 @@ test("an answer that broke off stays, and is asked for again only when one says 
   expect(server.asked.filter((a) => a.endsWith("/again"))).toHaveLength(1)
 })
 
+test("a Bot Chat that is too long for its model says from where it is read, and a session asks for a new one", async ({ page, open }) => {
+  const server = await open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1" })
+  await expect(answers(page)).toHaveCount(4)
+  await expect(chat(page).getByText("This chat is longer than the model can read. Fenir answers from the messages below, and you still see everything.")).toHaveCount(1)
+  const order = await chat(page).evaluate((e) => [...e.querySelectorAll(".note, .said")].map((x) => (x.classList.contains("note") ? "note" : /Part (\d)/.exec(x.textContent!)![1])))
+  expect(order).toEqual(["1", "2", "note", "3", "4"])
+  await page.route("**/v1/chats/chat-2/messages", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 409, json: { error: "This session is too long for Small stand-in. Start a new session, or choose a model with more room." } }) : r.fallback()))
+  await page.goto(`${server.url}/chat/chat-2`)
+  await write(page, "And the end?")
+  await expect(chat(page).getByRole("alert")).toContainText("Not sent. This session is too long for Small stand-in.")
+})
+
 test("a list says that an answer failed until one has looked", { tag: "@chat.activity" }, async ({ page, open }) => {
   const server = await open("failed-answer", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" })
   await write(page, "fail")

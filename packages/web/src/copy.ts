@@ -9,3 +9,5 @@ export async function copy(text: string): Promise<boolean> {
   box.select()
   try { return document.execCommand("copy") } catch { return false } finally { box.remove(); if (had instanceof HTMLElement) had.focus({ preventScroll: true }) }
 }
+/** A name for a command that someone pastes into a terminal. Undefined if a terminal could read it as anything but a name. */
+export const wordFor = (name: string): string | undefined => (/^[\p{L}\p{N}][\p{L}\p{N}\p{M}_.-]*$/u.test(name) ? name : /^[\p{L}\p{N}][\p{L}\p{N}\p{M} '_.-]*$/u.test(name) ? `"${name}"` : undefined)

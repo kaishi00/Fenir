@@ -34,7 +34,7 @@ export async function read(person: string): Promise<Saved | undefined> {
     const [keys, values] = await shelfFor("readonly", (s) => [s.getAllKeys(), s.getAll()] as const)
     const all = new Map(keys.result.map((k, i) => [k as string, values.result[i]])), head = all.get("head") as Head | undefined
     if (all.get("person") !== person) { if (all.size) await clear(); return undefined }
-    const unsent = [...all].flatMap(([k, v]) => (k.startsWith("unsent ") && typeof v?.text === "string" && typeof v.chat === "string" ? [v as Unsent] : [])).sort((x, y) => x.created - y.created)
+    const unsent = [...all].flatMap(([k, v]) => (k.startsWith("unsent ") && k === `unsent ${v?.id}` && ["waiting", "sending", "unsure", "refused"].includes(v.how) && typeof v.created === "number" && typeof v.text === "string" && typeof v.chat === "string" ? [v as Unsent] : [])).sort((x, y) => x.created - y.created)
     const messages = Object.fromEntries([...all].flatMap(([k, v]) => (k.startsWith("chat ") ? [[k.slice(5), v as Message[]]] : [])))
     return { head: head ?? empty(person), messages, unsent }
   } catch { return undefined } // it isn't allowed here, or is broken. The server has everything but what wasn't sent

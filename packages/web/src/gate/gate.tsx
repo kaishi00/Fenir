@@ -8,8 +8,10 @@ import { Mark, Word } from "../mark/mark.tsx"
 import { come, enter, look, me, names, signOut, type Getting, type Me } from "../me.ts"
 import { arrive, onPhone } from "../motion.ts"
 import { go } from "../places.ts"
+import { wordFor } from "../copy.ts"
 import { ask, Refused } from "../server.ts"
 import { Field, Password, shortest, Submit } from "./fields.tsx"
+import { useWait } from "./wait.ts"
 import { lift } from "./fly.ts"
 
 /** What a code is for, as the server says it. */
@@ -144,21 +146,14 @@ function Who({ show, ended }: Shared & { ended: boolean }) {
 }
 
 function SignIn({ busy, problem, check, show, name: known }: Shared & { name: string | undefined }) {
-  const [name, setName] = useState(known ?? ""), [password, setPassword] = useState(""), [until, setUntil] = useState(0), [now, setNow] = useState(0), [forgot, setForgot] = useState(false)
+  const [name, setName] = useState(known ?? ""), [password, setPassword] = useState(""), [wait, setWait, over] = useWait(), [forgot, setForgot] = useState(false)
   const nameInput = useRef<HTMLInputElement>(null), passwordInput = useRef<HTMLInputElement>(null)
-  const wait = Math.max(0, Math.ceil((until - now) / 1000))
-  useEffect(() => {
-    if (!wait) return
-    const t = setInterval(() => setNow(Date.now()), 250)
-    return () => clearInterval(t)
-  }, [wait > 0])
   async function send() {
     if (wait) return
     if (!name.trim()) return nameInput.current?.focus()
     if (!password) return passwordInput.current?.focus()
     const no = await check("Checking", () => come("/v1/sign-in", { name: name.trim(), password }))
-    setNow(Date.now())
-    setUntil(no?.wait ? Date.now() + no.wait * 1000 : 0)
+    setWait(no?.wait ?? 0)
     if (no) passwordInput.current?.select()
   }
   return <form onSubmit={submit(send)}>
@@ -168,11 +163,11 @@ function SignIn({ busy, problem, check, show, name: known }: Shared & { name: st
     </div>
     {known === undefined ? <Field label="Name" ref={nameInput} value={name} onChange={setName} autoComplete="username" autoCapitalize="words" spellCheck={false} /> : <Whose name={known} />}
     <Password label="Password" ref={passwordInput} value={password} onChange={setPassword} />
-    <Problem>{until && !wait ? "" : problem}</Problem>
+    <Problem>{over ? "" : problem}</Problem>
     <Submit busy={busy} wait={wait} beside={<button type="button" className="text-button" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>Forgot your password?</button>}>Sign in</Submit>
     {forgot && <div className="forgot">
       <p className="muted">It can only be reset on the server itself. Whoever looks after it runs this there, and gives you what it prints. That works once, for one hour.</p>
-      <code tabIndex={0}>pnpm fenir-server reset-password {known ?? "your-name"}</code>
+      <code tabIndex={0}>pnpm fenir-server reset-password {(known && wordFor(known)) ?? "your-name"}</code>
       <button type="button" className="text-button" onClick={() => show({ at: "code" })}>I have a code</button>
     </div>}
   </form>

@@ -62,7 +62,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .tool:hover { background: var(--raised-more); color: var(--ink); }
 .text-button, summary { font-weight: 600; color: var(--turn-text); min-height: 28px; }
 .text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
-summary { list-style: none; width: max-content; cursor: pointer; }
+summary { list-style: none; width: fit-content; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 
 .person[data-letter]::before { content: attr(data-letter); content: attr(data-letter) / ""; } /* a picture, so it is not read out */

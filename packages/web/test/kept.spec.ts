@@ -124,6 +124,18 @@ test("a question that was never answered can be asked again", { tag: "@chat.reco
   expect(asked).toEqual([{ message: "more-1" }])
 })
 
+test("a chat stays usable when only the place its earlier messages were asked from is gone", async ({ page, open }) => {
+  const server = await open("first-chat", { ...inChat, most: 60, path: "/" })
+  server.tell(...Array.from({ length: 130 }, (_, i) => said(i)))
+  let asked = 0
+  await page.route("**/messages?before=*", (r) => (asked++ ? r.fallback() : r.fulfill({ status: 404, json: { error: "not found" } })))
+  await page.goto(`${server.url}/chat/chat-2`)
+  await expect(chat(page).getByText(/Line 129$/)).toBeVisible()
+  await expect(async () => { await chat(page).evaluate((e) => { e.scrollTop = 0 }); expect(asked).toBeGreaterThan(1) }).toPass()
+  await expect(chat(page).locator(".said").first()).toContainText(/Line [12]\d$/)
+  await expect(box(page)).toBeVisible()
+})
+
 test("a new message moves nobody who reads further up, and older ones come after a failed try", async ({ page, open }) => {
   const server = await open("first-chat", { ...inChat, most: 60, path: "/" })
   server.tell(...Array.from({ length: 130 }, (_, i) => said(i)))
@@ -150,9 +162,11 @@ test("an empty chat catches up after a long time away", async ({ page, open }) =
   server.tell(session("empty"))
   await page.goto(`${server.url}/chat/empty`)
   await expect(chat(page).getByText("Nothing said yet")).toBeVisible()
-  const had = server.asked.filter((a) => a === "GET /v1/chats/empty/messages").length
+  const asked = () => server.asked.filter((a) => a === "GET /v1/chats/empty/messages").length
+  let had = -1
+  await expect.poll(() => { const now = asked(), still = now === had; had = now; return still }, { intervals: [500] }).toBe(true) // opening is over
   server.tell({ kind: "far-behind", gone: [] })
-  await expect.poll(() => server.asked.filter((a) => a === "GET /v1/chats/empty/messages").length).toBe(had + 1)
+  await expect.poll(asked).toBe(had + 1)
 })
 
 test("what came between a chat's messages and the first update is loaded too", async ({ page, open }) => {
@@ -244,6 +258,13 @@ test("what someone was writing is gone when another person comes in from another
   const other = await page.context().newPage()
   await other.goto(new URL("/icon.svg", page.url()).href) // no app of its own that could clear anything
   await Promise.all([page.waitForEvent("load"), other.evaluate(() => localStorage.setItem("fenir.me", JSON.stringify({ person: "person-2", name: "Ben", role: "member", session: "session-9" })))])
+  await expect(box(page)).toHaveValue("")
+  expect(await page.evaluate(() => localStorage.getItem("fenir.drafts"))).toBeNull()
+})
+
+test("a draft that someone else left behind never shows, and goes", { tag: "@account.end-session" }, async ({ page, open }) => {
+  await page.addInitScript(() => { if (!sessionStorage.getItem("done")) { sessionStorage.setItem("done", "1"); localStorage.setItem("fenir.drafts", JSON.stringify({ person: "person-9", drafts: { "chat-2": "not for you" } })) } })
+  await open("first-chat", inChat)
   await expect(box(page)).toHaveValue("")
   expect(await page.evaluate(() => localStorage.getItem("fenir.drafts"))).toBeNull()
 })
