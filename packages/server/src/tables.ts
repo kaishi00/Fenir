@@ -59,6 +59,10 @@ ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE runners ADD COLUMN kind TEXT NOT NULL DEFAULT 'remote';
 CREATE UNIQUE INDEX runners_local ON runners (kind) WHERE kind = 'local';
 ` },
+  // How often each person's bots searched the web on a day, and nothing of what for.
+  { name: "web", sql: `
+CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (person, day)) STRICT, WITHOUT ROWID;
+` },
 ]
 
 /** Each space.db */
@@ -444,6 +448,18 @@ CREATE TRIGGER bots_skills BEFORE DELETE ON bots BEGIN
   DELETE FROM skills WHERE origin = 'bot' AND bot = OLD.id AND NOT EXISTS (SELECT 1 FROM skill_bots WHERE skill = skills.id AND bot <> OLD.id);
 END;
 ` },
+  // What an answer asked of the web, saved before it is asked. `text`: what was sent of a search, null once that was forgotten, or the name of a
+  // page. `done`: whether there was an answer. `long`: that, as long as it is kept.
+  { name: "web", sql: `
+CREATE TABLE web (
+  nr INTEGER PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('search', 'page')),
+  text TEXT, address TEXT, long TEXT REFERENCES long ON DELETE SET NULL, done INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX web_message ON web (message);
+CREATE INDEX web_long ON web (long);
+` },
+  // Whether a bot may search the web and open addresses.
+  { name: "web-bots", sql: `ALTER TABLE bots ADD COLUMN web INTEGER NOT NULL DEFAULT 1` },
   // Which skills went where in a chat, never their text: that is read when a request is made. `skill` of a part: what a tool gave
   // of them, as JSON. A picked one that isn't available any more is null. `skill_lists`: those that a chat's requests name since its last
   // summary, as JSON. `chats.skills` goes up whenever one that the chat has read changes. `skill_meanings`: as `meanings`.

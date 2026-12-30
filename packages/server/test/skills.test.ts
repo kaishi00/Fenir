@@ -187,12 +187,12 @@ describe("a skill", { tags: ["skill.library"] }, () => {
   })
 
   test("it becomes available once Fenir has the tool", async (t) => {
-    const search: Tool = { name: "search_web", description: "", input: { type: "object" }, async run() { return { text: "" } } }, tools: Tool[] = []
+    const make: Tool = { name: "make_file", description: "", input: { type: "object" }, async run() { return { text: "" } } }, tools: Tool[] = []
     const { a, add, list } = await home(t, { tools: () => tools })
-    await add({ text: md("news", "Look", "allowed-tools: WebSearch\n") })
-    assert.deepEqual((await list())[0]!.fits, { how: "partly", missing: ["search_web"] })
+    await add({ text: md("news", "Look", "allowed-tools: Write\n") })
+    assert.deepEqual((await list())[0]!.fits, { how: "partly", missing: ["make_file"] })
     await a.stop()
-    tools.push(search)
+    tools.push(make)
     await a.start()
     assert.deepEqual((await list())[0]!.fits, { how: "ready", missing: [] })
   })

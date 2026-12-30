@@ -120,7 +120,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
 
   const tool: Tool = {
     ...described,
-    only: (a, chat) => usable(chats.open(a), chats.get(a, chat).bot).some(() => true),
+    there: (a, chat) => usable(chats.open(a), chats.get(a, chat).bot).some(() => true),
     async run(a, chat, input) {
       if (input.do === "find") return find(a, chat, input.words)
       if (input.do !== "open") throw new Refused('"do" is find, open or save.')

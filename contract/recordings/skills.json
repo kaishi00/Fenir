@@ -63,7 +63,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      },
      {
       "id": "bot-2",
@@ -75,7 +76,8 @@
       "personality": "",
       "instructions": "",
       "face": null,
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }

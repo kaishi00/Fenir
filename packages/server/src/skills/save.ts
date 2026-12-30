@@ -106,7 +106,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
 
   return {
     /** The whole tool, or for a bot without skills one that only saves. */
-    tools: [{ ...use.tool, run }, { ...saveOnly, only: (a, chat) => !use.tool.only!(a, chat), run }] satisfies Tool[] as Tool[],
+    tools: [{ ...use.tool, run }, { ...saveOnly, there: (a, chat) => !use.tool.there!(a, chat), run }] satisfies Tool[] as Tool[],
     /** The person's answer to a card, which counts once: a second one gets the first. */
     answer(a: Access, id: string, answer: "done" | "declined"): Card {
       const db = chats.open(a), s = get(db, id)

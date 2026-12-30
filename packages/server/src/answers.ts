@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto"
 import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as Described, type ToolCall, type ToolResult, type Turn, type Wait } from "@fenir/engine"
 import type { Choice, Message, ModelRef, State } from "@fenir/protocol"
-import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
+import { addDid, nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
@@ -27,8 +27,8 @@ const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `only`: whether a chat has it now, if not all do. `skill`: what it gave is this of a skill, whose text is never saved with the chat. */
-export type Tool = Described & { outside?: true; only?(a: Access, chat: string): boolean; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<Given> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `there`: whether a model gets it in this chat now. Without that it always does. `skill`: what it gave is this of a skill, whose text is never saved with the chat. */
+export type Tool = Described & { outside?: true; there?(a: Access, chat: string): boolean; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<Given> }
 type Given = ToolResult & { did?: DidId; skill?: SkillRef }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
@@ -49,7 +49,7 @@ type Begun = { looking?: () => Promise<Found>; forgot: number; began: number; id
 
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = [], skills?: Pick<SkillUse, "list">) => (a: Access, chat: string, ref: Choice): For => {
-  const able = tools.length > 0 && models.takesTools(a, ref) ? tools.filter((t) => t.only?.(a, chat) ?? true) : []
+  const able = tools.length > 0 && models.takesTools(a, ref) ? tools.filter((t) => t.there?.(a, chat) ?? true) : []
   const { name, personality, instructions } = chats.bot(a, chats.get(a, chat).bot)
   return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, tools: able.map(({ name, description, input }) => ({ name, description, input })), ...(skills && able.some((t) => t.name === "skill") ? { skills: skills.list(a, chat) } : {}) }
 }
@@ -332,7 +332,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           delete b.step
           // In order, since a model can give two calls the same ID.
           db.prepare("UPDATE parts SET result = ?2, failed = ?3, skill = ?4 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: message, 2: given.text, 3: Number(given.failed ?? false), 4: given.skill ? JSON.stringify(given.skill) : null })
-          if (given.did) db.prepare("UPDATE messages SET did = json_insert(coalesce(did, '[]'), '$[#]', json(?)), n = ? WHERE id = ?").run(JSON.stringify(given.did), nextN(db), message)
+          if (given.did) addDid(db, message, given.did)
         })
         if (given.did) chats.saved(a.space)
         reader.look(a, chat) // one answer can fill the room by itself
