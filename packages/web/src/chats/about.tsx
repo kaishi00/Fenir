@@ -7,6 +7,7 @@ import { Refused } from "../server.ts"
 import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { Rows } from "./lists.tsx"
+import { ModelMenu } from "./model.tsx"
 import { app, askMine, putBots, putChat, same, take } from "./state.ts"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
@@ -21,6 +22,11 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
 }
 function Default({ bot }: { bot: Bot }) {
   const models = useStore(app, (a) => a.models), [asked, setAsked] = useState<string>(), [problem, setProblem] = useState("")
+  if ((models?.models.length ?? 0) > 8) return <section><h2 className="label">Default model</h2>
+    <div className="all-models"><ModelMenu bot={bot} chat={undefined} everywhere onProblem={setProblem} /></div>
+    <p className="problem small" role="alert">{problem}</p>
+    <p className="small muted">Every chat with {bot.name} uses it, unless you pick another one there.</p>
+  </section>
   return <section><h2 className="label">Default model</h2>
     <ul className="models">{models?.models.map((m) => {
       const key = `${m.ref.account} ${m.ref.model}`, on = asked ? asked === key : same(m.ref, bot.model)

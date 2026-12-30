@@ -1,0 +1,119 @@
+// Where models come from: keys, addresses and a ChatGPT plan, what is in use and what still waits.
+import type { Recording } from "../../../contract/recording.ts"
+import { button, expect, problem, recording, test } from "./app.ts"
+
+test("a new key takes over only once it works, and one that is refused changes nothing", { tag: "@models.keys" }, async ({ page, open }) => {
+  await page.clock.setFixedTime(1767603960000) // the recording's
+  const server = await open("key-pending", { signedIn: true, after: "GET /v1/bots", path: "/settings/models", byHand: true })
+  await expect(page.getByText("None of your own yet.")).toBeVisible()
+  await page.getByRole("button", { name: /^Anthropic/ }).click()
+  await expect(page.getByLabel("Key", { exact: true })).toBeFocused()
+  await page.keyboard.type("a-key-of-the-home-server")
+  await page.keyboard.press("Enter")
+  await expect(page.getByText("Anthropic works.")).toBeVisible()
+  const line = page.getByRole("listitem").filter({ hasText: "Anthropic" })
+  await expect(line).toContainText("Your key, ending rver")
+  await expect(button(page, "Add a model account")).toBeFocused()
+
+  await button(page, "Change Anthropic").click()
+  await page.getByLabel("New key").fill("another-key-of-hers")
+  await button(page, "Try this key").click()
+  await expect(line).toContainText(/Your key, ending rver\. The new one, ending hers, is tried again at \d/)
+  await expect(line).toContainText("Down for repairs")
+  while (server.next());
+  await expect(line).toContainText("Your key, ending hers")
+  await expect(line).not.toContainText("rver")
+
+  await page.getByLabel("New key").fill("a-key-with-a-typo-in-it")
+  await button(page, "Try this key").click()
+  await expect(line).toContainText("Waits")
+  while (server.next());
+  await expect(line).toContainText("Your key, ending hers, is still in use. The new one, ending n-it, was refused.")
+  await button(page, "Fine, keep the old one").click()
+  await expect(line).not.toContainText("n-it")
+  // No key is kept on this device, whole or in part of an error.
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/another-key|typo|of-the-home/)
+})
+
+test("an address says why it can't be used, and then its models are there", { tag: "@models.custom" }, async ({ page, open }) => {
+  await open("address", { signedIn: true, after: "GET /v1/bots", path: "/settings/models" })
+  await page.getByRole("button", { name: /^An address of your own/ }).click()
+  await page.getByLabel("Address", { exact: true }).fill("not an address")
+  await page.getByLabel("What to call it").fill("Home server")
+  await button(page, "Try this address").click()
+  await expect(problem(page)).toHaveText("That isn't an address. It looks like http://homeserver:11434.")
+  await page.getByLabel("Address", { exact: true }).fill("http://homeserver:11434/v1")
+  await page.getByLabel("Key, if it needs one").fill("not-the-key-at-all")
+  await button(page, "Try this address").click()
+  await expect(problem(page)).toHaveText("Home server answered with an error (401): Incorrect API key provided: [key]")
+  await expect(page.getByLabel("Address", { exact: true })).toHaveValue("http://homeserver:11434/v1")
+  await page.getByLabel("Key, if it needs one").fill("a-key-of-the-home-server")
+  await button(page, "Try this address").click()
+  await expect(page.getByText("Home server works.")).toBeVisible()
+  await expect(page.getByRole("listitem").filter({ hasText: "Home server" })).toContainText("Models at http://homeserver:11434/v1, with a key ending rver")
+})
+
+test("only what was changed of an address is sent, and removing it asks first", { tag: "@models.custom" }, async ({ page, open }) => {
+  const server = await open("address", { signedIn: true, after: "PATCH /v1/bots/bot-1", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  await page.getByLabel("What to call it").fill("Cellar")
+  await page.getByLabel(/^Its models/).fill("large")
+  // The recording holds just these two, so anything more would be unknown to it.
+  server.skipTo("POST /v1/chats/chat-1/messages")
+  await button(page, "Try and save").click()
+  await expect(page.getByText("Cellar works, and is saved.")).toBeVisible()
+  await expect(page.getByRole("listitem").filter({ hasText: "Cellar" })).toContainText("large at http://homeserver:11434/v1")
+  await button(page, "Change Cellar").click()
+  await button(page, "Remove Cellar").click()
+  await expect(button(page, "Keep it")).toBeFocused()
+  await button(page, "Remove").click()
+  await expect(page.getByText("Cellar is removed.")).toBeVisible()
+  await expect(page.getByText("None of your own yet.")).toBeVisible()
+})
+
+test("a ChatGPT plan is signed in to on OpenAI's own page, and its address brought back", async ({ page, open }) => {
+  const first = recording("sign-in"), ask = (method: string, path: string, body: unknown, answer: unknown) => ({ ask: { method, path, body }, status: 200, answer })
+  await open({ ...first, steps: [...first.steps.slice(0, -2), ask("POST", "/v1/chatgpt/sign-in", undefined, { url: "https://auth.openai.com/authorize?x=1" }), ask("POST", "/v1/chatgpt/sign-in/finish", { address: "http://localhost:1455/auth/callback?code=1" }, {})] } as Recording, { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  await page.getByRole("button", { name: /^ChatGPT plan/ }).click()
+  await button(page, "Sign in at OpenAI").click()
+  await expect(page.getByRole("link", { name: "Open OpenAI’s page" })).toHaveAttribute("href", "https://auth.openai.com/authorize?x=1")
+  await expect(page.getByRole("link", { name: "Open OpenAI’s page" })).toHaveAttribute("rel", "noopener noreferrer")
+  await page.getByLabel("The address you ended up at").fill("http://localhost:1455/auth/callback?code=1")
+  await button(page, "Finish").click()
+  await expect(page.getByText("Your ChatGPT plan works.")).toBeVisible()
+  await expect(page.getByRole("listitem").filter({ hasText: "ChatGPT plan" })).toContainText("Only your own chats can use it.")
+})
+
+test("someone who isn't the owner can't add an address, or decide for others", async ({ page, open }) => {
+  await open("invite-and-join", { signedIn: true, after: "POST /v1/join #2", path: "/settings/models" })
+  await expect(page.getByRole("button", { name: /^OpenRouter/ })).toBeVisible()
+  await expect(page.getByRole("button", { name: /^An address/ })).toHaveCount(0)
+  await expect(page.getByText("Plans of other people here")).toHaveCount(0)
+})
+
+test("with hundreds of models, one finds the right one by typing", async ({ page, open }) => {
+  await page.route("**/v1/models", (r) => r.fulfill({ json: { problems: [], loading: [], models: Array.from({ length: 400 }, (_, i) => ({ ref: { account: "stand-in", model: i === 333 ? "stand-in" : `m-${i}` }, name: i === 333 ? "Stand-in" : `Model ${i}`, accountName: "OpenRouter", context: null })) } }))
+  await open("first-chat", { signedIn: true, after: "GET /v1/chats" })
+  await page.getByRole("button", { name: /model$/ }).click()
+  await expect(page.getByRole("menuitemradio")).toHaveCount(50)
+  await expect(page.getByText("And 350 more. Type to find them.")).toBeVisible()
+  const find = page.getByLabel("Find one")
+  await find.fill("nothing like it")
+  await expect(page.getByText("None is called that.")).toBeVisible()
+  await find.fill("router stand")
+  await expect(page.getByRole("menuitemradio")).toHaveCount(1)
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("button", { name: /model$/ })).toBeFocused()
+})
+
+test("a key can be added on a page without HTTPS, as in most homes", async ({ page, open }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, "randomUUID", { value: undefined }))
+  const asked: unknown[] = []
+  await page.route("**/v1/accounts", (r) => (r.request().method() === "POST" ? (asked.push(r.request().postDataJSON()), r.abort()) : r.fallback()))
+  await open("first-chat", { signedIn: true, after: "GET /v1/bots", path: "/settings/models" })
+  await page.getByRole("button", { name: /^Anthropic/ }).click()
+  await page.getByLabel("Key", { exact: true }).fill("a-key")
+  await button(page, "Try this key").click()
+  await expect(problem(page)).toContainText("Whether it was saved isn’t known yet.")
+  expect(asked).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/), kind: "key", provider: "anthropic", key: "a-key" }])
+})

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
-import { come, enter, look, me, names, signOut, type Getting, type Me } from "../me.ts"
+import { come, enter, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
 import { arrive, onPhone } from "../motion.ts"
 import { go } from "../places.ts"
 import { wordFor } from "../copy.ts"
@@ -13,6 +13,7 @@ import { ask, Refused } from "../server.ts"
 import { Field, Password, shortest, Submit } from "./fields.tsx"
 import { useWait } from "./wait.ts"
 import { lift } from "./fly.ts"
+import { Adder } from "../settings/adder.tsx"
 
 /** What a code is for, as the server says it. */
 type Invited = { code: string; name: string; by?: string }
@@ -26,6 +27,8 @@ type Screen =
   | { at: "dead" }
   | { at: "new" }
   | { at: "yourself" }
+  /** Set up and signed in, and nothing answers yet. */
+  | { at: "first"; me: Me }
 
 async function lookAt(code: string): Promise<Invited> {
   const x = object(await ask("POST", "/v1/join/look", { code }), "invitation")
@@ -85,18 +88,20 @@ export function Gate({ now }: { now: Getting }) {
     setProblem("")
     try {
       const m = await f()
-      if (!m) return
-      const land = lift(gate.current!)
-      flushSync(() => {
-        if (codeInLink()) history.replaceState(null, "", "/")
-        go({ id: "home" })
-        enter(m)
-      })
-      land()
+      if (m) goIn(m)
     } catch (e) {
       setProblem((e as Error).message)
       return e instanceof Refused ? e : undefined
     } finally { setBusy(undefined) }
+  }
+  function goIn(m: Me) {
+    const land = lift(gate.current!)
+    flushSync(() => {
+      if (codeInLink()) history.replaceState(null, "", "/")
+      go({ id: "home" })
+      enter(m)
+    })
+    land()
   }
   // Nobody goes to another screen while the server lets someone in: that would be the wrong one's.
   const shared: Shared = { busy, problem, check, show: (to, o) => { if (!busy) show(to, o) } }
@@ -114,6 +119,7 @@ export function Gate({ now }: { now: Getting }) {
           : screen.at === "join" ? <Join {...shared} invited={screen.invited} />
           : screen.at === "dead" ? <Dead show={show} now={now} />
           : screen.at === "new" ? <NewServer {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} />
+          : screen.at === "first" ? <First {...shared} onDone={() => goIn(screen.me)} />
           : <Yourself {...shared} code={setUp.code} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
     </div>
@@ -228,7 +234,7 @@ function Dead({ show, now }: Pick<Shared, "show"> & { now: Getting }) {
   </>
 }
 
-const Step = ({ n }: { n: number }) => <span className="small muted">Step {n} of 2</span>
+const Step = ({ n }: { n: number }) => <span className="small muted">Step {n} of 3</span>
 
 function NewServer({ busy, problem, show, code, onCode }: Shared & { code: string; onCode: (code: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
@@ -248,7 +254,7 @@ function Yourself({ busy, problem, check, show, code, name, onName }: Shared & {
     const no = tooShort(password)
     setMissing(no)
     if (no) return input.current?.focus()
-    const refused = await check("Checking", () => come("/v1/set-up", { code: code.trim(), name: name.trim(), password }))
+    const refused = await check("Checking", async () => show({ at: "first", me: await come("/v1/set-up", { code: code.trim(), name: name.trim(), password }) }))
     if (refused?.status !== 403) return
     show({ at: "new" }, { back: true, problem: refused.message }) // it was the code
     void look() // or someone else set it up meanwhile
@@ -259,6 +265,18 @@ function Yourself({ busy, problem, check, show, code, name, onName }: Shared & {
     <Field label="Name" ref={nameInput} value={name} onChange={onName} autoComplete="username" autoCapitalize="words" spellCheck={false} maxLength={100} />
     <Password label="Choose a password" ref={input} value={password} onChange={setPassword} fresh />
     <Problem>{missing || problem}</Problem>
-    <Submit busy={busy} beside={<Step n={2} />}>Finish</Submit>
+    <Submit busy={busy} beside={<Step n={2} />}>Continue</Submit>
   </form>
+}
+
+function First({ onDone }: Shared & { onDone: () => void }) {
+  const [waits, setWaits] = useState("")
+  // Coming back from another page mustn't end this step (me.ts).
+  useEffect(() => { waiting.on = true; return () => { waiting.on = false } }, [])
+  return <div className="first-model">
+    <Title>What should answer?</Title>
+    <p className="muted">Fenir needs a model. Add the first one now, or later in the settings.</p>
+    {waits ? <p role="status">{waits}</p> : <Adder owner plan onAdded={(a) => { if (a?.pending) setWaits(`${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go in already.`); else onDone() }} />}
+    <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? "Go in" : "Later"}</button><Step n={3} /></div>
+  </div>
 }

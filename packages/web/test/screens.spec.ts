@@ -8,6 +8,7 @@ const inside = { after: "PUT /v1/me/password", signedIn: true }
 const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a new server": (_, open) => open("set-up"),
   "who you are": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click() },
+  "the first model": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click(); await page.getByLabel("Name").fill("Ana"); await secret(page, "Choose a password").fill(password); await button(page, "Continue").click(); await page.getByRole("button", { name: /^OpenRouter/ }).click() },
   "signing in": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click() },
   "a code": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click(); await button(page, "I have a code").click() },
   "who is here": async (page, open) => { await open("sign-in", inside); await settings(page).click(); await button(page, "Sign out").click() },
@@ -24,6 +25,11 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
+  "Models": (_, open) => open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1", path: "/settings/models" }),
+  "a key to replace": async (page, open) => { await open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1 #2", path: "/settings/models" }); await button(page, "Change Anthropic").click(); await button(page, "Remove Anthropic").click() },
+  "what can be added": (_, open) => open("sign-in", { ...inside, path: "/settings/models" }),
+  "an address to add": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: "An address of your own" }).click() },
+  "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
@@ -32,7 +38,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
 const sticksOut = (page: Page) => page.evaluate(() => {
   const wide = [...document.querySelectorAll("main *, nav *")].filter((e) => {
     const r = e.getBoundingClientRect()
-    return r.width > 1 && !e.closest(".mark, .unseen, code, .tabs") && (r.right > innerWidth + 1 || r.left < -1)
+    return r.width > 1 && !e.closest(".mark, .unseen, code, .tabs, .wide") && (r.right > innerWidth + 1 || r.left < -1)
   })
   return [...wide.map((e) => e.outerHTML.slice(0, 120)), ...(document.documentElement.scrollWidth > innerWidth ? ["the page scrolls sideways"] : [])]
 })
@@ -94,7 +100,10 @@ test("each step puts the focus where one goes on", async ({ page, open }, { proj
   await expect(secret(page, "Choose a password")).toBeFocused()
   await page.keyboard.type(password)
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeFocused()
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("button", { name: "Sign in at OpenAI" })).toBeVisible()
 })
 
 test("the list is as wide as one drags it, collapses, and stays so", async ({ page, open }, { project }) => {

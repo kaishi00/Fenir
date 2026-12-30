@@ -439,6 +439,25 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("PUT", at, { pending: null })
     await ana.updates(changed("models"))
   },
+  // Three days: counted ones, one that broke off, one without a count, and one that was stopped before anything came.
+  "tokens": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    await say(ana, one, "say Good morning")
+    await ana.updates(done)
+    h.clock.now += 24 * 3_600_000
+    for (const how of [`say ${"All about canoes. ".repeat(40).trim()}`, "end early Only the first half of it", "no count Nobody counted this"]) {
+      await say(ana, one, how)
+      await ana.updates(done)
+    }
+    h.clock.now += 24 * 3_600_000
+    await say(ana, one, "hang")
+    await ana.updates(kind("chat"))
+    const { messages } = await ana.ask("GET", `${one}/messages`)
+    await ana.ask("POST", `${one}/stop`, { message: messages.at(-1).id })
+    await ana.updates(done)
+    await ana.ask("GET", `${one}/requests`)
+    await ana.ask("GET", "/v1/tokens?since=0&zone=UTC")
+  },
   // They live in one house and use it at once. Ana gets nothing of Ben's.
   "two-people": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], { person } = await ana.ask("GET", "/v1/me"), ben = h.browser()

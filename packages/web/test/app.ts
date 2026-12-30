@@ -1,9 +1,9 @@
 // What the web app's tests start from: a browser, and a player for each recording that is asked for.
 import { test as base, expect, type Page } from "@playwright/test"
 import type { Recording } from "../../../contract/recording.ts"
-import { play, type Player } from "./player.ts"
+import { play, recording, type Player } from "./player.ts"
 
-export { expect }
+export { expect, recording }
 export const test = base.extend<{ open: (recording: string | Recording, o?: Parameters<typeof play>[1] & { path?: string }) => Promise<Player> }>({
   open: async ({ page }, use) => {
     const players: Player[] = [], errors: string[] = []

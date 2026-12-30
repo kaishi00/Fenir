@@ -153,6 +153,14 @@ test("a Bot Chat that is too long for its model says from where it is read, and 
   await expect(chat(page).getByRole("alert")).toContainText("Not sent. This session is too long for Small stand-in.")
 })
 
+test("a long Bot Chat says that it is read from further up, until that message is there too", async ({ page, open }) => {
+  await open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1", most: 3 })
+  const note = chat(page).locator(".note")
+  await expect(note).toHaveText("This chat is longer than the model can read. Fenir answers from a message further up, and you still see everything.")
+  await button(page, "Earlier messages").click()
+  await expect(note).toHaveText("This chat is longer than the model can read. Fenir answers from the messages below, and you still see everything.")
+})
+
 test("a list says that an answer failed until one has looked", { tag: "@chat.activity" }, async ({ page, open }) => {
   const server = await open("failed-answer", { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" })
   await write(page, "fail")
