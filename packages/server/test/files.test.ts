@@ -165,8 +165,8 @@ describe("adding", { tags: ["file.add"] }, () => {
     for (const html of ["<!DOCTYPE html>x", "\ufeff\n<!-- a --> <html lang=en>", "<?xml version='1.0'?><!doctype html>"]) assert.equal(is(html), "text/html")
     assert.equal(typeOf(Buffer.from("\ufeff<!doctype html>x", "utf16le")), "text/html")
     // The first few letters of a program's log don't say enough. All of it does.
-    const log = Buffer.from("\x01\x02 ok")
-    assert.equal(typeOf(log, false), "text/plain")
+    assert.equal(typeOf(Buffer.from("\x01\x02\x03 ok"), false), "text/plain")
+    assert.equal(is("\x01\x02 ok"), "text/plain")
     assert.deepEqual([is("%PDF-1.4"), is("PK\x03\x04")], ["application/pdf", "application/zip"])
     for (const other of ["OggS\0", "\x01\x02\x03\x04"]) assert.throws(() => is(other), /can't read this kind/)
   })
@@ -559,6 +559,7 @@ describe("what goes", () => {
     assert.ok(!h.got().includes("walnuts"))
     assert.match(h.got(), /"health\.txt", f-[0-9a-f]{8}\. What was here of it was taken out\./)
     assert.match(h.got(), /Nothing about it/)
+    assert.ok((await h.said(chat))[0]!.files!.every((f) => f.id !== null && f.part === undefined))
     assert.equal((await h.get(id)).state, "ready")
   })
 })

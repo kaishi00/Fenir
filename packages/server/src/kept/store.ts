@@ -184,7 +184,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     const db = chats.open(a)
     for (const f of db.prepare("SELECT id, last FROM files WHERE state = 'arriving' AND last < ?").all(now() - stallsAfter) as { id: string; last: number }[]) {
       if (f.last < now() - day) fail(a, f.id, "Not all of it arrived. Add the file again.")
-      else if (!stalled.has(f.id)) { stalled.add(f.id); changed(a, f.id) }
+      else if (!stalled.has(`${a.space}/${f.id}`)) { stalled.add(`${a.space}/${f.id}`); changed(a, f.id) }
     }
     const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND created < ?").all(now() - day).map((r) => r.id as string)
     if (old.length) transaction(db, () => remove(db, a, old))()
@@ -257,7 +257,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
       const has = f.has + more.length, whole = has === f.size
       if (!db.isOpen || !db.prepare("UPDATE files SET has = ?, last = ?, state = ? WHERE id = ? AND disk = ? AND state = 'arriving'").run(has, now(), whole ? "reading" : "arriving", id, f.disk).changes) { if (db.isOpen) wipe(a, [f.disk]); throw new NotFound() } // it was deleted meanwhile
-      if (stalled.delete(id) || whole) changed(a, id)
+      if (stalled.delete(`${a.space}/${id}`) || whole) changed(a, id)
       if (whole) read(a, id)
       return shown(db)(any(db, id)!)
     }),

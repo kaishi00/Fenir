@@ -16,6 +16,7 @@ export type View = { id: string; state: State; outcome?: Outcome; output?: Outpu
 export class Refused extends Error {}
 
 const longestHoldMs = 25_000
+const withoutLocal = "Fenir was started without running commands on its own computer"
 
 /** `replaced`: the runner's record isn't the one the server saw last, so it can't tell what already ran. */
 export function decide(state: State, record: Seen, report?: Report["state"]): Decision {
@@ -59,6 +60,18 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     })
   }
 
+  const localOff = (runner: string) => db.prepare("SELECT 1 FROM runners WHERE id = ? AND fingerprint = 'off'").get(runner) !== undefined
+  const isLocal = (runner: string) => db.prepare("SELECT 1 FROM runners WHERE id = ? AND kind = 'local'").get(runner) !== undefined
+
+  /** The computer for a command that names none. */
+  function place(a: Access): string {
+    const role = db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role
+    if (role !== "owner" || server.personalSpace(a.person) !== a.space) throw new Refused("Fenir's own computer runs commands only for its owner, in their own space")
+    const local = db.prepare("SELECT id FROM runners WHERE kind = 'local'").get()
+    if (!local) throw new Refused(withoutLocal)
+    return local.id as string
+  }
+
   /** Why this space's commands can't run there, if they can't. */
   function unusable(runner: string, space: string): string | undefined {
     // All contained commands on a Windows computer run as one account, whose own folders and settings they share.
@@ -71,12 +84,17 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     connection,
     unusable,
 
-    queue(a: Access, runner: string, c: Omit<Command, "id" | "space">): string {
+    /** Without a runner, on the server's own computer. */
+    queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">): string {
       const s = server.space(a)
+      runner ??= place(a)
       const { person } = server.runnerAccess(runner, a.space)
+      if (localOff(runner)) throw new Refused(withoutLocal)
       // Anything less than contained can reach all its owner can, so only they may ask for it, and only for themselves.
       if (c.level !== "contained" && (a.person !== person || server.personalSpace(person) !== a.space))
         throw new Refused("Only the computer's owner can run this without containment, in their own space")
+      // The server's data has the same account there, and anything less than contained could read it.
+      if (c.level !== "contained" && isLocal(runner)) throw new Refused("Commands on Fenir's own computer are always contained for now")
       const why = unusable(runner, a.space)
       if (why) throw new Refused(why)
       const command: Command = { ...c, id: randomUUID(), space: a.space }
@@ -193,6 +211,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     },
 
     offer(a: Access, runner: string): void {
+      if (isLocal(runner)) throw new Refused("Fenir's own computer works for its owner alone")
       db.prepare("INSERT OR IGNORE INTO offers (runner, space) VALUES (?, ?)").run(runner, a.space)
     },
     withdraw(runner: string, space: string): void {
@@ -202,6 +221,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       wake(runner)
     },
     removeRunner(runner: string): void {
+      if (isLocal(runner)) throw new Refused("Fenir's own computer can't be removed")
       for (const space of server.runnerSpaces(runner)) abandon(runner, space)
       transaction(db, () => {
         db.prepare("DELETE FROM offers WHERE runner = ?").run(runner)

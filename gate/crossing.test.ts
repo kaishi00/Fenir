@@ -121,6 +121,7 @@ test("a contained project command can't read a personal one's folder on the same
 // A gate that can't fail proves nothing: with a check taken out of a copy, it has to go red.
 const checks = {
   "whose computer it is": ["storage.ts", "command-queue", "() => runnerSpaces(runner).includes(space)", "() => true"],
+  "whom Fenir's own computer works for": ["commands.ts", "command-queue", 'if (role !== "owner" || server.personalSpace(a.person) !== a.space) throw', "if (false) throw"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
   "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
   "whose Claude sign-in it is": ["claude.ts", "claude", 'path.join(root, "claude", a.space)', 'path.join(root, "claude", "everyone")'],

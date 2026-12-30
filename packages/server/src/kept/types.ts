@@ -51,6 +51,6 @@ export function typeOf(bytes: Buffer, whole = true): string {
   if (!wide && bytes.includes(0)) throw new Refused(works)
   const start = 4096, head = (wide ? new TextDecoder(bytes[0] === 0xff ? "utf-16le" : "utf-16be").decode(bytes.subarray(0, start)) : bytes.toString("latin1", 0, start)).replace(/^\xef\xbb\xbf/, "").replace(/^(?:\s|<!--[^]*?-->|<\?xml[^>]*>)+/, "")
   // Other bytes that no text has. A few can be in the log of a program.
-  if (!wide && (whole || bytes.length >= start) && (head.match(/[\x01-\x08\x0e-\x1a\x1c-\x1f]/g)?.length ?? 0) > head.length / 50) throw new Refused(works)
+  if (!wide && (whole || bytes.length >= start) && (head.match(/[\x01-\x08\x0e-\x1a\x1c-\x1f]/g)?.length ?? 0) > Math.max(2, head.length / 50)) throw new Refused(works)
   return /^<(?:!doctype\s+html|html|head|body)\b/i.test(head) ? "text/html" : "text/plain"
 }

@@ -160,7 +160,7 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
     ...db.prepare("SELECT message, nr FROM given WHERE memory IN (SELECT value FROM json_each(?1)) OR passage IN (SELECT value FROM json_each(?2))").all(gone, hidden) as { message: string; nr: number }[],
     ...lines.filter((_, i) => says[i]),
   ]
-  for (const [i, x] of told.entries()) if (tellsIt.has(i)) { since(where.get(x.message) as { chat: string; created: number }); db.prepare("UPDATE message_files SET told = ? WHERE message = ? AND nr = ?").run(emptied(x.name, x.long), x.message, x.nr) }
+  for (const [i, x] of told.entries()) if (tellsIt.has(i)) { since(where.get(x.message) as { chat: string; created: number }); db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(emptied(x.name, x.long), x.message, x.nr) }
   // Nobody can look for it in a picture. But if the answer to one says it, it may be from there, so that doesn't go to a model any more.
   const looked = db.prepare(`SELECT x.message, x.nr, x.name FROM messages a JOIN messages m ON m.chat = a.chat JOIN message_files x ON x.message = m.id WHERE a.id = ?1 AND a.sender = 'model' AND x.seen = 1
     AND m.created <= (SELECT max(created) FROM messages WHERE chat = a.chat AND sender = 'person' AND created < a.created)
