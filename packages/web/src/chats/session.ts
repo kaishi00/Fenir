@@ -1,9 +1,11 @@
 // Ties the chats on this device to whoever is signed in. Nobody ever sees the ones of the person before.
 import { getting, me, tidy } from "../me.ts"
+import { keepUp } from "../notices.ts"
 import { kept } from "../store.ts"
 import { begin, end } from "./load.ts"
 import { drop } from "./drafts.ts"
 import * as saves from "./saves.ts"
+import { tellAll } from "./read.ts"
 import { goOn } from "./send.ts"
 import { app, forget, open } from "./state.ts"
 
@@ -14,7 +16,8 @@ async function follow(): Promise<void> {
   if (whose) { end(); kept.drop("fenir.drafts"); kept.drop("fenir.log"); kept.drop("fenir.lists"); drop(); void forget() }
   whose = now
   if (!now) return
-  await open(now, () => whose === now, goOn)
+  void keepUp(me()!)
+  await open(now, () => whose === now, () => { goOn(); tellAll() })
   if (whose !== now || app.get().person !== now) return
   begin()
   goOn()

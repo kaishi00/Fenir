@@ -28,6 +28,8 @@ const { values, positionals: [action, ...rest] } = parseArgs({
     "provider-at": { type: "string", multiple: true, default: [] },
     // Another place that notifications may go to, as in http://127.0.0.1:9000. For trying Fenir without a browser's own service.
     "push-at": { type: "string", multiple: true, default: [] },
+    // Seconds in which an app can say that an answer was read, before the person's devices are told of it.
+    settle: { type: "string", default: "10" },
     // Where Claude Code is, if the server doesn't find it by its name.
     claude: { type: "string", default: "claude" },
   },
@@ -74,10 +76,13 @@ if (action === "reset-password") {
   const goneAfterMs = Number(values["gone-after"]) * 1000
   if (!(goneAfterMs > 0 && goneAfterMs <= 86_400_000)) throw new Error("--gone-after takes a number of seconds, up to a day")
   if (values.web !== undefined && !fs.existsSync(path.join(values.web, "index.html"))) throw new Error(`There is no index.html in ${values.web}`)
+  const settleMs = Number(values.settle) * 1000
+  if (!(settleMs >= 0 && settleMs <= 3600_000)) throw new Error("--settle takes a number of seconds, up to an hour")
   const at = values["provider-at"].map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)] as const)
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
+  if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   const server = openServer(values.dir), people = openPeople(server)
-  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, ...(values.web === undefined ? {} : { web: values.web }) })
   web.listen(Number(values.port), values.host, () => {
     const code = people.setUpCode()
     if (code) console.log(`Nobody has set up Fenir yet. Set-up code: ${code}`)

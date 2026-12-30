@@ -96,23 +96,23 @@ export interface Transport {
 
 ## F4: The web app
 
-**Files:** `packages/web/src/{keep.js,settings/notify.tsx,chats/state.ts}`, a manifest and icons in `public/`, `vite.config.ts`, `e2e/notices.test.ts`.
+**Files:** `packages/web/src/{keep.js,notices.ts,me.ts,settings/notify.tsx,chats/read.ts}`, a manifest and icons in `public/`, `e2e/notices.test.ts`, `packages/web/test/notify.spec.ts`.
 
 - **Settings, Account:** "Tell me on this device", "Show the beginning of the answer", and a button that sends a test. Permission is asked for straight from the tap, with nothing slow before it, or Safari refuses. When it can't work, it says why: no secure address, an iPhone's Safari tab (with how to add Fenir to the Home Screen), blocked in the browser's settings, or not in this browser.
-- **Whose browser it is.** The worker keeps a binding: the device's `id` and nothing else. Every push names the `id` it was made for. The worker shows only a push that names the binding it has. For any other it shows nothing and ends the subscription it came through.
+- **Whose browser it is.** The worker keeps a binding: the device's `id` and nothing else. Every push names the `id` it was made for. The worker shows only a push that names the binding it has. For any other it shows nothing, and leaves the subscription alone, since the one there is now may be the next person's. With no binding at all it ends what is left. The worker's check and showing, and the page's forgetting and closing, take turns under one lock, so nothing comes up in between.
 - **Signing out, switching and an ended session,** in this order: forget the binding, close what is on the screen, end the subscription. Then the server is told. It works without a connection too. The next person's subscription is a new one with new keys, so an old push can't be opened with them either.
 - **No declarative push.** Safari would show it without asking the worker, and so without that check.
-- **Showing.** `tag` is the chat, and the worker remembers the last 100 IDs. A repeated ID replaces its notification silently, since Safari ends a subscription whose pushes show nothing. An iPhone ignores `tag` ([WebKit 258922](https://bugs.webkit.org/show_bug.cgi?id=258922)), so the worker closes the chat's old one itself first.
+- **Showing.** `tag` is the chat, and the worker remembers the last 100 IDs, in a database of its own that a new version of the app doesn't clear. A repeated ID replaces its notification silently, since Safari ends a subscription whose pushes show nothing. An iPhone ignores `tag` ([WebKit 258922](https://bugs.webkit.org/show_bug.cgi?id=258922)), so the worker closes the chat's old one itself first.
 - **Opening.** A tap goes to the chat's saved copy, in the open window if there is one. Reading a chat closes its notification on that device.
 - iPhones don't say when a subscription changed, so the app compares it at each start and sends a new one.
 
 **Behavior:** `notify.answer`, joined, `real: ["Phone"]`: "When an answer ends and isn't read, Fenir tells each device the person chose, as far as its delivery service gets it there, and a tap opens that chat." `household.isolation` gets notifications in its sentence.
 
-- [ ] Joined: Ana's answer ends with her browser in another chat. The real server, a stand-in service and the real worker show it, and a tap opens the chat.
-- [ ] **A push for Ana is held at the service. She signs out, and Ben signs in on the same browser. The push is delivered: nothing of Ana's is shown, not even that there was something.** Again when Ben signs in without Ana signing out, when Ana's session was ended from another device and Ben then signs in, and when she signed out without a connection.
-- [ ] The same ID twice shows one notification. A second answer in the chat replaces the first.
-- [ ] With the preview hidden, no word of the answer is in the push itself.
-- [ ] The settings work by keyboard, at 360 pixels and at 200% text, and each reason above has its screen.
+- [x] Joined: Ana's answer ends with her browser in another chat. The real server, a stand-in service and the real worker show it, and a tap opens the chat.
+- [x] **A push for Ana is held at the service. She signs out, and Ben signs in on the same browser. The push is delivered: nothing of Ana's is shown, not even that there was something.** Again when Ben signs in without Ana signing out, when Ana's session was ended from another device and Ben then signs in, and when she signed out without a connection.
+- [x] The same ID twice shows one notification. A second answer in the chat replaces the first.
+- [x] With the preview hidden, no word of the answer is in the push itself.
+- [x] The settings work by keyboard, at 360 pixels and at 200% text, and each reason above has its screen.
 
 ## F5: On real devices
 

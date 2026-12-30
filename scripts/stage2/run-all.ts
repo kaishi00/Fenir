@@ -2,6 +2,7 @@
 //   node scripts/stage2/run-all.ts models              the owner's ChatGPT plan, keys and addresses, one after the other
 //   node scripts/stage2/run-all.ts together            two people at once, with models of their own, if they have any, and a shared one
 //   node scripts/stage2/run-all.ts reconnect | mobile  with a phone
+//   node scripts/stage2/run-all.ts notified            with a phone that Fenir may tell of answers
 //   node scripts/stage2/run-all.ts claude              two people's Claude plans, on Fenir's own computer
 // All need FENIR_SERVER (its address), FENIR_NAME and FENIR_PASSWORD (the owner's). `together` and `claude`
 // also need FENIR_OTHER and FENIR_OTHER_PASSWORD. README.md beside this has the steps.
@@ -13,7 +14,7 @@ import type { System } from "../../contract/behaviors.ts"
 import { openClaude } from "../../packages/server/src/claude.ts"
 import { openServer } from "../../packages/server/src/storage.ts"
 import { keep, signIn } from "../checks.ts"
-import { account, accounts, chatgpt, claudePlans, mobile, reconnect, together, type Live } from "./live.ts"
+import { account, accounts, chatgpt, claudePlans, mobile, notified, reconnect, together, type Live } from "./live.ts"
 
 const names = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter" }
 const { values, positionals: [check] } = parseArgs({ allowPositionals: true, options: {
@@ -22,7 +23,7 @@ const { values, positionals: [check] } = parseArgs({ allowPositionals: true, opt
   dir: { type: "string" }, log: { type: "string" }, claude: { type: "string", default: "claude" },
 } })
 const two = check === "together" || check === "claude"
-if (!["models", "together", "reconnect", "mobile", "claude"].includes(check ?? "")) throw new Error("Usage: models | together | reconnect | mobile | claude")
+if (!["models", "together", "reconnect", "mobile", "notified", "claude"].includes(check ?? "")) throw new Error("Usage: models | together | reconnect | mobile | notified | claude")
 if (check === "claude" && !values.dir) throw new Error("claude runs on Fenir's own computer and needs --dir, the server's folder")
 
 const { FENIR_SERVER: address, FENIR_NAME: name, FENIR_PASSWORD: password, FENIR_OTHER: other = "", FENIR_OTHER_PASSWORD: others = "" } = process.env
@@ -47,6 +48,7 @@ try {
   } else if (check === "together") await keep(values.results, "Server", "Two people at once", () => together(l, values), () => ["household.isolation", "models.shared", "settings.live"])
   else if (check === "reconnect") await keep(values.results, "Phone", "Locked, and from Wi-Fi to mobile data, during an answer", () => reconnect(l), () => ["chat.reconnect"])
   else if (check === "mobile") await keep(values.results, "Phone", "Opened and written on over mobile data", () => mobile(l), () => ["app.saved-copy", "app.slow-connection"])
+  else if (check === "notified") await keep(values.results, "Phone", "Told of answers while locked", () => notified(l), () => ["notify.answer"])
   else {
     const server = openServer(values.dir!), claude = openClaude(server, [values.claude]), system: System = process.platform === "darwin" ? "Mac" : "Server"
     try { await keep(values.results, system, "Two people's Claude plans", () => claudePlans(l, (person) => claude.whose(server.access(person, server.personalSpace(person)))), () => ["claude.sign-in"]) } finally { claude.close(); server.close() }

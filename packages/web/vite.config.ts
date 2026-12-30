@@ -7,7 +7,9 @@ import { defineConfig, type Plugin } from "vite"
 const here = import.meta.dirname
 /** Writes keep.js with the names of all that was built. It is another file as soon as one of them is. */
 const keep: Plugin = {
-  name: "keep", apply: "build", enforce: "post",
+  name: "keep", enforce: "post",
+  // Without anything to keep, for notifications while someone works on the app.
+  configureServer: (s) => { s.middlewares.use("/keep.js", (_, res) => { res.setHeader("content-type", "text/javascript"); res.end(fs.readFileSync(path.join(here, "src", "keep.js"), "utf8").replace('"__FILES__"', "[]")) }) },
   generateBundle: { order: "post", handler(_, bundle) {
     const still = fs.readdirSync(path.join(here, "public")), sum = createHash("sha256")
     for (const f of still) sum.update(fs.readFileSync(path.join(here, "public", f)))

@@ -71,3 +71,12 @@ test("the server names a step that failed when it starts", (t) => {
   assert.equal(said.status, 1)
   assert.match(said.stderr, /server\.db.*step "stage-1"/)
 })
+
+test("a setting that is there is only read: nothing is made for it, and nobody who is saving holds it up", (t) => {
+  const dir = folder(t), server = openServer(dir), other = new DatabaseSync(path.join(dir, "server.db"))
+  t.after(() => { other.close(); server.close() })
+  assert.equal(server.setting("mine", () => "first"), "first")
+  other.exec("BEGIN IMMEDIATE")
+  assert.equal(server.setting("mine", () => assert.fail("made again")), "first")
+  other.exec("ROLLBACK")
+})
