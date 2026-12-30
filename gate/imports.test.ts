@@ -8,6 +8,7 @@ const root = path.join(import.meta.dirname, "..")
 const only: Record<string, string> = {
   "@earendil-works/pi-ai": "packages/engine/src/pi.ts",
   "@anthropic-ai/sandbox-runtime": "packages/runner/src/containment.ts",
+  "playwright-core": "packages/browser/src/box.ts",
   "node:sqlite": "packages/server/src/storage.ts",
 }
 
