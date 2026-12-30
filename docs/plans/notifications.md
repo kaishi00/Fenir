@@ -64,7 +64,7 @@ export interface Transport {
 - A newer notice of the same chat takes the place of the one before, also where that is still being tried, so an old one never covers a newer one.
 - **Tries.** `again` waits as long as the service says, and else 30 seconds, doubling up to an hour, until `lastsMs`. `unknown` is tried again in the same way. That isn't blind, because the notice keeps its ID and the device shows an ID once. `gone` removes the device, `refused` gives up.
 - A device belongs to one session, and a session can have several, since an iPhone's Home Screen app can start with Safari's cookie. Before every send the session is looked up again, for one ended by another process.
-- Each person has four on their way at most, for 10 seconds each. No answer, click or other person waits for it.
+- Each person has four on their way at most, and one test that they asked for, for 10 seconds each. No answer, click or other person waits for it.
 
 | Route | |
 | --- | --- |

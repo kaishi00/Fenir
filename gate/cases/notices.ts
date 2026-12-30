@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { until } from "../../packages/runner/test/helpers.ts"
+import { signedIn } from "../../packages/server/test/session.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 /** The addresses that everyone asks for in the marker search. */
@@ -24,10 +25,15 @@ export const cases: Cases = {
     const id = randomUUID(), before = h.told.length
     await needsSession(h, "PUT", "/v1/notices/device", device(id, "nobody"))
     for (const p of Object.values(h.people)) await h.ok(p.key, "PUT", "/v1/notices/device", device(id, p.name))
+    // Ana signed in once more, with a device there, and that session ended.
+    const { ana } = h.people, ended = signedIn(h.server, ana.id, "Lent phone")
+    await h.ok(ended.secret, "PUT", "/v1/notices/device", device(randomUUID(), "ended"))
+    await h.ok(ana.key, "DELETE", `/v1/devices/${ended.id}`)
     for (const p of Object.values(h.people)) await h.ok(p.key, "POST", `/v1/chats/${p.botChat}/messages`, { id: randomUUID(), text: `say ${h.mark(p.name, "message that is told")}` })
     await until("everyone to be told", () => Object.keys(h.people).every((name) => h.told.slice(before).some((x) => x.person === name)))
     for (const x of h.told) for (const m of h.markers) if (m.owner !== x.person) assert.ok(!x.text.includes(m.text), `${x.person} was told ${m.owner}'s ${m.where}`)
     for (const p of Object.values(h.people)) assert.ok(h.told.some((x) => x.person === p.name && h.markers.some((m) => m.owner === p.name && x.text.includes(m.text))))
+    assert.ok(!h.told.some((x) => x.person === "ended"), "the device of an ended session was told")
     // The same browser, with someone else signed in.
     await h.ok(h.people.ben.key, "PUT", "/v1/notices/device", device(randomUUID(), "ana"))
     assert.equal((await h.call(h.people.ana.key, "POST", `/v1/notices/device/${id}/test`)).status, 404)
