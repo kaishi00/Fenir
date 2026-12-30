@@ -68,9 +68,9 @@ function around(text: string, words: string[]): string {
 }
 
 /** A thread that looks through one database. It starts with the first search, and again if it broke. */
-function thread() {
+function thread(restMs: number) {
   const waiting = new Map<number, PromiseWithResolvers<Passage[]>>()
-  let worker: Worker | undefined, last = 0, resting: NodeJS.Timeout | undefined
+  let worker: Worker | undefined, last = 0, resting: NodeJS.Timeout | undefined, ending: Promise<unknown> | undefined
 
   function start(): Worker {
     const w = new Worker(new URL("./worker.ts", import.meta.url))
@@ -86,7 +86,10 @@ function thread() {
       waiting.delete(a.nr)
       if (!waiting.size) {
         w.unref() // so that it doesn't keep a program from ending
-        resting = setTimeout(() => void w.terminate(), restMs).unref()
+        resting = setTimeout(() => {
+          worker = undefined // a search that comes before it has ended starts another
+          ending = w.terminate()
+        }, restMs).unref()
       }
       if ("failed" in a) p?.reject(new Error(`A search failed: ${a.failed}`))
       else p?.resolve(a.passages)
@@ -105,16 +108,16 @@ function thread() {
       worker.postMessage({ nr, ...asked } satisfies Asked)
       return p.promise
     },
-    end: async (): Promise<void> => { await worker?.terminate() },
+    end: async (): Promise<void> => { await Promise.all([ending, worker?.terminate()]) },
   }
 }
 
 /** The way there from the server. Each person's database has a thread of its own, so that nobody waits for another's search. */
-export function openSearch() {
+export function openSearch(rest = restMs) {
   const threads = new Map<string, ReturnType<typeof thread>>()
   return {
     passages(file: string, bot: string, words: string[]): Promise<Passage[]> {
-      const t = threads.get(file) ?? thread()
+      const t = threads.get(file) ?? thread(rest)
       threads.set(file, t)
       return t.ask({ file, bot, words })
     },

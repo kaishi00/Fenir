@@ -7,6 +7,7 @@ import { folder, until } from "../../runner/test/helpers.ts"
 import { alsoTold, cases } from "../../../scripts/stage3/cases.ts"
 import { openChats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
+import { openSearch } from "../src/memory/search.ts"
 import { openMemory, type NewMemory } from "../src/memory/store.ts"
 import { openServer, openToRead, NotFound, type Access } from "../src/storage.ts"
 import { spaceSteps } from "../src/tables.ts"
@@ -335,6 +336,18 @@ test("one person's long searches don't hold up another's", async (t) => {
   assert.equal((await h.memory.search(ben.a, ben.first.id, "quinces")).passages.length, 1)
   assert.ok(left > 20, `${left} of Ana's were still to do`)
   await Promise.all(long)
+})
+
+test("a search that comes just as an idle thread ends has a new one", async (t) => {
+  const h = home(t), { a, first: { id: bot, chat } } = h.person("Ana"), db = h.chats.open(a), search = openSearch(30)
+  t.after(() => search.close())
+  h.say(a, chat, "The quinces are ripe")
+  await h.memory.search(a, bot, "quinces")
+  await until("the index", () => !db.prepare("SELECT 1 FROM to_index").get())
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await search.passages(h.file(a), bot, ["quinces"])).length, 1)
+    await new Promise((go) => setTimeout(go, 30))
+  }
 })
 
 test("a search doesn't hold up the server, and its worker comes back after it broke", async (t) => {
