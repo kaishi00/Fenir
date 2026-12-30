@@ -244,15 +244,21 @@ function writer(base: string | undefined, loose: boolean) {
       else if (c.name === "dd") put(parts(c, inside).join("\n").replace(/^/gm, "  "))
       else if (c.name === "table") { const rows = table(c, inside); if (rows === undefined) all(parts(c, inside)); else put(rows) }
       else if (c.name === "a") {
-        const to = address(c), card = parts(c, inside) // one that leads somewhere
+        const card = parts(c, inside), to = card.length ? address(c) : undefined // one that leads somewhere, and shows it: each link that is kept is in the text
         all(card)
-        if (card.length && to !== undefined) out.push(to)
+        if (to !== undefined) out.push(to)
       } else all(parts(c, inside))
     }
     flush()
     return out
   }
+  /** The same page in other languages, as on Wikipedia. Most of its links say in which. */
+  function isLanguages(e: Element): boolean {
+    const items = e.in.filter((c) => typeof c !== "string" && c.name === "li") as Element[]
+    return items.length >= 5 && items.filter((i) => within(i).some((c) => c.name === "a" && c.attributes.has("hreflang"))).length > items.length * 0.8
+  }
   function list(e: Element, inArticle: boolean): string {
+    if (!loose && isLanguages(e)) return ""
     const number = (x: Element, key: string) => { const n = Number.parseInt(x.attributes.get(key) ?? "", 10); return Number.isNaN(n) ? undefined : n }, items: string[] = [], down = e.attributes.has("reversed")
     let n = number(e, "start") ?? (down ? e.in.filter((c) => typeof c !== "string" && c.name === "li").length : 1)
     for (const c of e.in) {
