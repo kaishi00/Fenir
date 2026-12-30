@@ -10,6 +10,7 @@ import { provider } from "../e2e/provider.ts"
 import type { Report, SyncResponse } from "@fenir/protocol"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { openChats } from "../packages/server/src/chats.ts"
+import { openClaude } from "../packages/server/src/claude.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer, type Role } from "../packages/server/src/storage.ts"
@@ -19,6 +20,7 @@ import { signedIn } from "../packages/server/test/session.ts"
 import { standin } from "../packages/server/test/standin.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
+import * as claude from "./cases/claude.ts"
 import * as commands from "./cases/commands.ts"
 import * as models from "./cases/models.ts"
 import * as people from "./cases/people.ts"
@@ -37,12 +39,14 @@ export type Person = {
   done: string; running: string
   /** A bot, and a session with it. That and its Bot Chat each have a question and its answer. */
   bot: string; botChat: string; chat: string
+  /** What Claude Code saved for them. Gia has nothing. */
+  claude?: string
 }
 export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tokens, models, chatgpt] // the last one signs people out of their plans
+const areas = () => [runners, people, commands, chats, tokens, models, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -54,7 +58,9 @@ export async function household(t: TestContext) {
   const canned = standin(), home = await provider()
   t.after(() => home.close())
   const server = openServer(path.join(folder(t), "server"))
-  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers })
+  // Claude Code's stand-in, which says whose sign-in it was given.
+  const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
+  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -138,6 +144,15 @@ export async function household(t: TestContext) {
   for (const p of [people.ana, people.ben]) {
     const signIn = JSON.stringify({ type: "oauth", access: mark(p.name, "ChatGPT token"), refresh: mark(p.name, "ChatGPT renewal token"), expires: Date.now() + 1e10, clientId: "c" })
     server.space(server.access(p.id, p.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(server.secrets.seal(signIn, `sign-in/${p.space}/openai`))
+  }
+  // The same for Claude plans.
+  await ok(people.ana.key, "PUT", "/v1/claude/plans", { on: true })
+  for (const p of [people.ana, people.ben]) {
+    const plan = openClaude(server, claude), a = server.access(p.id, p.space)
+    assert.ok(await plan.signIn(a))
+    // Asked at once, and not read from where it should be, so that a sign-in kept in the wrong place gets as far as the routes.
+    p.claude = (await plan.ask(a, { model: "sonnet", system: "", messages: [{ from: "person", text: "who" }], tools: [], signal: AbortSignal.timeout(20_000), write() {}, heard() {} }) as { text: string }).text
+    markers.push({ owner: p.name, where: "Claude sign-in", text: p.claude })
   }
   // Ana has a model service at home, with a name, a key and a model of her own.
   // Ben has a key of his own at a provider.

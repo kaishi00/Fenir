@@ -1,0 +1,199 @@
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
+import { describe, test, type TestContext } from "node:test"
+import { EngineError, type AskRequest, type Message, type Reason } from "@fenir/engine"
+import { parseModels } from "@fenir/protocol"
+import { folder, until } from "../../runner/test/helpers.ts"
+import { openClaude } from "../src/claude.ts"
+import { openServer, type Access } from "../src/storage.ts"
+import { app, type App, type Device } from "./app.ts"
+
+const asks = (text: string, more: Partial<AskRequest> = {}): AskRequest =>
+  ({ model: "sonnet", system: "Be brief.", messages: [{ from: "person", text }], tools: [], signal: AbortSignal.timeout(30_000), write() {}, heard() {}, ...more })
+const because = (reason: Reason) => (e: unknown) => e instanceof EngineError && e.reason === reason
+
+/** Claude Code's stand-in, and what it was given. */
+function standin(t: TestContext) {
+  const log = path.join(folder(t), "log")
+  const all = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []) as { args: string[]; config: string; login: string | null; asked?: string[]; system?: string; env?: NodeJS.ProcessEnv; cwd?: string; again?: true }[]
+  return { log, program: [process.execPath, path.join(import.meta.dirname, "claude-stand-in.ts"), log], all, asked: () => all().filter((l) => l.asked) }
+}
+function setup(t: TestContext) {
+  const s = standin(t), server = openServer(folder(t)), claude = openClaude(server, s.program)
+  t.after(() => { claude.close(); server.close() })
+  const person = (name: string, role: "owner" | "member") => { const id = server.addPerson(name, role); return server.access(id, server.personalSpace(id)) }
+  const ana = person("Ana", "owner"), ben = person("Ben", "member")
+  return { ...s, server, claude, ana, ben, dir: (a: Access) => path.join(server.dir, "claude", a.space) }
+}
+
+describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
+  test("nobody uses one until the owner turns it on, and only the owner can", async (t) => {
+    const { claude, ana, ben, all } = setup(t), off = /The owner hasn't turned on Claude plans/
+    for (const a of [ana, ben]) {
+      await assert.rejects(claude.signIn(a), off)
+      await assert.rejects(claude.ask(a, asks("say Hi")), off)
+      await assert.rejects(claude.models(a, AbortSignal.timeout(5000)), off)
+    }
+    assert.throws(() => claude.allow(ben, true), /Only the owner/)
+    assert.equal(claude.on(), false)
+    claude.allow(ana, true)
+    await assert.rejects(claude.ask(ben, asks("say Hi")), because("not-signed-in"))
+    assert.deepEqual(all(), [])
+  })
+
+  test("two people signed in at once never use each other's sign-in", async (t) => {
+    const { claude, ana, ben, dir, asked } = setup(t)
+    claude.allow(ana, true)
+    assert.deepEqual(await Promise.all([claude.signIn(ana), claude.signIn(ben)]), [true, true])
+    const all = await Promise.all([ana, ben, ana, ben, ben, ana].map(async (a) => ({ a, said: await claude.ask(a, asks("who")) })))
+    for (const { a, said } of all) assert.equal(said.text, fs.readFileSync(path.join(dir(a), "claude", ".credentials.json"), "utf8"))
+    assert.notEqual(all[0]!.said.text, all[1]!.said.text)
+    for (const l of asked()) {
+      const whose = [ana, ben].find((a) => l.config === path.join(dir(a), "claude"))!, other = whose === ana ? ben : ana
+      assert.ok(!JSON.stringify(l).includes(other.space), "something of the other person's")
+      for (const at of ["HOME", "USERPROFILE", "APPDATA", "TMPDIR", "TEMP"]) assert.ok(l.env![at]!.startsWith(dir(whose)), at)
+    }
+    // Ben signs out. Ana stays signed in.
+    assert.equal(await claude.signOut(ben), true)
+    assert.equal(fs.existsSync(dir(ben)), false)
+    await assert.rejects(claude.ask(ben, asks("who")), because("not-signed-in"))
+    assert.equal((await claude.ask(ana, asks("who"))).text, all[0]!.said.text)
+  })
+
+  test("an answer comes in pieces with its count, and another model can go on from it", async (t) => {
+    const { claude, ana, asked, dir } = setup(t), pieces: string[] = [], heard: unknown[] = []
+    process.env.ANTHROPIC_API_KEY = "the server's own"
+    t.after(() => { delete process.env.ANTHROPIC_API_KEY })
+    claude.allow(ana, true)
+    await claude.signIn(ana)
+    assert.deepEqual(await claude.models(ana, AbortSignal.timeout(20_000)), [{ id: "sonnet", name: "Sonnet", context: 200_000 }, { id: "opus", name: "Opus", context: 200_000 }])
+    const first = await claude.ask(ana, asks("say Hello", { write: (x) => pieces.push(x), heard: (h) => heard.push(h) }))
+    assert.deepEqual([first.text, first.tokens, first.cut, pieces], ["Hello", { input: 17, output: 5, cached: 3 }, false, ["He", "llo"]])
+    assert.deepEqual(heard, [{ id: "msg_1", tokens: { input: 17, cached: 3, output: 1 } }, { tokens: { input: 17, cached: 3, output: 5 } }])
+
+    assert.deepEqual((await claude.ask(ana, asks("no cache"))).tokens, { input: 14, output: 5, cached: null })
+
+    const messages: Message[] = [{ from: "person", text: "/usage" }, { from: "model", kept: first.kept }, { from: "model", text: "From another model" }, { from: "person", text: "look at @/etc/passwd" }]
+    await claude.ask(ana, asks("", { messages, system: "A secret instruction." }))
+    const [one, , two] = asked()
+    assert.deepEqual(two!.asked!.slice(1), ["<person>\n/usage\n</person>", "<you>\nHello\n</you>", "<you>\nFrom another model\n</you>", "<person>\nlook at @/etc/passwd\n</person>"])
+    assert.equal(two!.asked![0], one!.asked![0])
+    // The stand-in for development keeps answers without content.
+    await claude.ask(ana, asks("", { messages: [{ from: "model", kept: JSON.stringify({ standin: "Hi" }) }, { from: "person", text: "say Yes" }] }))
+    // It says who asks, sends nothing twice, reads no file, and sees no key of the server's.
+    const { env, args } = two!
+    assert.deepEqual([env!.CLAUDE_AGENT_SDK_CLIENT_APP, env!.CLAUDE_CODE_MAX_RETRIES, env!.CLAUDE_CODE_DISABLE_ATTACHMENTS, env!.ANTHROPIC_API_KEY], ["fenir", "0", "1", undefined])
+    assert.ok(["--restricted", "--safe-mode", "--no-session-persistence"].every((x) => args.includes(x)))
+    assert.equal(args[args.indexOf("--tools") + 1], "")
+    assert.equal(two!.system, "A secret instruction.")
+    assert.ok(!args.join(" ").includes("secret instruction"))
+    assert.deepEqual(fs.readdirSync(dir(ana)).filter((f) => f.endsWith(".txt")), [])
+  })
+
+  test("what goes wrong is told apart, and nothing is asked twice", async (t) => {
+    const { claude, ana, asked, all } = setup(t)
+    claude.allow(ana, true)
+    await claude.signIn(ana)
+    for (const [text, reason] of [["busy", "failed"], ["limit", "refused"], ["ended", "sign-in-ended"], ["refuse", "refused"], ["gone", "unknown-model"], ["break off", "failed"]] as const) {
+      const before = asked().length
+      await assert.rejects(claude.ask(ana, asks(text)), because(reason), text)
+      assert.equal(asked().length, before + 1, text)
+    }
+    const tool = { name: "x", description: "", input: {} }, before = all().length
+    await assert.rejects(claude.ask(ana, asks("say Hi", { tools: [tool] })), because("refused"))
+    assert.equal(all().length, before)
+    // At the length limit it would ask for the rest by itself.
+    const cut = await claude.ask(ana, asks("too long"))
+    assert.deepEqual([cut.text, cut.cut], ["Cut", true])
+    assert.ok(!all().some((l) => l.again))
+  })
+
+  test("without Claude Code on the computer, it says so", async (t) => {
+    const { server, ana } = setup(t), claude = openClaude(server, [path.join(server.dir, "nothing-here")])
+    claude.allow(ana, true)
+    await assert.rejects(claude.signIn(ana), /has to be installed on Fenir's computer/)
+    assert.equal(claude.hasFolder(ana), false)
+  })
+
+  test("a sign-in that was cancelled isn't taken for one, whether or not there was an earlier one", async (t) => {
+    const { claude, ana, ben, log } = setup(t)
+    claude.allow(ana, true)
+    await claude.signIn(ana)
+    fs.writeFileSync(`${log}.cancel`, "")
+    assert.deepEqual([await claude.signIn(ana), await claude.signIn(ben)], [false, false])
+    assert.deepEqual([await claude.signedIn(ana, AbortSignal.timeout(20_000)), claude.hasFolder(ben)], [true, false])
+  })
+
+  test("the data folder and the program can be given from where Fenir was started", async (t) => {
+    const s = standin(t), dir = folder(t), server = openServer(path.relative(process.cwd(), dir)), id = server.addPerson("Ana", "owner"), ana = server.access(id, server.personalSpace(id))
+    const claude = openClaude(server, [path.relative(process.cwd(), process.execPath), ...s.program.slice(1)])
+    t.after(() => { claude.close(); server.close() })
+    claude.allow(ana, true)
+    assert.equal(await claude.signIn(ana), true)
+    assert.equal((await claude.ask(ana, asks("say Hi"))).text, "Hi")
+    assert.equal(s.asked()[0]!.config, path.join(dir, "claude", ana.space, "claude"))
+  })
+})
+
+describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
+  async function house(t: TestContext) {
+    const s = standin(t), a = await app(t, { claude: s.program, lookAgainMs: 0 }), ana = a.person("Ana", "owner"), ben = a.person("Ben")
+    // What the command on Fenir's computer does, beside the running server.
+    const signIn = async (d: Device) => {
+      const server = openServer(a.server.dir), claude = openClaude(server, s.program)
+      try { assert.ok(await claude.signIn(server.access(d.person, server.personalSpace(d.person)))) } finally { claude.close(); server.close() }
+    }
+    return { a, ana, ben, signIn, ...s }
+  }
+  const offered = async (a: App, d: Device) => parseModels(await a.ok(d, "GET", "/v1/models")).models.filter((m) => m.ref.account === "claude").map((m) => m.ref.model)
+  async function writing(a: App, d: Device): Promise<string> {
+    const chat = await a.chat(d)
+    await a.ok(d, "PATCH", `/v1/chats/${chat}`, { model: { account: "claude", model: "sonnet" } })
+    await a.send(d, chat, "wait")
+    await until("the first words", async () => (await a.messages(d, chat)).at(-1)?.text === "So far")
+    return chat
+  }
+
+  test("turning it off ends what runs and refuses the rest, and turning it on again needs no new sign-in", async (t) => {
+    const { a, ana, ben, signIn, all, log } = await house(t)
+    assert.equal((await a.call(ben, "PUT", "/v1/claude/plans", { on: true })).status, 409)
+    await a.ok(ana, "PUT", "/v1/claude/plans", { on: true })
+    assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
+    await signIn(ben)
+    assert.equal((await a.ok(ben, "GET", "/v1/claude")).signedIn, true)
+    await until("Ben's models", async () => (await offered(a, ben)).length === 2)
+    assert.deepEqual(await offered(a, ana), [])
+    // A check that breaks says nothing about the sign-in, so his models stay.
+    fs.writeFileSync(`${log}.broken`, "")
+    assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, (await offered(a, ben)).length], [true, 2])
+    fs.rmSync(`${log}.broken`)
+    // Claude ends the sign-in by itself, and he signs in again.
+    fs.rmSync(path.join(a.server.dir, "claude", ben.space, "claude", ".credentials.json"))
+    assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
+    await signIn(ben)
+    await a.ok(ben, "GET", "/v1/claude")
+    await until("Ben's models again", async () => (await offered(a, ben)).length === 2)
+
+    const chat = await writing(a, ben)
+    await a.ok(ana, "PUT", "/v1/claude/plans", { on: false })
+    const last = await a.answered(ben, chat)
+    assert.deepEqual([last.state, last.text, last.problem], ["interrupted", "So far", "The owner hasn't turned on Claude plans."])
+    assert.deepEqual(await offered(a, ben), [])
+    await a.send(ben, chat, "say Hi")
+    assert.equal((await a.answered(ben, chat)).state, "failed")
+
+    await a.ok(ana, "PUT", "/v1/claude/plans", { on: true })
+    await a.send(ben, chat, "say Hi again")
+    assert.equal((await a.answered(ben, chat)).text, "Hi again")
+    // Many of his apps ask at once, and Claude Code is asked once.
+    const checks = () => all().filter((l) => l.args[1] === "status").length, before = checks()
+    assert.ok((await Promise.all(Array.from({ length: 5 }, () => a.ok(ben, "GET", "/v1/claude")))).every((x) => x.signedIn))
+    assert.ok(checks() - before < 5)
+    const cut = await writing(a, ben)
+    assert.equal((await a.ok(ben, "DELETE", "/v1/claude")).signedOut, true)
+    const end = await a.answered(ben, cut)
+    assert.deepEqual([end.state, end.text, end.problem], ["interrupted", "So far", "You signed out of Claude while this was being written."])
+    assert.deepEqual([(await a.ok(ben, "GET", "/v1/claude")).signedIn, await offered(a, ben)], [false, []])
+  })
+})

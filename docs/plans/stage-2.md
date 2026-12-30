@@ -435,10 +435,23 @@ A use is only of someone else's account, and names no chat and no model. `counte
 
 ## C4: Claude plans
 
-Off until the owner turns it on, with a note about the risk. First read Anthropic's current rules again and write what they say in the pull request. If they now rule it out, stop and ask Eric. Fenir runs Anthropic's own Claude Code, unchanged, and each person signs in there. Each person has a folder and home of their own, and Fenir never reads the login. It says it is Fenir asking.
+Off for everyone, the owner included, until the owner turns it on, with a note about the risk. Anthropic's rules were read again on 2026-12-29 ([legal page](https://code.claude.com/docs/en/legal-and-compliance)). They let a person sign in to an unmodified Claude Code with their own plan, also where someone else hosts it. Whoever runs it for others has to accept the [Commercial Terms](https://www.anthropic.com/legal/commercial-terms), and the note says so to the owner. They don't let an app offer Claude sign-in as its own, touch the sign-in, or send requests through a plan for its users. Which of the two a home server is, they don't say.
+
+So Fenir runs Anthropic's own Claude Code, unchanged, and says that it is Fenir asking. Each person signs in inside Claude Code, in a terminal on Fenir's computer: `node main.ts claude-sign-in <name>`. There is no sign-in page in Fenir, and Fenir never reads the sign-in. Each person has a folder and home of their own under `claude/` in the data folder. On a Mac, where Claude Code keeps sign-ins in the Keychain, it names each entry [by that folder](https://code.claude.com/docs/en/authentication#credential-management). Claude Code gets no tools and no files, sends nothing twice, and keeps nothing of the chat.
+
+| Route | |
+| --- | --- |
+| `GET /v1/claude` | `{on, signedIn, note, signInWith}`. It asks Claude Code whether they are signed in, so an app shows what it had and brings it up to date. |
+| `PUT /v1/claude/plans` | `{on}`, the owner only. |
+| `DELETE /v1/claude` | Signs them out, and removes their folder. |
+
+Its models are in `GET /v1/models` with the account `claude`. A Claude plan can't use Fenir's tools yet. That comes with the tools.
+
+**Behavior:** `claude.sign-in`.
 
 - [ ] Two people signed in at once never use each other's login, tested with a stand-in program that reports which folder it was given.
-- [ ] Turning it off behaves as it does for ChatGPT plans.
+- [ ] Turning it off refuses new requests, ends running ones, and keeps the sign-ins.
+- [ ] A path or a command in a message stays text: no file of the server's gets into a question.
 
 ---
 

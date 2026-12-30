@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import { parseAccounts, parseModels, parseUses, type Limit } from "@fenir/protocol"
+import { parseAccounts, parseModels, parseSpent, parseUses, type Limit } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { app, follow, type App, type Device } from "./app.ts"
@@ -173,6 +173,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     assert.deepEqual(first!.totals.final, { input: 20, output: 2, cached: 5 })
     assert.ok(first!.totals.estimated.output > 0 && first!.totals.unknown.input > 0)
     assert.deepEqual((await uses(`?zone=UTC&since=${clock.now}`)).length, 2)
+    assert.equal(parseSpent(await a.ok(ben, "GET", "/v1/tokens")).length, 2, "his own, in the last 30 days by the server's clock")
     // 9:00 in London is late in the evening in Auckland and the night before in Honolulu.
     assert.equal((await uses("?zone=Pacific/Honolulu"))[0]!.day, "2026-01-04")
     for (const bad of ["?zone=Nowhere", "?since=x", "?since=-1"]) assert.equal((await a.call(ana, "GET", `${at}/uses${bad}`)).status, 400, bad)

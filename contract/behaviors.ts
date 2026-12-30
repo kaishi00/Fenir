@@ -129,4 +129,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],
   },
+  "claude.sign-in": {
+    promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
+    real: ["Server"],
+    open: "Not tried with a real Claude plan yet. The real Claude Code was, against a stand-in for Anthropic.",
+  },
 }

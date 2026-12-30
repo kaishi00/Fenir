@@ -4,6 +4,7 @@ import { EngineError, type Answer, type Asker, type AskRequest, type Model, type
 import type { Account, Count, ModelRef, Models as Listed, Offered } from "@fenir/protocol"
 import { saveList, savedList, type Accounts } from "./accounts.ts"
 import type { ChatGPT } from "./chatgpt.ts"
+import type { Claude } from "./claude.ts"
 import { Refused } from "./commands.ts"
 import type { Shared, Shares } from "./shares.ts"
 import type { Access, Server } from "./storage.ts"
@@ -19,6 +20,8 @@ export interface Models {
   looksUp(a: Access, account: string): Asker["lookUp"]
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
   again(a: Access | undefined, account: string): void
+  /** Whether there is a saved list of this account's models. */
+  has(a: Access, account: string): boolean
   /** An account of theirs was changed, so everyone who can use it hears of it, and the next look asks it again. `shared`: it was until now. */
   changed(a: Access, account: string, shared?: boolean): void
   /** What a request came to. Also when it was looked up later. */
@@ -34,16 +37,18 @@ const unusable = "This shared model can't be used right now. Choose another one,
 type Look = { at: number; busy: boolean; problem?: string | undefined }
 
 /** `standin`: canned answers, for tests and for trying the app without an account. `tell`: says to a person's apps that there is something new. */
-export function openModels(server: Server, accounts: Accounts, shares: Shares, chatgpt: ChatGPT, tell: (person?: string) => void, o: { standin?: Asker; lookAgainMs?: number } = {}): Models {
+export function openModels(server: Server, accounts: Accounts, shares: Shares, chatgpt: ChatGPT, claude: Claude, tell: (person?: string) => void, o: { standin?: Asker; lookAgainMs?: number } = {}): Models {
   const looks = new Map<string, Look>(), closing = new AbortController()
   const key = (a: Access, account: string) => `${a.space}/${account}`
 
   function sources(a: Access): Source[] {
-    const plan: Source[] = chatgpt.allowed(a) && chatgpt.signedIn(a) ? [{ at: a, from: null, account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) }] : []
+    const plans: Source[] = []
+    if (chatgpt.allowed(a) && chatgpt.signedIn(a)) plans.push({ at: a, from: null, account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) })
+    if (claude.on() && claude.hasFolder(a)) plans.push({ at: a, from: null, account: "claude", name: "Claude plan", models: (signal) => claude.models(a, signal) })
     const all = accounts.list(a), usable = (x: Account) => x.kind === "address" || x.key !== null
     const source = (at: Access, from: string | null, { id, name }: Account): Source => ({ at, from, account: id, name, models: accounts.asks(at, id) })
     return [
-      ...plan, ...all.filter(usable).map((x) => source(a, null, x)),
+      ...plans, ...all.filter(usable).map((x) => source(a, null, x)),
       // Their own goes first, should two have the same ID.
       ...shares.others(a).filter((s) => !all.some((x) => x.id === s.account)).flatMap((s) => accounts.list(s.owner).filter((x) => x.id === s.account && usable(x)).map((x) => source(s.owner, s.from, { ...x, name: x.address && x.name === new URL(x.address).host ? `${s.from}'s model` : x.name }))), // without a name of its own it is called by its address, which is the owner's to know
     ]
@@ -115,10 +120,12 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     async ask(a, ref, { id, ...r }) {
       const request = { ...r, model: ref.model }
       if (ref.account === "chatgpt") return chatgpt.ask(a, request)
+      if (ref.account === "claude") return claude.ask(a, request)
       if (ref.account === "stand-in" && o.standin) return o.standin.ask(request)
       const s = sharedWith(a, ref.account)
       return s ? askShared(a, s, id, request) : accounts.ask(a, ref.account, request)
     },
+    has: (a, account) => savedList(server.space(a), account) !== undefined,
     changed(a, account, shared = shares.of(a, account) !== null) {
       looks.delete(key(a, account))
       tell(shared ? undefined : a.person)
