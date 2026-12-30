@@ -1,0 +1,70 @@
+// Which answers someone has read here, and telling the server, which tells their other devices. An open window
+// alone reads nothing: it has to be in front, with the answer on the screen and someone there.
+import { parseChat } from "@fenir/protocol"
+import { useEffect, type RefObject } from "react"
+import { NoAnswer, Refused } from "../server.ts"
+import { line } from "./connection.ts"
+import { app, askMine, isUnread, messagesIn, Over, putChat, putRead, readUpTo, told } from "./state.ts"
+
+/** For so long after they last did something, someone counts as being there. */
+const thereMs = 60_000
+/** Opening the page is something they did, and so is coming back to it. */
+let last = Date.now()
+const looks = new Set<() => void>(), look = () => { for (const f of looks) f() }
+const did = () => { last = Date.now(); look() }
+/** Something moving under a pointer that stands still can say that it moved. */
+let at = ""
+addEventListener("pointermove", (e) => { const now = `${e.screenX} ${e.screenY}`; if (now !== at) { at = now; did() } }, { passive: true, capture: true })
+for (const e of ["pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(e, did, { passive: true, capture: true })
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") did() })
+addEventListener("focus", look)
+
+/** Reads what is on the screen of an open chat, while someone is there. */
+export function useReading(flow: RefObject<HTMLElement | null>, id: string): void {
+  useEffect(() => {
+    let drawn = 0
+    const read = () => {
+      const a = app.get(), c = a.data.chats[id], area = flow.current?.closest(".scroll")
+      if (!c || !area || !isUnread(a, c) || document.visibilityState !== "visible" || !document.hasFocus() || Date.now() - last >= thereMs) return
+      const from = readUpTo(a, c), { top, bottom } = area.getBoundingClientRect()
+      const m = messagesIn(a, id).findLast((m) => {
+        if (m.from !== "model" || m.state === "writing" || m.created <= from) return false
+        const row = area.querySelector(`[data-row="${CSS.escape(m.id)}"]`)?.getBoundingClientRect()
+        return !!row && row.bottom > top && row.top < bottom
+      })
+      if (!m) return
+      putRead(id, { message: m.id, created: m.created })
+      void tell(id)
+    }
+    // What just came has to be drawn first. A window that isn't drawn isn't read either.
+    const soon = () => { cancelAnimationFrame(drawn); drawn = requestAnimationFrame(() => { drawn = requestAnimationFrame(read) }) }
+    soon()
+    looks.add(read)
+    const off = app.on(soon), area = flow.current?.closest(".scroll")
+    area?.addEventListener("scroll", read, { passive: true })
+    return () => { cancelAnimationFrame(drawn); looks.delete(read); off(); area?.removeEventListener("scroll", read) }
+  }, [id, flow])
+}
+
+const telling = new Set<string>()
+/** Once for each answer, and again only as long as nobody said that it came. */
+async function tell(chat: string): Promise<void> {
+  if (telling.has(chat)) return
+  telling.add(chat)
+  let wait = 0
+  try {
+    for (let r; (r = app.get().reads[chat]);) {
+      try {
+        putChat(parseChat((await askMine("PUT", `/v1/chats/${chat}/read`, { message: r.message }) as { chat: unknown }).chat))
+        told(chat, r, true)
+      } catch (e) {
+        if (e instanceof Over) return
+        if (e instanceof Refused && e.status < 500 && e.status !== 429) { told(chat, r, false); continue } // the chat is gone, or the message
+        if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)
+        if (!line.get().on) return // it is told when the connection is back
+        await new Promise((go) => setTimeout(go, Math.min(30_000, 2000 * 2 ** wait++)))
+      }
+    }
+  } finally { telling.delete(chat) }
+}
+line.on(() => { if (line.get().on) for (const chat of Object.keys(app.get().reads)) void tell(chat) })

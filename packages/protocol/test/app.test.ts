@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { apply, emptyState, loaded, parseChats, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
 
 const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c" }
-const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing", ended: null })
+const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing", ended: null, read: 0, answered: null })
 const answer = (n: number, text: string, state: "writing" | "done" = "writing"): Message => ({ id: "m2", chat: "c", n, created: 2, text, from: "model", model: { account: "a", model: "m" }, state })
 const question: Message = { id: "m1", chat: "c", n: 1, created: 1, text: "Hi", from: "person" }
 const text = (at: number, t: string, message = "m2"): Update => ({ kind: "text", chat: "c", message, at, text: t })
@@ -110,4 +110,10 @@ test("something a chat does, or an end of its answer, that only a newer server k
 test("a page says what comes after it", () => {
   assert.deepEqual([parseNext({ next: "p1" }), parseNext({ next: null })], ["p1", null])
   assert.throws(() => parseNext({}), /Not a valid message/)
+})
+
+test("a chat from an older server says nothing about what was read, and so nothing is unread", { tags: ["chat.read"] }, () => {
+  const { read: _, answered: __, ...old } = chat(1)
+  assert.deepEqual(parseChats({ chats: [old] }), [chat(1)])
+  assert.deepEqual(parseChats({ chats: [{ ...old, read: 3, answered: 5 }] }), [{ ...chat(1), read: 3, answered: 5 }])
 })

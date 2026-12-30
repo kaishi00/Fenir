@@ -324,6 +324,19 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await opened(ana, "far-behind")
     await ana.ask("GET", `${one}/messages`)
   },
+  // An answer she reads here, and one that she reads on her phone.
+  "read": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), phone = h.browser()
+    await phone.ask("POST", "/v1/sign-in", by("Ana", "Phone"))
+    await ana.updates(changed("devices"))
+    for (const [text, who] of [["say Read here", ana], ["say Read on the phone", phone]] as const) {
+      await say(ana, one, text)
+      await ana.updates(done)
+      const { messages } = await ana.ask("GET", `${one}/messages`)
+      await who.ask("PUT", `${one}/read`, { message: messages.at(-1).id })
+      await ana.updates(kind("chat"))
+    }
+  },
   "failed-answer": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
     for (const how of ["fail", "end early This is as far as it", "limit", "no count Nobody counted this", "say It works again"]) {

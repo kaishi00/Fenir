@@ -78,7 +78,9 @@
       "created": 1767603720000,
       "active": 1767603720000,
       "doing": "nothing",
-      "ended": null
+      "ended": null,
+      "read": 0,
+      "answered": null
      }
     ],
     "next": null
@@ -348,7 +350,9 @@
        "created": 1767603720000,
        "active": 1767604320000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -385,7 +389,9 @@
        "created": 1767603720000,
        "active": 1767604320000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -430,7 +436,9 @@
        "created": 1767603720000,
        "active": 1767604320000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604320001
       }
      }
     },
@@ -666,7 +674,9 @@
        "created": 1767603720000,
        "active": 1767604620000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 1767604320001,
+       "answered": 1767604320001
       }
      }
     },
@@ -703,7 +713,9 @@
        "created": 1767603720000,
        "active": 1767604620000,
        "doing": "nothing",
-       "ended": "failed"
+       "ended": "failed",
+       "read": 1767604320001,
+       "answered": 1767604620001
       }
      }
     },

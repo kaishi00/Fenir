@@ -78,7 +78,9 @@
       "created": 1767603720000,
       "active": 1767603720000,
       "doing": "nothing",
-      "ended": null
+      "ended": null,
+      "read": 0,
+      "answered": null
      }
     ],
     "next": null
@@ -112,7 +114,9 @@
      "created": 1767603900000,
      "active": 1767603900000,
      "doing": "nothing",
-     "ended": null
+     "ended": null,
+     "read": 0,
+     "answered": null
     }
    }
   },
@@ -135,7 +139,9 @@
        "created": 1767603900000,
        "active": 1767603900000,
        "doing": "nothing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     }
@@ -195,7 +201,9 @@
        "created": 1767603900000,
        "active": 1767603960000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -235,7 +243,9 @@
        "created": 1767603900000,
        "active": 1767603960000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -359,7 +369,9 @@
        "created": 1767603900000,
        "active": 1767604080000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     }
@@ -417,7 +429,9 @@
        "created": 1767603900000,
        "active": 1767604080000,
        "doing": "nothing",
-       "ended": "stopped"
+       "ended": "stopped",
+       "read": 1767603960001,
+       "answered": 1767603960001
       }
      }
     },
@@ -465,7 +479,9 @@
        "created": 1767603900000,
        "active": 1767604080000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
       }
      }
     },
@@ -505,7 +521,9 @@
        "created": 1767603900000,
        "active": 1767604080000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
       }
      }
     },
@@ -553,7 +571,9 @@
        "created": 1767603900000,
        "active": 1767604080000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604140000
       }
      }
     },

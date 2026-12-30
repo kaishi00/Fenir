@@ -85,7 +85,9 @@
       "created": 1767603600000,
       "active": 1767603600000,
       "doing": "nothing",
-      "ended": null
+      "ended": null,
+      "read": 0,
+      "answered": null
      },
      {
       "id": "chat-1",
@@ -97,7 +99,9 @@
       "created": 1767603600000,
       "active": 1767603600000,
       "doing": "nothing",
-      "ended": null
+      "ended": null,
+      "read": 0,
+      "answered": null
      }
     ],
     "next": null
@@ -258,7 +262,9 @@
        "created": 1767603600000,
        "active": 1767604080000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -295,7 +301,9 @@
        "created": 1767603600000,
        "active": 1767604080000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -358,7 +366,9 @@
        "created": 1767603600000,
        "active": 1767604080000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604080001
       }
      }
     },
@@ -412,7 +422,9 @@
      "created": 1767604140000,
      "active": 1767604140000,
      "doing": "nothing",
-     "ended": null
+     "ended": null,
+     "read": 0,
+     "answered": null
     }
    }
   },
@@ -432,7 +444,9 @@
        "created": 1767604140000,
        "active": 1767604140000,
        "doing": "nothing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     }
@@ -489,7 +503,9 @@
        "created": 1767604140000,
        "active": 1767604200000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -526,7 +542,9 @@
        "created": 1767604140000,
        "active": 1767604200000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -598,7 +616,9 @@
        "created": 1767604140000,
        "active": 1767604200000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604200001
       }
      }
     },
@@ -682,7 +702,9 @@
        "created": 1767603600000,
        "active": 1767604260000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -719,7 +741,9 @@
        "created": 1767603600000,
        "active": 1767604260000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -782,7 +806,9 @@
        "created": 1767603600000,
        "active": 1767604260000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604260001
       }
      }
     },
@@ -836,7 +862,9 @@
      "created": 1767604320000,
      "active": 1767604320000,
      "doing": "nothing",
-     "ended": null
+     "ended": null,
+     "read": 0,
+     "answered": null
     }
    }
   },
@@ -856,7 +884,9 @@
        "created": 1767604320000,
        "active": 1767604320000,
        "doing": "nothing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     }
@@ -913,7 +943,9 @@
        "created": 1767604320000,
        "active": 1767604380000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -950,7 +982,9 @@
        "created": 1767604320000,
        "active": 1767604380000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 0,
+       "answered": null
       }
      }
     },
@@ -1022,7 +1056,9 @@
        "created": 1767604320000,
        "active": 1767604380000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604380001
       }
      }
     },
@@ -1106,7 +1142,9 @@
        "created": 1767603600000,
        "active": 1767604440000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
       }
      }
     },
@@ -1143,7 +1181,9 @@
        "created": 1767603600000,
        "active": 1767604440000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
       }
      }
     },
@@ -1197,7 +1237,9 @@
        "created": 1767603600000,
        "active": 1767604440000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 1767604080001,
+       "answered": 1767604440001
       }
      }
     },
@@ -1326,7 +1368,9 @@
        "created": 1767603600000,
        "active": 1767604560000,
        "doing": "thinking",
-       "ended": null
+       "ended": null,
+       "read": 1767604260001,
+       "answered": 1767604260001
       }
      }
     },
@@ -1363,7 +1407,9 @@
        "created": 1767603600000,
        "active": 1767604560000,
        "doing": "writing",
-       "ended": null
+       "ended": null,
+       "read": 1767604260001,
+       "answered": 1767604260001
       }
      }
     },
@@ -1417,7 +1463,9 @@
        "created": 1767603600000,
        "active": 1767604560000,
        "doing": "nothing",
-       "ended": "done"
+       "ended": "done",
+       "read": 1767604260001,
+       "answered": 1767604560001
       }
      }
     },
@@ -1509,7 +1557,9 @@
       "created": 1767603600000,
       "active": 1767604560000,
       "doing": "nothing",
-      "ended": "done"
+      "ended": "done",
+      "read": 1767604260001,
+      "answered": 1767604560001
      },
      {
       "id": "chat-1",
@@ -1521,7 +1571,9 @@
       "created": 1767603600000,
       "active": 1767604440000,
       "doing": "nothing",
-      "ended": "done"
+      "ended": "done",
+      "read": 1767604080001,
+      "answered": 1767604440001
      },
      {
       "id": "chat-4",
@@ -1533,7 +1585,9 @@
       "created": 1767604320000,
       "active": 1767604380000,
       "doing": "nothing",
-      "ended": "done"
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604380001
      },
      {
       "id": "chat-3",
@@ -1545,7 +1599,9 @@
       "created": 1767604140000,
       "active": 1767604200000,
       "doing": "nothing",
-      "ended": "done"
+      "ended": "done",
+      "read": 0,
+      "answered": 1767604200001
      }
     ],
     "next": null

@@ -23,7 +23,7 @@ test("the saved copy is there at once with a server that takes 3 seconds, and wh
   await lists(page)
   expect(await ms(/^Fenir/, "Fenir")).toBeLessThan(100)
   await expect(answers(page)).toHaveCount(0) // never the last chat's messages under this one's name
-  server.tell({ kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: 80, title: "Renamed elsewhere", model: null, created: 1767603960000, active: 1767604020000, doing: "nothing", ended: null } })
+  server.tell({ kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: 80, title: "Renamed elsewhere", model: null, created: 1767603960000, active: 1767604020000, doing: "nothing", ended: null, read: 0, answered: null } })
   await expect((await lists(page)).getByRole("link", { name: /Renamed elsewhere/ })).toBeVisible({ timeout: 8000 })
 })
 
@@ -131,6 +131,7 @@ test("an app at rest asks for nothing, and one that hears nothing for 45 seconds
   const server = await open("first-chat", inChat)
   await expect(answers(page)).toContainText("Hello Ana")
   await expect.poll(() => server.asked).toContain("GET /v1/models")
+  await expect.poll(() => server.asked).toContain("PUT /v1/chats/chat-2/read") // the answer on the screen, once
   const before = server.asked.length
   await page.clock.runFor(40_000)
   expect(server.asked.slice(before)).toEqual([])
