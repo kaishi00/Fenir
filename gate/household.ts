@@ -171,6 +171,8 @@ export async function household(t: TestContext) {
     p.running = await run(p, p, p.space, p.name, false)
   }
   const { runner: local } = openPairing(server).local(people.ana.id, mark("ana", "Fenir's own computer"), "linux")
+  // The one that works for Ben and Gia there, started by the system, so its secret was handed to it.
+  const sharedSecret = openPairing(server).handOver("household"), { runner: shared } = openPairing(server).local(people.ana.id, "Fenir's own computer", "linux", "household")
   // Ana lets others use ChatGPT plans of their own. She and Ben are signed in to theirs, and Gia
   // isn't. The tokens end far in the future, so nothing asks to renew them.
   await ok(people.ana.key, "PUT", "/v1/chatgpt/others", { on: true })
@@ -196,10 +198,8 @@ export async function household(t: TestContext) {
   await ok(people.ana.key, "POST", "/v1/accounts", { id: family, kind: "address", address: home.address, name: "Family", models: ["small"], key: mark("ana", "shared address's key") })
   await ok(people.ana.key, "PUT", `/v1/accounts/${family}/share`, { on: true, limits: [{ person: people.gia.id, tokens: 1_000_000, days: 30 }] })
   const key = (await ok(people.ben.key, "POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider: "openai", name: mark("ben", "key's name"), key: mark("ben", "key") })).account.id as string
-  // Ana shares one computer with the project she and Ben are in.
+  // A project that Ana and Ben are in.
   const project = server.addProject("Garden", [people.ana.id, people.ben.id])
-  await ok(people.ana.key, "PUT", `/v1/runners/${people.ana.runner}/spaces/${project}`)
-  const shared = await run(people.ben, people.ana, project, "project", true)
 
   /** Each one's place in the updates from before there was anything in them. */
   const places = new Map<string, string>()
@@ -268,7 +268,7 @@ export async function household(t: TestContext) {
   }
 
   const h = {
-    runnerAsks, listen, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    runnerAsks, listen, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, shared, sharedSecret, project, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */

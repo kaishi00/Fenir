@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import fs from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import type { Command, Report, SyncRequest } from "@fenir/protocol"
@@ -54,17 +55,6 @@ test("a command is sent, runs, and its result is confirmed", (t) => {
   const view = commands.view(mine, id)
   assert.deepEqual([view.state, view.outcome, view.output?.head], ["settled", { kind: "ended", exitCode: 0 }, "hi"])
   assert.deepEqual(commands.sync(runner, say([settled(id, mine.space)])).settled, [id], "a repeated result is confirmed again")
-})
-
-test("a Windows computer runs contained commands for its owner alone", (t) => {
-  const { server, commands, pairing, ana, ben, mine } = setup(t)
-  const { runner } = pairing.pair(pairing.newCode(ana), "pc", "win32")
-  const [alone, shared] = [server.addProject("alone", [ana]), server.addProject("shared", [ana, ben])]
-  for (const p of [alone, shared]) server.db.prepare("INSERT INTO offers (runner, space) VALUES (?, ?)").run(runner, p)
-  commands.queue(mine, runner, work)
-  commands.queue(server.access(ana, alone), runner, work)
-  for (const person of [ana, ben]) assert.throws(() => commands.queue(server.access(person, shared), runner, work), Refused)
-  assert.deepEqual([mine.space, alone, shared].map((s) => commands.unusable(runner, s) !== undefined), [false, false, true])
 })
 
 test("silence changes what is shown, not what is saved", (t) => {
@@ -140,13 +130,34 @@ test("a runner reports only on commands it has access to", (t) => {
   assert.throws(() => commands.queue(server.access(ben, server.personalSpace(ben)), runner, work), NotFound)
 })
 
-test("only the computer's owner runs without containment, and only in their own space", (t) => {
-  const { server, commands, runner, mine, ana, ben } = setup(t)
+test("only Fenir's owner runs without containment, reaches more than public sites, or for longer than 4 hours", (t) => {
+  const { server, commands, pairing, runner, mine, ana, ben, say } = setup(t)
+  const his = pairing.pair(pairing.newCode(ben), "pc", "linux").runner, space = server.access(ben, server.personalSpace(ben))
+  for (const level of ["ask", "trusted"] as const) {
+    commands.queue(mine, runner, { ...work, level })
+    assert.throws(() => commands.queue(space, his, { ...work, level }), /Only Fenir's owner/, "on his own computer")
+  }
+  const home = ["*", "127.0.0.1", "127.1", "2130706433", "0x7f.1", "127.0.0.0x1", "192.168.1.5:80", "[::1]", "[fd00::1]:443", "::1", "localhost", "LOCALHOST.", "x.localhost", "nas", "nas:8080", "*.com", "", " ", "exa mple.com"]
+  for (const host of home) assert.throws(() => commands.queue(space, his, { ...work, hosts: ["example.com", host] }), Refused, host)
+  commands.queue(space, his, { ...work, hosts: ["example.com", "*.npmjs.org", "github.com:443", "Xn--Bcher-kva.example."], timeoutMs: 4 * 3600_000 })
+  assert.throws(() => commands.queue(space, his, { ...work, timeoutMs: 4 * 3600_000 + 1 }), /4 hours/)
+  commands.queue(mine, runner, { ...work, hosts: ["127.0.0.1", "nas"], timeoutMs: 5 * 3600_000 })
+  // Nobody's computer works for a project.
   const project = server.addProject("Garden", [ana, ben])
-  commands.offer(server.access(ana, project), runner)
-  commands.queue(server.access(ben, project), runner, work)
-  commands.queue(mine, runner, { ...work, level: "trusted" })
-  for (const who of [ana, ben]) assert.throws(() => commands.queue(server.access(who, project), runner, { ...work, level: "trusted" }), Refused)
+  for (const [who, on] of [[ana, runner], [ben, his], [ben, runner]] as const) assert.throws(() => commands.queue(server.access(who, project), on, work), NotFound)
+
+  // One that was saved before a rule was there, or while its person still had the right, is refused when its turn comes.
+  const old = commands.queue(space, his, work), db = server.space(space)
+  db.prepare("UPDATE commands SET command = ? WHERE id = ?").run(JSON.stringify({ ...work, id: old, space: space.space, level: "trusted" }), old)
+  assert.ok(!commands.sync(his, say()).run.some((c) => c.id === old))
+  assert.equal(commands.view(space, old).outcome!.kind, "refused")
+})
+
+test("Fenir has one owner", (t) => {
+  const { server, ben } = setup(t)
+  assert.throws(() => server.addPerson("Eve", "owner"), /UNIQUE/)
+  assert.throws(() => server.db.prepare("UPDATE people SET role = 'owner' WHERE id = ?").run(ben), /UNIQUE/)
+  assert.deepEqual(server.db.prepare("SELECT name FROM people").all().map((p) => p.name), ["Ana", "Ben"])
 })
 
 test("a command that names no computer runs on Fenir's own, contained, and only for the owner", (t) => {
@@ -154,15 +165,18 @@ test("a command that names no computer runs on Fenir's own, contained, and only 
   assert.throws(() => commands.queue(mine, undefined, work), /started without/)
   const first = pairing.local(ana, "home", "linux"), again = pairing.local(ana, "home", "linux")
   assert.equal(first.runner, again.runner)
-  assert.deepEqual([pairing.checkSecret(first.secret), pairing.checkSecret(again.secret)], [undefined, first.runner])
+  assert.deepEqual([pairing.checkSecret(first.secret!), pairing.checkSecret(again.secret!)], [undefined, first.runner])
   const id = commands.queue(mine, undefined, work)
   assert.deepEqual(commands.sync(runner, say()).run, [])
   assert.deepEqual(commands.sync(first.runner, say()).run.map((c) => c.id), [id])
-  for (const level of ["ask", "trusted"] as const) assert.throws(() => commands.queue(mine, undefined, { ...work, level }), /always contained/)
+  // Another account's runner brings the secret it was handed, from before or after there was an owner.
+  const handed = pairing.handOver()
+  assert.deepEqual([pairing.checkSecret(again.secret!), pairing.checkSecret(handed)], [undefined, first.runner])
+  assert.deepEqual(pairing.local(ana, "home", "linux"), { runner: first.runner })
+  assert.equal(pairing.checkSecret(handed), first.runner)
   const project = server.addProject("Garden", [ana, ben])
   for (const [who, space] of [[ben, server.personalSpace(ben)], [ben, project], [ana, project]] as const) assert.throws(() => commands.queue(server.access(who, space), undefined, work), Refused)
   assert.throws(() => commands.queue(server.access(ben, server.personalSpace(ben)), first.runner, work), NotFound)
-  assert.throws(() => commands.offer(server.access(ana, project), first.runner), Refused)
   assert.throws(() => commands.removeRunner(first.runner), Refused)
 })
 
@@ -189,4 +203,17 @@ test("a wrong --gone-after is refused", (t) => {
     const run = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "src", "main.ts"), "serve", "--dir", folder(t), "--port", "0", `--gone-after=${wrong}`], { encoding: "utf8", timeout: 20_000 })
     assert.match(run.stderr, /--gone-after takes/, wrong)
   }
+})
+
+test("whoever needs Fenir's own computer gets the runner that works for them there, started if it isn't", { tags: ["work.household"] }, (t) => {
+  const { server, commands, pairing, ana, ben, mine } = setup(t), bens = server.access(ben, server.personalSpace(ben)), wanted = path.join(server.dir, "household-wanted")
+  for (const a of [mine, bens]) assert.throws(() => commands.ready(a), Refused)
+  const local = pairing.local(ana, "here", "linux").runner
+  pairing.handOver("household")
+  const household = pairing.local(ana, "here", "linux", "household").runner
+  assert.equal(commands.ready(mine), local)
+  assert.equal(fs.existsSync(wanted), false)
+  assert.equal(commands.ready(bens), household)
+  assert.equal(fs.existsSync(wanted), true)
+  assert.throws(() => commands.ready(server.access(ben, server.addProject("p", [ben]))), Refused)
 })

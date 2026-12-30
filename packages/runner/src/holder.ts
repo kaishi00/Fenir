@@ -12,6 +12,7 @@ import net from "node:net"
 import path from "node:path"
 import type { Command, Outcome, Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
+import { takeShare } from "./share.ts"
 import { startTree, type Tree } from "./processes.ts"
 import { openRecords, writeDurable, type Records } from "./records.ts"
 
@@ -107,8 +108,13 @@ async function plan(c: Command, runner: string, job: string, work: string, outpu
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), closed: serverFolder(runner), hosts: c.hosts })
+    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), closed: serverFolder(runner), hosts: c.hosts, homeClosed: identity(runner).containedOnly === true })
   }
+  // The household's runner, whatever the server says.
+  if (identity(runner).containedOnly) return { why: "Here, everyone's commands have to be contained" }
+  // Tried each time, by the account that the command would have.
+  const open = serverFolder(runner).find((at) => { try { fs.readdirSync(at); return true } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" } })
+  if (open !== undefined) return { why: "Fenir's server has the same account here as its commands, which could read everyone's data. So they have to be contained" }
   return {
     cwd: work,
     ...(windows ? { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", command] } : { file: "/bin/bash", args: ["-c", command] }),
@@ -126,9 +132,12 @@ function readableFolders(runner: string): string[] {
 
 /** The folder of the server that started this runner, if one did. It can be anywhere. */
 function serverFolder(runner: string): string[] {
-  const file = path.join(runner, "identity.json")
-  const { server } = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) as { server?: string } : {}
+  const { server } = identity(runner)
   return server ? [server] : []
+}
+function identity(runner: string): { server?: string; containedOnly?: true } {
+  const file = path.join(runner, "identity.json")
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }
 
 /** The first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
@@ -190,6 +199,7 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
   void asked.promise.then((by) => { stop = by })
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
+    if (identity(runner).containedOnly) takeShare(c.space) // this process too, and all that it starts
     const answer = await plan(c, runner, job, work, outputFile)
     if ("why" in answer) return { kind: "refused", why: answer.why }
     how = answer

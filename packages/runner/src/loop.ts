@@ -22,7 +22,7 @@ export class Removed extends Error {
   constructor() { super("The server no longer knows this computer. Pair it again.") }
 }
 
-export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; log(line: string): void }): Promise<void> {
+export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; idleMs?: number; busy?: () => boolean; log(line: string): void }): Promise<void> {
   const { records } = o
   const url = new URL("/v1/runner/sync", checkAddress(o.address))
   const start = randomUUID()
@@ -120,8 +120,9 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     return until(10_000, () => held.every((id) => records.stage(id) === "ended"))
   }
 
-  let failures = 0
-  while (!o.closing.aborted) {
+  let failures = 0, busy = Date.now()
+  // One that is started when it is needed ends after a while with nothing to do. `busy`: whether something else than a command is.
+  while (!o.closing.aborted && !(o.idleMs !== undefined && !failures && Date.now() - busy > o.idleMs)) {
     const reports = await survey()
     const news = watch(reports)
     try {
@@ -130,6 +131,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       failures = 0
       news.done()
       await follow(answer)
+      if (reports.length || answer.run.length || o.busy?.()) busy = Date.now()
       await wait(100)
     } catch (e) {
       news.done()

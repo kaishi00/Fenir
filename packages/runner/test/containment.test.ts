@@ -91,6 +91,16 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.deepEqual([/^man$/m.test(open), /^man$/m.test(closed)], [true, false], `${open}\n${closed}`)
   })
 
+  test("where everyone's commands are contained, each connection goes through the filter, and names of the home are refused", { tags: ["work.home-closed"] }, async (t) => {
+    const c = computer(t), ask = async (host: string) => (await c.end(c.start(windows ? `curl.exe -s http://${host}/` : `curl -s http://${host}/`, { hosts: [host] })))
+    // Not there, so whoever looks it up refuses it: the sandbox or the filter, each in its own words.
+    assert.doesNotMatch((await ask("nothing.invalid")).printed, /Fenir doesn't open/)
+    fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+    assert.match((await ask("nothing.invalid")).printed, /Fenir doesn't open/)
+    for (const host of ["127.0.0.1", "localhost", "192.168.1.5", "nas", "*"]) assert.match(JSON.stringify((await c.end(c.start("echo x", { hosts: [host] }))).outcome), /public name/, host)
+    assert.match(JSON.stringify((await c.end(c.start("echo x", { level: "trusted" }))).outcome), /have to be contained/)
+  })
+
   test("reading what another person's command left", async (t) => {
     const c = computer(t)
     fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")
