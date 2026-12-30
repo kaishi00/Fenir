@@ -193,7 +193,7 @@ describe("a chosen effort", { tags: ["models.effort"] }, () => {
     t.after(() => p.close())
     const id = randomUUID(), opus = "anthropic/claude-opus-5.5", can = (...supported_efforts: string[]) => [{ id: opus, reasoning: { mandatory: true, supported_efforts, default_effort: "high" } }]
     p.models = can("max", "high", "low")
-    const a = await app(t, { providers: p.providers, lookAgainMs: 0 }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    const a = await app(t, { providers: p.providers }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
     await a.ok(ana, "POST", "/v1/accounts", { id, kind: "key", provider: "openrouter", key })
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: id, model: opus, effort: "max" } })
     const say = async (text: string) => { await a.send(ana, chat, text); return [(await a.answered(ana, chat)).state, told(p.asked.at(-1)!.body)] }
@@ -204,6 +204,12 @@ describe("a chosen effort", { tags: ["models.effort"] }, () => {
     assert.deepEqual(await say("refuse"), ["failed", "max"])
     await apps.has("changed")
     assert.deepEqual(await say("say Hello"), ["done", "high"]) // what OpenRouter's list says it does by itself, though Anthropic says medium
+    // It can lose that too.
+    p.models = can("low")
+    apps.got.length = 0
+    assert.deepEqual(await say("refuse"), ["failed", "high"])
+    await apps.has("changed")
+    assert.deepEqual(await say("say Hello"), ["done", "low"])
   })
 })
 

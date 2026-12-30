@@ -56,9 +56,10 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     ]
   }
 
-  async function renew({ at: a, account, models }: Source): Promise<void> {
+  /** `atOnce`: also if that was only just done. */
+  async function renew({ at: a, account, models }: Source, atOnce = false): Promise<void> {
     const at = key(a, account), before = looks.get(at)
-    if (!models || (before && (before.busy || performance.now() - before.at < (o.lookAgainMs ?? 60_000)))) return
+    if (!models || (before && (before.busy || !atOnce && performance.now() - before.at < (o.lookAgainMs ?? 60_000)))) return
     const mine: Look = { at: performance.now(), busy: true, problem: before?.problem }
     looks.set(at, mine)
     let got: Model[] | undefined, problem: string | undefined
@@ -139,9 +140,9 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
         const s = sharedWith(a, ref.account)
         return await (s ? askShared(a, s, id, request) : accounts.ask(a, ref.account, request))
       } catch (e) {
-        // Perhaps the model lost what was chosen. Then the next message goes without it.
-        const s = (effort || fast) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined
-        if (s) void renew(s).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
+        // Perhaps the model lost what was chosen, or what it did by itself. Then the next message goes without it.
+        const s = (effort || fast || m?.effort) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined
+        if (s) void renew(s, true).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
         throw e
       }
     },
