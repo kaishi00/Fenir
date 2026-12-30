@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { createInterface } from "node:readline"
 import { text } from "node:stream/consumers"
 
 const [log, ...args] = process.argv.slice(2) as [string, ...string[]]
@@ -16,7 +17,22 @@ const after = (ms: number) => new Promise((r) => setTimeout(r, ms))
 if (args[0] === "auth") {
   note({})
   if (args[1] === "login" && fs.existsSync(`${log}.cancel`)) process.exit(1)
-  if (args[1] === "login") fs.writeFileSync(saved, `login-${randomUUID()}`)
+  if (args[1] === "login") {
+    let code = ""
+    if (process.env.BROWSER) { // from a person's own device
+      note({ browser: process.env.BROWSER })
+      process.stdout.write("Opening browser to sign in…\n")
+      process.stdout.write("If the browser didn't open, visit:\nhttps://claude.example/oauth/authorize?code=true&state=1\nPaste code here if prompted > ")
+      for await (const line of createInterface({ input: process.stdin })) {
+        if (line.includes("#")) { code = line; break }
+        process.stderr.write("That doesn't look like the full code. Copy all of it, including the # in the middle.\n")
+      }
+      if (!code.startsWith("good")) { process.stderr.write("Couldn't log in: That code wasn't accepted.\n"); process.exit(1) }
+      process.stdout.write("Login successful.\n")
+    }
+    fs.writeFileSync(saved, `login-${code}${randomUUID()}`)
+    process.stdin.destroy()
+  }
   if (args[1] === "logout") fs.rmSync(saved, { force: true })
   if (args[1] === "status" && fs.existsSync(`${log}.broken`)) process.exit(1)
   if (args[1] === "status") {

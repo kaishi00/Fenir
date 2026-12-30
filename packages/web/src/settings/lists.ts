@@ -12,8 +12,8 @@ export type Person = { id: string; name: string; role: string }
 export type Invite = Person & { expires: number }
 /** A person's own ChatGPT plan. `others`: whether the owner lets everyone use one of their own. */
 export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note: string }
-/** A person's own Claude plan, through Claude Code on Fenir's computer. `on`: whether the owner lets anyone use one. `signInWith`: what they run there. */
-export type Claude = { on: boolean; signedIn: boolean; note: string; signInWith: string }
+/** A person's own Claude plan, through Claude Code on Fenir's computer. `on`: whether the owner lets anyone use one. */
+export type Claude = { on: boolean; signedIn: boolean; note: string }
 type All = { devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[] }
 type Name = keyof All
 
@@ -27,7 +27,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   accounts: parseAccounts,
   tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
   chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
-  claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note"), signInWith: text(c.signInWith, "signInWith") } },
+  claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
 const file = "fenir.lists"
 /** Only of the person who is in. Whoever leaves takes it along (me.ts). */

@@ -4,9 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { newId } from "../chats/send.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
-import { copy } from "../copy.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"
-import type { Claude } from "./lists.ts"
 import { Choice } from "./settings.tsx"
 
 export type Plans = "chatgpt" | "claude"
@@ -33,9 +31,9 @@ export const unfolds = (e: HTMLElement | null): void => {
   ;(e.querySelector<HTMLElement>("input:not([aria-hidden])") ?? e.querySelector<HTMLElement>("form button"))?.focus()
 }
 
-export function Adder({ owner, plans, claude, onOpen, onAdded }: { owner: boolean; plans: Record<Plans, Offer>; claude?: Claude | undefined; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
+export function Adder({ owner, plans, onOpen, onAdded }: { owner: boolean; plans: Record<Plans, Offer>; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
   const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
-  // A sign-in can also end without this page. For Claude it always does.
+  // A sign-in can also end without this page.
   const now = isPlan(from) ? plans[from] : undefined
   useEffect(() => { if (isPlan(from) && now === "taken") onAdded(from); else if (now === "off") setFrom(undefined) }, [now])
   useEffect(() => { if (!from && was.current) (list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`) ?? list.current?.querySelector("button"))?.focus(); was.current = from }, [from])
@@ -44,7 +42,7 @@ export function Adder({ owner, plans, claude, onOpen, onAdded }: { owner: boolea
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>Pick another</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all[from].name}</h3>
-    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded("chatgpt")} /> : from === "claude" ? <ClaudeForm signInWith={claude?.signInWith ?? ""} back={back} onDone={() => onAdded("claude")} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all[from].name} back={back} onDone={onAdded} />}
+    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded("chatgpt")} /> : from === "claude" ? <ClaudeForm back={back} onDone={() => onAdded("claude")} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all[from].name} back={back} onDone={onAdded} />}
   </div>
 }
 
@@ -124,22 +122,41 @@ function useBack(plan: Plans, wanted: boolean, onDone: () => void) {
     return () => { over = true; document.removeEventListener("visibilitychange", back); removeEventListener("focus", back) }
   }, [plan, wanted])
 }
-/** Signing in to Claude happens only inside Claude Code, on Fenir's computer. This says how, and looks whether it worked. */
-function ClaudeForm({ signInWith, back, onDone }: Form<undefined> & { signInWith: string }) {
-  const command = `pnpm fenir-server ${signInWith}`, [copied, setCopied] = useState("")
-  const look = useSend(async () => { const c = object(await ask("GET", "/v1/claude"), "plan"); if (c.on !== true) throw new Error("Claude plans were turned off here."); if (c.signedIn !== true) throw new Error("Claude Code on Fenir’s computer isn’t signed in for you yet."); return undefined }, onDone)
-  useBack("claude", true, () => onDone(undefined))
-  return <form onSubmit={look.send}>
-    <p className="muted">You sign in inside Claude Code, Anthropic’s own program. Fenir never sees the sign-in.</p>
-    <ol className="steps">
-      <li><p>On the computer that Fenir runs on, open a terminal in Fenir’s folder and run this. If Fenir is started with <code>--dir</code> or <code>--claude</code> there, add the same at the end.</p>
-        <code className="command" tabIndex={0} aria-label="What to run">{command}</code>
-        <button type="button" className="text-button" onClick={() => void copy(command).then((yes) => setCopied(yes ? "Copied." : "This browser doesn’t allow copying. Select it instead."))}>Copy it</button>
-        <span className="small muted" role="status">{copied}</span></li>
-      <li><p>Follow what Claude Code says, with your own Claude plan. Then come back here.</p></li>
-    </ol>
-    <p className="problem" role="alert">{look.problem}</p>
-    <Submit busy={look.busy ? "Asking Claude Code" : undefined} beside={look.busy ? null : back}>I’ve signed in</Submit>
+/** Signing in to Claude happens only inside Claude Code, on Fenir's computer. This shows what it says, as it says it, and hands it what one types. */
+function ClaudeForm({ back, onDone }: Form<undefined>) {
+  const [now, setNow] = useState<{ id: string; said: string; open: boolean }>(), [line, setLine] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)
+  const take = (x: unknown) => {
+    const s = object(x, "answer")
+    if (s.signedIn === true) return onDone(undefined)
+    setNow({ id: text(s.id, "id"), said: text(s.said, "said"), open: s.open === true })
+  }
+  const start = useSend(() => ask("POST", "/v1/claude/sign-in"), take)
+  const type = useSend(async () => {
+    try { return await ask("POST", "/v1/claude/sign-in/type", { id: now?.id, text: line.trim() }) } catch (e) { if (await works("claude")) return { signedIn: true }; throw e } // it may have worked, with its answer lost
+  }, (x) => { setLine(""); take(x) })
+  const going = now !== undefined, busy = start.busy || type.busy
+  // Claude Code can say more at any time, or end. What another tab started is not this one's.
+  useEffect(() => {
+    if (!now?.open || busy) return
+    let over = false
+    const timer = setInterval(() => void ask("GET", "/v1/claude/sign-in").then((x) => { if (!over && object(x, "answer").id === now.id) take(x) }, () => {}), 2000)
+    return () => { over = true; clearInterval(timer) }
+  }, [now?.id, now?.open, busy])
+  useEffect(() => { if (going) link.current?.focus() }, [going])
+  useBack("claude", going, () => onDone(undefined))
+  if (!now) return <form onSubmit={start.send}>
+    <p className="muted">You sign in to Claude Code, Anthropic’s own program, which runs on Fenir’s computer. Your browser opens Claude’s page for it, so Fenir never sees your password.</p>
+    <p className="problem" role="alert">{start.problem}</p>
+    <Submit busy={start.busy ? "Starting Claude Code" : undefined} beside={start.busy ? null : back}>Start Claude Code’s sign-in</Submit>
+  </form>
+  const again = <button type="button" className="text-button" onClick={() => { type.setProblem(""); start.send() }}>Start again</button>
+  return <form onSubmit={(e) => { if (busy) e.preventDefault(); else if (!now.open) start.send(e); else if (line.trim()) type.send(e); else { e.preventDefault(); input.current?.focus() } }}>
+    {now.open && <p className="muted">Open the link and sign in with your own plan. If Claude’s page gives you a code, paste it below.</p>}
+    <div className="says" role="log" aria-label="What Claude Code says" tabIndex={0}>{now.said.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? <a key={i} ref={i === 1 ? link : undefined} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</div>
+    {now.open && <Field label="Type to Claude Code" ref={input} value={line} onChange={setLine} autoComplete="off" autoCapitalize="none" spellCheck={false} />}
+    <p className="problem" role="alert">{type.problem || start.problem}</p>
+    {now.open ? <Submit busy={type.busy ? "Waiting for Claude Code" : start.busy ? "Starting again" : undefined} beside={!busy && <>{again}{back}</>}>Send</Submit>
+      : <Submit busy={start.busy ? "Starting Claude Code" : undefined} beside={start.busy ? null : back}>Start again</Submit>}
   </form>
 }
 /** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -115,7 +114,7 @@ test("Ana shares her model in one browser, and Ben uses it in another up to the 
   await expect(ana.getByText(/to the shed|the ladder/)).toHaveCount(0)
 })
 
-test("Ana allows Claude plans, signs in to hers on Fenir's computer, and her bot answers with it", { tags: ["claude.sign-in"], skip: process.platform === "win32" && "the stand-in for Claude Code is started by a shell script" }, async (t) => {
+test("Ana allows Claude plans, signs in to hers from her browser, and her bot answers with it", { tags: ["claude.sign-in"], skip: process.platform === "win32" && "the stand-in for Claude Code is started by a shell script" }, async (t) => {
   const at = folder(t), claude = path.join(at, "claude"), server = path.join(import.meta.dirname, "..", "packages", "server")
   fs.writeFileSync(claude, `#!/bin/sh\nexec "${process.execPath}" "${path.join(server, "test", "claude-stand-in.ts")}" "${path.join(at, "log")}" "$@"\n`, { mode: 0o755 })
   const h = await house(t, "--claude", claude)
@@ -129,13 +128,13 @@ test("Ana allows Claude plans, signs in to hers on Fenir's computer, and her bot
   await page.getByRole("link", { name: /^Add a model/ }).click()
   await page.getByRole("switch", { name: "People here may use their own Claude plan" }).click()
   await page.getByRole("button", { name: /^Claude plan/ }).click()
-  const command = (await page.getByLabel("What to run").textContent())!.split(" ")
-  assert.deepEqual(command.slice(0, 3), ["pnpm", "fenir-server", "claude-sign-in"])
-  await page.getByRole("button", { name: "I’ve signed in" }).click()
-  await expect(page.getByText("isn’t signed in for you yet")).toBeVisible()
-  const run = spawnSync(process.execPath, [path.join(server, "src", "main.ts"), ...command.slice(2), "--dir", h.dir, "--claude", claude], { encoding: "utf8" })
-  assert.equal(run.status, 0, run.stdout + run.stderr)
-  await page.getByRole("button", { name: "I’ve signed in" }).click()
+  await page.getByRole("button", { name: "Start Claude Code’s sign-in" }).click()
+  await expect(page.getByRole("link", { name: /claude\.example/ })).toBeVisible()
+  await page.getByLabel("Type to Claude Code").fill("half")
+  await page.getByRole("button", { name: "Send", exact: true }).click()
+  await expect(page.getByText("including the # in the middle")).toBeVisible()
+  await page.getByLabel("Type to Claude Code").fill("good#ana")
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("You’re signed in to your Claude plan.")).toBeVisible()
   await page.getByRole("link", { name: "Home", exact: true }).click()
   await choose(page, "Sonnet")

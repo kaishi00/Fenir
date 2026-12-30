@@ -120,10 +120,58 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     assert.ok(!all().some((l) => l.again))
   })
 
+  test("someone signs in from their own device, in Claude Code's own words, and what they type goes to theirs alone", async (t) => {
+    const { claude, ana, ben, asked, all, log, dir } = setup(t)
+    await assert.rejects(claude.startSignIn(ben), /hasn't turned on Claude plans/)
+    claude.allow(ana, true)
+    await assert.rejects(claude.typeSignIn(ben, "none", "good#1"), /Start again/)
+    const [a, b] = await Promise.all([claude.startSignIn(ana), claude.startSignIn(ben)])
+    assert.match(b.said, /^Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps:\/\/claude\.example\/\S+\nPaste code here if prompted > $/)
+    assert.deepEqual([b.open, b.signedIn], [true, false])
+    // No browser opens on Fenir's computer, where someone else can be signed in to Claude.
+    assert.ok(all().filter((l) => "browser" in l).every((l) => (l as { browser?: string }).browser === process.execPath))
+    const half = await claude.typeSignIn(ben, b.id, "half")
+    assert.ok(half.open && half.said.startsWith(b.said) && half.said.includes("including the # in the middle"))
+    const [mine, his] = await Promise.all([claude.typeSignIn(ana, a.id, "good#ana"), claude.typeSignIn(ben, b.id, "good#ben")])
+    for (const x of [mine, his]) assert.deepEqual([x.open, x.signedIn, x.said.includes("Login successful.")], [false, true, true])
+    assert.deepEqual(await Promise.all([a.done, b.done]), [true, true])
+    for (const [p, code] of [[ana, "good#ana"], [ben, "good#ben"]] as const) assert.ok((await claude.ask(p, asks("who"))).text.startsWith(`login-${code}`))
+    assert.equal(asked().length, 2)
+
+    // Another try that isn't accepted, or that they start again, leaves the earlier one as it is.
+    const again = await claude.startSignIn(ben), third = await claude.startSignIn(ben)
+    assert.deepEqual([await again.done, third.open], [false, true])
+    // A page that still shows the first one can't type into the second.
+    await assert.rejects(claude.typeSignIn(ben, again.id, "good#old"), /Start again/)
+    assert.deepEqual(claude.nowSignIn(ben), { id: third.id, said: third.said, open: true, signedIn: false })
+    const no = await claude.typeSignIn(ben, third.id, "bad#1")
+    assert.deepEqual([claude.nowSignIn(ben)!.open, claude.nowSignIn(ana)!.id], [false, a.id])
+    await assert.rejects(claude.typeSignIn(ben, third.id, "good#1"), /Start again/)
+    assert.deepEqual([no.open, no.signedIn, no.said.includes("That code wasn't accepted.")], [false, false, true])
+    assert.equal(await claude.signedIn(ben, AbortSignal.timeout(20_000)), true)
+    // Signing out and turning it off end one that is still going, and nothing of a new one stays.
+    const out = await claude.startSignIn(ben)
+    await claude.signOut(ben)
+    assert.deepEqual([await out.done, fs.existsSync(dir(ben))], [false, false])
+    const off = await claude.startSignIn(ben)
+    claude.allow(ana, false)
+    assert.deepEqual([await off.done, fs.existsSync(dir(ben))], [false, false])
+    // Turned off while one waits for the one before it to end: it doesn't start.
+    claude.allow(ana, true)
+    const before = await claude.startSignIn(ben), waits = claude.startSignIn(ben)
+    claude.allow(ana, false)
+    await assert.rejects(waits, /hasn't turned on Claude plans/)
+    assert.deepEqual([await before.done, fs.existsSync(dir(ben))], [false, false])
+    // What they typed is in no log of Fenir's and in no argument that others on the computer could see.
+    assert.ok(all().every((l) => !l.args.join(" ").includes("#")))
+    assert.ok(fs.existsSync(log))
+  })
+
   test("without Claude Code on the computer, it says so", async (t) => {
     const { server, ana } = setup(t), claude = openClaude(server, [path.join(server.dir, "nothing-here")])
     claude.allow(ana, true)
     await assert.rejects(claude.signIn(ana), /has to be installed on Fenir's computer/)
+    await assert.rejects(claude.startSignIn(ana), /has to be installed on Fenir's computer/)
     assert.equal(claude.hasFolder(ana), false)
   })
 
