@@ -26,6 +26,8 @@ if (args[0] === "auth") {
 } else {
   const given = JSON.parse((await text(process.stdin)).trim())
   if (given.type === "control_request") {
+    note({ list: true })
+    if (fs.existsSync(`${log}.no-list`)) process.exit(1)
     say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", displayName: "Sonnet" }, { value: "opus", displayName: "Opus" }] } } })
   } else {
     const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { text: string }) => b.text) as string[]

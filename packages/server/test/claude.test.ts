@@ -16,7 +16,7 @@ const because = (reason: Reason) => (e: unknown) => e instanceof EngineError && 
 /** Claude Code's stand-in, and what it was given. */
 function standin(t: TestContext) {
   const log = path.join(folder(t), "log")
-  const all = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []) as { args: string[]; config: string; login: string | null; asked?: string[]; system?: string; env?: NodeJS.ProcessEnv; cwd?: string; again?: true }[]
+  const all = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []) as { args: string[]; config: string; login: string | null; asked?: string[]; system?: string; env?: NodeJS.ProcessEnv; cwd?: string; again?: true; list?: true }[]
   return { log, program: [process.execPath, path.join(import.meta.dirname, "claude-stand-in.ts"), log], all, asked: () => all().filter((l) => l.asked) }
 }
 function setup(t: TestContext) {
@@ -137,8 +137,8 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
 })
 
 describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
-  async function house(t: TestContext) {
-    const s = standin(t), a = await app(t, { claude: s.program, lookAgainMs: 0 }), ana = a.person("Ana", "owner"), ben = a.person("Ben")
+  async function house(t: TestContext, lookAgainMs = 0) {
+    const s = standin(t), a = await app(t, { claude: s.program, lookAgainMs }), ana = a.person("Ana", "owner"), ben = a.person("Ben")
     // What the command on Fenir's computer does, beside the running server.
     const signIn = async (d: Device) => {
       const server = openServer(a.server.dir), claude = openClaude(server, s.program)
@@ -154,6 +154,48 @@ describe("Claude plans in Fenir", { tags: ["claude.sign-in"] }, () => {
     await until("the first words", async () => (await a.messages(d, chat)).at(-1)?.text === "So far")
     return chat
   }
+
+  /** What the models page does while it is open: whenever something changed, it asks for both again. */
+  function page(a: App, d: Device) {
+    const p = { asked: 0, models: [] as string[], over: false }
+    let changed = true
+    const f = a.follow(d, { seen: (u) => { if (u.kind === "changed" && u.what === "models") changed = true } })
+    const run = (async () => {
+      while (!p.over) {
+        if (changed) { changed = false; p.asked++; p.models = (await Promise.all([offered(a, d), a.ok(d, "GET", "/v1/claude")]))[0] }
+        await new Promise((r) => setTimeout(r, 5))
+      }
+    })()
+    return { now: p, async close() { p.over = true; await run; await f.cut() } }
+  }
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+  for (const [when, looked] of [["while the models page is open", true], ["and Fenir hasn't looked before, as after a restart", false]] as const) test(`the models come once after signing in ${when}`, async (t) => {
+    const { a, ana, signIn, all } = await house(t, 60_000)
+    await a.ok(ana, "PUT", "/v1/claude/plans", { on: true })
+    if (looked) await a.ok(ana, "GET", "/v1/claude")
+    await signIn(ana)
+    const p = page(a, ana)
+    try {
+      await until("the models", () => p.now.models.length === 2)
+      await pause(1000)
+      assert.ok(all().filter((l) => l.list).length <= 2 && p.now.asked < 8, `asked ${p.now.asked} times`)
+    } finally { await p.close() }
+  })
+
+  test("a list that can't be had isn't asked for over and over", async (t) => {
+    const { a, ana, signIn, all, log } = await house(t, 60_000)
+    fs.writeFileSync(`${log}.no-list`, "")
+    await a.ok(ana, "PUT", "/v1/claude/plans", { on: true })
+    await signIn(ana)
+    const p = page(a, ana)
+    try {
+      const why = async () => parseModels(await a.ok(ana, "GET", "/v1/models")).problems.find((x) => x.account === "claude")?.why
+      await until("the reason", async () => /didn't say which models/.test(await why() ?? ""))
+      await pause(1000)
+      assert.ok(all().filter((l) => l.list).length <= 2 && p.now.asked < 8, `asked ${p.now.asked} times`)
+    } finally { await p.close() }
+  })
 
   test("turning it off ends what runs and refuses the rest, and turning it on again needs no new sign-in", async (t) => {
     const { a, ana, ben, signIn, all, log } = await house(t)

@@ -23,6 +23,8 @@ export interface Claude {
   hasFolder(a: Access): boolean
   /** Asks Claude Code. Fails if it doesn't say. */
   signedIn(a: Access, signal: AbortSignal): Promise<boolean>
+  /** Whether that differs from what it was told last. True once for each time they sign in. */
+  news(a: Access, signedIn: boolean): boolean
   /** Claude Code's own sign-in, in the terminal this was started from. Fenir sees nothing of it. */
   signIn(a: Access): Promise<boolean>
   /** False if Claude Code couldn't do it. The folder is gone either way. */
@@ -137,8 +139,10 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     return is
   }
 
+  const known = new Map<string, boolean>()
   return {
     on, hasFolder, signedIn,
+    news(a, is) { const was = known.get(a.space); known.set(a.space, is); return was !== is },
     allow(a, next) {
       own(a)
       if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role !== "owner") throw new Refused("Only the owner can change this.")
@@ -157,6 +161,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     },
     async signOut(a) {
       const folder = own(a)
+      known.delete(a.space)
       if (!hasFolder(a)) return true
       for (const r of running) if (r.person === a.person) r.stop.abort(failed("You signed out of Claude while this was being written."))
       let done = false

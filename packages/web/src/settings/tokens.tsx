@@ -18,7 +18,7 @@ export function TokensPage() {
   const days = Array.from({ length: Number(range) }, (_, i) => { const at = daysAgo(Number(range) - 1 - i), key = keyOf(at), of = all.filter((s) => s.day === key); return { at, of, sum: together(of) } })
   const shown = days.flatMap((d) => d.of), sum = together(shown), { input, output, cached } = sum.final
   const from = (id: string) => { const m = models?.models.find((m) => m.ref.account === id); return m && accountOf(m) }
-  const nameOf = (id: string) => (id === "chatgpt" ? "ChatGPT plan" : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? "An account that was removed" : "Loading its name"))
+  const nameOf = (id: string) => (id === "chatgpt" ? "ChatGPT plan" : id === "claude" ? "Claude plan" : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? "An account that was removed" : "Loading its name"))
   const by = [...new Set(shown.map((s) => s.account))].map((id) => ({ id, sum: together(shown.filter((s) => s.account === id)) })).sort((a, b) => both(b.sum.final) - both(a.sum.final))
   return <>
     <section className="part">

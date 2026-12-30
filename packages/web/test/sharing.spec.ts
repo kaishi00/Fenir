@@ -78,6 +78,40 @@ test("changes go one after another, and a limit never turns sharing on again", a
   expect(asked.map((a) => a.on)).toEqual([true, true, false])
 })
 
+test("a limit after a lost answer looks first whether it is still shared", async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  const asked: unknown[] = []
+  const account = { id: "account-1", kind: "address", provider: "openai", name: "Home server", address: "http://homeserver:11434/v1", key: "rver", models: ["small"], pending: null, share: { limits: [{ person: "person-2", tokens: 20, days: 7 }] } as object | null }
+  await page.route("**/v1/accounts", (r) => r.fulfill({ json: { accounts: [account] } }))
+  await page.route("**/share", (r) => { asked.push(r.request().postDataJSON()); account.share = null; return r.abort() })
+  await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  await button(page, "Change the limit for Ben").click()
+  await page.getByRole("switch", { name: "Let everyone here use it" }).click()
+  await expect(page.getByText("Whether it changed isn’t known yet.")).toBeVisible()
+  await button(page, "Save the limit").click()
+  await expect(page.getByRole("switch", { name: "Let everyone here use it" })).not.toBeChecked()
+  expect(asked).toEqual([{ on: false }])
+})
+
+test("closing the account doesn't forget that an answer was lost", async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  const asked: unknown[] = []
+  const account = { id: "account-1", kind: "address", provider: "openai", name: "Home server", address: "http://homeserver:11434/v1", key: "rver", models: ["small"], pending: null, share: { limits: [{ person: "person-2", tokens: 20, days: 7 }] } as object | null }
+  await page.route("**/v1/accounts", (r) => r.fulfill({ json: { accounts: [account] } }))
+  await page.route("**/share", (r) => { asked.push(r.request().postDataJSON()); account.share = null; return r.abort() })
+  await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  await page.getByRole("switch", { name: "Let everyone here use it" }).click()
+  await expect(page.getByText("Whether it changed isn’t known yet.")).toBeVisible()
+  await button(page, "Close Home server").click()
+  await button(page, "Change Home server").click()
+  await button(page, "Change the limit for Ben").click()
+  await button(page, "Save the limit").click()
+  await expect(page.getByRole("switch", { name: "Let everyone here use it" })).not.toBeChecked()
+  expect(asked).toEqual([{ on: false }])
+})
+
 test("what someone typed is still there when sharing couldn't be turned off", async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
   await page.route("**/share", (r) => r.abort())

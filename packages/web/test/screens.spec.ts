@@ -28,6 +28,10 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Models": (_, open) => open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1", path: "/settings/models" }),
   "a key to replace": async (page, open) => { await open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1 #2", path: "/settings/models" }); await button(page, "Change Anthropic").click(); await button(page, "Remove Anthropic").click() },
   "a shared model": async (page, open) => { await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" }); await button(page, "Change Home server").click(); await button(page, "Change the limit for Ben").click() },
+  "a Claude plan to sign in to": async (page, open) => {
+    await page.route("**/v1/claude", (r) => r.fulfill({ json: { on: true, signedIn: false, note: "Anthropic's rules: https://code.claude.com/docs/en/legal-and-compliance", signInWith: "claude-sign-in person-1" } }))
+    await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: /^Claude plan/ }).click()
+  },
   "what can be added": (_, open) => open("sign-in", { ...inside, path: "/settings/models" }),
   "an address to add": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: "An address of your own" }).click() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },

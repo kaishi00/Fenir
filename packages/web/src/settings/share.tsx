@@ -1,5 +1,5 @@
 // The owner lets everyone here use an account of theirs, up to a limit for whoever they like, and sees how much each took.
-import { object, parseAccount, parseUses, type Account, type Limit, type Use } from "@fenir/protocol"
+import { object, parseAccount, parseAccounts, parseUses, type Account, type Limit, type Use } from "@fenir/protocol"
 import { useEffect, useRef, useState } from "react"
 import { line } from "../chats/connection.ts"
 import { dayOf } from "../chats/when.ts"
@@ -40,13 +40,25 @@ function useUses(account: string): { all: Use[] | undefined; lost: boolean } {
   return { all, lost }
 }
 
+/** Accounts whose last change got no answer, so what is shown of them may be out of date. Also after their row was closed. */
+const unsure = new Set<string>()
+
 export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => void }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? a.share !== null
   // One change after another, each made from what the one before left. A limit never turns sharing on again.
   const latest = useRef(a), before = useRef<Promise<unknown>>(Promise.resolve())
   latest.current = a
   function change(f: (now: Account) => { on: boolean; limits?: Limit[] }): Promise<void> {
-    const mine = before.current.then(async () => { const next = await share(a, f(latest.current)); latest.current = next; onDone(next) })
+    const mine = before.current.then(async () => {
+      if (unsure.has(a.id)) { // the change before may have gone through
+        const now = parseAccounts(await ask("GET", "/v1/accounts")).find((x) => x.id === a.id)
+        if (!now) throw new Error("This account isn’t here any more.")
+        unsure.delete(a.id)
+        latest.current = now
+        onDone(now)
+      }
+      try { const next = await share(a, f(latest.current)); latest.current = next; onDone(next) } catch (e) { if (e instanceof NoAnswer) unsure.add(a.id); throw e }
+    })
     before.current = mine.catch(() => {})
     return mine
   }
@@ -59,7 +71,7 @@ export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => 
   return <div className="share">
     <div className="turn"><div><b id={`share-${a.id}`}>Let everyone here use it</b>
       <p className="small muted">You see how much each person uses. Fenir doesn’t show you what they write{a.kind === "address" ? ", but whoever runs the address gets it" : ""}. Turning this off ends answers that others are getting from it.</p></div>
-      <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={`share-${a.id}`} onClick={() => void turn()} /></div>
+      <button type="button" className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={`share-${a.id}`} onClick={() => void turn()} /></div>
     <p className="problem" role="alert">{problem}</p>
     {a.share && <div className="share" hidden={!on}><Others of={a} limits={a.share.limits} onChange={change} /></div>}
   </div>

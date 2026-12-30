@@ -38,8 +38,9 @@ export function Chat({ id }: { id: string }) {
     return () => { document.removeEventListener("visibilitychange", look); if (shown.chat === id) shown.chat = undefined }
   }, [id])
   const last = all.at(-1)
+  const onItsWay = mine.some((u) => u.how !== "refused")
   // Not when `mine` changes: a message leaves it a moment before it is in the chat, and then `last` is still the answer before.
-  useEffect(() => { if (last?.from !== "model") return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing" && !mine.length) sentAt.delete(id) }, [id, last?.id, last?.from === "model" && last.state, !last?.text])
+  useEffect(() => { if (last?.from !== "model" || onItsWay) return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing") sentAt.delete(id) }, [id, last?.id, last?.from === "model" && last.state, !last?.text])
 
   // More of what is saved first, and then from the server.
   // `top`: the first one drawn. It stays that when new ones come, so that nobody loses the one they are reading.

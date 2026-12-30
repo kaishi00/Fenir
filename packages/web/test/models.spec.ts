@@ -172,11 +172,34 @@ test("the owner decides whether others may use plans of their own", async ({ pag
   expect(asked).toEqual([{ on: true }, { on: true }])
 })
 
+test("a Claude plan is signed in to on Fenir's computer, once the owner allows it", async ({ page, open }) => {
+  const now = { on: false, signedIn: false, note: "Anthropic's rules: https://code.claude.com/docs/en/legal-and-compliance", signInWith: "claude-sign-in person-1" }
+  await page.route("**/v1/claude", (r) => { if (r.request().method() === "DELETE") { now.signedIn = false; return r.fulfill({ json: { signedOut: true } }) } return r.fulfill({ json: now }) })
+  await page.route("**/v1/claude/plans", (r) => { now.on = r.request().postDataJSON().on; return r.fulfill({ json: { on: now.on, note: now.note } }) })
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  const offers = page.getByRole("button", { name: /^Claude plan/ })
+  await expect(page.getByRole("button", { name: /^ChatGPT plan/ })).toBeVisible()
+  await expect(offers).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "code.claude.com" })).toHaveAttribute("href", "https://code.claude.com/docs/en/legal-and-compliance")
+  await page.getByRole("switch", { name: "People here may use their own Claude plan" }).click()
+  await offers.click()
+  await expect(page.getByLabel("What to run")).toHaveText("pnpm fenir-server claude-sign-in person-1")
+  await button(page, "I’ve signed in").click()
+  await expect(problem(page).first()).toHaveText("Claude Code on Fenir’s computer isn’t signed in for you yet.")
+  now.signedIn = true
+  await button(page, "I’ve signed in").click()
+  await expect(page.getByText("You’re signed in to your Claude plan.")).toBeVisible()
+  await button(page, "Change Claude plan").click()
+  await button(page, "Sign out of your Claude plan").click()
+  await button(page, "Sign out").last().click()
+  await expect(page.getByText("You’re signed out of Claude.")).toBeVisible()
+})
+
 test("someone who isn't the owner can't add an address, or decide for others", async ({ page, open }) => {
   await open("invite-and-join", { signedIn: true, after: "POST /v1/join #2", path: "/settings/models" })
   await expect(page.getByRole("button", { name: /^OpenRouter/ })).toBeVisible()
   await expect(page.getByRole("button", { name: /^An address/ })).toHaveCount(0)
-  await expect(page.getByText("Plans of other people here")).toHaveCount(0)
+  await expect(page.getByRole("switch")).toHaveCount(0)
 })
 
 test("with hundreds of models, one finds the right one by typing", async ({ page, open }) => {
@@ -227,4 +250,13 @@ test("a key can be added on a page without HTTPS, as in most homes", async ({ pa
   await button(page, "Try this key").click()
   await expect(problem(page)).toContainText("Whether it was saved isn’t known yet.")
   expect(asked).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/), kind: "key", provider: "anthropic", key: "a-key" }])
+})
+
+test("a Claude plan can be reached while ChatGPT's part doesn't answer", async ({ page, open }) => {
+  await page.route("**/v1/claude", (r) => r.fulfill({ json: { on: true, signedIn: true, note: "Rules", signInWith: "claude-sign-in person-1" } }))
+  await page.route("**/v1/chatgpt", () => {})
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  await button(page, "Change Claude plan").click()
+  await expect(button(page, "Sign out of your Claude plan")).toBeVisible()
+  await expect(button(page, "Add a model account")).toBeVisible()
 })

@@ -61,6 +61,15 @@ test("an address is taken as people write it", () => {
   for (const bad of ["", "   ", "file:///etc/passwd", "ftp://x", "http://", "https://ana:secret@example.com", "https://example.com/?key=1", "https://example.com/#x", "two words"]) assert.equal(tidyAddress(bad, "openai"), undefined, bad)
 })
 
+test("accounts stay in the order they were added, also when two came at the same moment", { tags: ["models.custom"] }, async (t) => {
+  const a = await app(t), p = await models(t), ana = a.person("Ana", "owner")
+  const ids = ["b0000000-0000-4000-8000-000000000000", "a0000000-0000-4000-8000-000000000000"]
+  for (const id of ids) await add(a, ana, { id, address: p.address })
+  a.server.space(a.server.access(ana.person, ana.space)).exec("UPDATE accounts SET created = 1")
+  assert.deepEqual((await accounts(a, ana)).map((x) => x.id), ids)
+  assert.deepEqual([...new Set((await list(a, ana)).models.map((x) => x.ref.account))].filter((x) => ids.includes(x)), ids)
+})
+
 for (const style of styles) describe(`an address in ${style}'s format`, { tags: ["models.custom"] }, () => {
   const at = (address: string, more: object = {}) => ({ id: "a1", name: "Home server", style, address: tidyAddress(address, style)!, key, ...more })
 
