@@ -95,3 +95,51 @@ test("what was read without a connection isn't marked, and is told later, also b
   await page.keyboard.press("Shift")
   await expect.poll(() => reads(server.asked).length, { timeout: 12_000 }).toBeGreaterThan(before)
 })
+
+test("whoever comes back to a window they left has read what is in it", { tag: "@chat.read" }, async ({ page, open }) => {
+  await page.clock.install()
+  const server = await open("first-chat", inChat)
+  await expect.poll(() => reads(server.asked).length).toBe(1)
+  await page.clock.runFor(61_000)
+  server.tell(...answer(1))
+  await expect(async () => { await page.clock.runFor(100); await expect(answers(page).last()).toContainText("Answer 1", { timeout: 100 }) }).toPass()
+  expect(reads(server.asked).length).toBe(1)
+  await page.evaluate(() => dispatchEvent(new Event("focus")))
+  await expect(async () => { await page.clock.runFor(100); expect(reads(server.asked).length).toBe(2) }).toPass()
+})
+
+test("a read that the server refuses isn't sent again and again", { tag: "@chat.read" }, async ({ page, open }) => {
+  let asked = 0
+  await page.route("**/v1/chats/*/read", (r) => { asked++; return r.fulfill({ status: 404, json: { error: "not found" } }) })
+  await open("first-chat", inChat)
+  await expect.poll(() => asked).toBe(1)
+  await page.waitForTimeout(700)
+  expect(asked).toBe(1)
+})
+
+test("an answer is read while another chat keeps changing", { tag: "@chat.read" }, async ({ page, open }) => {
+  const server = await open("first-chat", inChat)
+  await expect.poll(() => reads(server.asked).length).toBe(1)
+  const { chat } = answer(1)[0]
+  let n = 2000
+  const busy = setInterval(() => server.tell({ kind: "chat", chat: { ...chat, id: "chat-9", title: "Elsewhere", n: n++, doing: "writing", ended: null, answered: null } }), 4)
+  try {
+    server.tell(...answer(1))
+    await expect.poll(() => reads(server.asked).length, { timeout: 3000 }).toBe(2)
+  } finally { clearInterval(busy) }
+})
+
+test("an answer behind the profile on a phone isn't read until that is closed", { tag: "@chat.read" }, async ({ page, open }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const server = await open("first-chat", inChat)
+  await expect.poll(() => reads(server.asked).length).toBe(1)
+  await page.getByRole("button", { name: "Profile" }).click()
+  await expect(page.locator("main")).toHaveAttribute("inert", "")
+  server.tell(...answer(1))
+  await expect(answers(page).last()).toContainText("Answer 1")
+  await page.waitForTimeout(300)
+  expect(reads(server.asked).length).toBe(1)
+  await page.getByRole("button", { name: "Close the profile" }).click()
+  await expect(page.locator("main")).not.toHaveAttribute("inert", "")
+  await expect.poll(() => reads(server.asked).length).toBe(2)
+})

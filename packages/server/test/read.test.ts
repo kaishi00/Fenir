@@ -94,6 +94,7 @@ describe("read on one device, read on all", { tags: ["chat.read"] }, () => {
     await said(a, ana, chat, "say Hello")
     const cut = await a.chat(ana)
     await a.send(ana, cut, "hang")
+    await a.send(ana, cut, "say And then?") // written while the answer still was
     await a.stop()
     const db = new DatabaseSync(path.join(a.dir, "spaces", ana.space, "space.db"))
     db.exec("ALTER TABLE chats DROP COLUMN read; DELETE FROM steps WHERE name = 'read'")
