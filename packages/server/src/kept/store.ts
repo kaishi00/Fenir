@@ -211,12 +211,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (from + bytes.length > f.size) throw new Refused("This is more than the file was said to have.")
       const more = bytes.subarray(f.has - from)
       if (!more.length) return shown(db)(f)
-      if (!f.has && !typeOf(more)) { fail(a, id, works); throw new Refused(works) }
+      if (!f.has && !typeOf(more, more.length === f.size)) { fail(a, id, works); throw new Refused(works) }
       const file = at(a, f.disk)
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
         const to = await fs.promises.open(file, f.has ? "r+" : "w", 0o600)
-        try { await to.writev([more], f.has); await to.datasync() } finally { await to.close() }
+        try { for (let n = 0; n < more.length;) n += (await to.write(more, n, more.length - n, f.has + n)).bytesWritten; await to.datasync() } finally { await to.close() }
       } catch (e) {
         const { code } = e as NodeJS.ErrnoException
         if (code === "ENOSPC" || code === "EDQUOT") throw new Refused("There is no space left on Fenir's computer.")

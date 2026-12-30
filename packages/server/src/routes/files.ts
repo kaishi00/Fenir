@@ -26,7 +26,7 @@ route("file-content", "GET", "/v1/files/:file/content", async (c) => {
       "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin",
     })
     pipeline(from.createReadStream(), res, () => {}) // whoever left doesn't get the rest
-  })
+  }, () => void from.close())
 })
 route("file-remove", "DELETE", "/v1/files/:file", (c) => { c.kept.remove(account(c), c.params.file!) })
 

@@ -156,6 +156,10 @@ describe("adding", { tags: ["file.add"] }, () => {
     const is = (x: string | number[]) => typeOf(Buffer.from(x as string))
     for (const text of ["Hello", "a,b\n1,2", "# Title", "<svg></svg>", "<p>Some", "\x1b[31mred\x1b[0m log", [0xff, 0xfe, 0x41, 0]]) assert.equal(is(text), "text/plain")
     for (const html of ["<!DOCTYPE html>x", "\ufeff\n<!-- a --> <html lang=en>", "<?xml version='1.0'?><!doctype html>"]) assert.equal(is(html), "text/html")
+    assert.equal(typeOf(Buffer.from("\ufeff<!doctype html>x", "utf16le")), "text/html")
+    // The first few letters of a program's log don't say enough. All of it does.
+    const log = Buffer.from("\x01\x02 ok")
+    assert.equal(typeOf(log, false), "text/plain")
     for (const other of ["GIF89a\0", "%PDF-1.4", "\x01\x02\x03\x04"]) assert.equal(is(other), undefined)
   })
 })
