@@ -10,6 +10,7 @@ import { ask, NoAnswer, Refused } from "../server.ts"
 import { useStore } from "../store.ts"
 import { AddressForm, Adder, offer, unfolds, unknown } from "./adder.tsx"
 import { put, refresh, useList } from "./lists.ts"
+import { Beside } from "./reader.tsx"
 import { Said } from "./settings.tsx"
 import { Share } from "./share.tsx"
 
@@ -64,6 +65,7 @@ export function ModelsPage({ me }: { me: Me }) {
       </div> : <div><button className="button first" ref={opener} onClick={() => { setAdding(true); setSaid("") }}><Icon name="plus" size={16} />Add a model account</button></div>)}
       <Said>{said}</Said>
     </section>
+    <Beside />
     {owner && (plan || claude) && <section className="part"><h2>Plans that people pay for themselves</h2>
       {plan && <Allow name="Others may use their own ChatGPT plan" note={plan.note} on={plan.others} path="/v1/chatgpt/others" onLost={() => refresh("chatgpt")} onDone={(on) => put("chatgpt", (p) => ({ ...p, others: on }))} />}
       {claude && <Allow name="People here may use their own Claude plan" note={claude.note} on={claude.on} path="/v1/claude/plans" onLost={() => refresh("claude")} onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}

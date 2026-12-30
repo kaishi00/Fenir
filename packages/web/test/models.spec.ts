@@ -239,3 +239,32 @@ test("a Claude plan can be reached while ChatGPT's part doesn't answer", async (
   await expect(button(page, "Sign out of your Claude plan")).toBeVisible()
   await expect(button(page, "Add a model account")).toBeVisible()
 })
+
+test("the work beside the chats gets a model of its own, and goes back to each chat's", async ({ page, open }) => {
+  const server = await open("reader", { signedIn: true, after: "POST /v1/accounts", path: "/settings/models" })
+  const part = page.locator("section").filter({ has: page.getByRole("heading", { name: "Work beside your chats" }) }), again = button(page, "Use each chat’s own model again")
+  await part.getByRole("button", { name: "Each chat’s own model, model" }).click()
+  const picker = page.getByRole("dialog", { name: "Model" })
+  await picker.getByRole("textbox").fill("gpt-5.5")
+  server.slowMs = 300
+  await picker.getByRole("button", { name: /^GPT-5\.5/ }).click()
+  await expect(part).toContainText("Saving")
+  await expect(picker.getByRole("radiogroup")).toHaveCount(0) // how much it thinks isn't chosen here
+  await page.keyboard.press("Escape")
+  await expect(part.getByRole("button", { name: "GPT-5.5, model" })).toBeVisible()
+  await expect(part).not.toContainText("Saving")
+  await page.reload()
+  await expect(part.getByRole("button", { name: "GPT-5.5, model" })).toBeVisible()
+  await again.click()
+  await expect(part.getByRole("button", { name: "Each chat’s own model, model" })).toBeFocused()
+  await expect(again).toHaveCount(0)
+  await expect(part).not.toContainText("Saving")
+
+  // One that another device picked, and whose account goes.
+  server.skipTo("PUT /v1/reader #3")
+  server.tell({ kind: "changed", what: "models" })
+  await expect(part.getByRole("button", { name: "GPT-4.1, model" })).toBeVisible()
+  server.skipTo("DELETE /v1/accounts/account-1")
+  server.tell({ kind: "changed", what: "models" })
+  await expect(part.getByRole("button", { name: "Each chat’s own model, model" })).toBeVisible()
+})
