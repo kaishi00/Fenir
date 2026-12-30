@@ -25,9 +25,10 @@ route("chat-make", "POST", "/v1/chats", (c) => {
 route("chat", "GET", "/v1/chats/:chat", (c) => ({ chat: c.chats.get(account(c), c.params.chat!) }))
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseChoice(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
-  if (model !== undefined) c.answers.checkModel(a, c.params.chat!, model)
-  const chat = c.chats.change(a, c.params.chat!, { ...title, ...(model === undefined ? {} : { model }) })
-  if (model !== undefined) c.pins.used(a, c.chats.modelOf(a, chat.id)) // which is its bot's again, if it has none of its own now
+  const how = model === undefined ? {} : { model, ...c.answers.checkModel(a, c.params.chat!, model) }
+  const chat = c.chats.change(a, c.params.chat!, { ...title, ...how })
+  if (chat.next) c.reader.look(a, chat.id)
+  if (model !== undefined) c.pins.used(a, chat.next ? chat.next.model : c.chats.modelOf(a, chat.id)) // which is its bot's again, if it has none of its own now
   return { chat }
 })
 route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
@@ -36,6 +37,8 @@ route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
   c.answers.drop(a, chat)
 })
 route("chat-read", "PUT", "/v1/chats/:chat/read", (c) => ({ chat: c.chats.read(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
+/** What the model gets in place of the older part. Null while it gets all of the chat, or its newest messages alone. */
+route("chat-summary", "GET", "/v1/chats/:chat/summary", (c) => ({ summary: c.chats.summary(account(c), c.params.chat!) }))
 route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(account(c), c.params.chat!, c.query.get("before") ?? undefined))
 /** Both name the message they are about, so that one that comes late, or twice, does no harm. */
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
