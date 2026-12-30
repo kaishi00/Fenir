@@ -1,6 +1,6 @@
 // What the app knows of a person's bots and chats. Everything shown comes from here, never straight from an
 // answer, so a slow or lost connection changes how new it is and not whether it's there.
-import { apply, emptyState, loaded, type AppState, type Bot, type Chat, type Message, type Models, type ModelRef, type Update } from "@fenir/protocol"
+import { apply, emptyState, loaded, type AppState, type Bot, type Chat, type Message, type Models, type ModelRef, type Offered, type Update } from "@fenir/protocol"
 import { ask } from "../server.ts"
 import { store } from "../store.ts"
 import * as saves from "./saves.ts"
@@ -196,4 +196,6 @@ const noMessages: Message[] = []
 export const messagesIn = (a: App, chat: string): Message[] => (Object.hasOwn(a.data.messages, chat) ? a.data.messages[chat]! : noMessages)
 export const modelFor = (a: App, chat: Chat | undefined, bot: Bot | undefined): ModelRef | null => chat?.model ?? bot?.model ?? null
 export const same = (x: ModelRef | null | undefined, y: ModelRef | null | undefined): boolean => x?.account === y?.account && x?.model === y?.model
+/** Whose account a model is on: "Home server", or "Home server, from Ana". */
+export const accountOf = (m: Offered): string => (m.from === null ? m.accountName : `${m.accountName}, from ${m.from}`)
 export const nameOf = (models: Models | undefined, ref: ModelRef): string => models?.models.find((m) => same(m.ref, ref))?.name ?? ref.model

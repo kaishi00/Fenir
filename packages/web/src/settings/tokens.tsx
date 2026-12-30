@@ -2,32 +2,13 @@
 // apart, and none of them is ever added to another.
 import type { Spent, Totals } from "@fenir/protocol"
 import { useRef, useState } from "react"
-import { app } from "../chats/state.ts"
+import { accountOf, app } from "../chats/state.ts"
 import { dayOf, dateOf } from "../chats/when.ts"
 import { useStore } from "../store.ts"
 import { daysAgo, longest, useList } from "./lists.ts"
 import { Choice } from "./settings.tsx"
+import { both, counted, estimated, number, together, unknown } from "./totals.ts"
 
-const number = (n: number) => n.toLocaleString("en-US")
-const nobody = (): Totals => ({ final: { input: 0, output: 0, cached: null }, estimated: { input: 0, output: 0, cached: null }, unknown: { requests: 0, input: 0 } })
-/** Each kind with its own. */
-function together(all: Spent[]): Totals {
-  const sum = nobody()
-  for (const { totals: t } of all) {
-    for (const k of ["final", "estimated"] as const) {
-      sum[k].input += t[k].input
-      sum[k].output += t[k].output
-      if (t[k].cached !== null) sum[k].cached = (sum[k].cached ?? 0) + t[k].cached
-    }
-    sum.unknown.requests += t.unknown.requests
-    sum.unknown.input += t.unknown.input
-  }
-  return sum
-}
-const both = (t: { input: number; output: number }) => t.input + t.output
-const counted = (t: Totals) => (both(t.final) ? number(both(t.final)) : "None")
-const estimated = (t: Totals) => (both(t.estimated) ? `At least about ${number(both(t.estimated))}` : "None")
-const unknown = (t: Totals) => (t.unknown.requests ? `${number(t.unknown.requests)} ${t.unknown.requests === 1 ? "request" : "requests"}, about ${number(t.unknown.input)} sent` : "None")
 const keyOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
 
 export function TokensPage() {
@@ -36,7 +17,8 @@ export function TokensPage() {
   if (!all.length) return <section className="part"><p className="muted">No tokens in the last {longest} days. Every request to a model shows up here with what it took.</p></section>
   const days = Array.from({ length: Number(range) }, (_, i) => { const at = daysAgo(Number(range) - 1 - i), key = keyOf(at), of = all.filter((s) => s.day === key); return { at, of, sum: together(of) } })
   const shown = days.flatMap((d) => d.of), sum = together(shown), { input, output, cached } = sum.final
-  const nameOf = (id: string) => (id === "chatgpt" ? "ChatGPT plan" : accounts?.find((a) => a.id === id)?.name ?? models?.models.find((m) => m.ref.account === id)?.accountName ?? (accounts && models ? "An account that was removed" : "Loading its name"))
+  const from = (id: string) => { const m = models?.models.find((m) => m.ref.account === id); return m && accountOf(m) }
+  const nameOf = (id: string) => (id === "chatgpt" ? "ChatGPT plan" : accounts?.find((a) => a.id === id)?.name ?? from(id) ?? (accounts && models ? "An account that was removed" : "Loading its name"))
   const by = [...new Set(shown.map((s) => s.account))].map((id) => ({ id, sum: together(shown.filter((s) => s.account === id)) })).sort((a, b) => both(b.sum.final) - both(a.sum.final))
   return <>
     <section className="part">

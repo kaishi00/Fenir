@@ -9,7 +9,7 @@ import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
 import { Markdown } from "./markdown.tsx"
 import type { Unsent } from "./saves.ts"
-import { again, tryAgain } from "./send.ts"
+import { again, sentAt, tryAgain } from "./send.ts"
 import { nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
 
@@ -86,7 +86,7 @@ export function Unanswered({ of }: { of: Message }) {
 
 export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean }) {
   const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
-  const writing = m.state === "writing", came = useRef(writing), model = nameOf(models, m.model), end = ends[m.state], count = tokens(m.count)
+  const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], count = tokens(m.count)
   useLayoutEffect(() => {
     if (!came.current) return
     move(all.current!.querySelector(".face"), [{ transform: "scale(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], 320, { easing: spring, delay: 120 })

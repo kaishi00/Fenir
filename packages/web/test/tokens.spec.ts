@@ -1,7 +1,6 @@
 // What the models took: counted, estimated and not known, side by side.
 import { answers, expect, test } from "./app.ts"
 
-test.use({ timezoneId: "UTC" }) // the recording's days
 const there = { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }
 
 test("counted, estimated and unknown tokens stand side by side, and none is shown as zero", { tag: "@tokens.every-request" }, async ({ page, open }) => {

@@ -27,6 +27,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
   "Models": (_, open) => open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1", path: "/settings/models" }),
   "a key to replace": async (page, open) => { await open("key-pending", { signedIn: true, after: "PUT /v1/accounts/account-1 #2", path: "/settings/models" }); await button(page, "Change Anthropic").click(); await button(page, "Remove Anthropic").click() },
+  "a shared model": async (page, open) => { await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" }); await button(page, "Change Home server").click(); await button(page, "Change the limit for Ben").click() },
   "what can be added": (_, open) => open("sign-in", { ...inside, path: "/settings/models" }),
   "an address to add": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: "An address of your own" }).click() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },

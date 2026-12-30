@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { expect, home, house, type Page } from "./house.ts"
 import { provider } from "./provider.ts"
@@ -73,4 +74,39 @@ test("Ana replaces her key in one browser while Ben's answer is written in anoth
   await write(ana, "say Hello")
   await expect(answers(ana)).toContainText("Hello")
   assert.deepEqual(p.asked.map((a) => a.key), ["sk-secret-of-Ben-0001", "sk-secret-of-Ana-0002"])
+})
+
+test("Ana shares her model in one browser, and Ben uses it in another up to the limit she set", { tags: ["models.shared"] }, async (t) => {
+  const p = await provider(), h = await house(t), owner = await h.owner("Ana")
+  t.after(() => p.close())
+  await h.join(owner, "Ben")
+  await owner.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", name: "Home server", address: p.address })
+  const [ana, ben] = await Promise.all((["Ana", "Ben"] as const).map(async (name) => {
+    const page = await h.browser(name === "Ben" ? "phone" : "computer")
+    await page.goto(h.base)
+    await page.getByLabel("Name").fill(name)
+    await page.getByLabel("Password", { exact: true }).fill(`${name}'s own password`)
+    await page.getByRole("button", { name: "Sign in", exact: true }).click()
+    await home(page, name)
+    return page
+  })) as [Page, Page]
+  await ana.goto(`${h.base}/settings/models`)
+  await ana.getByRole("button", { name: "Change Home server" }).click()
+  await ana.getByRole("switch", { name: "Let everyone here use it" }).click()
+  await ana.getByRole("button", { name: "Set a limit for Ben" }).click()
+  await ana.getByLabel("At most this many tokens").fill("20")
+  await ana.getByRole("button", { name: "Save the limit" }).click()
+  await expect(ana.getByText("At most 20 tokens in 30 days")).toBeVisible()
+
+  await choose(ben, "Small")
+  await write(ben, "say Where is the key to the shed?")
+  await expect(answers(ben)).toContainText("Where is the key to the shed?")
+  await write(ben, "say And the ladder?")
+  await expect(ben.getByRole("alert").filter({ hasText: "the limit that Ana set for you" })).toBeVisible()
+  assert.equal(p.asked.length, 1)
+
+  await ana.reload()
+  await ana.getByRole("button", { name: "Change Home server" }).click()
+  await expect(ana.getByText("28 tokens counted in the last 30 days")).toBeVisible()
+  await expect(ana.getByText(/to the shed|the ladder/)).toHaveCount(0)
 })

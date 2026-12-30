@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { newId } from "../chats/send.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
-import { ask, NoAnswer } from "../server.ts"
+import { ask, NoAnswer, Refused } from "../server.ts"
 import { Choice } from "./settings.tsx"
 
 type From = Account["provider"] | "address" | "chatgpt"
@@ -26,13 +26,13 @@ export const unfolds = (e: HTMLElement | null): void => {
 }
 
 /** `plan`: whether a ChatGPT plan can still be added. `onAdded` gets nothing for a plan, which isn't an account. */
-export function Adder({ owner, plan, onAdded }: { owner: boolean; plan: boolean; onAdded: (account: Account | undefined) => void }) {
+export function Adder({ owner, plan, signedIn = false, onOpen, onAdded }: { owner: boolean; plan: boolean; signedIn?: boolean; /** One of them is open. */ onOpen?: () => void; onAdded: (account: Account | undefined) => void }) {
   const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
   // A sign-in at OpenAI can also end without this page, when Fenir runs on this computer.
-  useEffect(() => { if (from === "chatgpt" && !plan) onAdded(undefined) }, [plan])
-  useEffect(() => { if (!from && was.current) list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`)?.focus(); was.current = from }, [from])
+  useEffect(() => { if (from === "chatgpt" && signedIn) onAdded(undefined); else if (from === "chatgpt" && !plan) setFrom(undefined) }, [plan, signedIn])
+  useEffect(() => { if (!from && was.current) (list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`) ?? list.current?.querySelector("button"))?.focus(); was.current = from }, [from])
   if (!from) return <ul className="offers" ref={list}>{(Object.keys(all) as From[]).filter((f) => (f === "chatgpt" ? plan : f !== "address" || owner)).map((f) =>
-    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => setFrom(f)}><b>{all[f].name}</b><span className="small muted">{all[f].what}</span></button></li>)}</ul>
+    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all[f].name}</b><span className="small muted">{all[f].what}</span></button></li>)}</ul>
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>Pick another</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all[from].name}</h3>
@@ -104,17 +104,21 @@ export function AddressForm({ now: latest, back, onDone }: Form<Account> & { now
 /** "homeserver" for http://homeserver:11434. */
 function nameFor(address: string): string { try { return new URL(address.trim()).hostname || "Home server" } catch { return "Home server" } }
 
+const works = () => ask("GET", "/v1/chatgpt").then((x) => { const p = object(x, "plan"); return p.allowed === true && p.signedIn === true }, () => false)
 /** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */
 function PlanForm({ back, onDone }: Form<undefined>) {
   const [url, setUrl] = useState(""), [address, setAddress] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)
   const start = useSend(async () => { const to = new URL(text(object(await ask("POST", "/v1/chatgpt/sign-in"), "answer").url, "url")); if (to.protocol !== "https:") throw new Error("That isn’t OpenAI’s page."); return to.href }, setUrl)
-  const finish = useSend(async () => { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }); return undefined }, onDone)
+  const finish = useSend(async () => {
+    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(e instanceof Refused && await works())) throw e } // the first try may have worked, with its answer lost
+    return undefined
+  }, onDone)
   useEffect(() => { if (url) link.current?.focus() }, [url])
   // On Fenir's own computer OpenAI's page finishes it by itself, before one comes back here.
   useEffect(() => {
     if (!url) return
     let over = false
-    const back = () => { if (document.visibilityState === "visible") void ask("GET", "/v1/chatgpt").then((x) => { if (!over && object(x, "plan").signedIn === true) { over = true; onDone(undefined) } }, () => {}) }
+    const back = () => { if (document.visibilityState === "visible") void works().then((yes) => { if (yes && !over) { over = true; onDone(undefined) } }) }
     document.addEventListener("visibilitychange", back)
     addEventListener("focus", back)
     return () => { over = true; document.removeEventListener("visibilitychange", back); removeEventListener("focus", back) }
