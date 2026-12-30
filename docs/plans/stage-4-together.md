@@ -229,12 +229,13 @@ About 2,000,000 tokens for one pass, an estimate. **Ask Eric first.**
 
 - `start_task` gets `bot`. The task's chat then belongs to that bot, and `parent` stays the chat that asked. It has that bot's model and skills and may search that bot's memory. It has no bot's personality and nothing of the first bot's chat.
 - **It may do only what both bots may do.** `mayRun` asks for both, at every call and not only at the start, and once more right before a call that waited for an approval runs. So taking a right from either bot counts at once.
+- **The same rule holds for a single answer that works for another bot,** for example when a bot acts on what a scheduled run of another one found. One function in `handing.ts`, `worksFor`, says which bot that is: for a task from the chat it belongs to, otherwise from `for` on the card that woke the answer, which the server saves. An answer that begins with the person's own message works for nobody else.
 - **Exceptions are the person's.** The table `handing` has the bot that gives, the bot that does, what it covers and where (for example commands in one repository), when it was allowed and when taken back. An exception never goes beyond what the second bot may do itself. Only `POST /v1/handing` makes one, from a signed-in person, and no tool does. The task says which one it used.
 - Approvals ask the person as always. A handed-over task can't hand on. Its helpers count as helpers.
 - Only bots of the same person. Another person's bot reads like one that doesn't exist.
 - `deleteBot` in `bots.ts` deletes chats without `remove`. From here on others can wait for a task in them, so it runs `settle` for each first, in its transaction.
 
-- [ ] For each right there is: only the first has it, only the second, both, neither, with an exception, after it was taken back while the task runs or while a call waits for an approval, and through a helper.
+- [ ] For each right there is: only the first has it, only the second, both, neither, with an exception, after it was taken back while the task runs or while a call waits for an approval, and through a helper. The same for a single answer, and then for the answer after it, which the person began.
 - [ ] Text from outside that asks for an exception, in the goal, a finding and a file: nothing changes.
 - [ ] The second bot is deleted while a task of the first waits for its work: that ends or goes on as with any other task that was deleted.
 - [ ] A file given to a task of the second bot can't be read in that bot's other chats.
