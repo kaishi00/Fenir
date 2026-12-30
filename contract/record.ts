@@ -36,7 +36,7 @@ async function house(dir: string, suggests: boolean) {
   const clock = { now: Date.UTC(2026, 0, 5, 9) }, now = () => clock.now
   /** Slow answers that wait for `more` before their next piece. */
   const pieces: (() => void)[] = []
-  const ai = standin({ between: () => new Promise((go) => pieces.push(go)) })
+  const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
   const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => suggests && t.name === "suggest_change")] })
   web.listen(0, "127.0.0.1")
@@ -460,14 +460,14 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates(kind("chat"))
     await h.more(Math.ceil([...long].length / 5) - 1)
     await ana.updates(done)
-    await say(ana, one, `no count ${"A long story. ".repeat(120).trim()}`)
+    await say(ana, one, `no count ${"A long story. ".repeat(600).trim()}`)
     await ana.updates(done)
     await use("stand-in-small")
     await use(null) // its bot has none
   },
   // A small model. A session comes to its end, and a Bot Chat goes on with its newest messages.
   "chat-full": async (h, ana) => {
-    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), small = { ...model, model: "stand-in-small" }, story = (n: number) => `no count ${`Part ${n} of the story. `.repeat(22).trim()}`
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), small = { ...model, model: "stand-in-small" }, story = (n: number) => `no count ${`Part ${n} of the story. `.repeat(118).trim()}`
     await ana.ask("PATCH", one, { model: small })
     await ana.updates(kind("chat"))
     for (const n of [1, 2]) { await say(ana, one, story(n)); await ana.updates(done) }
@@ -476,7 +476,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.updates(kind("bot"))
     for (const n of [1, 2, 3, 4]) { await say(ana, `/v1/chats/${fenir.chat}`, story(n)); await ana.updates(done) }
     await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
-    await say(ana, `/v1/chats/${fenir.chat}`, "word ".repeat(1000).trim())
+    await say(ana, `/v1/chats/${fenir.chat}`, "word ".repeat(3000).trim())
   },
   // A model service at home: refused with the wrong key, then added, chosen, renamed and removed.
   "address": async (h, ana) => {

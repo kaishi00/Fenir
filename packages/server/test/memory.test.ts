@@ -351,6 +351,19 @@ test("a chat and a bot are deleted while their messages are being indexed", asyn
   assert.deepEqual((await h.memory.search(a, first.id, "persimmons")).passages, [])
 })
 
+test("an error while old messages are indexed ends nothing, and they go in later", async (t) => {
+  const h = home(t), { a, first: { id: bot, chat } } = h.person("Ana"), db = h.chats.open(a), told = t.mock.method(console, "error", () => {})
+  db.exec("ALTER TABLE indexed RENAME TO away")
+  h.say(a, chat, "I collect xylophones")
+  h.chats.saved(a.space)
+  await until("the error", () => told.mock.callCount() > 0)
+  assert.doesNotMatch(JSON.stringify(told.mock.calls.map((c) => c.arguments)), /xylophones/)
+  db.exec("ALTER TABLE away RENAME TO indexed")
+  h.chats.saved(a.space)
+  await until("the index", () => !db.prepare("SELECT 1 FROM to_index").get())
+  assert.equal((await h.memory.search(a, bot, "xylophones")).passages.length, 1)
+})
+
 test("what is forgotten while someone is reading leaves the disk once they are done", async (t) => {
   const h = home(t), { a, first: { id: bot } } = h.person("Ana"), m = h.memory.add(a, bot, said("Collects xylophones")).memory
   const reader = openToRead(h.server.fileOf(a)), onDisk = () => ["", "-wal"].some((end) => fs.readFileSync(h.file(a) + end, "latin1").includes("xylophones"))

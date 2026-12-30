@@ -121,7 +121,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     if (!db || timers.has(space)) return
     timers.set(space, setTimeout(() => {
       timers.delete(space)
-      if (db.isOpen && !indexSome(db)) later(space)
+      try { if (db.isOpen && !indexSome(db)) later(space) } catch (e) { console.error(`Old messages couldn't be indexed: ${(e as NodeJS.ErrnoException).code ?? (e as Error).name}`) } // they wait for the next change
     }, restMs).unref())
   }
   chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db) }) // it may have stopped before either was done
