@@ -12,15 +12,15 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 
 | Part | Starts | Its own files |
 | --- | --- | --- |
-| A. Base | When PRs 46 and 47 are merged, alone | `packages/server/src/{answers,context,tables}.ts`, `packages/protocol`, `packages/engine/src/{loop,pi}.ts` |
+| A. Base | When PRs 46 and 47 are merged, alone | `packages/server/src/{answers,context,tables}.ts`, `routes/chats.ts` (the `zone`, and the bot routes move to `routes/bots.ts`, so that B and D don't share a file), `packages/protocol`, `packages/engine/src/{loop,pi}.ts` |
 | B. Memory | B1 and the cases of B4 at once. B2, B3, B5 and running B4 after A. B4's noticed cases after C1, its forgotten ones after B5 and C2 | `packages/server/src/memory/`, `routes/{memory,chats}.ts`, `answers.ts` from A on, `gate/cases/memory.ts`, `scripts/stage3/` |
-| C. Long chats | After A. C2's cases about forgetting after B5 | `packages/server/src/reader/`, and from A on `context.ts` and `tokens.ts` |
-| D. Bots and screens | D1 after A. D2 to D4 after stage 2's F4 too | `packages/server/src/{bots,profile}.ts`, their routes and gate cases, `packages/web`. The bot routes move from `routes/chats.ts` to `routes/bots.ts` first |
+| C. Long chats | After A. C2's cases about forgetting after B5 | `packages/server/src/reader/`, and from A on `context.ts`, `tokens.ts` and `shares.ts` with its call in `models.ts` |
+| D. Bots and screens | D1 after A. D2 to D4 after stage 2's F4 too | `packages/server/src/{bots,profile}.ts`, their routes and gate cases, `packages/web`. |
 | E. Joining and measuring | After B, C, D and stage 2's part E | `e2e/memory.test.ts` |
 
 B and C meet in one place: C reads old messages and hands what it noticed to B's `notice()`. Until B has it, C tests against a stand-in. In `tables.ts` each part adds its own steps at the end. C needs the switch between two rounds in `answers.ts`, so A leaves one place for it there: a function that is asked before each round what to send.
 
-**Not here:** files, web search, projects, skills, schedules, workstreams, permissions, search by meaning (E3 decides), a bot's own picture from a file, sharing or copying bots, importing, outside memory providers. Leave no stubs.
+**Not here:** files, web search, projects, skills, schedules, workstreams, permissions, search by meaning (E3), a bot's own picture from a file, sharing or copying bots, importing, outside memory providers. Leave no stubs.
 
 ## What goes into a request, in this order
 
@@ -93,7 +93,7 @@ A `Did` is saved with IDs only. Its texts are looked up when it is read, so noth
 - The core instructions stop saying "You see this conversation and nothing else: no other chats" and that the date isn't known. They say what the model does get: this chat, the profile, and memories and passages from this bot's other chats, marked as such. They still say what it can't reach. They say that found memories may be old, that what the person says now wins, and to say "I don't know that" when nothing was found. Within 600 tokens.
 - **Read only what is sent.** Today `contextOf` reads the whole chat for each message. It starts at the summary, if there is one.
 
-- [ ] The first request of a new chat stays under 1,500 tokens with tools and the first bot's personality, without a profile.
+- [ ] The first request of a new chat stays under 1,500 tokens with tools and the first bot's personality, without a profile and without instructions, which the first bot starts without.
 - [ ] A chat that goes on for days: each request says today's date, also one that starts in the middle of a day.
 - [ ] A chat of 20,000 messages with a summary takes no longer to build than one of 200.
 
@@ -120,13 +120,14 @@ CREATE TABLE indexed (nr INTEGER PRIMARY KEY, message TEXT NOT NULL UNIQUE REFER
 CREATE VIRTUAL TABLE message_words USING fts5(text, tokenize='porter unicode61 remove_diacritics 2');
 CREATE TRIGGER unindexed AFTER DELETE ON indexed BEGIN DELETE FROM message_words WHERE rowid = old.nr; END;
 -- Both with secure-delete: INSERT INTO memory_words (memory_words, rank) VALUES ('secure-delete', 1).
--- memory_words is kept in step by triggers.
+-- memory_words is kept in step by triggers, given in tables.ts.
 ```
 
 `message_words` holds its own copy of the text, because it holds what a model may read (`readable`, B5) and not what the person sees. It costs that much more disk. Tried with Node's SQLite on 2026-12-30: after a chat is deleted, or a message's row is updated, the old words are neither found nor in the file.
 
 - An answer's text changes every second while it is written, so a message is indexed only once it has ended.
-- Existing messages are indexed in the background, not in the step: a few at a time, each batch one transaction that reads `readable` (until B5, the text itself) and takes only messages without a row in `indexed`. So it can stop anywhere, run twice, and meet a delete or a forget at any point.
+- Messages wait for the index in `to_index`, filled by triggers when a message has ended, and once by the step for the old ones. `memory/store.ts` moves them to `indexed` and `message_words`, a few at a time, each batch one transaction. So there is one queue for old and new, it can stop anywhere, and B5 has one place to change to `readable`.
+- Built in PR 52, whose step in `tables.ts` is what counts from then on.
 
 ```typescript
 export interface Memory {                                  // every function takes an Access and a bot
@@ -153,7 +154,7 @@ export interface Memory {                                  // every function tak
 - [ ] A chat and a bot are deleted, also while the background indexing runs: none of their words are found.
 - [ ] A made-up key in each field, through each way in, is refused.
 - [ ] Quotes, `*`, `NEAR`, an empty text and 100,000 characters find nothing or something, and never fail.
-- [ ] Other languages and word forms. Tried on 2026-12-30 with the tokenizer above: "walnusse" finds "Walnüsse", "ecole" finds "école" and "ceviz" finds "Cevize". But "allergy" doesn't find "allergic", "kuchen" doesn't find "Geburtstagskuchen", and Japanese isn't found by a word inside a sentence. Try beginnings of words (`allerg*`) and a second index with the `trigram` tokenizer, keep what helps without lowering the LongMemEval numbers, and record what still can't be found.
+- [ ] Other languages and word forms. Tried on 2026-12-30 with the tokenizer above: "walnusse" finds "Walnüsse", "ecole" finds "école" and "ceviz" finds "Cevize". But "allergy" doesn't find "allergic", "kuchen" doesn't find "Geburtstagskuchen", and Japanese isn't found by a word inside a sentence. What PR 52 found: a word that no text has is tried as a beginning, then inside words, and LongMemEval rose to 97.4% and 87.9%. A `trigram` index was lower alone and added nothing beside the first, so there is none.
 
 ## B2: The two tools, and finding
 
@@ -299,10 +300,10 @@ Each of these also after a server stop, right after the forget. In all of them t
 - With the chat's own model, a summary request is the chat's last request plus one instruction, so the provider reads the old part at the reduced price while it still has it. Only if that request holds everything since the last summary. If something was left out of it, the summary gets a request of its own from the last summary on, in several steps if it doesn't fit. A notice-only request holds just the unread messages and the memories most like them.
 - With a background model that the person chose, it holds the last summary and the messages to cover.
 - One at a time per person. Noticing doesn't begin while an answer of theirs is being written. A summary that is needed for room does. A new message never waits for either.
-- It never uses the last fifth of a shared model's limit, and stops while a plan is at its limit. `shares.begin` takes how much of the limit a request may reach, and checks it with the request's own estimate and those under way, in the transaction that enters it.
+- It never uses the last fifth of a shared model's limit (for a chat, stage 2's rule stays: the request that crosses the limit finishes), and stops while a plan is at its limit. `shares.begin` takes how much of the limit a request may reach, and checks it with the request's own estimate and those under way, in the transaction that enters it.
 - A request that surely never reached a model (refused, or at a limit) is tried again after 10 minutes, an hour, and then daily. One whose outcome isn't known isn't repeated as it was. Its messages stay unread and go into the next request for that bot, or into one a day later if nothing new comes. If that ends the same way, they wait for something new. Reading twice costs tokens and changes nothing, because only a result that arrived saves anything.
 - Purposes in `requests`: `summary` and `notice`, without a message, and a notice for several chats without a chat. The token page shows both. At most one summary is ever waiting unused in a chat.
-- Settings, live: `PUT /v1/reader` `{ model: Choice | null }` for the person, and `notices: boolean` on a bot. With it off, there are no notice requests, summaries don't notice, and a result that arrives after it was turned off saves nothing. What was written while it was off isn't read later.
+- Settings, live: `PUT /v1/reader` `{ model: ModelRef | null }` for the person, and `notices: boolean` on a bot. With it off, there are no notice requests, summaries don't notice, and a result that arrives after it was turned off saves nothing. What was written while it was off isn't read later.
 
 The model answers with a list of `{ text, quote, message, applies?, about?, replaces?, change? }`, given the most similar memories. The server keeps one only if `quote` is in that message, and replaces only by the rules in B2, with `change`. A quote from the person makes it `said` only if they stated it as a fact about themselves or a wish for later; anything concluded is `noticed`. A notice request holds no tool results. A summary may, but nothing is remembered from them: a quote counts only if it is in a message. The instruction names what not to keep: small talk, one-time questions, tool output, secrets, and health, beliefs or other people's private matters unless the person asked to remember it.
 
@@ -448,7 +449,7 @@ Settings gets "About you" with one text field, what it's for, how much room is l
 
 For D2 to D4:
 
-- [ ] Each screen on the list in `test/screens.spec.ts`, by touch, keyboard and screen reader, on a narrow screen and in all color schemes.
+- [ ] Each screen on the list in `packages/web/test/screens.spec.ts`, by touch, keyboard and screen reader, on a narrow screen and in all color schemes.
 - [ ] Each opens from its saved copy at once, and an edit shows at once and survives a lost connection. The saved copy goes at sign-out.
 - [ ] What another device changed shows up without a reload, and never replaces what is being typed.
 
@@ -485,3 +486,5 @@ Project isolation from the brief is tested when projects exist.
 ## E3: Search by meaning, or not
 
 If "asked in other words" stays under 90% and the misses are "not found", build it. If they are "left out by the 300 tokens" or "not used", it wouldn't help. A trial on 2026-12-30 with a small local model (bge-small, 30 LongMemEval questions about preferences): a right chat in the first 5 for 83% by words, 97% by meaning, 90% with both ranked together. On 40 other questions words found 100% and meaning 97.5%. So how the two are combined matters as much as having both. It would be a download that the owner turns on, since it adds a program and a model file.
+
+**Words alone won't reach 90%.** B1's thread tried its 25 cases asked in other words, among about 40 other memories: by words 2 are found within the 300 tokens, by bge-small-en 19 and by multilingual-e5-small 20, at 8 ms a question. A model without tools can't use what isn't found. So the recommendation is to build this right after B2 instead of after E2. That is Eric's choice and is open. Until then nothing changes in the order.
