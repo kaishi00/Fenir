@@ -44,6 +44,24 @@ const still = (t: Telling) => telling.get()?.device === t.device
 const bind = (t: Telling) => shelf((s) => { s.put(t.device, "device"); s.put(t.preview, "preview") })
 /** Only in its turn too: Chrome drops a notification for good if it is asked for them while it is just showing that one. */
 const notifications = async (): Promise<Notification[]> => await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
+/** All that are on the screen, by the same rule as in keep.js. `over`: it is for someone else, was read, or isn't the newest of its chat. `words`: it shows some, and they are hidden by now. */
+async function onScreen() {
+  const all = await notifications()
+  if (!all.length) return []
+  let kept: IDBRequest[] = []
+  await shelf((s) => { kept = ["device", "preview", "read", "newest"].map((k) => s.get(k)) })
+  const [device, preview, read, newest] = kept.map((r) => r.result)
+  return all.map((n) => ({
+    n, words: preview === false && n.body !== n.data?.plain,
+    over: !device || n.data?.device !== device || (typeof n.data.at === "number" && n.data.at <= (read?.[n.tag] ?? 0)) || (newest?.[n.tag] && newest[n.tag].key !== n.data.key && (n.data.at ?? 0) <= newest[n.tag].at),
+  }))
+}
+/** Takes away what shouldn't be there any more. An iPhone does that only 30 seconds after it came up, and doesn't say so. What is left is tried again then, or when Fenir is opened the next time. */
+async function tidy(again = true): Promise<void> {
+  const gone = async () => (await onScreen()).filter((x) => x.over || x.words)
+  for (const { n } of await gone()) n.close()
+  if (again && (await gone()).length) setTimeout(() => void inTurn(() => tidy(false)).catch(() => {}), 31_000)
+}
 
 /** Nothing of whoever was told here stays. One part that fails doesn't keep the others, and all of it is tried again. False: something is left. */
 async function clean(): Promise<boolean> {
@@ -52,6 +70,7 @@ async function clean(): Promise<boolean> {
   for (const f of [
     () => shelf((s) => s.clear()),
     async () => { for (const n of await notifications()) n.close() },
+    tidy, // looks whether they went
     async () => { await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe() },
   ]) try { await f() } catch { whole = false }
   if (whole) kept.drop(over)
@@ -59,6 +78,7 @@ async function clean(): Promise<boolean> {
 }
 let last: Record<string, number> = {}
 if (kept.get(over) && "locks" in navigator && "serviceWorker" in navigator) void inTurn(clean).catch(() => {})
+else if ("locks" in navigator && "serviceWorker" in navigator) void inTurn(tidy).catch(() => {})
 
 export type Cannot = "insecure" | "home-screen" | "blocked" | "unsupported"
 /** Why this browser can't be told anything. */
@@ -122,10 +142,14 @@ export async function showPreview(preview: boolean): Promise<void> {
     await inTurn(async () => {
       if (!still(t)) return
       await bind(now)
-      for (const n of await r.getNotifications()) if (n.data?.plain && n.body !== n.data.plain) {
-        // The new one first: closing the one before can take a moment, and would take away one with the same tag. Its words go in any case.
-        try { await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: n.data, icon: n.icon, silent: true }) } finally { for (const o of await r.getNotifications({ tag: n.tag })) if (o.body !== n.data.plain) o.close() }
-      }
+      // The new one first: closing the one before can take a moment, and would take away one with the same tag. Its words go in any case.
+      try {
+        for (const { n, over, words } of await onScreen()) if (words && !over) {
+          const key = crypto.randomUUID()
+          await shelf((s) => { const q = s.get("newest"); q.onsuccess = () => s.put({ ...q.result, [n.tag]: { key, at: n.data.at ?? 0 } }, "newest") })
+          await r.showNotification(n.title, { body: n.data.plain, tag: n.tag, data: { ...n.data, key }, icon: n.icon, silent: true })
+        }
+      } finally { await tidy() }
     })
     if (!still(t)) return
   }
@@ -160,7 +184,8 @@ export async function takeAway(read: Record<string, number>): Promise<void> {
       const r = s.get("read")
       r.onsuccess = () => s.put(Object.fromEntries(Object.entries({ ...r.result as typeof read | undefined, ...more }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "read")
     })
-    for (const n of await notifications()) if (typeof n.data?.at === "number" && n.data.at <= (more[n.tag] ?? 0)) n.close()
+    for (const n of await notifications()) if (typeof n.data?.at === "number" && n.data.at <= (more[n.tag] ?? 0)) n.close() // not all of `more` may have been kept
+    await tidy()
     last = { ...last, ...more } // if any of it failed, it is tried again with the next change
   }).catch(() => {})
 }

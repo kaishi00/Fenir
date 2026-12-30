@@ -30,26 +30,45 @@ const shelf = (mode, f) => new Promise((done, fail) => {
   }
 })
 
+const kept = () => shelf("readonly", (s) => { const all = ["device", "preview", "ids", "read", "shown", "newest"].map((k) => s.get(k)); return { get result() { return all.map((r) => r.result) } } })
+/**
+ * Takes away what shouldn't be there any more, by the same rule as in notices.ts, and says how many there were. An iPhone
+ * doesn't know that one with the same tag takes the place of the one before.
+ */
+async function tidy() {
+  const [device, preview, , read = {}, , newest = {}] = await kept()
+  const gone = (await self.registration.getNotifications()).filter(({ tag, body, data: d }) => !device || d?.device !== device || (d.at && d.at <= (read[tag] ?? 0)) || (newest[tag] && newest[tag].key !== d.key && (d.at ?? 0) <= newest[tag].at) || (preview === false && body !== d.plain))
+  for (const n of gone) n.close()
+  return gone.length
+}
+
 self.addEventListener("push", (e) => {
   e.waitUntil(inTurn(async () => {
-    const [mine, preview, ids = [], read = {}, shown = {}] = await shelf("readonly", (s) => { const all = ["device", "preview", "ids", "read", "shown"].map((k) => s.get(k)); return { get result() { return all.map((r) => r.result) } } })
-    // Nobody here wants any. A subscription that is still there was left behind.
-    if (!mine) { const old = await self.registration.pushManager.getSubscription(); await old?.unsubscribe(); return }
-    let told
-    try { told = e.data.json() } catch { return }
-    if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
-    const { chat, at } = told, again = ids.includes(told.id), tag = chat ?? "test"
-    if (chat && (at <= (read[chat] ?? 0) || at < (shown[chat] ?? 0))) return // it was read by now, or a newer one overtook it
-    const key = crypto.randomUUID(), plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : "There’s no whole answer. Open the chat to go on."
-    await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { chat, at, plain, key }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
-    // An iPhone doesn't know that one with the same tag takes the place of the one before. Not earlier, or a slow close could take the new one too.
-    for (const n of await self.registration.getNotifications()) if (n.tag === tag && n.data?.key !== key) n.close()
-    await shelf("readwrite", (s) => {
-      if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [chat]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")
-      return s.put([...ids.filter((x) => x !== told.id), told.id].slice(-100), "ids")
-    })
+    try { await show(e) } finally {
+      // Not earlier, or a slow close could take the new one too. An iPhone refuses in the first 30 seconds, and doesn't say so. The push
+      // doesn't wait for the second try, so the one after it isn't held up. If the worker has ended by then, the next push or the app does it.
+      if (await tidy() && await tidy()) setTimeout(() => void inTurn(tidy).catch(() => {}), 31_000)
+    }
   }))
 })
+async function show(e) {
+  const [mine, preview, ids = [], read = {}, shown = {}, newest = {}] = await kept()
+  // Nobody here wants any. A subscription that is still there was left behind.
+  if (!mine) { const old = await self.registration.pushManager.getSubscription(); await old?.unsubscribe(); return }
+  let told
+  try { told = e.data.json() } catch { return }
+  if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
+  const { chat, at } = told, again = ids.includes(told.id), tag = chat ?? "test"
+  if (chat && (at <= (read[chat] ?? 0) || at < (shown[chat] ?? 0))) return // it was read by now, or a newer one overtook it
+  const key = crypto.randomUUID(), plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : "There’s no whole answer. Open the chat to go on."
+  await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { device: mine, chat, at, plain, key }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
+  await shelf("readwrite", (s) => {
+    if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [chat]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")
+    delete newest[tag]
+    s.put(Object.fromEntries([...Object.entries(newest), [tag, { key, at: at ?? 0 }]].slice(-200)), "newest")
+    return s.put([...ids.filter((x) => x !== told.id), told.id].slice(-100), "ids")
+  })
+}
 self.addEventListener("notificationclick", (e) => {
   e.notification.close()
   e.waitUntil(tapped(e.notification.data?.chat))
