@@ -14,3 +14,45 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return
   e.respondWith(caches.match(e.request.mode === "navigate" ? "/index.html" : url.pathname).then((have) => have ?? fetch(e.request)))
 })
+
+// Notifications. The app writes which device this browser is for whoever is signed in (notices.ts), and only what is
+// meant for that one is ever shown. Both take turns, so nothing comes up once someone has left.
+const inTurn = (f) => navigator.locks.request("fenir.notices", f)
+const shelf = (mode, f) => new Promise((done, fail) => {
+  const r = indexedDB.open("fenir.notices", 1)
+  r.onupgradeneeded = () => r.result.createObjectStore("kept")
+  r.onerror = () => fail(r.error)
+  r.onsuccess = () => {
+    const t = r.result.transaction("kept", mode), got = f(t.objectStore("kept"))
+    t.oncomplete = () => { r.result.close(); done(got.result) }
+    t.onabort = () => { r.result.close(); fail(t.error) }
+  }
+})
+
+self.addEventListener("push", (e) => {
+  e.waitUntil(inTurn(async () => {
+    const mine = await shelf("readonly", (s) => s.get("device"))
+    // Nobody here wants any. A subscription that is still there was left behind.
+    if (!mine) { const old = await self.registration.pushManager.getSubscription(); await old?.unsubscribe(); return }
+    let told
+    try { told = e.data.json() } catch { return }
+    if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
+    const ids = await shelf("readonly", (s) => s.get("ids")) ?? [], again = ids.includes(told.id), tag = told.chat ?? "test"
+    // An iPhone doesn't know that one with the same tag takes the place of the one before.
+    for (const n of await self.registration.getNotifications()) if (n.tag === tag) n.close()
+    const words = told.preview || (told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : "There’s no whole answer. Open the chat to go on.")
+    await self.registration.showNotification(told.bot, { body: words, tag, data: { chat: told.chat }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
+    if (!again) await shelf("readwrite", (s) => s.put([...ids, told.id].slice(-100), "ids"))
+  }))
+})
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close()
+  e.waitUntil(tapped(e.notification.data?.chat))
+})
+/** Opens the chat, in a window that is there if there is one. */
+async function tapped(chat) {
+  const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true }), w = all.find((c) => c.focused) ?? all.find((c) => c.visibilityState === "visible") ?? all[0]
+  if (!w) return void await self.clients.openWindow(chat ? `/chat/${chat}` : "/")
+  await w.focus().catch(() => {})
+  if (chat) w.postMessage({ open: chat })
+}

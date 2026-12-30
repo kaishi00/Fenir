@@ -50,7 +50,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
   },
   "household.isolation": {
-    promise: "One person's files, credentials, bots, chats, updates and commands never reach another person.",
+    promise: "One person's files, credentials, bots, chats, updates, notifications and commands never reach another person.",
   },
   "account.sign-in": {
     promise: "A person signs in on a new device, and nobody gets in without a password or an unused link.",
@@ -91,6 +91,12 @@ export const behaviors: Record<string, Behavior> = {
   "chat.read": {
     promise: "A chat that was read on one device is read on all of the person's devices.",
     joined: true,
+  },
+  "notify.answer": {
+    promise: "When an answer ends and isn't read, Fenir tells each device the person chose, as far as its delivery service gets it there, and a tap opens that chat.",
+    real: ["Phone"],
+    joined: true,
+    open: "Not tried on a phone yet. Comes with the end of stage 2.",
   },
   "app.saved-copy": {
     promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",

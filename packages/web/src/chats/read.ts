@@ -1,9 +1,11 @@
 // Which answers someone has read here, and telling the server, which tells their other devices. An open window
 // alone reads nothing: it has to be in front, with the answer on the screen and someone there.
-import { parseChat } from "@fenir/protocol"
+import { isId, parseChat } from "@fenir/protocol"
 import { useEffect, type RefObject } from "react"
+import { takeAway } from "../notices.ts"
+import { go } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
-import { line } from "./connection.ts"
+import { line, onUpdate } from "./connection.ts"
 import { app, askMine, isUnread, messagesIn, Over, putChat, putRead, readUpTo, told } from "./state.ts"
 
 /** For so long after they last did something, someone counts as being there. */
@@ -20,6 +22,9 @@ addEventListener("pointermove", (e) => { const now = `${e.screenX} ${e.screenY}`
 for (const e of ["pointerdown", "click", "keydown", "wheel", "touchmove"]) addEventListener(e, did, { passive: true, capture: true })
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") did() })
 addEventListener("focus", did)
+// Someone tapped a notification while Fenir was open (keep.js).
+navigator.serviceWorker?.addEventListener("message", (e) => { if (isId(e.data?.open)) { go({ id: "chat", chat: e.data.open }); did() } })
+onUpdate((u) => { if (u.kind === "chat" && !isUnread(app.get(), u.chat)) void takeAway(u.chat.id) })
 
 /** Reads what is on the screen of an open chat, while someone is there. */
 export function useReading(flow: RefObject<HTMLElement | null>, id: string): void {
@@ -37,6 +42,7 @@ export function useReading(flow: RefObject<HTMLElement | null>, id: string): voi
       if (!m) return
       putRead(id, { message: m.id, created: m.created })
       void tell(id)
+      void takeAway(id)
     }
     // What just came has to be drawn first. A window that isn't drawn isn't read either.
     // What comes meanwhile gets its own look after that one, so changes without an end can't put it off for ever.
@@ -65,12 +71,13 @@ async function tell(chat: string): Promise<void> {
         told(chat, r, true)
       } catch (e) {
         if (e instanceof Over) return
-        if (e instanceof Refused && e.status < 500 && e.status !== 429) { refused.add(r.message); told(chat, r, false); continue } // the chat is gone, or the message
+        if (e instanceof Refused && e.status < 500 && e.status !== 429) { if (e.status !== 401) refused.add(r.message); told(chat, r, false); continue } // the chat is gone, or the message
         if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e)
         if (!line.get().on) return // it is told when the connection is back
-        await new Promise((go) => setTimeout(go, Math.min(30_000, 2000 * 2 ** wait++)))
+        await new Promise((go) => setTimeout(go, Math.max(e instanceof Refused ? e.wait * 1000 : 0, Math.min(30_000, 2000 * 2 ** wait++))))
       }
     }
   } finally { telling.delete(chat) }
 }
-line.on(() => { if (line.get().on) for (const chat of Object.keys(app.get().reads)) void tell(chat) })
+export const tellAll = (): void => { if (line.get().on) for (const chat of Object.keys(app.get().reads)) void tell(chat) }
+line.on(tellAll)
