@@ -189,4 +189,15 @@ describe("a bot's personality", { tags: ["bot.personality"] }, () => {
     assert.equal(db.prepare("SELECT n FROM counter").get()!.n, 9)
     db.close()
   })
+
+  test("of corrections from before, it is known which gave way to something that was remembered already", (t) => {
+    const db = new DatabaseSync(path.join(folder(t), "old.db")), step = spaceSteps.findIndex((s) => s.name === "own-bots")
+    for (const s of spaceSteps.slice(0, step)) db.exec(s.sql)
+    db.exec("INSERT INTO bots (id, n, name, created) VALUES ('b', 1, 'Kiko', 1)")
+    const add = db.prepare("INSERT INTO memories (id, bot, text, basis, created, replaced_by, replaced) VALUES (?, 'b', ?, 'said', ?, ?, ?)")
+    for (const m of [["there", "Lives in Lyon", 1000, null, null], ["joined", "Lives in Boston", 2000, "there", 90_000], ["new", "Drinks tea", 90_000, null, null], ["corrected", "Drinks coffee", 3000, "new", 90_004]] as const) add.run(...m)
+    db.exec(spaceSteps[step]!.sql)
+    assert.deepEqual(db.prepare("SELECT id, joined FROM memories ORDER BY nr").all().map((r) => Object.values(r)), [["there", null], ["joined", "there"], ["new", null], ["corrected", null]])
+    db.close()
+  })
 })
