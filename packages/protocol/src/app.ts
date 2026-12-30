@@ -310,7 +310,7 @@ export function parseForgetPlaces(x: unknown): ForgetPlaces {
   const a = object(x, "answer")
   return {
     places: list(a.places, "places", (y) => { const p = object(y, "place"); return { chat: id(p.chat, "chat"), message: id(p.message, "message"), start: integer(p.start, "start"), length: integer(p.length, "length"), text: text(p.text, "text") } }),
-    texts: list(a.texts, "texts", (t) => oneOf(t, "text", writtenFor)),
+    texts: list(a.texts ?? [], "texts", (t) => oneOf(t, "text", writtenFor)),
   }
 }
 export const parseMemories = (x: unknown): Memory[] => list(object(x, "answer").memories, "memories", parseMemory)

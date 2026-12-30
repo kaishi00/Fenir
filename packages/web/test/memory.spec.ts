@@ -258,7 +258,7 @@ test("closed before its other places are found, one isn't forgotten", { tag: "@m
   await item(page, "Forget it").click()
   await expect(all(page).first()).toContainText("Looking for where else it was said")
   const came = page.waitForResponse("**/places")
-  await page.keyboard.press("Escape")
+  await button(page, "Keep it").click()
   go.resolve()
   await came
   await expect(all(page).first()).not.toContainText("Looking for")
