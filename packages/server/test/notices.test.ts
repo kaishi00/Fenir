@@ -34,7 +34,7 @@ test("the preview is the beginning of an answer, in plain words", () => {
   assert.equal(preview("2 * 3 * 4 = 24 and snake_case_name"), "2 * 3 * 4 = 24 and snake_case_name")
 })
 
-test("each way an answer can end tells the person, or doesn't", async (t) => {
+test("each way an answer can end tells the person, or doesn't", { tags: ["notify.answer"] }, async (t) => {
   const { a, c, ana: d, device, chat } = await ana(t)
   for (const [i, [text, why, said]] of ([["say Tea is ready", "answered", "Tea is ready"], ["fail", "needs-you", undefined], ["end early This is as far", "needs-you", undefined]] as const).entries()) {
     await a.send(d, chat, text)
@@ -53,7 +53,7 @@ test("each way an answer can end tells the person, or doesn't", async (t) => {
   assert.equal(c.sent.length, 3)
 })
 
-test("reading in time, on any device, keeps a chat quiet, and being in another chat doesn't", async (t) => {
+test("reading in time, on any device, keeps a chat quiet, and being in another chat doesn't", { tags: ["notify.answer"] }, async (t) => {
   const { a, c, ana: d, chat } = await ana(t, { settleMs: 500 }), computer = a.device(d.person), other = await a.chat(d)
   await a.send(d, chat, "say Read")
   await a.send(d, other, "say Not read")
@@ -106,7 +106,7 @@ test("a newer answer waits for the one before it that is on its way, so that it 
   assert.deepEqual(c.sent.map((s) => s.told.preview), ["Old", "New"])
 })
 
-test("every device of the person is told, each as it was set up, and one that is gone isn't asked again", async (t) => {
+test("every device of the person is told, each as it was set up, and one that is gone isn't asked again", { tags: ["notify.answer"] }, async (t) => {
   const { a, c, ana: d, device, chat } = await ana(t), phone = a.device(d.person), quiet = await listen(a, phone, { preview: false }), old = await listen(a, phone, { to: "to:old" })
   c.how = (s) => (s.to === "to:old" ? "gone" : "handed-over")
   await a.send(d, chat, "say Tea is ready")
@@ -121,7 +121,7 @@ test("every device of the person is told, each as it was set up, and one that is
   assert.equal(c.sent.length, 5)
 })
 
-test("what didn't go out is tried again with the same ID, as long as nobody has read it", async (t) => {
+test("what didn't go out is tried again with the same ID, as long as nobody has read it", { tags: ["notify.answer"] }, async (t) => {
   const results = [{ again: 200 }, "unknown", new Error("broken")] as const
   const { a, c, ana: d, chat } = await ana(t, {}, carrier(() => { const r = results[c.sent.length - 1]; if (r instanceof Error) throw r; return r ?? "handed-over" }))
   await a.send(d, chat, "say Tea")
@@ -157,7 +157,7 @@ test("a day later nobody is told any more", async (t) => {
   assert.equal(c.sent.length, length)
 })
 
-test("a server that stops at any moment tells it after its next start, before anyone asks it anything", async (t) => {
+test("a server that stops at any moment tells it after its next start, before anyone asks it anything", { tags: ["notify.answer"] }, async (t) => {
   let ahead = 0
   const { a, c, ana: d, chat } = await ana(t, { settleMs: 10_000, now: () => Date.now() + ahead })
   // While the answer is being written.

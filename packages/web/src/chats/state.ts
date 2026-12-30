@@ -46,7 +46,7 @@ export async function open(person: string, still: () => boolean, late: () => voi
     const more = onTheirWay(s?.unsent ?? []).filter((u) => !app.get().unsent.some((x) => x.id === u.id))
     const reads = s?.head.reads ?? {}
     if (!(more.length || Object.keys(reads).length) || app.get().person !== person) return
-    change((a) => ({ ...a, unsent: [...more, ...a.unsent], reads: { ...reads, ...a.reads } }))
+    change((a) => ({ ...a, unsent: [...more, ...a.unsent], reads: { ...reads, ...Object.fromEntries(Object.entries(a.reads).filter(([c, r]) => !(reads[c]?.created! > r.created))) } }))
     late()
   })
   if (!saved) { app.set({ ...nothing, person }); return }

@@ -16,7 +16,8 @@ self.addEventListener("fetch", (e) => {
 })
 
 // Notifications. The app writes which device this browser is for whoever is signed in (notices.ts), and only what is
-// meant for that one is ever shown. Both take turns, so nothing comes up once someone has left.
+// meant for that one is ever shown. Both take turns, so nothing comes up once someone has left. It also writes up to
+// when each chat was read and whether the words of an answer may show, because a push can come late.
 const inTurn = (f) => navigator.locks.request("fenir.notices", f)
 const shelf = (mode, f) => new Promise((done, fail) => {
   const r = indexedDB.open("fenir.notices", 1)
@@ -31,18 +32,22 @@ const shelf = (mode, f) => new Promise((done, fail) => {
 
 self.addEventListener("push", (e) => {
   e.waitUntil(inTurn(async () => {
-    const mine = await shelf("readonly", (s) => s.get("device"))
+    const [mine, preview, ids = [], read = {}, shown = {}] = await shelf("readonly", (s) => { const all = ["device", "preview", "ids", "read", "shown"].map((k) => s.get(k)); return { get result() { return all.map((r) => r.result) } } })
     // Nobody here wants any. A subscription that is still there was left behind.
     if (!mine) { const old = await self.registration.pushManager.getSubscription(); await old?.unsubscribe(); return }
     let told
     try { told = e.data.json() } catch { return }
     if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
-    const ids = await shelf("readonly", (s) => s.get("ids")) ?? [], again = ids.includes(told.id), tag = told.chat ?? "test"
+    const { chat, at } = told, again = ids.includes(told.id), tag = chat ?? "test"
+    if (chat && (at <= (read[chat] ?? 0) || at < (shown[chat] ?? 0))) return // it was read by now, or a newer one overtook it
     // An iPhone doesn't know that one with the same tag takes the place of the one before.
     for (const n of await self.registration.getNotifications()) if (n.tag === tag) n.close()
-    const words = told.preview || (told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : "There’s no whole answer. Open the chat to go on.")
-    await self.registration.showNotification(told.bot, { body: words, tag, data: { chat: told.chat }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
-    if (!again) await shelf("readwrite", (s) => s.put([...ids, told.id].slice(-100), "ids"))
+    const plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : "There’s no whole answer. Open the chat to go on."
+    await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { chat, at, plain }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
+    await shelf("readwrite", (s) => {
+      if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [chat]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")
+      return s.put([...ids.filter((x) => x !== told.id), told.id].slice(-100), "ids")
+    })
   }))
 })
 self.addEventListener("notificationclick", (e) => {

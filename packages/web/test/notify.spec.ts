@@ -59,7 +59,7 @@ test("when the server doesn't take it, it is off, and it says so", async ({ page
   await browser(page, {}, 400)
   await open("sign-in", account)
   await tell(page).click()
-  await expect(page.getByRole("alert").filter({ hasText: /./ })).toBeVisible()
+  await expect(page.getByRole("alert").filter({ hasText: "No room for another device." })).toBeVisible()
   await expect(tell(page)).not.toBeChecked()
   expect(await page.evaluate(() => localStorage.getItem("fenir.notices"))).toBeNull()
 })
@@ -79,4 +79,61 @@ test("what is pressed while a change is still being saved isn't lost, and presse
   saved.resolve()
   await expect(page.getByRole("status").filter({ hasText: "It’s on its way." })).toBeVisible()
   expect(asked.slice(2)).toEqual(["PUT /v1/notices/device false", "POST /v1/notices/device/ID/test"])
+})
+
+test("a browser that can't be set up says so, and can be tried again", async ({ page, open }) => {
+  const asked = await browser(page, { without: "worker" })
+  await open("sign-in", account)
+  for (let time = 1; time <= 2; time++) {
+    await tell(page).click()
+    await expect(page.getByRole("alert").filter({ hasText: "couldn’t get this browser ready" })).toBeVisible()
+    await expect(tell(page)).toHaveAttribute("aria-disabled", "false")
+  }
+  await expect(tell(page)).not.toBeChecked()
+  expect(asked).toEqual([])
+})
+
+test("whoever allows notifications in the browser and comes back finds the switch", async ({ page, open }) => {
+  await browser(page, { permission: "denied" })
+  await open("sign-in", account)
+  await expect(page.getByText("Notifications from Fenir are blocked in this browser.")).toBeVisible()
+  await page.evaluate(() => { (Notification as unknown as { permission: string }).permission = "default"; dispatchEvent(new Event("focus")) })
+  await expect(tell(page)).toBeVisible()
+})
+
+test("a change that got no answer is told again the next time, as the screen shows it", async ({ page, open }) => {
+  const asked = await browser(page, { permission: "granted" })
+  await open("sign-in", account)
+  await tell(page).click()
+  await expect(preview(page)).toBeChecked()
+  await preview(page).click()
+  await expect(preview(page)).not.toBeChecked()
+  await expect(preview(page)).toHaveAttribute("aria-disabled", "false")
+  // The server gets this one, and its answer is lost.
+  await page.route("**/v1/notices/device", (r) => r.abort())
+  await preview(page).click()
+  await expect(page.getByRole("alert").filter({ hasText: "no connection" })).toBeVisible()
+  await expect(preview(page)).not.toBeChecked()
+  await page.unroute("**/v1/notices/device")
+  const before = asked.length
+  await page.reload()
+  await expect.poll(() => asked.slice(before)).toContain("PUT /v1/notices/device false")
+  await expect(preview(page)).not.toBeChecked()
+})
+
+test("turning it on that was cut off is finished the next time", async ({ page, open }) => {
+  const asked = await browser(page, { permission: "granted" })
+  await open("sign-in", account)
+  await tell(page).click()
+  await expect(button(page, "Send a test")).toBeVisible()
+  const puts = () => asked.filter((a) => a === "PUT /v1/notices/device true").length
+  await page.reload()
+  await expect(tell(page)).toBeChecked()
+  await page.waitForTimeout(300)
+  expect(puts()).toBe(1) // the server knows
+  // As it is until the server has answered.
+  await page.evaluate(() => localStorage.setItem("fenir.notices", JSON.stringify({ ...JSON.parse(localStorage.getItem("fenir.notices")!), session: "", endpoint: "" })))
+  await page.reload()
+  await expect.poll(puts).toBe(2)
+  await expect(tell(page)).toBeChecked()
 })

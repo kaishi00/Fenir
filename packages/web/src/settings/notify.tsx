@@ -1,5 +1,5 @@
 // Whether this device tells its person of an answer that they haven't read.
-import { useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import type { Me } from "../me.ts"
 import { rise } from "../motion.ts"
 import { cannot, sendTest, showPreview, telling, turnOff, turnOn, type Cannot } from "../notices.ts"
@@ -19,7 +19,15 @@ const results: Record<string, string> = {
 }
 
 export function Notify({ me }: { me: Me }) {
-  const now = useStore(telling), [why, setWhy] = useState(cannot), [going, setGoing] = useState<What[]>([]), line = useRef({ all: new Set<What>(), last: Promise.resolve() }), [problem, setProblem] = useState(""), [said, setSaid] = useState("")
+  const now = useStore(telling), [why, setWhy] = useState(cannot), [going, setGoing] = useState<What[]>([]), line = useRef({ all: new Set<What>(), last: Promise.resolve() }), [problem, setProblem] = useState(""), [said, setSaid] = useState(""), [goal, setGoal] = useState(true)
+  // Someone allowed them in the browser's settings and came back.
+  useEffect(() => {
+    const look = () => setWhy(cannot()), off = new AbortController(), o = { signal: off.signal }
+    addEventListener("focus", look, o)
+    document.addEventListener("visibilitychange", look, o)
+    void navigator.permissions?.query({ name: "notifications" }).then((p) => p.addEventListener("change", look, o), () => {})
+    return () => off.abort()
+  }, [])
   /** One after the other, so nothing that is pressed gets lost, and the same one only once. */
   async function run(what: What, f: () => Promise<string | void>) {
     const { all, last } = line.current
@@ -38,7 +46,7 @@ export function Notify({ me }: { me: Me }) {
     line.current.last = mine
     await mine
   }
-  const busy = (what: What) => going.includes(what), on = busy("on") || (!!now && !busy("off")), preview = busy("preview") ? !now?.preview : now?.preview ?? true
+  const busy = (what: What) => going.includes(what), on = busy("on") || (!!now && !busy("off")), preview = busy("preview") ? goal : now?.preview ?? true
   return <section className="part">
     <h2>Notifications</h2>
     {why === "home-screen" ? <>
@@ -48,7 +56,7 @@ export function Notify({ me }: { me: Me }) {
       <Switch name="Tell me on this device" on={on} busy={busy("on") || busy("off")} onTurn={() => void (now ? run("off", turnOff) : run("on", async () => { if (!await turnOn(me)) return cannot() ? "" : "Your browser has to allow it first. Nothing changed." }))}>
         When an answer is there that you haven’t read on any device, or when one broke off. Never for one that you stopped.</Switch>
       {now && !busy("off") && !busy("on") && <div className="telling" ref={(e) => { if (e && !e.dataset.open) { e.dataset.open = ""; rise(e) } }}>
-        <Switch name="Show the beginning of the answer" on={preview} busy={busy("preview")} onTurn={() => void run("preview", () => showPreview(!now.preview))}>
+        <Switch name="Show the beginning of the answer" on={preview} busy={busy("preview")} onTurn={() => { if (busy("preview")) return; setGoal(!now.preview); void run("preview", () => showPreview(!now.preview)) }}>
           Anyone who sees this screen can read it, also while it’s locked. Without it, a notification only names the bot.</Switch>
         <div><button className="button" aria-disabled={busy("test")} onClick={() => void run("test", async () => results[await sendTest()])}>{busy("test") ? "Sending" : "Send a test"}</button></div>
       </div>}

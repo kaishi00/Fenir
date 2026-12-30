@@ -5,7 +5,7 @@ import { useEffect, type RefObject } from "react"
 import { takeAway } from "../notices.ts"
 import { go } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
-import { line, onUpdate } from "./connection.ts"
+import { line } from "./connection.ts"
 import { app, askMine, isUnread, messagesIn, Over, putChat, putRead, readUpTo, told } from "./state.ts"
 
 /** For so long after they last did something, someone counts as being there. */
@@ -24,7 +24,13 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("focus", did)
 // Someone tapped a notification while Fenir was open (keep.js).
 navigator.serviceWorker?.addEventListener("message", (e) => { if (isId(e.data?.open)) { go({ id: "chat", chat: e.data.open }); did() } })
-onUpdate((u) => { if (u.kind === "chat" && !isUnread(app.get(), u.chat)) void takeAway(u.chat.id) })
+// However it is known: from here, from another device, or from a list that was loaded again.
+let before = app.get()
+app.on(() => {
+  const a = app.get(), same = a.data.chats === before.data.chats && a.reads === before.reads
+  before = a
+  if (!same) void takeAway(Object.fromEntries(Object.values(a.data.chats).map((c) => [c.id, readUpTo(a, c)])))
+})
 
 /** Reads what is on the screen of an open chat, while someone is there. */
 export function useReading(flow: RefObject<HTMLElement | null>, id: string): void {
@@ -42,7 +48,6 @@ export function useReading(flow: RefObject<HTMLElement | null>, id: string): voi
       if (!m) return
       putRead(id, { message: m.id, created: m.created })
       void tell(id)
-      void takeAway(id)
     }
     // What just came has to be drawn first. A window that isn't drawn isn't read either.
     // What comes meanwhile gets its own look after that one, so changes without an end can't put it off for ever.

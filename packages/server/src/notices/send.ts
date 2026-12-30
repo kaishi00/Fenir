@@ -10,7 +10,8 @@ import * as policy from "./policy.ts"
 import { deliveries, later, notice, openTargets, over, share, waiting, type Delivery, type Target } from "./store.ts"
 
 /** What one device is told. `id`: the same however often it is sent. `preview`: null if the device hides it. A test has no chat. */
-export type Told = { id: string; chat: string | null; bot: string; why: policy.Why | "test"; preview: string | null }
+/** `at`: when the answer was made, so that a device can tell which of two is newer, and whether it was read. */
+export type Told = { id: string; chat: string | null; at: number | null; bot: string; why: policy.Why | "test"; preview: string | null }
 /** "handed-over": the service has it, which says nothing about the device. "gone": the address is no more. "again": in so many milliseconds. */
 export type Result = "handed-over" | "gone" | "refused" | "unknown" | { again: number }
 export interface Transport {
@@ -57,7 +58,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     if (!n) return
     if (!t || !signedIn(a.person, t)) return over(db, d)
     const words = n.why === "answered" ? n.text : n.problem ?? ""
-    const result = await send(t, { id: n.id, chat: n.chat, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(words) : null }, n.created + policy.lastsMs)
+    const result = await send(t, { id: n.id, chat: n.chat, at: n.at, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(words) : null }, n.created + policy.lastsMs)
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)
     if (result === "unknown" || typeof result === "object") later(db, d, now() + Math.max(policy.againMs(d.tries, o.againMs), typeof result === "object" ? result.again : 0))
@@ -113,7 +114,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
       if (!t || !signedIn(person, t)) throw new NotFound()
       if (trying.has(person)) throw new TooSoon(longestMs, "One is on its way already.")
       trying.add(person)
-      const result = await send(t, { id: randomUUID(), chat: null, bot: "Fenir", why: "test", preview: null }, now() + 60_000).finally(() => trying.delete(person))
+      const result = await send(t, { id: randomUUID(), chat: null, at: null, bot: "Fenir", why: "test", preview: null }, now() + 60_000).finally(() => trying.delete(person))
       if (result === "gone") targets.gone(person, t)
       return typeof result === "object" ? "again" : result
     },
