@@ -1,0 +1,81 @@
+// The bots and sessions, beside every page, on Home and as a page of their own on a phone.
+import type { Bot, Chat } from "@fenir/protocol"
+import { useEffect, useRef, useState } from "react"
+import { Icon } from "../icon.tsx"
+import { linkTo, type Place } from "../places.ts"
+import { useDoing, Sign, Status } from "../status.tsx"
+import { useStore } from "../store.ts"
+import { Face } from "./bot.tsx"
+import { moreChats } from "./load.ts"
+import { plain } from "./markdown.tsx"
+import { app, messagesIn, sessions } from "./state.ts"
+import { dayOf } from "./when.ts"
+
+export const useBots = (): Bot[] => {
+  const bots = useStore(app, (a) => a.data.bots)
+  return Object.values(bots).sort((x, y) => (x.name === "Fenir" ? -1 : y.name === "Fenir" ? 1 : x.name < y.name ? -1 : 1))
+}
+/** In the order they had when the list appeared, so that nothing moves away under a finger. New ones come first. It is made again when one comes back to Fenir. */
+export function useSessions(): Chat[] {
+  const now = useStore(app, sessions), order = useRef<Map<string, number>>(new Map()), [, again] = useState(0)
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible") { order.current = new Map(); again((n) => n + 1) } }
+    document.addEventListener("visibilitychange", back)
+    return () => document.removeEventListener("visibilitychange", back)
+  }, [])
+  const known = order.current
+  if (known.size > now.length) { const here = new Set(now.map((c) => c.id)); for (const id of known.keys()) if (!here.has(id)) known.delete(id) }
+  const fresh = now.filter((c) => !known.has(c.id))
+  if (fresh.length) {
+    const oldest = known.size ? Math.min(...now.filter((c) => known.has(c.id)).map((c) => c.active)) : Infinity
+    const above = known.size ? fresh.filter((c) => c.active > oldest) : [], below = fresh.filter((c) => !above.includes(c))
+    let top = Math.min(0, ...known.values()), end = Math.max(-1, ...known.values())
+    for (const c of above.reverse()) known.set(c.id, --top)
+    for (const c of below) known.set(c.id, ++end)
+  }
+  return [...now].sort((x, y) => known.get(x.id)! - known.get(y.id)!)
+}
+const page = 40
+/** `of`: only this bot's, so a page that comes may have none of them. */
+function usePart(all: Chat[], of?: string): { part: Chat[]; more: (() => void) | undefined } {
+  const [many, setMany] = useState(page), next = useStore(app, (a) => a.next)
+  return { part: all.slice(0, many), more: all.length > many || next !== null ? () => { if (many + page >= all.length) void find(of); setMany(many + page) } : undefined }
+}
+async function find(of: string | undefined): Promise<void> {
+  const count = () => sessions(app.get()).filter((c) => !of || c.bot === of).length, had = count()
+  for (let at; count() === had && (at = app.get().next) !== null;) { await moreChats(); if (app.get().next === at) return }
+}
+export const titleOf = (c: Chat, bot: Bot | undefined): string => (c.kind === "bot-chat" ? bot?.name ?? "Fenir" : c.title || "New session")
+
+/** In the list beside every page. */
+export function Beside({ now }: { now: Place }) {
+  const bots = useBots(), all = useSessions(), { part, more } = usePart(all), listed = useStore(app, (a) => a.listed)
+  const chosen = (chat: string) => (now.id === "chat" && now.chat === chat ? { "aria-current": "page" as const, "data-chosen": "" } : {})
+  return <>
+    <h2 className="label words">Bots</h2>
+    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot" title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><Face bot={b} /><b className="words">{b.name}</b><Status chat={b.chat} /></a></li>)}</ul>
+    <div className="label-row"><h2 className="label words">Sessions</h2><a className="tool" title="New session" {...linkTo({ id: "new" })}><Icon name="plus" size={17} /><span className="unseen">New session</span></a></div>
+    <ul className="sessions">{part.map((c) => <Session key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} chosen={chosen(c.id)} />)}
+      {!part.length && listed && <li className="small muted none">None yet</li>}</ul>
+    {more && <button className="text-button small words" onClick={more}>More sessions</button>}
+  </>
+}
+function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
+  const unread = useDoing(chat.id).doing === "done"
+  return <li data-glide={chat.id}><a className={unread ? "pick unread" : "pick"} title={`${titleOf(chat, bot)}, with ${bot?.name ?? "Fenir"}`} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">With {bot?.name}: </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
+}
+
+/** On Home, with the last words of each. `named`: says whose session it is, where nothing above it does. */
+export function Row({ chat, bot, named = false }: { chat: Chat; bot: Bot | undefined; named?: boolean }) {
+  const last = useStore(app, (a) => messagesIn(a, chat.id).findLast((m) => m.text !== "")), s = useDoing(chat.id), never = chat.active === chat.created && !last
+  return <li data-glide={chat.id}><a {...linkTo({ id: "chat", chat: chat.id })}>
+    <Face bot={bot} size="small" /><b>{titleOf(chat, bot)}</b>
+    <span className="small muted whose">{named && `with ${bot?.name ?? "Fenir"}`}</span>
+    {s.doing === "idle" ? <span className="small muted">{never ? "" : dayOf(chat.active, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
+    <span className="last muted">{last ? plain(last.text.slice(0, 300)) : chat.kind === "bot-chat" && never ? `Never starts over, so ${bot?.name ?? "Fenir"} knows where you left off.` : ""}</span>
+  </a></li>
+}
+export function Rows({ of, label }: { of?: string; label: string }) {
+  const bots = useBots(), all = useSessions(), mine = of ? all.filter((c) => c.bot === of) : all, { part, more } = usePart(mine, of)
+  return part.length || more ? <section><h2 className="label">{label}</h2><ul className="rows">{part.map((c) => <Row key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} named={!of} />)}</ul>{more && <button className="text-button" onClick={more}>More sessions</button>}</section> : null
+}

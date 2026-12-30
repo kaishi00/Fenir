@@ -1,12 +1,30 @@
+import { useBots, Row, Rows } from "../chats/lists.tsx"
+import { app, sessions } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import type { Me } from "../me.ts"
-import { go } from "../places.ts"
+import { linkTo } from "../places.ts"
+import { useStore } from "../store.ts"
 
 export function Home({ me }: { me: Me }) {
-  return <>
+  const bots = useBots(), chats = useStore(app, (a) => a.data.chats), listed = useStore(app, (a) => a.listed), none = useStore(app, (a) => a.listed && !sessions(a).length)
+  return <div className="home">
     <h2 className="lead">What’s on your mind, {me.name}?</h2>
-    <ul className="todo">
-      <li><button onClick={() => go({ id: "settings", tab: "look" })}><span className="tile"><Icon name="drop" /></span><b>Pick your colors</b><span className="muted">Only you see them.</span></button></li>
-    </ul>
-  </>
+    <div className="home-main">
+      {bots.length > 0 && <section><h2 className="label">{bots.length > 1 ? "Bot Chats" : "Bot Chat"}</h2><ul className="rows">{bots.map((b) => chats[b.chat] && <Row key={b.id} chat={chats[b.chat]!} bot={b} />)}</ul></section>}
+      {!bots.length && !listed && <p className="muted" role="status">Loading your chats</p>}
+      <Rows label="Sessions" />
+      {none && <ul className="todo"><li><a {...linkTo({ id: "settings", tab: "look" })}><span className="tile"><Icon name="drop" /></span><b>Pick your colors</b><span className="muted">Only you see them.</span></a></li></ul>}
+    </div>
+    <Aside />
+  </div>
+}
+/** Where answers come from. */
+function Aside() {
+  const models = useStore(app, (a) => a.models)
+  if (!models) return <aside className="aside" />
+  const names = [...new Set(models.models.map((m) => m.accountName))]
+  return <aside className="aside"><section><h2 className="label">Models</h2>
+    {names.length ? <ul>{names.map((n) => { const of = models.models.filter((m) => m.accountName === n); return <li key={n}><b>{n}</b><span className="small muted">{of.length === 1 ? of[0]!.name : `${of.length} models`}</span></li> })}</ul>
+      : <p className="muted small">{models.loading.length ? "On their way" : "None yet. Fenir can’t answer before it has one."}</p>}
+  </section></aside>
 }

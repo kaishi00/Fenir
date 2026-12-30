@@ -1,0 +1,60 @@
+/* What Fenir is doing, in one small sign (status.tsx). Three strokes and a ring, on a grid of 16. Every state is a
+   pose of the same parts, so one turns into the next. Only the states in which work is really going on move.
+   Working, waiting and attention are drawn already and come with tools: until then nothing on the server stands behind them. */
+.sign { --size:16px;--tu:calc(var(--size)/16);--te:cubic-bezier(.3,.9,.3,1);position:relative;display:inline-block;flex:none;width:var(--size);height:var(--size);contain:layout style;color:var(--muted);transition:color .24s }
+.sign .g { position:absolute;inset:0;transition:transform .3s var(--te) }
+.sign .l { --tx:8;--ty:8;--tw:2;--th:2;--ta:0deg;--to:0;--tq:1;position:absolute;left:0;top:0;width:calc(var(--tw)*var(--tu));height:calc(var(--th)*var(--tu));border-radius:calc(var(--tq)*var(--tu));translate:calc((var(--tx) - var(--tw)/2)*var(--tu)) calc((var(--ty) - var(--th)/2)*var(--tu));rotate:var(--ta);opacity:var(--to);overflow:hidden;transition:translate .3s var(--te),rotate .3s var(--te),width .3s var(--te),height .3s var(--te),opacity .2s,border-radius .3s }
+.sign .f { position:absolute;inset:0;border-radius:inherit;background:currentColor;transition:transform .3s var(--te) }
+.sign .o { --td:12;position:absolute;left:calc((8 - var(--td)/2)*var(--tu));top:calc((8 - var(--td)/2)*var(--tu));width:calc(var(--td)*var(--tu));height:calc(var(--td)*var(--tu));box-sizing:border-box;border:calc(1.75*var(--tu)) solid currentColor;border-radius:50%;opacity:0;scale:.4;transition:scale .3s var(--te),opacity .2s }
+
+/* work is going on */
+.sign:is([data-s=thinking],[data-s=working],[data-s=writing]) { color:var(--work-text) }
+/* thinking: three dots go around, a third of a turn at a time, the brightest first */
+.sign[data-s=thinking] .l { --tw:4.4;--th:4.4;--tq:2.2;--to:1;--ty:3.2 }
+.sign[data-s=thinking] .l:nth-child(2) { --tx:3.8;--ty:10.4;--to:.65 }
+.sign[data-s=thinking] .l:nth-child(3) { --tx:12.2;--ty:10.4;--to:.4 }
+.sign[data-s=thinking] .g { transform-origin:50% 50%;animation:sign-turn 3.3s cubic-bezier(.6,0,.25,1) var(--since,0ms) infinite }
+@keyframes sign-turn { 0% { transform:none }33.3% { transform:rotate(120deg) }66.6% { transform:rotate(240deg) }100% { transform:rotate(360deg)} }
+/* working: three strokes, one after the other, get longer and shorter */
+.sign[data-s=working] .l { --tw:12;--to:1;--ty:3 }
+.sign[data-s=working] .l:nth-child(2) { --ty:8 }
+.sign[data-s=working] .l:nth-child(3) { --ty:13 }
+.sign[data-s=working] .f { animation:sign-run 1.9s ease-in-out calc(var(--since,0ms) - .95s) infinite }
+.sign[data-s=working] .l:nth-child(2) .f { transform:translateX(-50%);animation-delay:calc(var(--since,0ms) - .32s) }
+.sign[data-s=working] .l:nth-child(3) .f { transform:translateX(-25%);animation-delay:calc(var(--since,0ms) - 1.58s) }
+@keyframes sign-run { 0%,100% { transform:translateX(-68%) }50% { transform:none} }
+/* writing: a finished line, and one that grows with the caret at its end */
+.sign[data-s=writing] .l { --tw:12;--ty:3.5;--to:.55 }
+.sign[data-s=writing] .l:nth-child(2) { --tw:8;--tx:6;--ty:11;--to:1 }
+.sign[data-s=writing] .l:nth-child(3) { --tw:2;--th:8;--tx:12.5;--ty:11;--to:1 }
+.sign[data-s=writing] .l:nth-child(2) .f { animation:sign-line 2.6s var(--te) var(--since,0ms) infinite }
+.sign[data-s=writing] .l:nth-child(3) { animation:sign-caret 2.6s var(--te) var(--since,0ms) infinite }
+@keyframes sign-line { 0%,65%,100% { transform:none }7%,19% { transform:translateX(-75%) }27%,39% { transform:translateX(-45%) }47%,57% { transform:translateX(-25%)} }
+@keyframes sign-caret { 0%,65%,100% { transform:none }7%,19% { transform:translateX(calc(-6*var(--tu))) }27%,39% { transform:translateX(calc(-3.6*var(--tu))) }47%,57% { transform:translateX(calc(-2*var(--tu))) }71%,87% { opacity:1 }79% { opacity:.15} }
+
+/* it waits for you */
+.sign:is([data-s=attention],[data-s=failed]) { color:var(--turn-text) }
+.sign[data-s=attention] .l:nth-child(1) { --tw:9;--th:9;--tq:1.75;--ta:45deg;--to:1 }
+.sign[data-s=attention] .l:nth-child(n+2) { --tw:3;--th:3 }
+.sign[data-s=failed] .l:nth-child(1) { --tw:13;--th:2.25;--ta:45deg;--to:1 }
+.sign[data-s=failed] .l:nth-child(2) { --tw:13;--th:2.25;--ta:-45deg;--to:1 }
+
+/* it's finished */
+.sign[data-s=done] { color:var(--ink) }
+.sign[data-s=done] .l { --th:2.25 }
+.sign[data-s=done] .l:nth-child(1) { --tw:5.6;--tx:4.4;--ty:10;--ta:45deg;--to:1 }
+.sign[data-s=done] .l:nth-child(2) { --tw:10.8;--tx:9.4;--ty:8.2;--ta:-49deg;--to:1 }
+
+/* nothing is moving */
+.sign[data-s=queued] .o { opacity:1;scale:1 }
+.sign[data-s=waiting] .o { --td:14;opacity:1;scale:1 }
+.sign[data-s=waiting] .l:nth-child(1) { --th:5;--ty:6.4;--to:1 }
+.sign[data-s=waiting] .l:nth-child(2) { --tw:4.5;--tx:9.25;--ty:8;--to:1 }
+.sign[data-s=stopped] .l:nth-child(1) { --tw:9;--th:9;--tq:1.5;--to:1 }
+.sign[data-s=disconnected] .l:nth-child(1) { --tw:5;--tx:2.75;--ty:8;--to:1 }
+.sign[data-s=disconnected] .l:nth-child(2) { --tw:5;--tx:13.25;--ty:8;--to:1 }
+.sign[data-s=disconnected] .l:nth-child(3) { --tw:2;--th:11;--ta:28deg;--to:1 }
+
+/* it moves only where someone can see it, and not at all for people who want no motion. Every state reads without it */
+.sign[data-off] *,.unwatched .sign * { animation-play-state:paused!important }
+@media (forced-colors: active) { .sign .f { forced-color-adjust: none; background: CanvasText; } }
