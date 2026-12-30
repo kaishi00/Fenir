@@ -1,6 +1,6 @@
 // The models a person can choose from, and where they come from.
 import { providerIds } from "@fenir/engine"
-import { id, list, object, oneOf, text } from "@fenir/protocol"
+import { bad, id, integer, list, object, oneOf, parseLimits, text } from "@fenir/protocol"
 import type { Given } from "../accounts.ts"
 import { BadRequest, route, type Context } from "../http.ts"
 import type { Access } from "../storage.ts"
@@ -22,18 +22,29 @@ route("accounts", "GET", "/v1/accounts", (c) => ({ accounts: c.accounts.list(own
 route("account-add", "POST", "/v1/accounts", async (c) => {
   const a = own(c), b = object(c.body, "body")
   const account = await c.accounts.add(a, id(b.id), oneOf(b.kind, "kind", ["key", "address"]), given(b), c.gone)
-  c.updates.tell("models", a.person)
+  c.models.changed(a, account.id)
   return { account }
 })
 route("account-change", "PUT", "/v1/accounts/:account", async (c) => {
   const a = own(c), account = await c.accounts.change(a, c.params.account!, given(c.body), c.gone)
-  c.models.again(a, account.id)
-  c.updates.tell("models", a.person)
+  c.models.changed(a, account.id)
   return { account }
 })
 route("account-remove", "DELETE", "/v1/accounts/:account", (c) => {
-  const a = own(c)
-  c.accounts.remove(a, c.params.account!)
-  c.models.again(a, c.params.account!)
-  c.updates.tell("models", a.person)
+  const a = own(c), account = c.params.account!, shared = c.shares.of(a, account) !== null
+  c.accounts.remove(a, account)
+  c.shares.forget(a, account)
+  c.models.changed(a, account, shared)
+})
+route("account-share", "PUT", "/v1/accounts/:account/share", (c) => {
+  const a = own(c), account = c.accounts.get(a, c.params.account!).id, { on, limits } = object(c.body, "body")
+  if (typeof on !== "boolean") throw new BadRequest("on has to be true or false")
+  c.shares.set(a, account, on, limits === undefined ? undefined : parseLimits(limits))
+  c.updates.tell("models")
+  return { account: c.accounts.get(a, account) }
+})
+route("account-uses", "GET", "/v1/accounts/:account/uses", (c) => {
+  const a = own(c), account = c.accounts.get(a, c.params.account!).id, zone = c.query.get("zone") ?? "UTC", since = c.query.get("since")
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }) } catch { bad("zone") }
+  return { uses: c.shares.uses(a, account, since === null ? undefined : integer(since === "" ? NaN : Number(since), "since"), zone) }
 })

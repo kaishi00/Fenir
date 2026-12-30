@@ -439,6 +439,48 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("PUT", at, { pending: null })
     await ana.updates(changed("models"))
   },
+  // The owner shares a model, sets a limit, sees what was used and stops sharing.
+  "sharing": async (h, ana) => {
+    await home(h, ana)
+    const { person } = await ana.ask("GET", "/v1/me"), ben = h.browser(), id = randomUUID(), at = `/v1/accounts/${id}`, { name: _, ...who } = by("Ben")
+    const his = (await ben.ask("POST", "/v1/join", { ...who, code: h.people.invite(person, "Ben", "member").code })).person
+    await ana.updates(changed("people"))
+    await ana.ask("POST", "/v1/accounts", { id, kind: "address", name: "Home server", address: h.home.address, key: h.home.key, models: ["small"] })
+    await ana.updates(changed("models"))
+    await ana.ask("PUT", `${at}/share`, { on: true })
+    await ana.updates(changed("models"))
+    const [bot] = await opened(ben) as [Bot]
+    await ben.ask("PATCH", `/v1/bots/${bot.id}`, { model: { account: id, model: "small" } })
+    await say(ben, `/v1/chats/${bot.chat}`, "say The tomatoes need water")
+    await ben.updates(done)
+    await ana.ask("GET", `${at}/uses?zone=UTC`)
+    await ana.ask("PUT", `${at}/share`, { on: true, limits: [{ person: his, tokens: 20, days: 7 }] })
+    await ana.updates(changed("models"))
+    await ana.ask("GET", "/v1/accounts")
+    await ana.ask("PUT", `${at}/share`, { on: false })
+    await ana.updates(changed("models"))
+  },
+  // Someone else's model, up to the limit they set. Then it isn't shared any more.
+  "shared-limit": async (h, ben) => {
+    const { session } = await h.people.setUp(h.people.setUpCode()!, "Ana", password("Ana"), "Ana's PC"), ana = h.browser(), id = randomUUID(), at = `/v1/accounts/${id}`
+    await ana.ask("POST", "/v1/sign-in", by("Ana"))
+    await ana.ask("POST", "/v1/accounts", { id, kind: "address", name: "Home server", address: h.home.address, key: h.home.key, models: ["small"] })
+    const { name: _, ...who } = by("Ben"), { person } = await ben.ask("POST", "/v1/join", { ...who, code: h.people.invite(session.person, "Ben", "member").code })
+    await ana.ask("PUT", `${at}/share`, { on: true, limits: [{ person, tokens: 20, days: 7 }] })
+    const [bot] = await opened(ben) as [Bot], c = `/v1/chats/${bot.chat}`
+    await ben.ask("GET", "/v1/models")
+    await ben.ask("PATCH", `/v1/bots/${bot.id}`, { model: { account: id, model: "small" } })
+    await ben.updates(kind("bot"))
+    for (const text of ["say Hello from Ana's model", "say And again"]) {
+      await say(ben, c, text)
+      await ben.updates(done)
+    }
+    await ana.ask("PUT", `${at}/share`, { on: false })
+    await ben.updates(changed("models"))
+    await ben.ask("GET", "/v1/models")
+    await say(ben, c, "say Anyone there?")
+    await ben.updates(done)
+  },
   // They live in one house and use it at once. Ana gets nothing of Ben's.
   "two-people": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], { person } = await ana.ask("GET", "/v1/me"), ben = h.browser()

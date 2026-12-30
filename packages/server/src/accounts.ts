@@ -6,6 +6,7 @@ import os from "node:os"
 import { EngineError, openEndpoint, providers, styles, tidyAddress, type Answer, type Asker, type AskRequest, type Endpoint, type Model, type Provider, type Style, type Wait } from "@fenir/engine"
 import type { Account } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
+import type { Shares } from "./shares.ts"
 import { NotFound, transaction, type Access, type Db, type Role, type Server } from "./storage.ts"
 
 /**
@@ -21,6 +22,8 @@ export interface Accounts {
   change(a: Access, id: string, given: Given, signal: AbortSignal): Promise<Account>
   /** Works at once: ends what is running with it. */
   remove(a: Access, id: string): void
+  has(a: Access, id: string): boolean
+  get(a: Access, id: string): Account
   /** Those that say themselves which models they have. */
   asks(a: Access, id: string): Asker["models"] | undefined
   ask(a: Access, id: string, r: AskRequest): Promise<Answer | Wait>
@@ -66,7 +69,7 @@ function ownAddresses(): net.BlockList {
 }
 
 /** `port`: where this server listens. `providers`: where one is reached, if not at its own address. `changed`: a new key was tried again. */
-export function openAccounts(server: Server, o: {
+export function openAccounts(server: Server, shares: Shares, o: {
   port?: () => number | undefined; quietMs?: number; listMs?: number; now?: () => number
   providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; changed?: (a: Access, id: string) => void
 } = {}): Accounts {
@@ -110,6 +113,7 @@ export function openAccounts(server: Server, o: {
     return {
       id, kind, provider, name, address, key, models: row.typed ? savedList(server.space(a), id)!.map((m) => m.id) : null,
       pending: row.why === null ? null : { key: row.ending!, why: row.why, again: row.again },
+      share: shares.of(a, id),
     }
   }
 
@@ -280,6 +284,8 @@ export function openAccounts(server: Server, o: {
       // Not refused: it may have been sent, and then it counts.
       for (const stop of asking.get(about(a, id)) ?? []) stop.abort(new EngineError("failed", `${name} was removed while this was being written.`))
     },
+    has: (a, id) => find(a, id) !== undefined,
+    get: (a, id) => shown(a, get(a, id)),
     asks(a, id) {
       const row = find(a, id)
       return row && !row.typed ? (signal) => open(a, row).models(signal) : undefined

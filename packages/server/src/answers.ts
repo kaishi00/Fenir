@@ -30,11 +30,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
   const running = new Map<string, { writing: Begun | undefined; stop: AbortController }>()
   let closed = false
+  const counted = (id: string, count: Count | undefined) => { models.counted(id, count); return count }
 
   // Whatever was being written when the server stopped is as far as it got.
   chats.onOpen((db) => transaction(db, () => {
     for (const { id, chat, message, text } of db.prepare("SELECT r.id, r.chat, r.message, coalesce(m.text, '') AS text FROM requests r LEFT JOIN messages m ON m.id = r.message WHERE r.state = 'sent'").all() as { id: string; chat: string; message: string; text: string }[]) {
-      close(db, message, { text, state: "interrupted", problem: "Fenir stopped while this was being written.", count: settle(db, id, text, { state: "lost", ended: now() }) })
+      close(db, message, { text, state: "interrupted", problem: "Fenir stopped while this was being written.", count: counted(id, settle(db, id, text, { state: "lost", ended: now() })) })
       touch(db, chat)
     }
   }))
@@ -97,7 +98,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
 
   /** Saves how an answer ended. */
   function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Omit<Parameters<typeof close>[2], "count">): void {
-    transaction(db, () => { touch(db, chat); close(db, b.message, { ...end, count: settle(db, b.id, end.text, how) }) }) // the finished answer is the last an app hears
+    transaction(db, () => { touch(db, chat); close(db, b.message, { ...end, count: counted(b.id, settle(db, b.id, end.text, how)) }) }) // the finished answer is the last an app hears
     chats.live.delete(b.message)
     chats.saved(a.space)
   }
