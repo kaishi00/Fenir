@@ -9,15 +9,15 @@ import type { Access } from "../storage.ts"
 const own = (c: Context): Access => c.server.access(c.person(), c.server.personalSpace(c.person()))
 route("claude", "GET", "/v1/claude", async (c) => {
   const a = own(c), on = c.claude.on()
-  let signedIn = c.claude.hasFolder(a)
+  let signedIn = c.claude.hasFolder(a), news = false
   if (on) {
-    try { signedIn = await c.claude.signedIn(a, c.gone) } catch (e) {
+    try { signedIn = await c.claude.signedIn(a, c.gone); news = c.claude.news(a, signedIn) } catch (e) {
       if (!(e instanceof EngineError)) throw e
       signedIn &&= c.models.has(a, "claude") // it couldn't say, so what was known stays
     }
   }
-  // They come here after signing in, so the list is asked for again.
-  if (signedIn && !c.models.has(a, "claude")) { c.models.again(a, "claude"); c.updates.tell("models", a.person) }
+  // They come here after signing in, so the list is asked for again. Only once: telling the apps brings them back here.
+  if (news && signedIn && !c.models.has(a, "claude")) { c.models.again(a, "claude"); c.updates.tell("models", a.person) }
   // Claude ended the sign-in itself, so what was saved goes.
   if (on && !signedIn && c.models.has(a, "claude")) { c.models.forget(a, "claude"); c.updates.tell("models", a.person) }
   return { on, signedIn, note: claudeNote, signInWith: `claude-sign-in ${a.person}` }

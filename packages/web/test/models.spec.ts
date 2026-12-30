@@ -251,3 +251,12 @@ test("a key can be added on a page without HTTPS, as in most homes", async ({ pa
   await expect(problem(page)).toContainText("Whether it was saved isn’t known yet.")
   expect(asked).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/), kind: "key", provider: "anthropic", key: "a-key" }])
 })
+
+test("a Claude plan can be reached while ChatGPT's part doesn't answer", async ({ page, open }) => {
+  await page.route("**/v1/claude", (r) => r.fulfill({ json: { on: true, signedIn: true, note: "Rules", signInWith: "claude-sign-in person-1" } }))
+  await page.route("**/v1/chatgpt", () => {})
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
+  await button(page, "Change Claude plan").click()
+  await expect(button(page, "Sign out of your Claude plan")).toBeVisible()
+  await expect(button(page, "Add a model account")).toBeVisible()
+})

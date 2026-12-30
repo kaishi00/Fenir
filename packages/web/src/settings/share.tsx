@@ -40,21 +40,24 @@ function useUses(account: string): { all: Use[] | undefined; lost: boolean } {
   return { all, lost }
 }
 
+/** Accounts whose last change got no answer, so what is shown of them may be out of date. Also after their row was closed. */
+const unsure = new Set<string>()
+
 export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => void }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? a.share !== null
   // One change after another, each made from what the one before left. A limit never turns sharing on again.
-  const latest = useRef(a), unsure = useRef(false), before = useRef<Promise<unknown>>(Promise.resolve())
+  const latest = useRef(a), before = useRef<Promise<unknown>>(Promise.resolve())
   latest.current = a
   function change(f: (now: Account) => { on: boolean; limits?: Limit[] }): Promise<void> {
     const mine = before.current.then(async () => {
-      if (unsure.current) { // the change before may have gone through
+      if (unsure.has(a.id)) { // the change before may have gone through
         const now = parseAccounts(await ask("GET", "/v1/accounts")).find((x) => x.id === a.id)
         if (!now) throw new Error("This account isn’t here any more.")
-        unsure.current = false
+        unsure.delete(a.id)
         latest.current = now
         onDone(now)
       }
-      try { const next = await share(a, f(latest.current)); latest.current = next; onDone(next) } catch (e) { unsure.current = e instanceof NoAnswer; throw e }
+      try { const next = await share(a, f(latest.current)); latest.current = next; onDone(next) } catch (e) { if (e instanceof NoAnswer) unsure.add(a.id); throw e }
     })
     before.current = mine.catch(() => {})
     return mine

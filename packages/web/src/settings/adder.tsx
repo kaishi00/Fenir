@@ -132,7 +132,7 @@ function ClaudeForm({ signInWith, back, onDone }: Form<undefined> & { signInWith
   return <form onSubmit={look.send}>
     <p className="muted">You sign in inside Claude Code, Anthropic’s own program. Fenir never sees the sign-in.</p>
     <ol className="steps">
-      <li><p>On the computer that Fenir runs on, open a terminal in Fenir’s folder and run this.</p>
+      <li><p>On the computer that Fenir runs on, open a terminal in Fenir’s folder and run this. If Fenir is started with <code>--dir</code> or <code>--claude</code> there, add the same at the end.</p>
         <code className="command" tabIndex={0} aria-label="What to run">{command}</code>
         <button type="button" className="text-button" onClick={() => void copy(command).then((yes) => setCopied(yes ? "Copied." : "This browser doesn’t allow copying. Select it instead."))}>Copy it</button>
         <span className="small muted" role="status">{copied}</span></li>
