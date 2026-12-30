@@ -124,9 +124,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a)
       f = find(db, id)
       if (f?.state === "reading") {
-        const bytes = await fs.promises.readFile(at(a, f.disk)), type = typeOf(bytes)
-        if (!type) throw new Refused(works)
-        const { texts } = await readInto(textAt(a, f.disk), readers[type]!, bytes, {}, signal, reading)
+        const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
+        const { texts, type = looks } = await readInto(textAt(a, f.disk), readers[looks]!, bytes, {}, signal, reading)
+        if (type === "application/zip") throw new Refused(works)
         if (!texts) throw new Refused("There is no text in this file.")
         if (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ?").run(type, id).changes) changed(a, id)
       }
@@ -211,7 +211,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (from + bytes.length > f.size) throw new Refused("This is more than the file was said to have.")
       const more = bytes.subarray(f.has - from)
       if (!more.length) return shown(db)(f)
-      if (!f.has && !typeOf(more)) { fail(a, id, works); throw new Refused(works) }
+      if (!f.has) try { typeOf(more) } catch (e) { fail(a, id, (e as Refused).message); throw e }
       const file = at(a, f.disk)
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })

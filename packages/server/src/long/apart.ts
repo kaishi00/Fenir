@@ -7,15 +7,17 @@
 // someone who gets to run machine code in it. Node says so itself.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { Refused } from "../commands.ts"
 
-/** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is. */
-export type About = { address?: string; charset?: string }
-/** `links`: the addresses it leads to. */
-export type Read = { title?: string; texts: { text: string; page?: number }[]; links?: string[] }
+/** `address`: where it is from, for links that are written without the whole address. `charset`: what the site says it is. `library`: the address of the folder that it may load from. */
+export type About = { address?: string; charset?: string; library?: string }
+/** `links`: the addresses it leads to. `problem`: why it can't be read, for the person. `type`: what kind of file it turned out to be, where only its reader can tell. */
+export type Read = { type?: string; title?: string; problem?: string; texts: { text: string; page?: number }[]; links?: string[] }
 /** What a reader's file exports as `read`. */
 export type Reader = (bytes: Uint8Array<ArrayBuffer>, about: About) => Read | Promise<Read>
+/** The file that has `read`. `with`: another one that it loads. `library`: the folder of a library that it may load from. */
+export type Source = URL | { file: URL; with?: URL; library?: string }
 export type Limits = { ms: number; megabytes: number; output: number }
 
 const limits: Limits = { ms: 60_000, megabytes: 512, output: 32 * 2 ** 20 }
@@ -26,23 +28,24 @@ export const html = new URL("./html.ts", import.meta.url)
 
 /** Without its texts, and how many there are. */
 type Head = Omit<Read, "texts"> & { texts: number }
+function asked(h: Head): Head { if (h.problem !== undefined) throw new Refused(h.problem); return h }
 
-/** `reader`: the file that has `read`. It can load no other. Stopping it ends the process. */
-export async function readApart(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Read> {
+/** `reader`: it can load no other file. Stopping it ends the process. */
+export async function readApart(reader: Source, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Read> {
   const all: Buffer[] = []
   await run(reader, bytes, about, signal, o, (c) => { all.push(c) })
   const [head, ...texts] = Buffer.concat(all).toString().split("\n")
-  return { ...JSON.parse(head!) as Head, texts: texts.map((t) => JSON.parse(t) as Read["texts"][number]) }
+  return { ...asked(JSON.parse(head!) as Head), texts: texts.map((t) => JSON.parse(t) as Read["texts"][number]) }
 }
 /** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. */
-export async function readInto(file: string, reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
+export async function readInto(file: string, reader: Source, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
   const to = fs.createWriteStream(file, { mode: 0o600 }), saved = new Promise<void>((resolve, reject) => { to.on("close", resolve); to.on("error", reject) })
   let goOn = () => {}
   to.on("drain", () => goOn())
   saved.catch(() => {}).finally(() => goOn()) // it is waited for below
   try { await run(reader, bytes, about, signal, o, (c) => to.write(c) || new Promise<void>((r) => { goOn = r })) } finally { to.end(); await saved }
   const lines = jsonLines(file)
-  try { return lines.next().value as Head } finally { lines.return(undefined) }
+  try { return asked(lines.next().value as Head) } finally { lines.return(undefined) }
 }
 /** The texts in a file from `readInto`, one after the other as they are asked for. */
 export function* linesOf(file: string): Generator<Read["texts"][number]> {
@@ -69,11 +72,11 @@ function* jsonLines(file: string): Generator<unknown, void, undefined> {
 }
 
 /** `take`: gets what it gives, a line of JSON for its `Head` and one for each text. */
-function run(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, { ms, megabytes, output }: Limits, take: (c: Buffer) => unknown): Promise<void> {
+function run(from: Source, bytes: Uint8Array, about: About, signal: AbortSignal, { ms, megabytes, output }: Limits, take: (c: Buffer) => unknown): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   if (signal.aborted) return Promise.reject(signal.reason)
-  const code = fileURLToPath(inside)
-  const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader)].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
+  const code = fileURLToPath(inside), { file: reader, with: other, library }: Exclude<Source, URL> = from instanceof URL ? { file: from } : from
+  const child = spawn(process.execPath, ["--permission", "--allow-worker", ...[code, fileURLToPath(reader), ...(other ? [fileURLToPath(other)] : []), ...(library === undefined ? [] : [library])].map((f) => `--allow-fs-read=${f}`), "--disallow-code-generation-from-strings", code], { env: {}, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
   let size = 0, why: Error | undefined
   const end = (e: Error) => { why ??= e; child.kill("SIGKILL") }
   const stop = () => end(signal.reason), late = setTimeout(() => end(new Refused("It couldn't be read: it takes too long.")), ms)
@@ -95,7 +98,7 @@ function run(reader: URL, bytes: Uint8Array, about: About, signal: AbortSignal, 
     resolve()
   })
   child.stdin.on("error", () => {}) // it ended before it had everything, and `close` says why
-  child.stdin.write(`${JSON.stringify({ reader: reader.href, about, megabytes })}\n`)
+  child.stdin.write(`${JSON.stringify({ reader: reader.href, about: { ...about, ...(library === undefined ? {} : { library: `${pathToFileURL(library).href}/` }) }, megabytes })}\n`)
   child.stdin.end(bytes)
   return promise
 }

@@ -25,7 +25,7 @@ type Row = { message: string; nr: number; name: string; file: string | null; sta
 export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; room: number | null }): void {
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.state, f.problem, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL ORDER BY x.message, x.nr`).all(chat) as Row[]
-  const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT text FROM pieces WHERE long = ? ORDER BY at")
+  const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
   const most = Math.floor(Math.min(reads || room === null ? mostInAnswer : Infinity, partOfRoom * (room ?? Infinity))), around = 80 // tokens of what is said beside the text
   for (const all of Map.groupBy(rows, (r) => r.message).values()) {
     const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around))), most)
@@ -36,9 +36,15 @@ export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; ro
         continue
       }
       const code = codeOf(r.long), bytes = Math.max(0, got[i]! - around) * 4
-      let text = "", size = 0
-      for (const p of pieces.iterate(r.long)) { text += p.text as string; size += Buffer.byteLength(p.text as string); if (size >= bytes || (reads && r.tokens * 4 > bytes)) break } // of a long one, a model that can read on gets the first piece
-      if (r.tokens * 4 <= bytes) { put(`${name}, ${code}. This is all of it.\n\n${plain(text)}`); continue }
+      let text = "", size = 0, page: unknown = null, all = true
+      for (const p of pieces.iterate(r.long)) {
+        const more = `${p.page === page ? "" : `[page ${page = p.page}]\n`}${p.text}`, larger = size + Buffer.byteLength(more)
+        if (larger > bytes) all = false
+        if (!all && reads && text) break // a model that can read on gets whole pieces
+        text += more; size = larger
+        if (!all) break
+      }
+      if (all) { put(`${name}, ${code}. This is all of it.\n\n${plain(text)}`); continue }
       const some = text.slice(0, fits(text, bytes)), went = Math.floor(Buffer.byteLength(some) / 4)
       if (reads) put(`${name}, ${code}, about ${r.tokens} tokens. ${some ? "This is only its beginning. " : ""}Use \`read\` with its code to get the rest or to find something in it.${some && `\n\n${plain(some)}`}`)
       else put(`${name}, ${code}. Only the first ${went} of about ${r.tokens} tokens are here, and you can't get the rest. Say so if the answer could be there.${some && `\n\n${plain(some)}`}`, went)
