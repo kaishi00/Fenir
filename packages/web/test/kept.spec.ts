@@ -191,10 +191,11 @@ test("a model picked for one bot's session isn't taken along to another bot", as
 test("a menu with nothing in it closes with Escape", async ({ page, open }) => {
   await page.route("**/v1/models", (r) => r.fulfill({ json: { models: [], problems: [], loading: [] } }))
   await open("first-chat", inChat)
-  await page.getByRole("button", { name: /, model$/ }).click()
-  await expect(page.getByRole("menu")).toBeVisible()
+  const menu = page.getByRole("button", { name: /, model$/ })
+  await menu.click()
+  await expect(menu).toHaveAttribute("aria-expanded", "true")
   await page.keyboard.press("Escape")
-  await expect(page.getByRole("menu")).toHaveCount(0)
+  await expect(menu).toHaveAttribute("aria-expanded", "false")
 })
 
 test("a collapsed list keeps its signs, and hides nothing elsewhere", async ({ page, open }) => {

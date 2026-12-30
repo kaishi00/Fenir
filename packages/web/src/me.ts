@@ -96,10 +96,12 @@ let through = ""
 /** What got no answer, so it may have gone through. */
 let unsure = ""
 
+/** While someone new still chooses their first model, they aren't in yet, though the server knows them. */
+export const waiting = { on: false }
 let looking = false
 /** Asks who is signed in, and whether this Fenir is new. */
 export async function look(): Promise<void> {
-  if (looking) return
+  if (looking || waiting.on) return
   looking = true
   const from = getting.get()
   try {

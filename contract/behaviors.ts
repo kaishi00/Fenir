@@ -70,7 +70,6 @@ export const behaviors: Record<string, Behavior> = {
   "chat.switch-model": {
     promise: "A person gives a chat another model at any time. It takes over at the next message, with all that was said, or Fenir says why it can't.",
     joined: true,
-    open: "No joined test yet, because there is no web app. Comes with the end of stage 2.",
   },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",
@@ -105,7 +104,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Every request to a model is counted: with the provider's own number, as an estimate, or as not known. The three are never added up, and none is ever shown as zero.",
     real: ["Server"],
     joined: true,
-    open: "No joined test in a browser yet, because there is no web app, and not checked against a real provider. Comes with the end of stage 2.",
+    open: "Not checked against a real provider yet. Comes with the end of stage 2.",
   },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",

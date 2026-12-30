@@ -35,7 +35,7 @@ const answers = (page: Page) => page.getByRole("region", { name: "Chat" }).getBy
 test("from Home, Ana goes on with a bot's Bot Chat or starts a session, with two bots, on two devices", { tags: ["bot.conversations", "chat.activity"] }, async (t) => {
   const { p, client, fenir, kiko, enter } = await ana(t)
   const computer = await enter("computer"), phone = await enter("phone")
-  await phone.getByRole("link", { name: "Chats" }).click()
+  await phone.getByRole("link", { name: "Chats", exact: true }).click()
   const said: Record<string, string[]> = {}
   for (const bot of [fenir, kiko]) for (const kind of ["Bot Chat", "New session"]) {
     const words = `${bot.name} hears this in a ${kind}`
