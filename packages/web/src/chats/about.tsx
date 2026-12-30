@@ -1,5 +1,5 @@
 // Beside a chat: its bot, the bot's model, and what can be done with this session.
-import { most, parseChat, type Bot, type Chat } from "@fenir/protocol"
+import { integer, most, object, parseChat, type Bot, type Chat } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { go, linkTo, place } from "../places.ts"
@@ -20,7 +20,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
   return <div className="about">
     <Who key={bot.id} bot={bot} />
-    {chat.kind === "session" && <Session key={chat.id} chat={chat} />}
+    {chat.kind === "session" && <Session key={chat.id} chat={chat} bot={bot} />}
     <Texts key={`texts ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
@@ -96,8 +96,14 @@ function Default({ bot }: { bot: Bot }) {
     <p className="small muted">Every chat with {bot.name} uses it, unless you pick another one there.</p>
   </section>
 }
-function Session({ chat }: { chat: Chat }) {
+function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   const [typed, setTitle] = useState<string>(), title = typed ?? chat.title, [saying, setSaying] = useState(""), [problem, setProblem] = useState(""), [sure, setSure] = useState(false), here = chat.n >= 0
+  const [from, setFrom] = useState(0), [also, setAlso] = useState(false)
+  /** Its memories stay, unless the person wants them gone too. */
+  function ask() {
+    setSure(true)
+    askMine("GET", `/v1/chats/${chat.id}`).then((x) => setFrom(integer(object(x, "answer").memories, "memories")), () => {}) // without a connection it can't be deleted either
+  }
   async function rename(e: React.FormEvent) {
     e.preventDefault()
     if (title.trim() === chat.title || saying) return
@@ -109,7 +115,7 @@ function Session({ chat }: { chat: Chat }) {
     setSaying("Deleting")
     setProblem("")
     try {
-      await askMine("DELETE", `/v1/chats/${chat.id}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      await askMine("DELETE", `/v1/chats/${chat.id}${also && from ? "?forget=true" : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
       const at = place.get()
       if (at.id === "chat" && at.chat === chat.id) go({ id: "home" })
       take([{ update: { kind: "gone", chat: chat.id } }])
@@ -119,8 +125,9 @@ function Session({ chat }: { chat: Chat }) {
   return <section><h2 className="label">This session</h2>
     <form className="name" onSubmit={(e) => void rename(e)}><label className="unseen" htmlFor="title">Title</label><input id="title" className="input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
       {title.trim() !== chat.title && <button className="button first">{saying === "Saving" ? "Saving" : "Save"}</button>}</form>
-    {sure ? <div className="sure"><p><b>Delete this session?</b> <span className="muted">It goes away on all your devices, and can’t be brought back.</span></p><div className="buttons"><button className="button" onClick={() => setSure(false)}>Keep it</button><button className="button first" onClick={() => void remove()}>{saying === "Deleting" ? "Deleting" : "Delete"}</button></div></div>
-      : <div><button className="text-button" onClick={() => setSure(true)}>Delete this session</button></div>}
+    {sure ? <div className="sure"><p><b>Delete this session?</b> <span className="muted">It goes away on all your devices, and can’t be brought back.</span></p>
+      <Slide open={from > 0}>{() => <label className="tick"><input type="checkbox" checked={also} disabled={!!saying} onChange={(e) => setAlso(e.target.checked)} /><span>Also forget {from === 1 ? "the one thing" : `the ${from} things`} {bot?.name ?? "Fenir"} remembered from it</span></label>}</Slide><div className="buttons"><button className="button" onClick={() => setSure(false)}>Keep it</button><button className="button first" onClick={() => void remove()}>{saying === "Deleting" ? "Deleting" : "Delete"}</button></div></div>
+      : <div><button className="text-button" onClick={ask}>Delete this session</button></div>}
     <p className="problem small" role="alert">{problem}</p>
   </section>
 }

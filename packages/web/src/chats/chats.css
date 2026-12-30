@@ -219,5 +219,13 @@
 .memory .quiet { margin: -6px 0; }
 .before { display: grid; gap: 12px; padding: 8px 0 4px; }
 .before li { display: grid; justify-items: start; gap: 6px; overflow-wrap: anywhere; }
+.forgetting { display: grid; gap: 12px; max-width: 62ch; padding-top: 8px; }
+.forgetting:focus { outline: 0; }
+.forgetting-in { display: grid; gap: 10px; }
+.ticks { display: grid; gap: 2px; max-height: min(340px, 45vh); overflow: auto; }
+.ticks li { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.ticks label, .tick { display: flex; align-items: start; gap: 10px; min-height: 32px; padding: 4px 0; overflow-wrap: anywhere; cursor: pointer; }
+.ticks input, .tick input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--turn); }
+.ticks a { flex: none; padding: 4px; }
 .known-take { display: grid; gap: 10px; }
 .drop.to .icon { rotate: -90deg; }

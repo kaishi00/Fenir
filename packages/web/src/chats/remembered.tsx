@@ -5,7 +5,7 @@ import { copy } from "../copy.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
-import { letGoOfChange, onSaved, remember, undo, useChange, useWaiting } from "./memories.ts"
+import { letGoOfChange, onSaved, remember, undo, undoForget, useChange, useWaiting } from "./memories.ts"
 import { Pop, through } from "./menu.tsx"
 import { Over } from "./state.ts"
 
@@ -45,6 +45,34 @@ export function Remembered({ bot, memory, text, undone }: { bot: string; memory:
     {problem && <p className="problem small" role="alert">{problem}</p>}</div>
 }
 export const RememberedBy = ({ of: d, bot }: { of: Extract<Did, { kind: "remembered" }>; bot: Bot | undefined }) => bot && <Remembered bot={bot.id} memory={d.memory} text={d.text} undone={d.undone} />
+
+/** That something was forgotten, with Undo as long as that works. `text`: on the memory page, where one still knows what it was. */
+export function Forgot({ bot, forget, count, until, undone, text }: { bot: Bot; forget: string; count?: number; until: number | null; undone: boolean; text?: string }) {
+  const [here, setHere] = useState<"undoing" | "undone">(), [problem, setProblem] = useState(""), [late, setLate] = useState(until === null || until <= Date.now()), line = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (until === null || until <= Date.now()) { setLate(true); return }
+    setLate(false)
+    const t = setTimeout(() => setLate(true), until - Date.now())
+    return () => clearTimeout(t)
+  }, [until])
+  const again = undone || here === "undone"
+  useLayoutEffect(() => { if (here === "undone") { rise(line.current); if (document.activeElement === document.body) line.current?.focus({ preventScroll: true }) } }, [here])
+  async function back() {
+    if (here) return
+    setHere("undoing")
+    setProblem("")
+    try { await undoForget(bot.id, forget); setHere("undone") } catch (e) {
+      if (e instanceof Over) return
+      setHere(undefined)
+      setProblem(e instanceof NoAnswer ? `${e.message} Try again when it’s back.` : (e as Error).message)
+    }
+  }
+  return <div role="status"><p className="remembered small muted" ref={line} tabIndex={-1}><Icon name="keep" size={16} />
+    {again ? <span>You took back forgetting this, so {bot.name} knows it again.</span>
+      : <span>{text === undefined ? "Forgotten." : <>Forgotten: <del>{text}</del></>}{!!count && ` ${count === 1 ? "One place in your chats that said it is" : `${count} places in your chats that said it are`} hidden from ${bot.name}.`}</span>}
+    {!again && !late && <button type="button" className="text-button" aria-label={`Undo: ${text ?? "forgetting this"}`} aria-disabled={!!here} onClick={() => void back()}>{here ? "Undoing" : "Undo"}</button>}</p>
+    {problem && <p className="problem small" role="alert">{problem}</p>}</div>
+}
 
 /** What can be done with a message, and what came of it below. */
 export function useMessageMenu({ bot, chat, message, text, whose }: { bot: string | undefined; chat: string; message: string; text: string; whose: string }) {

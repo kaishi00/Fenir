@@ -204,3 +204,82 @@ test("the page is there at once from its saved copy, follows other devices, and 
   await expect(page.getByText("This device was signed out.")).toBeVisible()
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("Boston")
 })
+
+const forgets = { signedIn: true, path: "/bot/bot-1/memory", after: "PUT /v1/profile" }
+const place = (page: Page, text: RegExp) => page.getByRole("checkbox", { name: text })
+
+test("before one is forgotten, the other places that say it are shown to look over", { tag: "@memory.forget" }, async ({ page, open }) => {
+  const server = await open("forget", { ...forgets })
+  await more(page, /^More for “I’m allergic/).click()
+  server.slowMs = 300
+  await item(page, "Forget it").click()
+  const one = all(page).filter({ hasText: "I’m allergic" }).first()
+  await expect(one).toContainText("Looking for where else it was said")
+  await expect(one).toContainText("5 other places say this too")
+  await expect(one).toContainText("completely different words can be missed")
+  await expect(one).toContainText("You also wrote it in About you")
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(5)
+  for (const p of await place(page, /neighbours/).all()) await p.uncheck()
+  // One goes to look at a place, and finds everything as it was.
+  await page.getByRole("link", { name: /^See it in its chat: So no walnuts/ }).click()
+  await expect(page.locator('.row[data-row="message-4"]')).toBeFocused()
+  await page.goBack()
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(3)
+  await button(page, "Forget it").click()
+  await expect(button(page, "Forgetting")).toBeVisible()
+  await expect(one).toContainText("Forgotten: I’m allergic to walnuts")
+  await expect(one.getByRole("checkbox")).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem("fenir.memories"))).not.toContain("walnuts")
+  await button(page, "Undo: I’m allergic to walnuts").click()
+  await expect(more(page, /^More for “I’m allergic/)).toBeVisible()
+  await expect(all(page)).toHaveCount(2)
+})
+
+test("one that was said nowhere else is forgotten without another question, and goes for good after ten minutes", { tag: "@memory.forget" }, async ({ page, open }) => {
+  await page.clock.install()
+  await open("forget", { ...forgets, after: "POST /v1/bots/bot-1/forgets/forget-1/undo" })
+  await more(page, /^More for “Plays chess/).click()
+  await item(page, "Forget it").click()
+  await expect(all(page).first()).toContainText("Forgotten: Plays chess on Sundays")
+  await expect(all(page).first().locator(".remembered")).toBeFocused()
+  await page.clock.fastForward("11:00")
+  await expect(all(page)).toHaveCount(1)
+  await expect(page.getByText("chess")).toHaveCount(0)
+})
+
+test("without a connection nothing is forgotten, and it says so", { tag: "@memory.forget" }, async ({ page, open }) => {
+  const server = await open("forget", { ...forgets })
+  await expect(all(page)).toHaveCount(2)
+  server.down = true
+  await more(page, /^More for “I’m allergic/).click()
+  await item(page, "Forget it").click()
+  await expect(all(page).last()).toContainText("Nothing was forgotten yet")
+  server.down = false
+  await button(page, "Try again").click()
+  await expect(page.getByRole("checkbox")).toHaveCount(5)
+  await button(page, "Keep it").click()
+  await expect(more(page, /^More for “I’m allergic/)).toBeFocused()
+  await expect(page.getByRole("checkbox")).toHaveCount(0)
+})
+
+test("what a bot forgot stands under its answer, and one press takes it back", { tag: "@memory.forget" }, async ({ page, open }) => {
+  const server = await open("forget", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" })
+  await expect(answers(page).last()).toContainText("Forgotten. 4 places in your chats that said it are hidden from Fenir.")
+  server.slowMs = 300
+  await button(page, "Undo: forgetting this").click()
+  await expect(button(page, "Undo: forgetting this")).toHaveText("Undoing")
+  await expect(answers(page).last()).toContainText("You took back forgetting this, so Fenir knows it again.")
+  await expect(button(page, "Undo: forgetting this")).toHaveCount(0)
+})
+
+test("a session can be deleted with what its bot remembers from it", { tag: "@memory.forget" }, async ({ page, open }) => {
+  const server = await open("forget", { signedIn: true, after: "POST /v1/chats/chat-3/messages", path: "/chat/chat-3" })
+  await button(page, "Profile").click()
+  await button(page, "Delete this session").click()
+  const also = page.getByRole("checkbox", { name: "Also forget the one thing Fenir remembered from it" })
+  await expect(also).not.toBeChecked()
+  await also.check()
+  await button(page, "Delete").click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(server.asked).toContain("DELETE /v1/chats/chat-3?forget=true")
+})

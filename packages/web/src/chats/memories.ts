@@ -1,6 +1,6 @@
 // What a person's bots remember. The first page of each is kept on this device, so it is there at once. What the person
 // saves or corrects shows at once too, and is kept here until the server has it.
-import { object, parseMemories, parseMemory, parseNext, type Memory } from "@fenir/protocol"
+import { integer, object, parseForgetPlaces, parseMemories, parseMemory, parseNext, text, type ForgetPlaces, type Memory } from "@fenir/protocol"
 import { useEffect } from "react"
 import { me } from "../me.ts"
 import { NoAnswer, Refused } from "../server.ts"
@@ -42,7 +42,7 @@ export function beginMemories(): void {
   memories.set({ ...all, changes: all.changes.map((c) => (c.how === "saving" ? { ...c, how: "waits" } : c)) }) // whether it arrived isn't known
   for (const b of Object.keys(all.pages)) old.add(b)
 }
-export function endMemories(): void { memories.set(none); old.clear(); running.clear(); sending.clear(); clearTimeout(later); clearTimeout(retry) }
+export function endMemories(): void { memories.set(none); forgotten.set([]); delete left.at; old.clear(); running.clear(); sending.clear(); clearTimeout(later); clearTimeout(retry) }
 
 const shown = new Map<string, number>(), old = new Set<string>(), running = new Map<string, Promise<void>>()
 let retry: ReturnType<typeof setTimeout> | undefined
@@ -130,13 +130,47 @@ export async function undo(bot: string, memory: string): Promise<void> {
   bring()
 }
 
+/** Forgotten here a moment ago. Its words stay only in this tab, and only as long as it can be taken back. */
+export type Forgotten = { memory: Memory; bot: string; forget: string; until: number }
+const forgotten = store<readonly Forgotten[]>([])
+const drop = (forget: string) => forgotten.set(forgotten.get().filter((f) => f.forget !== forget))
+export const useForgotten = (bot: string): Forgotten[] => useStore(forgotten, (all) => all).filter((f) => f.bot === bot)
+type Places = ForgetPlaces["places"]
+/** Which places someone had unticked when they went to look at one, for when they come back. */
+export const left: { at?: { memory: string; off: readonly string[] } } = {}
+/** Where else it was said, for the person to look over before it is forgotten. */
+export const placesOf = async (bot: string, memory: string): Promise<ForgetPlaces> => parseForgetPlaces(await askMine("GET", `/v1/bots/${bot}/memory/${memory}/places`))
+/** `keep`: the places that aren't about it. Asked again, the server says the same, so a lost answer does no harm. */
+export async function forget(bot: string, m: Memory, keep: Places): Promise<void> {
+  const x = object(await askMine("DELETE", `/v1/bots/${bot}/memory/${m.id}`, keep.length ? { keep: keep.map(({ message, start, length }) => ({ message, start, length })) } : undefined), "answer")
+  if (x.until !== null) {
+    const f = { memory: m, bot, forget: text(x.forget, "forget"), until: integer(x.until, "until") }
+    forgotten.set([...forgotten.get().filter((o) => o.memory.id !== m.id), f])
+    setTimeout(() => drop(f.forget), Math.max(0, f.until - Date.now()))
+  }
+  putPage(bot, (p) => ({ ...p, all: p.all.filter((o) => o.id !== m.id) }))
+  old.add(bot) // others from the same words may have gone with it
+  bring()
+}
+/** All of it holds again, and is read again. */
+export async function undoForget(bot: string, forget: string): Promise<void> {
+  await askMine("POST", `/v1/bots/${bot}/forgets/${forget}/undo`)
+  const m = forgotten.get().find((f) => f.forget === forget)?.memory
+  if (m) putPage(bot, (p) => ({ ...p, all: among(p.all, [m]) }))
+  drop(forget)
+  old.add(bot)
+  bring()
+}
+/** These where they were among the others, the newest first. */
+export const among = (all: Memory[], some: Memory[]): Memory[] => some.reduce((list, m) => { const i = list.findIndex((o) => o.created <= m.created); return i < 0 ? [...list, m] : [...list.slice(0, i), m, ...list.slice(i)] }, all)
+
 line.on(() => { goOn(); bring() })
 onUpdate((u) => {
   if (!(u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind" || u.kind === "gone" || (u.kind === "changed" && u.what === "memory"))) return
   for (const bot of [...Object.keys(memories.get().pages), ...running.keys()]) old.add(bot)
   bring()
 })
-onGoneBot((bot) => put(({ pages: { [bot]: _, ...pages }, changes }) => ({ pages, changes: changes.filter((c) => c.bot !== bot) })))
+onGoneBot((bot) => { forgotten.set(forgotten.get().filter((f) => f.bot !== bot)); put(({ pages: { [bot]: _, ...pages }, changes }) => ({ pages, changes: changes.filter((c) => c.bot !== bot) })) })
 
 /** `page`: undefined until it came for the first time. */
 export function useMemories(bot: string): { page: Page | undefined; changes: Change[] } {

@@ -1,0 +1,2804 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "say Noted. / I’m allergic to walnuts"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767603960000,
+     "text": "say Noted. / I’m allergic to walnuts",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767603960000,
+       "text": "say Noted. / I’m allergic to walnuts",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Noted"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": ". / I"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 10,
+      "text": "’m al"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 15,
+      "text": "lergi"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 20,
+      "text": "c to "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 25,
+      "text": "walnu"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 30,
+      "text": "ts"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 10,
+       "created": 1767603960001,
+       "text": "Noted. / I’m allergic to walnuts",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 8,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "say Noted. / I’m allergic to walnuts",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "Noted. / I’m allergic to walnuts",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "say So no walnuts, since you’re allergic to them. // What can I bake?"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 11,
+     "created": 1767604080000,
+     "text": "say So no walnuts, since you’re allergic to them. // What can I bake?",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 11,
+       "created": 1767604080000,
+       "text": "say So no walnuts, since you’re allergic to them. // What can I bake?",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 13,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 14,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 15,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "So no"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 5,
+      "text": " waln"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 10,
+      "text": "uts, "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 15,
+      "text": "since"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 20,
+      "text": " you’"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 25,
+      "text": "re al"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 30,
+      "text": "lergi"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 35,
+      "text": "c to "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 40,
+      "text": "them."
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 45,
+      "text": " // W"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 50,
+      "text": "hat c"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 55,
+      "text": "an I "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 60,
+      "text": "bake?"
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 16,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 17,
+       "created": 1767604080001,
+       "text": "So no walnuts, since you’re allergic to them. // What can I bake?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 17,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "say Noted. / I’m allergic to walnuts",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "Noted. / I’m allergic to walnuts",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767604080000,
+      "text": "say So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 17,
+      "created": 1767604080001,
+      "text": "So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 17,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-5",
+     "text": "say I can’t know that. // Are my neighbours allergic to walnuts too?"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-5",
+     "chat": "chat-2",
+     "n": 18,
+     "created": 1767604200000,
+     "text": "say I can’t know that. // Are my neighbours allergic to walnuts too?",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 18,
+       "created": 1767604200000,
+       "text": "say I can’t know that. // Are my neighbours allergic to walnuts too?",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 20,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604200000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 21,
+       "created": 1767604200001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 22,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604200000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 0,
+      "text": "I can"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 5,
+      "text": "’t kn"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 10,
+      "text": "ow th"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 15,
+      "text": "at. /"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 20,
+      "text": "/ Are"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 25,
+      "text": " my n"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 30,
+      "text": "eighb"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 35,
+      "text": "ours "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 40,
+      "text": "aller"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 45,
+      "text": "gic t"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 50,
+      "text": "o wal"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 55,
+      "text": "nuts "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 60,
+      "text": "too?"
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 23,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604200000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604080001,
+       "answered": 1767604200001
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 24,
+       "created": 1767604200001,
+       "text": "I can’t know that. // Are my neighbours allergic to walnuts too?",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 16,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "say Noted. / I’m allergic to walnuts",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "Noted. / I’m allergic to walnuts",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767604080000,
+      "text": "say So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 17,
+      "created": 1767604080001,
+      "text": "So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 17,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 18,
+      "created": 1767604200000,
+      "text": "say I can’t know that. // Are my neighbours allergic to walnuts too?",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 24,
+      "created": 1767604200001,
+      "text": "I can’t know that. // Are my neighbours allergic to walnuts too?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 16,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/memory",
+    "body": {
+     "id": "memory-1",
+     "text": "I’m allergic to walnuts",
+     "message": "message-1"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "memory": {
+     "id": "memory-1",
+     "text": "I’m allergic to walnuts",
+     "basis": "said",
+     "chat": "chat-2",
+     "message": "message-1",
+     "created": 1767604320000,
+     "about": null,
+     "applies": null,
+     "history": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-1",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767604320000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/memory",
+    "body": {
+     "id": "memory-2",
+     "text": "Plays chess on Sundays"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "memory": {
+     "id": "memory-2",
+     "text": "Plays chess on Sundays",
+     "basis": "said",
+     "chat": null,
+     "message": null,
+     "created": 1767604440000,
+     "about": null,
+     "applies": null,
+     "history": []
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-2",
+      "text": "Plays chess on Sundays",
+      "basis": "said",
+      "chat": null,
+      "message": null,
+      "created": 1767604440000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767604320000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/profile",
+    "body": {
+     "text": "- Call me Ana.\n- I’m allergic to walnuts."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "text": "- Call me Ana.\n- I’m allergic to walnuts."
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "profile"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/profile"
+   },
+   "status": 200,
+   "answer": {
+    "text": "- Call me Ana.\n- I’m allergic to walnuts."
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory/memory-1/places"
+   },
+   "status": 200,
+   "answer": {
+    "places": [
+     {
+      "message": "message-2",
+      "start": 7,
+      "length": 25,
+      "chat": "chat-2",
+      "text": "/ I’m allergic to walnuts"
+     },
+     {
+      "message": "message-3",
+      "start": 0,
+      "length": 49,
+      "chat": "chat-2",
+      "text": "say So no walnuts, since you’re allergic to them."
+     },
+     {
+      "message": "message-4",
+      "start": 0,
+      "length": 45,
+      "chat": "chat-2",
+      "text": "So no walnuts, since you’re allergic to them."
+     },
+     {
+      "message": "message-5",
+      "start": 23,
+      "length": 45,
+      "chat": "chat-2",
+      "text": "// Are my neighbours allergic to walnuts too?"
+     },
+     {
+      "message": "message-6",
+      "start": 19,
+      "length": 45,
+      "chat": "chat-2",
+      "text": "// Are my neighbours allergic to walnuts too?"
+     }
+    ],
+    "texts": [
+     "profile"
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/bots/bot-1/memory/memory-1",
+    "body": {
+     "keep": [
+      {
+       "message": "message-5",
+       "start": 23,
+       "length": 45
+      },
+      {
+       "message": "message-6",
+       "start": 19,
+       "length": 45
+      }
+     ]
+    }
+   },
+   "status": 200,
+   "answer": {
+    "forget": "forget-1",
+    "until": 1767605340000
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-2",
+      "text": "Plays chess on Sundays",
+      "basis": "said",
+      "chat": null,
+      "message": null,
+      "created": 1767604440000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/forgets/forget-1/undo"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-2",
+      "text": "Plays chess on Sundays",
+      "basis": "said",
+      "chat": null,
+      "message": null,
+      "created": 1767604440000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767604320000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory/memory-2/places"
+   },
+   "status": 200,
+   "answer": {
+    "places": [],
+    "texts": []
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/bots/bot-1/memory/memory-2"
+   },
+   "status": 200,
+   "answer": {
+    "forget": "forget-2",
+    "until": 1767605640000
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-1",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767604320000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-7",
+     "text": "I lived in Boston for a year"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-7",
+     "chat": "chat-2",
+     "n": 25,
+     "created": 1767605160000,
+     "text": "I lived in Boston for a year",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-2",
+       "n": 25,
+       "created": 1767605160000,
+       "text": "I lived in Boston for a year",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 27,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605160000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604200001,
+       "answered": 1767604200001
+      }
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 28,
+       "created": 1767605160001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 29,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605160000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604200001,
+       "answered": 1767604200001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-8",
+      "at": 0,
+      "text": "I liv"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-8",
+      "at": 5,
+      "text": "ed in"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-8",
+      "at": 10,
+      "text": " Bost"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-8",
+      "at": 15,
+      "text": "on fo"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-8",
+      "at": 20,
+      "text": "r a y"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-8",
+      "at": 25,
+      "text": "ear"
+     }
+    },
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 30,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605160000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604200001,
+       "answered": 1767605160001
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 31,
+       "created": 1767605160001,
+       "text": "I lived in Boston for a year",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 7,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "say Noted. / I’m allergic to walnuts",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "Noted. / I’m allergic to walnuts",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767604080000,
+      "text": "say So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 17,
+      "created": 1767604080001,
+      "text": "So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 17,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 18,
+      "created": 1767604200000,
+      "text": "say I can’t know that. // Are my neighbours allergic to walnuts too?",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 24,
+      "created": 1767604200001,
+      "text": "I can’t know that. // Are my neighbours allergic to walnuts too?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 16,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-2",
+      "n": 25,
+      "created": 1767605160000,
+      "text": "I lived in Boston for a year",
+      "from": "person"
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-2",
+      "n": 31,
+      "created": 1767605160001,
+      "text": "I lived in Boston for a year",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 7,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-9",
+     "text": "use remember 1 {\"text\":\"Lived in Boston\",\"forget\":[]} / Forget that I lived in Boston. // say It’s forgotten."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-9",
+     "chat": "chat-2",
+     "n": 32,
+     "created": 1767605280000,
+     "text": "use remember 1 {\"text\":\"Lived in Boston\",\"forget\":[]} / Forget that I lived in Boston. // say It’s forgotten.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-9",
+       "chat": "chat-2",
+       "n": 32,
+       "created": 1767605280000,
+       "text": "use remember 1 {\"text\":\"Lived in Boston\",\"forget\":[]} / Forget that I lived in Boston. // say It’s forgotten.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 34,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605280000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767605160001,
+       "answered": 1767605160001
+      }
+     }
+    },
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-2",
+       "n": 35,
+       "created": 1767605280001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 36,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605280000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767605160001,
+       "answered": 1767605160001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-10",
+      "at": 0,
+      "text": "Forget that I lived in Boston."
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-2",
+       "n": 37,
+       "created": 1767605280001,
+       "text": "Forget that I lived in Boston.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "forgot",
+         "forget": "forget-3",
+         "count": 4,
+         "until": 1767605880000,
+         "undone": false
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-10",
+      "at": 30,
+      "text": "\n\n[remo"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-10",
+      "at": 37,
+      "text": "ved b"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-10",
+      "at": 42,
+      "text": "y the"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-10",
+      "at": 47,
+      "text": " pers"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-10",
+      "at": 52,
+      "text": "on]"
+     }
+    },
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 38,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605280000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605160001,
+       "answered": 1767605280001
+      }
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-2",
+       "n": 39,
+       "created": 1767605280001,
+       "text": "Forget that I lived in Boston.\n\n[removed by the person]",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 11,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "forgot",
+         "forget": "forget-3",
+         "count": 4,
+         "until": 1767605880000,
+         "undone": false
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "say Noted. / I’m allergic to walnuts",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "Noted. / I’m allergic to walnuts",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 8,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767604080000,
+      "text": "say So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 17,
+      "created": 1767604080001,
+      "text": "So no walnuts, since you’re allergic to them. // What can I bake?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 17,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 18,
+      "created": 1767604200000,
+      "text": "say I can’t know that. // Are my neighbours allergic to walnuts too?",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 24,
+      "created": 1767604200001,
+      "text": "I can’t know that. // Are my neighbours allergic to walnuts too?",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 16,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-2",
+      "n": 25,
+      "created": 1767605160000,
+      "text": "I lived in Boston for a year",
+      "from": "person"
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-2",
+      "n": 31,
+      "created": 1767605160001,
+      "text": "I lived in Boston for a year",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 7,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-9",
+      "chat": "chat-2",
+      "n": 32,
+      "created": 1767605280000,
+      "text": "use remember 1 {\"text\":\"Lived in Boston\",\"forget\":[]} / Forget that I lived in Boston. // say It’s forgotten.",
+      "from": "person"
+     },
+     {
+      "id": "message-10",
+      "chat": "chat-2",
+      "n": 39,
+      "created": 1767605280001,
+      "text": "Forget that I lived in Boston.\n\n[removed by the person]",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 11,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "forgot",
+        "forget": "forget-3",
+        "count": 4,
+        "until": 1767605880000,
+        "undone": false
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/bots/bot-1/forgets/forget-3/undo"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-2",
+       "n": 40,
+       "created": 1767605280001,
+       "text": "Forget that I lived in Boston.\n\n[removed by the person]",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 11,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "forgot",
+         "forget": "forget-3",
+         "count": 0,
+         "until": null,
+         "undone": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 41,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605280000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605160001,
+       "answered": 1767605280001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-1",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767604320000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 42,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767605520000,
+     "active": 1767605520000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-36",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 42,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767605520000,
+       "active": 1767605520000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-3/messages",
+    "body": {
+     "id": "message-11",
+     "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-11",
+     "chat": "chat-3",
+     "n": 43,
+     "created": 1767605580000,
+     "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-37",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-11",
+       "chat": "chat-3",
+       "n": 43,
+       "created": 1767605580000,
+       "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-38",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 45,
+       "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767605520000,
+       "active": 1767605580000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-39",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-12",
+       "chat": "chat-3",
+       "n": 46,
+       "created": 1767605580001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-40",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 47,
+       "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767605520000,
+       "active": 1767605580000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-12",
+      "at": 0,
+      "text": "I teach maths."
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    },
+    {
+     "place": "place-41",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-12",
+       "chat": "chat-3",
+       "n": 48,
+       "created": 1767605580001,
+       "text": "I teach maths.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "remembered",
+         "memory": "memory-3",
+         "text": "Teaches maths",
+         "undone": false
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-12",
+      "at": 14,
+      "text": "\n\nGood "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-12",
+      "at": 21,
+      "text": "to kn"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-3",
+      "message": "message-12",
+      "at": 26,
+      "text": "ow."
+     }
+    },
+    {
+     "place": "place-42",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 49,
+       "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767605520000,
+       "active": 1767605580000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767605580001
+      }
+     }
+    },
+    {
+     "place": "place-43",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-12",
+       "chat": "chat-3",
+       "n": 50,
+       "created": 1767605580001,
+       "text": "I teach maths.\n\nGood to know.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 9,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "remembered",
+         "memory": "memory-3",
+         "text": "Teaches maths",
+         "undone": false
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-3/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-11",
+      "chat": "chat-3",
+      "n": 43,
+      "created": 1767605580000,
+      "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
+      "from": "person"
+     },
+     {
+      "id": "message-12",
+      "chat": "chat-3",
+      "n": 50,
+      "created": 1767605580001,
+      "text": "I teach maths.\n\nGood to know.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 9,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "remembered",
+        "memory": "memory-3",
+        "text": "Teaches maths",
+        "undone": false
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-3",
+      "text": "Teaches maths",
+      "basis": "said",
+      "chat": "chat-3",
+      "message": "message-11",
+      "created": 1767605580000,
+      "about": null,
+      "applies": null,
+      "history": []
+     },
+     {
+      "id": "memory-1",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767604320000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-3"
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-3",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 49,
+     "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767605520000,
+     "active": 1767605580000,
+     "doing": "nothing",
+     "ended": "done",
+     "read": 0,
+     "answered": 1767605580001
+    },
+    "memories": 1
+   }
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/chats/chat-3?forget=true"
+   },
+   "status": 200,
+   "answer": {}
+  },
+  {
+   "updates": [
+    {
+     "place": "place-44",
+     "update": {
+      "kind": "gone",
+      "chat": "chat-3"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "memory"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots/bot-1/memory"
+   },
+   "status": 200,
+   "answer": {
+    "memories": [
+     {
+      "id": "memory-1",
+      "text": "I’m allergic to walnuts",
+      "basis": "said",
+      "chat": "chat-2",
+      "message": "message-1",
+      "created": 1767604320000,
+      "about": null,
+      "applies": null,
+      "history": []
+     }
+    ],
+    "next": null
+   }
+  }
+ ]
+}
