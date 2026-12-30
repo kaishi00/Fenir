@@ -167,12 +167,13 @@ describe("corrections", { tags: ["memory.correct"] }, () => {
 
   test("an old message says first that it changed, and so does the bot's answer to it", async (t) => {
     const h = await home(t), chat = await h.open()
-    await h.say(chat, "say I take 20 mg of my blood pressure pill")
+    await h.say(chat, "say I take 20 mg of my blood pressure pill with porridge")
     const old = await h.remember(chat, { text: "Takes 20 mg of their blood pressure pill", quote: "I take 20 mg of my blood pressure pill" })
     await h.say(chat, "say The doctor raised my blood pressure pill to 40 mg")
     await h.remember(chat, { text: "Takes 40 mg of their blood pressure pill", replaces: [h.code(old.text)], change: "raised my blood pressure pill to 40 mg" })
-    const lines = (await h.search(await h.open(), { words: "blood pressure pill" })).split("\n").filter((l) => /\[p-.*20 mg/.test(l)), changed = 'before this changed to "Takes 40 mg of their blood pressure pill": '
-    assert.deepEqual(lines.map((l) => l.slice(l.indexOf(", ") + 2)).sort(), [`the person, ${changed}say I take 20 mg of my blood pressure pill`, `you, ${changed}I take 20 mg of my blood pressure pill`])
+    // Only these two have that word. Of a chat, a search gives the best two.
+    const lines = (await h.search(await h.open(), { words: "porridge" })).split("\n").filter((l) => /\[p-.*20 mg/.test(l)), changed = 'before this changed to "Takes 40 mg of their blood pressure pill": '
+    assert.deepEqual(lines.map((l) => l.slice(l.indexOf(", ") + 2)).sort(), [`the person, ${changed}say I take 20 mg of my blood pressure pill with porridge`, `you, ${changed}I take 20 mg of my blood pressure pill with porridge`])
   })
 
   test("a bot's answer is marked by what was saved from itself, and only if it is older than the change", async (t) => {
