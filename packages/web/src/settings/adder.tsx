@@ -4,12 +4,20 @@ import { useEffect, useRef, useState } from "react"
 import { newId } from "../chats/send.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
+import { copy } from "../copy.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"
+import type { Claude } from "./lists.ts"
 import { Choice } from "./settings.tsx"
 
-type From = Account["provider"] | "address" | "chatgpt"
+export type Plans = "chatgpt" | "claude"
+type From = Account["provider"] | "address" | Plans
+const isPlan = (f: From | undefined): f is Plans => f === "chatgpt" || f === "claude"
+/** Whether a plan can still be added, is there already, or isn't allowed. */
+export type Offer = "free" | "taken" | "off"
+export const offer = (allowed: boolean | undefined, signedIn: boolean | undefined): Offer => (!allowed ? "off" : signedIn ? "taken" : "free")
 const all: Record<From, { name: string; what: string }> = {
   chatgpt: { name: "ChatGPT plan", what: "The plan you already pay for. Only for your own chats." },
+  claude: { name: "Claude plan", what: "The plan you already pay for, through Claude Code on Fenir’s computer. Only for your own chats." },
   anthropic: { name: "Anthropic", what: "API key" },
   openai: { name: "OpenAI", what: "API key" },
   google: { name: "Google", what: "API key" },
@@ -25,18 +33,18 @@ export const unfolds = (e: HTMLElement | null): void => {
   ;(e.querySelector<HTMLElement>("input:not([aria-hidden])") ?? e.querySelector<HTMLElement>("form button"))?.focus()
 }
 
-/** `plan`: whether a ChatGPT plan can still be added. `onAdded` gets nothing for a plan, which isn't an account. */
-export function Adder({ owner, plan, signedIn = false, onOpen, onAdded }: { owner: boolean; plan: boolean; signedIn?: boolean; /** One of them is open. */ onOpen?: () => void; onAdded: (account: Account | undefined) => void }) {
+export function Adder({ owner, plans, claude, onOpen, onAdded }: { owner: boolean; plans: Record<Plans, Offer>; claude?: Claude | undefined; /** One of them is open. */ onOpen?: () => void; onAdded: (one: Account | Plans) => void }) {
   const [from, setFrom] = useState<From>(), list = useRef<HTMLUListElement>(null), was = useRef<From>(undefined)
-  // A sign-in at OpenAI can also end without this page, when Fenir runs on this computer.
-  useEffect(() => { if (from === "chatgpt" && signedIn) onAdded(undefined); else if (from === "chatgpt" && !plan) setFrom(undefined) }, [plan, signedIn])
+  // A sign-in can also end without this page. For Claude it always does.
+  const now = isPlan(from) ? plans[from] : undefined
+  useEffect(() => { if (isPlan(from) && now === "taken") onAdded(from); else if (now === "off") setFrom(undefined) }, [now])
   useEffect(() => { if (!from && was.current) (list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`) ?? list.current?.querySelector("button"))?.focus(); was.current = from }, [from])
-  if (!from) return <ul className="offers" ref={list}>{(Object.keys(all) as From[]).filter((f) => (f === "chatgpt" ? plan : f !== "address" || owner)).map((f) =>
+  if (!from) return <ul className="offers" ref={list}>{(Object.keys(all) as From[]).filter((f) => (isPlan(f) ? plans[f] === "free" : f !== "address" || owner)).map((f) =>
     <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all[f].name}</b><span className="small muted">{all[f].what}</span></button></li>)}</ul>
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>Pick another</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all[from].name}</h3>
-    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded(undefined)} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all[from].name} back={back} onDone={onAdded} />}
+    {from === "chatgpt" ? <PlanForm back={back} onDone={() => onAdded("chatgpt")} /> : from === "claude" ? <ClaudeForm signInWith={claude?.signInWith ?? ""} back={back} onDone={() => onAdded("claude")} /> : from === "address" ? <AddressForm back={back} onDone={onAdded} /> : <KeyForm provider={from} name={all[from].name} back={back} onDone={onAdded} />}
   </div>
 }
 
@@ -104,25 +112,47 @@ export function AddressForm({ now: latest, back, onDone }: Form<Account> & { now
 /** "homeserver" for http://homeserver:11434. */
 function nameFor(address: string): string { try { return new URL(address.trim()).hostname || "Home server" } catch { return "Home server" } }
 
-const works = () => ask("GET", "/v1/chatgpt").then((x) => { const p = object(x, "plan"); return p.allowed === true && p.signedIn === true }, () => false)
+const works = (plan: Plans) => ask("GET", `/v1/${plan}`).then((x) => { const p = object(x, "plan"); return (p.allowed ?? p.on) === true && p.signedIn === true }, () => false)
+/** Looks whether they signed in, whenever they come back to this page. */
+function useBack(plan: Plans, wanted: boolean, onDone: () => void) {
+  useEffect(() => {
+    if (!wanted) return
+    let over = false
+    const back = () => { if (document.visibilityState === "visible") void works(plan).then((yes) => { if (yes && !over) { over = true; onDone() } }) }
+    document.addEventListener("visibilitychange", back)
+    addEventListener("focus", back)
+    return () => { over = true; document.removeEventListener("visibilitychange", back); removeEventListener("focus", back) }
+  }, [plan, wanted])
+}
+/** Signing in to Claude happens only inside Claude Code, on Fenir's computer. This says how, and looks whether it worked. */
+function ClaudeForm({ signInWith, back, onDone }: Form<undefined> & { signInWith: string }) {
+  const command = `pnpm fenir-server ${signInWith}`, [copied, setCopied] = useState("")
+  const look = useSend(async () => { const c = object(await ask("GET", "/v1/claude"), "plan"); if (c.on !== true) throw new Error("Claude plans were turned off here."); if (c.signedIn !== true) throw new Error("Claude Code on Fenir’s computer isn’t signed in for you yet."); return undefined }, onDone)
+  useBack("claude", true, () => onDone(undefined))
+  return <form onSubmit={look.send}>
+    <p className="muted">You sign in inside Claude Code, Anthropic’s own program. Fenir never sees the sign-in.</p>
+    <ol className="steps">
+      <li><p>On the computer that Fenir runs on, open a terminal in Fenir’s folder and run this.</p>
+        <code className="command" tabIndex={0} aria-label="What to run">{command}</code>
+        <button type="button" className="text-button" onClick={() => void copy(command).then((yes) => setCopied(yes ? "Copied." : "This browser doesn’t allow copying. Select it instead."))}>Copy it</button>
+        <span className="small muted" role="status">{copied}</span></li>
+      <li><p>Follow what Claude Code says, with your own Claude plan. Then come back here.</p></li>
+    </ol>
+    <p className="problem" role="alert">{look.problem}</p>
+    <Submit busy={look.busy ? "Asking Claude Code" : undefined} beside={look.busy ? null : back}>I’ve signed in</Submit>
+  </form>
+}
 /** OpenAI sends the browser to an address on this computer when it's done, which reaches Fenir only if Fenir runs here too. Otherwise one brings the address by hand. */
 function PlanForm({ back, onDone }: Form<undefined>) {
   const [url, setUrl] = useState(""), [address, setAddress] = useState(""), input = useRef<HTMLInputElement>(null), link = useRef<HTMLAnchorElement>(null)
   const start = useSend(async () => { const to = new URL(text(object(await ask("POST", "/v1/chatgpt/sign-in"), "answer").url, "url")); if (to.protocol !== "https:") throw new Error("That isn’t OpenAI’s page."); return to.href }, setUrl)
   const finish = useSend(async () => {
-    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(e instanceof Refused && await works())) throw e } // the first try may have worked, with its answer lost
+    try { await ask("POST", "/v1/chatgpt/sign-in/finish", { address: address.trim() }) } catch (e) { if (!(e instanceof Refused && await works("chatgpt"))) throw e } // the first try may have worked, with its answer lost
     return undefined
   }, onDone)
   useEffect(() => { if (url) link.current?.focus() }, [url])
   // On Fenir's own computer OpenAI's page finishes it by itself, before one comes back here.
-  useEffect(() => {
-    if (!url) return
-    let over = false
-    const back = () => { if (document.visibilityState === "visible") void works().then((yes) => { if (yes && !over) { over = true; onDone(undefined) } }) }
-    document.addEventListener("visibilitychange", back)
-    addEventListener("focus", back)
-    return () => { over = true; document.removeEventListener("visibilitychange", back); removeEventListener("focus", back) }
-  }, [url])
+  useBack("chatgpt", !!url, () => onDone(undefined))
   if (!url) return <form onSubmit={start.send}>
     <p className="muted">OpenAI’s own page opens for this. Fenir never sees your password.</p>
     <p className="problem" role="alert">{start.problem}</p>

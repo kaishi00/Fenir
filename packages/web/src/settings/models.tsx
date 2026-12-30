@@ -1,5 +1,5 @@
 import { parseAccount, object, type Account } from "@fenir/protocol"
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { app } from "../chats/state.ts"
 import { timeOf } from "../chats/when.ts"
 import { Field, Submit } from "../gate/fields.tsx"
@@ -8,8 +8,8 @@ import type { Me } from "../me.ts"
 import { useGlide } from "../motion.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"
 import { useStore } from "../store.ts"
-import { AddressForm, Adder, unfolds, unknown } from "./adder.tsx"
-import { put, useList, type Plan } from "./lists.ts"
+import { AddressForm, Adder, offer, unfolds, unknown } from "./adder.tsx"
+import { put, useList } from "./lists.ts"
 import { Said } from "./settings.tsx"
 import { Share } from "./share.tsx"
 
@@ -24,11 +24,11 @@ function about(a: Account): string {
 const replaced = (a: Account) => put("accounts", (all) => (all.some((x) => x.id === a.id) ? all.map((x) => (x.id === a.id ? a : x)) : [...all, a]))
 
 export function ModelsPage({ me }: { me: Me }) {
-  const owner = me.role === "owner", accounts = useList("accounts"), plan = useList("chatgpt"), models = useStore(app, (a) => a.models)
+  const owner = me.role === "owner", accounts = useList("accounts"), plan = useList("chatgpt"), claude = useList("claude"), models = useStore(app, (a) => a.models)
   const rows = useRef<HTMLUListElement>(null), opener = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState<string>(), [adding, setAdding] = useState(false), [said, setSaid] = useState("")
   useGlide(rows)
-  const known = accounts && plan, none = known && !accounts.length && !plan.signedIn, back = () => requestAnimationFrame(() => (opener.current ?? document.querySelector<HTMLElement>(".offers button"))?.focus())
+  const known = accounts && plan, none = known && !accounts.length && !plan.signedIn && !claude?.signedIn, back = () => requestAnimationFrame(() => (opener.current ?? document.querySelector<HTMLElement>(".offers button"))?.focus())
   const shared = [...new Set(models?.models.filter((m) => m.from !== null).map((m) => m.ref.account))].map((id) => { const of = models!.models.filter((m) => m.ref.account === id); return { id, name: of[0]!.accountName, from: of[0]!.from, models: of.map((m) => m.name) } })
   const why = (id: string) => models?.problems.find((p) => p.account === id)?.why
   const change = (id: string) => (open === id ? setOpen(undefined) : (setOpen(id), setSaid("")))
@@ -42,6 +42,9 @@ export function ModelsPage({ me }: { me: Me }) {
         {plan.signedIn && <Line id="chatgpt" name="ChatGPT plan" what={plan.allowed ? "Signed in. Only your own chats can use it." : "Signed in, but plans of your own are turned off here."} state={plan.allowed ? "" : "Turned off"} why={why("chatgpt")} open={open === "chatgpt"} onOpen={change}>
           <Remove name="your ChatGPT plan" verb="Sign out" path="/v1/chatgpt" onGone={(x) => { put("chatgpt", (p) => ({ ...p, signedIn: false })); const { note } = object(x, "answer"); gone(typeof note === "string" ? note : "You’re signed out of ChatGPT.") }} />
         </Line>}
+        {claude?.signedIn && <Line id="claude" name="Claude plan" what={claude.on ? "Signed in, in Claude Code on Fenir’s computer. Only your own chats can use it." : "Signed in, but Claude plans are turned off here."} state={claude.on ? "" : "Turned off"} why={why("claude")} open={open === "claude"} onOpen={change}>
+          <Remove name="your Claude plan" verb="Sign out" path="/v1/claude" onGone={(x) => { put("claude", (c) => ({ ...c, signedIn: false })); const { note } = object(x, "answer"); gone(typeof note === "string" ? note : "You’re signed out of Claude.") }} />
+        </Line>}
         {accounts.map((a) => <Line key={a.id} id={a.id} name={a.name} what={`${about(a)}${a.share ? `${about(a).endsWith(".") ? "" : "."} Everyone here can use it.` : ""}`} state={a.pending ? (a.pending.again === null ? "Refused" : "Waits") : ""} why={a.pending?.why ?? why(a.id)} open={open === a.id} onOpen={change}>
           {a.kind === "address" ? <AddressForm now={a} back={null} onDone={(x) => { replaced(x); saved(x.id, `${x.name} works, and is saved.`) }} />
             : <ReplaceKey of={a} onDone={(x, tried) => { replaced(x); if (!x.pending) saved(x.id, tried ? "The new key works." : `Your key, ${ending(x.key ?? "")}, stays in use.`) }} />}
@@ -52,16 +55,19 @@ export function ModelsPage({ me }: { me: Me }) {
       {shared.length > 0 && <ul className="lines">{shared.map((s) => <li key={s.id}><div><b>{s.name}</b><p className="small muted">From {s.from}, for {s.models.length > 3 ? `${s.models.length} models` : s.models.join(", ")}</p></div></li>)}</ul>}
       {known && (adding || none ? <div className="adds">
         {!none && <div className="heading"><h2>Add a model account</h2><button className="text-button" onClick={() => { setAdding(false); back() }}>Close</button></div>}
-        <Adder owner={owner} plan={plan.allowed && !plan.signedIn} signedIn={plan.allowed && plan.signedIn} onOpen={() => setAdding(true)} onAdded={(a) => {
-          if (a) replaced(a); else put("chatgpt", (p) => ({ ...p, signedIn: true }))
+        <Adder owner={owner} plans={{ chatgpt: offer(plan.allowed, plan.signedIn), claude: offer(claude?.on, claude?.signedIn) }} claude={claude} onOpen={() => setAdding(true)} onAdded={(a) => {
+          if (a === "chatgpt") put("chatgpt", (p) => ({ ...p, signedIn: true })); else if (a === "claude") put("claude", (c) => ({ ...c, signedIn: true })); else replaced(a)
           setAdding(false)
-          setSaid(!a ? "Your ChatGPT plan works." : a.pending ? `${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it.` : `${a.name} works.`)
+          setSaid(a === "chatgpt" ? "Your ChatGPT plan works." : a === "claude" ? "You’re signed in to your Claude plan." : a.pending ? `${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it.` : `${a.name} works.`)
           back()
         }} />
       </div> : <div><button className="button first" ref={opener} onClick={() => { setAdding(true); setSaid("") }}><Icon name="plus" size={16} />Add a model account</button></div>)}
       <Said>{said}</Said>
     </section>
-    {owner && plan && <Others plan={plan} />}
+    {owner && (plan || claude) && <section className="part"><h2>Plans that people pay for themselves</h2>
+      {plan && <Allow name="Others may use their own ChatGPT plan" note={plan.note} on={plan.others} path="/v1/chatgpt/others" onDone={(on) => put("chatgpt", (p) => ({ ...p, others: on }))} />}
+      {claude && <Allow name="People here may use their own Claude plan" note={claude.note} on={claude.on} path="/v1/claude/plans" onDone={(on) => put("claude", (c) => ({ ...c, on }))} />}
+    </section>}
   </>
 }
 
@@ -108,20 +114,16 @@ function Remove({ name, shared = false, verb, path, onGone }: { name: string; sh
     : <div><button type="button" className="text-button" ref={first} aria-label={`${verb} ${verb === "Remove" ? name : `of ${name}`}`} onClick={() => { setSure(true); requestAnimationFrame(() => keep.current?.focus()) }}>{verb}</button></div>
 }
 
-/** What the owner allows everyone else. */
-function Others({ plan }: { plan: Plan }) {
-  const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? plan.others
-  const [note, link] = plan.note.split(/(?=https:\/\/)/)
+/** What the owner allows, with what the server says about the risk. */
+function Allow({ name, note, on: was, path, onDone }: { name: string; note: string; on: boolean; path: string; onDone: (on: boolean) => void }) {
+  const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? was, id = useId()
   async function turn() {
     if (asked !== undefined) return
     setAsked(!on)
     setProblem("")
-    try { await ask("PUT", "/v1/chatgpt/others", { on: !on }); put("chatgpt", (p) => ({ ...p, others: !on })) } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
+    try { await ask("PUT", path, { on: !on }); onDone(!on) } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
   }
-  return <section className="part">
-    <h2>Plans of other people here</h2>
-    <div className="turn"><div><b id="others">Others may use their own ChatGPT plan</b><p className="small muted">{note}{link && <a className="text-button" href={link} target="_blank" rel="noopener noreferrer">OpenAI’s terms</a>}</p></div>
-      <button className="switch" role="switch" aria-checked={on} aria-labelledby="others" onClick={() => void turn()} /></div>
-    <p className="problem" role="alert">{problem}</p>
-  </section>
+  return <div><div className="turn"><div><b id={id}>{name}</b><p className="small muted">{note.split(/(https:\/\/\S*[^\s.,])/).map((x, i) => (i % 2 ? <a key={i} className="text-button" href={x} target="_blank" rel="noopener noreferrer">{new URL(x).hostname}</a> : x))}</p></div>
+      <button className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={id} onClick={() => void turn()} /></div>
+    <p className="problem" role="alert">{problem}</p></div>
 }

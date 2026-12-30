@@ -12,7 +12,9 @@ export type Person = { id: string; name: string; role: string }
 export type Invite = Person & { expires: number }
 /** A person's own ChatGPT plan. `others`: whether the owner lets everyone use one of their own. */
 export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note: string }
-type All = { devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; tokens: Spent[] }
+/** A person's own Claude plan, through Claude Code on Fenir's computer. `on`: whether the owner lets anyone use one. `signInWith`: what they run there. */
+export type Claude = { on: boolean; signedIn: boolean; note: string; signInWith: string }
+type All = { devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[] }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -25,6 +27,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   accounts: parseAccounts,
   tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
   chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
+  claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note"), signInWith: text(c.signInWith, "signInWith") } },
 }
 const file = "fenir.lists"
 /** Only of the person who is in. Whoever leaves takes it along (me.ts). */
@@ -32,7 +35,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 const lists = store<Partial<All>>(saved())
@@ -83,7 +86,7 @@ onUpdate((u) => {
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") refresh("tokens")
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

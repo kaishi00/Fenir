@@ -276,7 +276,7 @@ function First({ onDone }: Shared & { onDone: () => void }) {
   return <div className="first-model">
     <Title>What should answer?</Title>
     <p className="muted">Fenir needs a model. Add the first one now, or later in the settings.</p>
-    {waits ? <p role="status">{waits}</p> : <Adder owner plan onAdded={(a) => { if (!here.current) return; if (a?.pending) setWaits(`${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go in already.`); else onDone() }} />}
+    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; if (typeof a !== "string" && a.pending) setWaits(`${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go in already.`); else onDone() }} />}
     <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? "Go in" : "Later"}</button><Step n={3} /></div>
   </div>
 }
