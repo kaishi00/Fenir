@@ -25,7 +25,7 @@ test("Ana gives a chat another model, and it answers with all that was said", { 
   await write(page, "say The canoe is green")
   await expect(answers(page)).toContainText("The canoe is green")
   await page.getByRole("button", { name: /, model$/ }).click()
-  await page.getByRole("menuitemradio", { name: /^large/i }).click()
+  await page.getByRole("listitem").getByRole("button", { name: "large", exact: true }).click()
   await expect(page.getByRole("button", { name: /^large, model$/i })).toBeVisible()
   await write(page, "say And the paddle is red")
   await expect(answers(page).last()).toContainText("And the paddle is red")

@@ -16,19 +16,27 @@ route("bots", "GET", "/v1/bots", (c) => ({ bots: c.chats.bots(account(c)) }))
 route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   const a = account(c), model = parseChoice(object(c.body, "body").model)
   c.models.check(a, model)
-  return { bot: c.chats.changeBot(a, c.params.bot!, { model }) }
+  const bot = c.chats.changeBot(a, c.params.bot!, { model })
+  c.pins.used(a, model)
+  return { bot }
 })
 
 route("chats", "GET", "/v1/chats", (c) => c.chats.list(account(c), c.query.get("before") ?? undefined))
 route("chat-make", "POST", "/v1/chats", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined || b.model === null ? undefined : parseChoice(b.model)
-  return { chat: c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(model ? { model, check: () => c.models.check(a, model) } : {}) }) }
+  let made = false
+  const check = () => { if (model) c.models.check(a, model); made = true }
+  const chat = c.chats.make(a, id(b.id), id(b.bot, "bot"), { ...(b.title === undefined ? {} : { title: text(b.title, "title") }), ...(model ? { model } : {}), check })
+  if (made) c.pins.used(a, c.chats.modelOf(a, chat.id)) // not when it is asked for again
+  return { chat }
 })
 route("chat", "GET", "/v1/chats/:chat", (c) => ({ chat: c.chats.get(account(c), c.params.chat!) }))
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseChoice(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
   if (model !== undefined) c.answers.checkModel(a, c.params.chat!, model)
-  return { chat: c.chats.change(a, c.params.chat!, { ...title, ...(model === undefined ? {} : { model }) }) }
+  const chat = c.chats.change(a, c.params.chat!, { ...title, ...(model === undefined ? {} : { model }) })
+  if (model !== undefined) c.pins.used(a, c.chats.modelOf(a, chat.id)) // which is its bot's again, if it has none of its own now
+  return { chat }
 })
 route("chat-remove", "DELETE", "/v1/chats/:chat", (c) => {
   const a = account(c), chat = c.params.chat!

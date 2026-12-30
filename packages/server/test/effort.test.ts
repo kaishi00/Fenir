@@ -235,12 +235,16 @@ describe("fast mode on a shared model", { tags: ["models.effort", "models.shared
     assert.deepEqual(await share({ on: true, fast: true }), { limits: [], fast: true })
     await apps.has("changed")
     // What isn't named stays as it is.
-    assert.deepEqual(await share({ on: true, limits: [] }), { limits: [], fast: true })
+    assert.deepEqual(await share({ limits: [] }), { limits: [], fast: true })
     assert.deepEqual(await offers(ben), { costs: "price", times: 2.5 })
     await a.ok(ben, "PATCH", `/v1/chats/${chats.ben}`, { model: fast })
     assert.equal(await asked(ben, chats.ben), "priority")
     // Taken back, his chat goes on at the normal speed.
-    await share({ on: true, fast: false })
+    await share({ fast: false })
     assert.deepEqual([await offers(ben), await asked(ben, chats.ben), await asked(ana, chats.ana)], [null, "default", "priority"])
+    // A page that doesn't know that it was turned off doesn't share it again.
+    await share({ on: false })
+    for (const body of [{ fast: true }, { limits: [] }]) assert.deepEqual(await a.call(ana, "PUT", `${at}/share`, body), { status: 409, body: { error: "It isn't shared any more." } })
+    assert.equal(parseModels(await a.ok(ben, "GET", "/v1/models")).models.some((m) => m.ref.account === id), false)
   })
 })

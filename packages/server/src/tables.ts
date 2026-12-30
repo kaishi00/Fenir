@@ -202,5 +202,9 @@ CREATE TRIGGER messages_changed AFTER UPDATE OF text ON messages BEGIN
   DELETE FROM indexed WHERE message = NEW.id;
   INSERT INTO to_index (message) SELECT NEW.id WHERE NEW.text <> '' AND NEW.state IS NOT 'writing' ON CONFLICT DO NOTHING;
 END;
+  ` },
+  // The models the person keeps at hand, and how each last answered them.
+  { name: "pins", sql: `
+CREATE TABLE pins (account TEXT NOT NULL, model TEXT NOT NULL, effort TEXT, fast INTEGER NOT NULL, UNIQUE (account, model)) STRICT;
 ` },
 ]

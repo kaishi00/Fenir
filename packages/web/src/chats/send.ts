@@ -1,6 +1,6 @@
 // Sends what a person writes. It is in the chat at once, and goes out again with the same id until the server
 // has said what became of it, so it is never lost and never there twice.
-import { parseChat, parseMessage, type ModelRef } from "@fenir/protocol"
+import { parseChat, parseMessage, type Choice } from "@fenir/protocol"
 import { NoAnswer, Refused } from "../server.ts"
 import { line } from "./connection.ts"
 import { note } from "./log.ts"
@@ -72,7 +72,7 @@ export function send(chat: string, text: string): string {
   return id
 }
 /** Starts a session with this message, and gives its chat. */
-export function startWith(bot: string, model: ModelRef | null, text: string): { chat: string; message: string } {
+export function startWith(bot: string, model: Choice | null, text: string): { chat: string; message: string } {
   const chat = newId(), message = newId()
   put({ id: message, chat, text, created: Date.now(), how: "waiting", make: { bot, ...(model ? { model } : {}) } })
   return { chat, message }

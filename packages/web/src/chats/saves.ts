@@ -1,11 +1,11 @@
 // The copy of a person's chats on this device. It opens the app, whatever the connection is like.
 // It belongs to one person, and goes when they sign out.
-import type { AppState, Message, Models } from "@fenir/protocol"
+import type { AppState, Choice, Message, Models } from "@fenir/protocol"
 
 /** A message that the server may not have yet. `make`: the session it starts, which the server may not have either. */
 export type Unsent = {
   id: string; chat: string; text: string; created: number
-  make?: { bot: string; model?: { account: string; model: string } }
+  make?: { bot: string; model?: Choice }
   /** "waiting": not on its way. "unsure": it went, and no answer came. "refused": the server said no. */
   how: "waiting" | "sending" | "unsure" | "refused"; why?: string
 }

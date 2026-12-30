@@ -452,6 +452,32 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("PUT", at, { pending: null })
     await ana.updates(changed("models"))
   },
+  // A bot's first model, and how it answers. Two models are pinned, one of them only for a while.
+  "effort": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], account = randomUUID(), gpt = { account, model: "gpt-5.5" }, astra = { account, model: "gpt-6.3-astra" }, bot = `/v1/bots/${fenir.id}`
+    h.home.models = ["gpt-5.5", "gpt-6.3-astra", "gpt-4.1"].map((id) => ({ id }))
+    await ana.ask("POST", "/v1/accounts", { id: account, kind: "key", provider: "openai", key: h.home.key })
+    await ana.updates(changed("models"))
+    await ana.ask("GET", "/v1/models")
+    await ana.ask("PATCH", bot, { model: gpt })
+    await ana.updates(kind("bot"))
+    for (const model of [gpt, astra]) {
+      await ana.ask("PUT", "/v1/models/pins", { model, on: true })
+      await ana.updates(kind("pins"))
+    }
+    for (const model of [{ ...gpt, effort: "high" }, { ...gpt, effort: "high", fast: true }]) {
+      await ana.ask("PATCH", bot, { model })
+      await ana.updates(kind("pins")) // which comes after the bot
+    }
+    await ana.ask("GET", "/v1/models")
+    await say(ana, `/v1/chats/${fenir.chat}`, "say Good morning")
+    await ana.updates(done)
+    await ana.ask("PATCH", `/v1/chats/${fenir.chat}`, { model: astra })
+    await ana.updates(kind("chat"))
+    await ana.ask("PUT", "/v1/models/pins", { model: astra, on: false })
+    await ana.updates(kind("pins"))
+    await ana.ask("GET", "/v1/models")
+  },
   // Three days: counted ones, one that broke off, one without a count, and one that was stopped before anything came.
   "tokens": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
@@ -487,7 +513,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ben.updates(done)
     await ana.ask("GET", "/v1/people")
     await ana.ask("GET", `${at}/uses?zone=UTC`)
-    await ana.ask("PUT", `${at}/share`, { on: true, limits: [{ person: his, tokens: 20, days: 7 }] })
+    await ana.ask("PUT", `${at}/share`, { limits: [{ person: his, tokens: 20, days: 7 }] })
     await ana.updates(changed("models"))
     await ana.ask("GET", "/v1/accounts")
     await ana.ask("PUT", `${at}/share`, { on: false })

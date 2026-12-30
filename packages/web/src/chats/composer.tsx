@@ -1,5 +1,5 @@
 // The message box. On Home it says where a message goes: on in a bot's Bot Chat, or into a new session.
-import type { Bot, ModelRef } from "@fenir/protocol"
+import type { Bot, Choice as Chosen } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { move, onPhone, spring } from "../motion.ts"
@@ -23,7 +23,7 @@ const home = { bot: undefined as string | undefined, fresh: false }
 
 export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat" | "new" }> }) {
   const bots = useStore(app, (a) => a.data.bots), told = useStore(line, (l) => l.told)
-  const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: ModelRef | null }>(), [problem, setProblem] = useState("")
+  const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: Chosen | null }>(), [problem, setProblem] = useState("")
   const where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
   const all = Object.values(bots).sort((x, y) => (x.name === "Fenir" ? -1 : y.name === "Fenir" ? 1 : x.name < y.name ? -1 : 1))
@@ -117,7 +117,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <div className="composer-end">
         <span className="space" />
-        <ModelMenu key={spot} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: ModelRef | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
+        <ModelMenu key={spot} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
         {/* While an answer comes in, a message that is written already can still go out. */}
         {busy && <button type="button" className="go halt" ref={press} aria-label="Stop" title="Stop" aria-disabled={wish === where || (stopping === writing && !!writing)} onClick={() => void halt()}><Icon name="stop" /></button>}
         <button className={busy ? "go also" : "go"} {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>
