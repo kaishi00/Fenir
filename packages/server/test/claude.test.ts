@@ -125,7 +125,7 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     ])
     // Told to answer without them, it still has them, so that what was read before stays good.
     await claude.ask(ana, asks("say Done", { tools, answerNow: true }))
-    assert.match(asked()[2]!.asked!.at(-1)!, /without using a tool/)
+    assert.match(asked()[2]!.asked!.at(-1)!, /^Answer the person now[^<]*$/) // between tags it would be something not to follow
     for (const l of all().filter((l) => l.tools)) assert.deepEqual([l.server, l.tools], ["fenir", [{ name: "note", description: "Writes something down.", inputSchema: tools[0]!.input }]])
     for (const { args } of asked()) assert.ok(args[args.indexOf("--max-turns") + 1] === "1" && ["--restricted", "--safe-mode", "--strict-mcp-config"].every((x) => args.includes(x)) && args[args.indexOf("--tools") + 1] === "")
     await new Promise((r) => setTimeout(r, 1200))

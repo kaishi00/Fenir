@@ -41,7 +41,9 @@ async function alone(): Promise<number> {
     [args, env] = JSON.parse(fs.readFileSync(seen, "utf8"))
     fs.writeFileSync(prompt, system, { mode: 0o600 })
     args[args.indexOf("--system-prompt-file") + 1] = prompt
+    if (env.TMPDIR) fs.mkdirSync(env.TMPDIR, { recursive: true, mode: 0o700 }) // it went with the first one
     const child = spawn(values.claude, args, { cwd: path.join(folder, "work"), env, stdio: ["pipe", "pipe", "ignore"] }), tell = (x: object) => child.stdin.write(`${JSON.stringify(x)}\n`)
+    const ended = new Promise((r, no) => { child.on("close", r); child.on("error", no); child.stdin.on("error", () => {}) })
     let begun = 0
     pid = child.pid
     tell({ type: "control_request", request_id: "begin", request: { subtype: "initialize", sdkMcpServers: ["fenir"] } })
@@ -54,8 +56,9 @@ async function alone(): Promise<number> {
       tell({ type: "control_response", response: { subtype: "success", request_id: l.request_id, response: { mcp_response: { jsonrpc: "2.0", id: m.id ?? 0, ...(m.method === "tools/call" ? { error: { code: -32000, message: "No." } } : { result }) } } } })
       if (list) tell({ type: "user", message: { role: "user", content: [{ type: "text", text: "Remember that I like green tea. Use your tool." }] } })
     })
-    await new Promise((r) => setTimeout(r, 20_000))
-    await new Promise((r) => { child.on("close", r); child.kill("SIGKILL") })
+    await Promise.race([ended, new Promise((r) => setTimeout(r, 20_000))])
+    child.kill("SIGKILL")
+    await ended
     return begun
   } finally {
     look.close()

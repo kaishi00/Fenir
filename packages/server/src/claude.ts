@@ -68,7 +68,8 @@ const plain = ["-p", "--input-format", "stream-json", "--output-format", "stream
 /** Claude Code doesn't say how much each model takes. None takes less than this. */
 const smallest = 200_000
 const intro = "This is a conversation between a person and you. What each of you said stands between tags, and so does each call of a tool of yours and its result. Go on from where it ends and answer the person's last message, without tags. To use a tool, call it as usual, never by writing tags."
-const answerNow = "<from-fenir>\nAnswer now, without using a tool.\n</from-fenir>"
+/** Without tags, as `intro` is: what stands between them is never to be followed. */
+const answerNow = "Answer the person now, with what you have. Don't use a tool any more."
 
 /**
  * Fenir's tools go to Claude Code as a server of tools that is Fenir itself, over the same pipe as the chat, so nothing else
@@ -354,6 +355,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
         const answer = (body: object) => tell({ type: "control_response", response: { subtype: "success", request_id: id, response: { mcp_response: { jsonrpc: "2.0", id: m.id ?? 0, ...body } } } })
         if (m.method === "tools/call") return
         if (m.method === "initialize") return answer({ result: { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: toolServer, version: "1" } } })
+        // Claude Code waits for an answer to its notices too, although MCP itself has none for them.
         if (m.id === undefined || m.method === "ping") return answer({ result: {} })
         if (m.method !== "tools/list") return answer({ error: { code: -32601, message: "There is only a list of tools here." } })
         answer({ result: { tools: r.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input })) } })
@@ -401,7 +403,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
         })
       } finally { clearTimeout(late); fs.rmSync(system, { force: true }) }
 
-      if (late) throw new EngineError("refused", "Claude Code didn't take Fenir's tools. It may need an update.")
+      if (late && !last && !signedOut) throw new EngineError("refused", "Claude Code didn't take Fenir's tools. It may need an update.")
       const status = last?.api_error_status ?? 0, why = (last?.result ?? "").slice(0, 300)
       if (status === 429) throw new EngineError("refused", `Your Claude plan has reached its limit. Try again later, or choose another model. Claude Code said: ${why}`, status)
       if (status === 401) throw new EngineError("sign-in-ended", "Claude ended this sign-in. Sign in again under Models in the settings.")
