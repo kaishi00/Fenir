@@ -64,10 +64,11 @@ function Remove({ bot }: { bot: Bot }) {
     if (name.trim() !== bot.name) { setProblem(`Type ${bot.name} to delete it.`); return }
     setSaying(true)
     setProblem("")
+    const { chats } = app.get().data // the news that it is gone can be here before the answer
     try {
       await askMine("DELETE", `/v1/bots/${bot.id}`, { name }).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
       const at = place.get()
-      if (at.id === "chat" && app.get().data.chats[at.chat]?.bot === bot.id) go({ id: "home" })
+      if (at.id === "chat" && (app.get().data.chats[at.chat] ?? chats[at.chat])?.bot === bot.id) go({ id: "home" })
       take([{ update: { kind: "bot-gone", bot: bot.id } }])
     } catch (e) {
       if (e instanceof Over) return

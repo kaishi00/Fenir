@@ -82,7 +82,9 @@ test("requests made before an answer could take several are all still there, in 
   before.close()
   const after = open(file, spaceSteps)
   t.after(() => after.close())
-  assert.deepEqual([was.map((r) => r.id), all(after), names(file, indexes)], [["a", "k"], was, had])
+  // Steps that came later added columns and an index of their own.
+  const now = all(after).map((r) => Object.fromEntries(Object.keys(was[0]!).map((k) => [k, (r as Record<string, unknown>)[k]])))
+  assert.deepEqual([was.map((r) => r.id), now, had.filter((n) => !names(file, indexes).includes(n))], [["a", "k"], was, []])
 })
 
 test("a setting that is there is only read: nothing is made for it, and nobody who is saving holds it up", (t) => {

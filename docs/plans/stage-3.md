@@ -365,7 +365,15 @@ export type Limits = {
 - If none is ready and the chat is full, a Bot Chat and a session both go on with the newest messages that fit, and say from where, as a Bot Chat does today. Nobody waits for a summary.
 - A smaller model that the history doesn't fit: the switch shows as pending while a summary is made, and the current model stays until then (the architecture's rule). It is made by the current model, for the new one's limits. If the last exchange alone doesn't fit, the switch is refused at once, with today's message.
 - It adds one row. It never copies, moves or changes a message, and the chat keeps its ID.
-- `Message.since` stays. `Chat` gets `summary: { upto: number } | null`, and `GET /v1/chats/:chat/summary` gives its text.
+- `Message.since` stays. `Chat` gets `summary?: { upto: number }` and `next?: { model }` for a switch that waits, and `GET /v1/chats/:chat/summary` gives its text.
+
+**Built** (where it differs from the above):
+
+- `summaries` holds the summary's own words by heading and, of each quote, only where it is in the person's message. The words are looked up when it is read, so B5 has one place to change. A summary's id is that of its request.
+- One that is ready takes over even at more than 80% of the room when messages would be left out otherwise.
+- A switch that waits happens anyway when no summary can be made, or after three that didn't make the chat fit. The chat then goes on with its newest messages that fit.
+- A summary that this server's own stop cut off is asked for again as soon as the chat goes on. All others wait as C1 says.
+- Requests keep `began`, a fingerprint of all that stands in front, so a cached count of 0 counts against a provider only if it could have reused something.
 
 **Behavior:** `chat.long`, joined: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that."
 

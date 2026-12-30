@@ -9,7 +9,7 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic"
 import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
-import { effortOf, effortsOf, guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
+import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
 import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type SignIns, type Tokens, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
@@ -59,6 +59,12 @@ function choices(model: PiModel<Api>, listed: Pick<Model, "efforts" | "effort" |
   // Fenir tells a Claude model what it does by itself, so one that lost that gets the next it has.
   const effort = !own || all.includes(own) ? own : claude ? all.find((e) => order(e) > order(own)) ?? all.at(-1) : undefined
   return { ...(all.length > 1 ? { efforts: all } : {}), ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) }
+}
+
+/** What the library knows of how long the provider keeps what it read, for the retention that a request asks for when it names none. */
+function cacheOf({ promptCache, cost }: PiModel<Api>): Pick<Model, "cache"> {
+  const seconds = promptCache?.short
+  return seconds && cost.input > 0 && cost.cacheRead < cost.input ? { cache: { seconds, cost: cost.cacheRead / cost.input } } : {}
 }
 
 /** One person's ChatGPT plan. */
@@ -111,7 +117,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
           const known = m.visibility === "list" ? models.getModel(provider, m.slug) : undefined, levels = m.supported_reasoning_levels, effort = effortOf(m.default_reasoning_level)
           if (!known) return []
           const { fast, ...choice } = choices(known, { ...(levels ? { efforts: effortsOf(levels.map((l) => l.effort)) } : {}), ...(effort ? { effort } : {}), ...(fastTier ? { fast: { costs: "plan" } } : {}) })
-          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
+          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...cacheOf(known), ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
         })
       } catch (e) {
         signal.throwIfAborted()
@@ -124,8 +130,12 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
       if (!model) throw new EngineError("unknown-model", `There is no model called ${r.model}.`)
       const secret = await token(r.signal)
       let status = 0, until: number | undefined
-      const m = await run(models, model, r, { onResponse: (res) => { status = res.status; until = retryAt(res.headers["retry-after"]) } })
-      if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
+      const cached = cacheWord(), hear: typeof fetch = async (...given) => {
+        const res = await fetch(...given)
+        return res.body ? new Response(res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(part, c) { cached.read(part); c.enqueue(part) } })), res) : res
+      }
+      const m = await run(models, model, r, cached.said, { fetch: hear, onResponse: (res) => { status = res.status; until = retryAt(res.headers["retry-after"]) } })
+      if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m, cached.said())
       const problem = m.errorMessage ?? "The model stopped without saying why."
       if (problem.includes("model_not_found")) throw new EngineError("unknown-model", `Your ChatGPT plan doesn't offer ${r.model}. Choose another model.`)
       const later = wait(problem)
@@ -205,14 +215,14 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
       const all = await listed(to, signal, o.listMs)
       if (!to.provider) return all
       const { find } = withKey(to, to.provider)
-      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...choices(known, m) }] : [] })
+      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...cacheOf(known), ...choices(known, m) }] : [] })
     },
     ...(looksUp(to) ? { lookUp: (id: string, signal: AbortSignal) => lookedUp(to, id, signal) } : {}),
     async ask(r) {
-      const { fetch, found } = guarded(to, o.quietMs ?? (["xhigh", "max"].includes(r.effort ?? r.usual ?? "") ? 15 * 60_000 : undefined)) // it can think for long before its first word
+      const { fetch, found, saidCached } = guarded(to, o.quietMs ?? (["xhigh", "max"].includes(r.effort ?? r.usual ?? "") ? 15 * 60_000 : undefined)) // it can think for long before its first word
       const seller = to.provider && withKey(to, to.provider), { models, model } = seller ? { models: seller.models, model: seller.find(r.model) } : atAddress(to, r.model)
       if (!model) throw new EngineError("unknown-model", `${to.name} has no model called ${r.model}. Choose another one.`)
-      const m = await run(models, model, r, {
+      const m = await run(models, model, r, saidCached, {
         fetch, disableContinuation: true, // nothing of a chat stays with the provider
         onPayload(given) {
           if (to.provider === "openai") return { ...given, service_tier: "default" } // or a project that is set to fast mode would use it, and pay for it, though nobody chose it here
@@ -220,7 +230,7 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
           return to.style === "openai" ? rest : given
         },
       })
-      if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m)
+      if (m.stopReason !== "error" && m.stopReason !== "aborted") return answer(m, saidCached())
       const problem = m.errorMessage ?? ""
       throw found() ?? new EngineError("failed", /ended (without|before)/.test(problem) ? `${to.name} ended the connection before the answer was finished.` : said(to, undefined, problem))
     },
@@ -246,12 +256,12 @@ function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>)
 }
 
 /** One request, and what became of it. */
-async function run(models: Models, model: PiModel<Api>, r: AskRequest, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
+async function run(models: Models, model: PiModel<Api>, r: AskRequest, saidCached: () => boolean, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
   const effort = r.effort ?? (model.api === "anthropic-messages" && model.reasoning ? r.usual ?? claudeEffort(model.id) : undefined) // Anthropic's models are told in every message
   const stream = models.streamSimple(model, context(r, model), {
     ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0,
     onPayload: (x) => { const given = x as Record<string, any>; return request(model, r, onPayload?.(given) ?? given) },
-  }), tell = listener(r)
+  }), tell = listener(r, saidCached)
   for await (const e of stream) {
     tell(e.type === "done" ? e.message : e.type === "error" ? e.error : e.partial)
     if (e.type === "text_delta") r.write(e.delta)
@@ -311,19 +321,19 @@ async function revoke(c: Extract<Credential, { type: "oauth" }>): Promise<boolea
   }
 }
 
-/** The library starts each count at 0 and leaves it there when the provider says nothing. */
-function counted({ usage: u }: AssistantMessage): Partial<Tokens> | undefined {
+/** The library starts each count at 0 and leaves it there when the provider says nothing. `saidCached`: whether it said how much was cached, which can be none. */
+function counted({ usage: u }: AssistantMessage, saidCached: boolean): Partial<Tokens> | undefined {
   // Pi counts cached tokens apart from the rest of the input.
   const input = u.input + u.cacheRead + u.cacheWrite
   if (!input && !u.output) return undefined
-  return { ...(input ? { input } : {}), ...(u.cacheRead ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
+  return { ...(input ? { input } : {}), ...(u.cacheRead || (input && saidCached) ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
 }
 
 /** Passes on the id and the counts whenever they change. */
-function listener(r: AskRequest): (m: AssistantMessage) => void {
+function listener(r: AskRequest, saidCached: () => boolean): (m: AssistantMessage) => void {
   let last = "{}"
   return (m) => {
-    const tokens = counted(m), h = { ...(m.responseId ? { id: m.responseId } : {}), ...(tokens ? { tokens } : {}) }
+    const tokens = counted(m, saidCached()), h = { ...(m.responseId ? { id: m.responseId } : {}), ...(tokens ? { tokens } : {}) }
     if (JSON.stringify(h) === last) return
     last = JSON.stringify(h)
     r.heard(h)
@@ -347,8 +357,8 @@ function message(m: Message, model: PiModel<Api>): Context["messages"][number] {
   return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }], isError: m.failed ?? false, timestamp: 0 }
 }
 
-function answer(m: AssistantMessage): Answer {
-  const tokens = counted(m)
+function answer(m: AssistantMessage, saidCached: boolean): Answer {
+  const tokens = counted(m, saidCached)
   return {
     text: m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""),
     calls: m.content.filter((b): b is PiToolCall => b.type === "toolCall")

@@ -165,8 +165,10 @@ describe("a bot's personality", { tags: ["bot.personality"] }, () => {
     await change(a, ana, fenir.id, { model: { ...model, model: "stand-in-small" }, personality: own })
     const all = new Set<string>()
     for (let n = 0; n < 50; n++) all.add(await told(a, ana, fenir.chat, `no count ${`Message ${n} `.repeat(30)}`))
-    const [system, ...more] = all
-    assert.deepEqual([more, count(system!, own)], [[], 1])
+    // What changes is only the summary of what was left out, which comes after it.
+    const systems = [...all], begins = (s: string) => s.slice(0, s.indexOf(own) + own.length)
+    assert.deepEqual([new Set(systems.map(begins)).size, new Set(systems.map((s) => count(s, own)))], [1, new Set([1])])
+    assert.ok(systems.some((s) => s.indexOf("<summary>") > s.indexOf(own)))
     assert.ok(a.ai.asked.at(-1)!.messages.length < 20)
   })
 

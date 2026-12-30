@@ -17,7 +17,9 @@ export type Where = {
 export function useChoice({ bot, chat, picked, onPick, everywhere = false, onProblem }: Where) {
   // `queue`: what waits for the one before it, with the chat it is for, or none if it is for the bot.
   const [asked, setAsked] = useState<Choice>(), [first, setFirst] = useState(false), queue = useRef<{ want: Choice; to: string | undefined }[]>([]), saving = useRef(false)
-  const now = asked ?? (chat ? chat.model : picked) ?? bot?.model ?? null
+  const answers = chat?.model ?? bot?.model ?? null
+  // One that waits is what the person chose, so it shows as chosen, and choosing the other one again takes it back.
+  const now = asked ?? (chat?.next ? chat.next.model : chat ? chat.model : picked) ?? bot?.model ?? null
   // The first model a bot gets is for all it does, and so is what is set for it before one looks away. After that, a choice is for this chat only.
   const forBot = !!bot && (everywhere || first || (!bot.model && !asked))
   async function choose(c: Choice): Promise<void> {
@@ -46,7 +48,9 @@ export function useChoice({ bot, chat, picked, onPick, everywhere = false, onPro
     if (problems.size) onProblem([...new Set(problems.values())].join(" "))
   }
   return {
-    now, choose, saving: asked !== undefined, forBot, done: () => setFirst(false),
+    now, choose,
+    /** The one that still answers, while the chosen one waits for this chat to be there in short. */
+    until: chat?.next && !asked && !forBot ? answers : null, saving: asked !== undefined, forBot, done: () => setFirst(false),
     /** A choice would go nowhere. */
     unknown: !chat && !onPick && !forBot,
   }

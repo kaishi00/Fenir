@@ -14,7 +14,8 @@ import { openClaude } from "../packages/server/src/claude.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
-import { openServer, type Role } from "../packages/server/src/storage.ts"
+import { add } from "../packages/server/src/reader/summaries.ts"
+import { openServer, transaction, type Role } from "../packages/server/src/storage.ts"
 import { follow, model as standinModel } from "../packages/server/test/app.ts"
 import { carrier } from "../packages/server/test/carrier.ts"
 import { openai, streams } from "../packages/server/test/openai.ts"
@@ -202,6 +203,12 @@ export async function household(t: TestContext) {
       await ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `say ${mark(p.name, "message")}` })
       await until("the answer", async () => (await ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).state === "done")
     }
+  }
+
+  // An older part of each session that is only a summary now, with a marker.
+  for (const p of Object.values(people)) {
+    const db = openChats(server).open(server.access(p.id, p.space)), id = randomUUID()
+    transaction(db, () => { add(db, p.chat!, { id, upto: 0, places: [], words: { asked: "", decided: "", open: "", facts: mark(p.name, "summary") } }, undefined, 1); db.prepare("UPDATE summaries SET used = 1 WHERE id = ?").run(id) })
   }
 
   // Ben and Gia each used the shared one, in a chat with markers in its title, question and answer.

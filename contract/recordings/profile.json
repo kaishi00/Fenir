@@ -518,6 +518,29 @@
      }
     },
     {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 13,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604140000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604140001
+      }
+     }
+    },
+    {
      "update": {
       "kind": "changed",
       "what": "profile"
@@ -560,7 +583,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 13,
+     "n": 14,
      "created": 1767604380000,
      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
      "from": "person"
@@ -570,13 +593,13 @@
   {
    "updates": [
     {
-     "place": "place-11",
+     "place": "place-12",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 13,
+       "n": 14,
        "created": 1767604380000,
        "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
        "from": "person"
@@ -584,14 +607,14 @@
      }
     },
     {
-     "place": "place-12",
+     "place": "place-13",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 15,
+       "n": 16,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -607,13 +630,13 @@
      }
     },
     {
-     "place": "place-13",
+     "place": "place-14",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 16,
+       "n": 17,
        "created": 1767604380001,
        "text": "",
        "from": "model",
@@ -626,13 +649,13 @@
      }
     },
     {
-     "place": "place-14",
+     "place": "place-15",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 17,
+       "n": 18,
        "created": 1767604380001,
        "text": "",
        "from": "model",
@@ -655,14 +678,14 @@
      }
     },
     {
-     "place": "place-15",
+     "place": "place-16",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 19,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -687,14 +710,14 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-17",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 19,
+       "n": 20,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -710,13 +733,13 @@
      }
     },
     {
-     "place": "place-17",
+     "place": "place-18",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 20,
+       "n": 21,
        "created": 1767604380001,
        "text": "The person sees this as a card now. It counts once they agree.",
        "from": "model",
@@ -798,7 +821,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 13,
+      "n": 14,
       "created": 1767604380000,
       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
       "from": "person"
@@ -806,7 +829,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 20,
+      "n": 21,
       "created": 1767604380001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -862,12 +885,12 @@
   {
    "updates": [
     {
-     "place": "place-18",
+     "place": "place-19",
      "update": {
       "kind": "bot",
       "bot": {
        "id": "bot-1",
-       "n": 21,
+       "n": 22,
        "name": "Fenir",
        "model": null,
        "chat": "chat-1",
@@ -883,13 +906,13 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-20",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 22,
+       "n": 23,
        "created": 1767604380001,
        "text": "The person sees this as a card now. It counts once they agree.",
        "from": "model",
@@ -918,6 +941,29 @@
        ]
       }
      }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 24,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604380000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604140001,
+       "answered": 1767604380001
+      }
+     }
     }
    ]
   },
@@ -935,7 +981,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-2",
-     "n": 23,
+     "n": 25,
      "created": 1767604560000,
      "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
      "from": "person"
@@ -945,13 +991,13 @@
   {
    "updates": [
     {
-     "place": "place-20",
+     "place": "place-22",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 23,
+       "n": 25,
        "created": 1767604560000,
        "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
        "from": "person"
@@ -959,14 +1005,14 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-23",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 25,
+       "n": 27,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -982,13 +1028,13 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-24",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 26,
+       "n": 28,
        "created": 1767604560001,
        "text": "",
        "from": "model",
@@ -1001,13 +1047,13 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-25",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 27,
+       "n": 29,
        "created": 1767604560001,
        "text": "",
        "from": "model",
@@ -1030,14 +1076,14 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-26",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 28,
+       "n": 30,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -1062,14 +1108,14 @@
      }
     },
     {
-     "place": "place-25",
+     "place": "place-27",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 29,
+       "n": 31,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -1085,13 +1131,13 @@
      }
     },
     {
-     "place": "place-26",
+     "place": "place-28",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 30,
+       "n": 32,
        "created": 1767604560001,
        "text": "The person sees this as a card now. It counts once they agree.",
        "from": "model",
@@ -1173,7 +1219,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 13,
+      "n": 14,
       "created": 1767604380000,
       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
       "from": "person"
@@ -1181,7 +1227,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 22,
+      "n": 23,
       "created": 1767604380001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -1212,7 +1258,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 23,
+      "n": 25,
       "created": 1767604560000,
       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
       "from": "person"
@@ -1220,7 +1266,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 30,
+      "n": 32,
       "created": 1767604560001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -1276,13 +1322,13 @@
   {
    "updates": [
     {
-     "place": "place-27",
+     "place": "place-29",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 31,
+       "n": 33,
        "created": 1767604560001,
        "text": "The person sees this as a card now. It counts once they agree.",
        "from": "model",
@@ -1311,6 +1357,29 @@
        ]
       }
      }
+    },
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 34,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604560000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604380001,
+       "answered": 1767604560001
+      }
+     }
     }
    ]
   },
@@ -1328,7 +1397,7 @@
     "message": {
      "id": "message-7",
      "chat": "chat-2",
-     "n": 32,
+     "n": 35,
      "created": 1767604740000,
      "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
      "from": "person"
@@ -1338,13 +1407,13 @@
   {
    "updates": [
     {
-     "place": "place-28",
+     "place": "place-31",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-2",
-       "n": 32,
+       "n": 35,
        "created": 1767604740000,
        "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
        "from": "person"
@@ -1352,14 +1421,14 @@
      }
     },
     {
-     "place": "place-29",
+     "place": "place-32",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 34,
+       "n": 37,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -1375,13 +1444,13 @@
      }
     },
     {
-     "place": "place-30",
+     "place": "place-33",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 35,
+       "n": 38,
        "created": 1767604740001,
        "text": "",
        "from": "model",
@@ -1394,13 +1463,13 @@
      }
     },
     {
-     "place": "place-31",
+     "place": "place-34",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 36,
+       "n": 39,
        "created": 1767604740001,
        "text": "",
        "from": "model",
@@ -1423,14 +1492,14 @@
      }
     },
     {
-     "place": "place-32",
+     "place": "place-35",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 37,
+       "n": 40,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -1455,14 +1524,14 @@
      }
     },
     {
-     "place": "place-33",
+     "place": "place-36",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 38,
+       "n": 41,
        "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
        "model": {
         "account": "stand-in",
@@ -1478,13 +1547,13 @@
      }
     },
     {
-     "place": "place-34",
+     "place": "place-37",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 39,
+       "n": 42,
        "created": 1767604740001,
        "text": "The person sees this as a card now. It counts once they agree.",
        "from": "model",
@@ -1566,7 +1635,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 13,
+      "n": 14,
       "created": 1767604380000,
       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
       "from": "person"
@@ -1574,7 +1643,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 22,
+      "n": 23,
       "created": 1767604380001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -1605,7 +1674,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 23,
+      "n": 25,
       "created": 1767604560000,
       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
       "from": "person"
@@ -1613,7 +1682,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 31,
+      "n": 33,
       "created": 1767604560001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -1644,7 +1713,7 @@
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 32,
+      "n": 35,
       "created": 1767604740000,
       "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
       "from": "person"
@@ -1652,7 +1721,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 39,
+      "n": 42,
       "created": 1767604740001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -1754,13 +1823,13 @@
   {
    "updates": [
     {
-     "place": "place-35",
+     "place": "place-38",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 40,
+       "n": 43,
        "created": 1767604740001,
        "text": "The person sees this as a card now. It counts once they agree.",
        "from": "model",
@@ -1787,6 +1856,29 @@
          "answer": "added"
         }
        ]
+      }
+     }
+    },
+    {
+     "place": "place-39",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 44,
+       "title": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I drink tea.\"}",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604740000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604560001,
+       "answered": 1767604740001
       }
      }
     },
@@ -1871,7 +1963,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 13,
+      "n": 14,
       "created": 1767604380000,
       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Keep answers to a few sentences.\",\"replaces\":\"Start with the answer. Keep it short, and go deeper when they ask or when it matters.\"}",
       "from": "person"
@@ -1879,7 +1971,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 22,
+      "n": 23,
       "created": 1767604380001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -1910,7 +2002,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 23,
+      "n": 25,
       "created": 1767604560000,
       "text": "use suggest_change 1 {\"to\":\"personality\",\"line\":\"Use emoji.\"}",
       "from": "person"
@@ -1918,7 +2010,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 31,
+      "n": 33,
       "created": 1767604560001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",
@@ -1949,7 +2041,7 @@
      {
       "id": "message-7",
       "chat": "chat-2",
-      "n": 32,
+      "n": 35,
       "created": 1767604740000,
       "text": "use suggest_change 1 {\"to\":\"profile\",\"line\":\"I live in Boston.\",\"replaces\":\"I live in Lyon.\"}",
       "from": "person"
@@ -1957,7 +2049,7 @@
      {
       "id": "message-8",
       "chat": "chat-2",
-      "n": 40,
+      "n": 43,
       "created": 1767604740001,
       "text": "The person sees this as a card now. It counts once they agree.",
       "from": "model",

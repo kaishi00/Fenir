@@ -94,8 +94,9 @@ export class EngineError extends Error {
 /**
  * `context`: how many tokens fit into a request and its answer. Left out if nobody said.
  * `efforts`: what can be chosen, the least first. Left out if there is nothing to choose. `effort`: what it does when nobody chooses, if that is known.
+ * `cache`: how long its provider keeps what it has read, and what reading that again costs, as a share of the full price. Left out if nobody knows.
  */
-export type Model = { id: string; name: string; context?: number; efforts?: Effort[]; effort?: Effort; fast?: Fast }
+export type Model = { id: string; name: string; context?: number; efforts?: Effort[]; effort?: Effort; fast?: Fast; cache?: { seconds: number; cost: number } }
 
 export interface Asker {
   /** What there is now, the provider's first choice first. */

@@ -5,7 +5,7 @@ import { once } from "node:events"
 import type http from "node:http"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
-import type { Asker, Provider } from "@fenir/engine"
+import type { Asker, Model, Provider } from "@fenir/engine"
 import type { Tool } from "../src/answers.ts"
 import type { Transport } from "../src/notices/send.ts"
 import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Message, type Update } from "@fenir/protocol"
@@ -21,7 +21,7 @@ export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
 /** `memory`: its bots have the tools for that. Most tests are about something else, and count what a request holds. */
-export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[]; memory?: boolean } = {}) {
+export async function app(t: TestContext, o: { small?: number; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; now?: () => number; tools?: Tool[]; memory?: boolean } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {

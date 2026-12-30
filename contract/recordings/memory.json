@@ -823,6 +823,29 @@
      }
     },
     {
+     "place": "place-18",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 21,
+       "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
      "update": {
       "kind": "changed",
       "what": "memory"
@@ -867,7 +890,7 @@
     "message": {
      "id": "message-5",
      "chat": "chat-2",
-     "n": 21,
+     "n": 22,
      "created": 1767604380000,
      "text": "I’m allergic to walnuts",
      "from": "person"
@@ -877,13 +900,13 @@
   {
    "updates": [
     {
-     "place": "place-18",
+     "place": "place-19",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 21,
+       "n": 22,
        "created": 1767604380000,
        "text": "I’m allergic to walnuts",
        "from": "person"
@@ -891,14 +914,14 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-20",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 23,
+       "n": 24,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -914,13 +937,13 @@
      }
     },
     {
-     "place": "place-20",
+     "place": "place-21",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 24,
+       "n": 25,
        "created": 1767604380001,
        "text": "",
        "from": "model",
@@ -933,14 +956,14 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-22",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 25,
+       "n": 26,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -1001,14 +1024,14 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-23",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 26,
+       "n": 27,
        "title": "use remember 1 {\"text\":\"Lives in Boston\",\"quote\":\"I live in…",
        "model": {
         "account": "stand-in",
@@ -1024,13 +1047,13 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-24",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-2",
-       "n": 27,
+       "n": 28,
        "created": 1767604380001,
        "text": "I’m allergic to walnuts",
        "from": "model",
@@ -1137,7 +1160,7 @@
      {
       "id": "message-5",
       "chat": "chat-2",
-      "n": 21,
+      "n": 22,
       "created": 1767604380000,
       "text": "I’m allergic to walnuts",
       "from": "person"
@@ -1145,7 +1168,7 @@
      {
       "id": "message-6",
       "chat": "chat-2",
-      "n": 27,
+      "n": 28,
       "created": 1767604380001,
       "text": "I’m allergic to walnuts",
       "from": "model",

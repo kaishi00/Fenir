@@ -85,8 +85,10 @@ const doings = ["nothing", "thinking", "writing"] as const
  * `ended`: how its last answer ended. Null before the first one, and while Fenir does something in it.
  * `answered`: the `created` of the last answer that ended, null before the first one. `read`: up to which the person has
  * read, on any of their devices. An answer after that is unread.
+ * `summary`: up to the `created` of `upto`, the model gets this chat in short.
+ * `next`: the model it gets once a summary makes it fit. Until then it goes on with the one it has. In there, null is its bot's.
  */
-export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null }
+export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null } }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   | { from: "person" }
@@ -199,6 +201,8 @@ export function parseChat(x: unknown): Chat {
     doing: doings.find((d) => d === text(c.doing, "doing")) ?? "nothing", // a newer server may know more, here and below, and an older one has no `ended`, `read` or `answered`
     ended: c.ended === null || c.ended === undefined ? null : states.find((s) => s !== "writing" && s === text(c.ended, "ended")) as Chat["ended"] ?? null,
     read: c.read === undefined ? 0 : integer(c.read, "read"), answered: c.answered === null || c.answered === undefined ? null : integer(c.answered, "answered"),
+    ...(c.summary === undefined ? {} : { summary: { upto: integer(object(c.summary, "summary").upto, "upto") } }),
+    ...(c.next === undefined ? {} : { next: { model: object(c.next, "next").model === null ? null : parseChosen(object(c.next, "next").model) } }),
   }
 }
 
