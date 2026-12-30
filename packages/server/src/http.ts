@@ -13,6 +13,7 @@ import { openModels, type Models } from "./models.ts"
 import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Session } from "./people.ts"
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
 import { NotFound, type Server } from "./storage.ts"
+import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
 
 const sessionSeconds = 90 * 24 * 3600
@@ -85,7 +86,7 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
 }
 
 /** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookEveryMs?: number; mostMissed?: number; now?: () => number } = {}): http.Server {
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; now?: () => number } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
@@ -154,6 +155,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     res.writeHead(status, { ...headers, "content-type": "application/json", "cache-control": "no-store" })
     res.end(JSON.stringify(body))
   })
-  web.on("close", () => { answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close() })
+  const lookUps = openLookUps(server, chats, models, o)
+  web.on("close", () => { lookUps.close(); answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close() })
   return web
 }

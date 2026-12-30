@@ -24,6 +24,8 @@ export interface Accounts {
   /** Those that say themselves which models they have. */
   asks(a: Access, id: string): Asker["models"] | undefined
   ask(a: Access, id: string, r: AskRequest): Promise<Answer | Wait>
+  /** Undefined if the account is gone or can't say what a request took. */
+  looksUp(a: Access, id: string): Asker["lookUp"]
   close(): void
 }
 
@@ -281,6 +283,10 @@ export function openAccounts(server: Server, o: {
     asks(a, id) {
       const row = find(a, id)
       return row && !row.typed ? (signal) => open(a, row).models(signal) : undefined
+    },
+    looksUp(a, id) {
+      const row = find(a, id)
+      return row && open(a, row).lookUp
     },
     async ask(a, id, r) {
       const row = find(a, id)

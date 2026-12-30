@@ -357,7 +357,7 @@ A quarter of the model's room, at most 8,192 tokens, stays free for the answer. 
 
 ## B4: Token counts
 
-`GET /v1/chats/:chat/requests` and `GET /v1/tokens?since=`, a person's own totals by day, account and purpose:
+`GET /v1/chats/:chat/requests`, the last one first and a page at a time, and `GET /v1/tokens?since=&zone=`, a person's own totals by day in their time zone, account and purpose. Without `since` it is the last 30 days. A request that is still running is in no total yet, and a deleted chat's requests stay in them:
 
 ```typescript
 export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
@@ -372,7 +372,7 @@ export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: nu
 
 - Our estimate is one token for 4 bytes of what is sent or received. It can't see hidden reasoning, so the app says "at least about".
 - The three are never added up into one number, in the API or on a screen.
-- **Looking it up later.** `lookUp?(id: string): Promise<Tokens | undefined>` in the adapter asks about one request by the provider's id. It never sends the request again. Fenir tries after 1 minute, 10 minutes, 1 hour and 1 day, also after a restart, and then keeps the estimate. OpenRouter has this (`GET /api/v1/generation`). OpenAI has it only for answers it stores, and Fenir keeps `store: false`. Anthropic says its input at the start and its output as it goes, and has no lookup.
+- **Looking it up later.** `lookUp?(id, signal): Promise<Tokens | undefined>` in the adapter asks about one request by the provider's id. It never sends the request again. Fenir tries after 1 minute, 10 minutes, 1 hour and 1 day, also after a restart, and then keeps the estimate. OpenRouter has this (`GET /api/v1/generation`). OpenAI has it only for answers it stores, and Fenir keeps `store: false`. Anthropic says its input at the start and its output as it goes, and has no lookup.
 - A lookup that succeeds turns the row `final` and sends an update, so open apps show it.
 
 **Behavior:** `tokens.every-request`, joined (`real: ["Server"]`).

@@ -11,14 +11,15 @@
 //   call <text>     an answer that also calls a tool, which nobody offered
 //   no count <text> an answer without token counts. "slow no count" too
 import { setTimeout as pause } from "node:timers/promises"
-import { EngineError, type AskRequest, type Engine } from "@fenir/engine"
+import { EngineError, type AskRequest, type Asker, type Engine } from "@fenir/engine"
 
-export function standin(o: { slowMs?: number; between?: () => Promise<void> } = {}): Engine & { asked: AskRequest[] } {
+export function standin(o: { slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[] } {
   const asked: AskRequest[] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     asked,
     models: async () => [{ id: "stand-in", name: "Stand-in" }, { id: "stand-in-2", name: "Another stand-in" }, { id: "stand-in-small", name: "Small stand-in", context: 1000 }],
+    ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
     async ask(r) {
       asked.push(r)

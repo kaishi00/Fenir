@@ -5,7 +5,7 @@ import { once } from "node:events"
 import type http from "node:http"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
-import type { Provider } from "@fenir/engine"
+import type { Asker, Provider } from "@fenir/engine"
 import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Message, type Update } from "@fenir/protocol"
 import { folder, until } from "../../runner/test/helpers.ts"
 import { openChats } from "../src/chats.ts"
@@ -18,7 +18,7 @@ import { standin } from "./standin.ts"
 export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
-export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; now?: () => number } = {}) {
+export async function app(t: TestContext, o: { slowMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; now?: () => number } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {

@@ -186,6 +186,11 @@ describe("a chat that is too long", () => {
     assert.deepEqual([m.state, m.count, m.since], ["failed", undefined, undefined])
   })
 
+  test("a model without room for even the bot's own instructions is refused, also in an empty chat", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), db = a.server.space(a.server.access(ana.person, ana.space))
+    for (const [kind, chat] of [["bot-chat", bot!.chat], ["session", await a.chat(ana)]] as const) assert.equal(contextOf(db, chat, { name: bot!.name, kind }, model, 10).full, "message")
+  })
+
   test("the provider's own count goes before our estimate", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = await a.chat(ana), db = a.server.space(a.server.access(ana.person, ana.space))
     await talk(a, ana, chat, 1, 1)
