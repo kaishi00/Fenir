@@ -401,6 +401,11 @@ CREATE TABLE pieces (
   heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
 ) STRICT;
 ` },
+  // Where a page or a search leads, which a bot may open next in that chat. They go with it.
+  { name: "links", sql: `
+CREATE TABLE links (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
+CREATE INDEX links_long ON links (long);
+` },
   // How to do one kind of work, as a folder with a SKILL.md. What it is called and what it says it is for, tokens and needs are those of the version in
   // use, worked out from its files. `bot`: which one made it. A file is in the versions from `since` on and before `until`, null: also in the newest.
   // A use holds no words. Of a deleted skill only its ID stays. A bot takes along what it made, unless another one has that too.

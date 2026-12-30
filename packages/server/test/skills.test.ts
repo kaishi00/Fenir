@@ -118,6 +118,11 @@ describe("a skill", () => {
     assert.match((await get(id)).text, /Newer/)
   })
 
+  test("a card number with one group on each line is told by its first line", async (t) => {
+    const { a, ana } = await home(t), zip = packed([file("SKILL.md", "---\nname: pay\ndescription: Pays\n---\nThe card:\n4111\n1111\n1111\n1111\nThat is all")])
+    assert.deepEqual((await a.ok(ana, "POST", "/v1/skills/look", { zip })).look.secrets, [{ path: "SKILL.md", line: 6 }])
+  })
+
   test("two devices change the same version: the second loses nothing", async (t) => {
     const { a, ana, add, get, refused } = await home(t), { id } = await add({ text: md("trip") }), at = `/v1/skills/${id}`
     for (let i = 0; i < 2; i++) assert.equal((await a.ok(ana, "PUT", at, { was: 1, text: md("trip", "Mine") })).skill.version, 2) // asked again, since the answer was lost

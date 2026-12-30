@@ -60,7 +60,7 @@ In `tables.ts` each part adds its own steps at the end. B and C both add a kind 
 - [x] A stand-in that would go on by itself gets no chance to.
 - [x] Two people with a plan each: neither's tools, results or folder reach the other.
 - [x] A chat with calls goes on from a Claude plan to another model, and back.
-- [ ] On a real plan, in Fenir's own chats on the test server: remember something and find it in a new session. The number of requests is what Fenir counted.
+- [x] On a real plan, in Fenir's own chats on the test server: remember something and find it in a new session. The number of requests is what Fenir counted. (Eric's plan, 2026-12-30 at 4994bc4: remembering took 2 requests, and the second one reused 8,562 of 8,709 tokens. The question in a new session took 1.)
 
 ## A2: Counting steps
 
@@ -179,26 +179,27 @@ CREATE TABLE pieces (
 
 `web/open.ts`: one function that takes an address and gives bytes, type and final address. Nothing else on the server opens an address that a model named. Node's own `http` and `https`, with a `lookup` that checks the address it connects to.
 
-- **Which addresses:** ones in the person's own messages of this chat, found by a search of this chat, or linked from a page that this chat read. They have to be the same but for the part after `#`. The person's are looked up in `readable`, not kept apart. The others are in a table by chat.
+- **Which addresses:** ones in the person's own messages of this chat, found by a search of this chat, or linked from a page that this chat read. They have to be the same but for the part after `#`. The person's are looked up in `readable`, not kept apart. The others are in `links`, which belongs to the page or search in `long` that gave them. So they are gone with it, also after a forget.
 - **Never inside the home:** loopback, private, link-local, shared (100.64.0.0/10), multicast and reserved ranges, for IPv4, IPv6 and IPv4 written as IPv6 (`::ffff:`, 64:ff9b::/96, 2002::/16). Nor Fenir's own names and addresses. The check is on the address that the connection really goes to, and again at each redirect.
 - **The home is where the network says it is, not only those ranges** (Eric, 2026-12-30). Devices at home can have public IPv6 addresses. So these are refused too, looked up anew for each connection, since a VPN can come up at any time:
   1. Every network that the server is attached to: all of `os.networkInterfaces()`, IPv4 and IPv6, with their prefixes.
   2. For a public IPv6 address of the server, the whole /48 around it, since an interface can name a /128 alone. Providers give a home up to that much, and a router splits it into networks of which the server sees only its own /64. This also refuses a few neighbors at the same provider, which is the lesser harm.
-  3. Whatever doesn't leave through the same interface as the rest of the internet: networks that the server reaches over Tailscale, another VPN or a route of its own. A UDP socket that is connected to an address says which of the server's addresses it would use, and sends nothing. If that belongs to another interface than for a public address that is in none of the server's networks, it is refused, and also if it can't be told. The idea was tried on Linux on 2026-12-30 with loopback only. **Try it first** with a real second route on Linux, Mac and Windows, and with a Tailscale exit node, where all of the internet leaves that way.
+  3. Whatever doesn't leave through the same interface as the rest of the internet: networks that the server reaches over Tailscale, another VPN or a route of its own. A UDP socket that is connected to an address says which of the server's addresses it would use, and sends nothing. If that belongs to another interface than for a public address that is in none of the server's networks, it is refused, and also if it can't be told. Three of the internet's root name servers stand for the rest of it, and two have to leave the same way. Tried on 2026-12-30 with a real second interface and real routes on GitHub's Linux, Mac and Windows machines: a public network routed through it was refused and the rest wasn't. The same when all of the internet left through it, as with a VPN or a Tailscale exit node, and only one network didn't. Tailscale itself wasn't tried. IPv6 had a way out only on Linux, and without one every IPv6 address is refused.
   4. Networks that the owner adds to a list in the settings.
 
-  If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts`, that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
+  If any of this can't be read, the address is refused. It also counts for the address where Firecrawl says that it ended. All of it is in one small module, `packages/server/src/home.ts` (`openHome().has(ip)`), that knows nothing of web pages: the filter for commands and browsers in stage 4 uses it too.
 - **What the server can't see,** so the settings say it beside that list: the home's own public IPv4 address, through which a router may lead back inside; networks with public addresses that aren't in its /48 and are reached through the same router; and in a container, the home's network around it, since it sees only the container's.
 - `http` and `https`, ports 80 and 443, no name or password in the address. At most 5 redirects.
+- A name can lead to several addresses. Only those that aren't inside the home are connected to.
 - No cookies, no sign-in, no referrer. The program's name is `Fenir`, without a version or anything about the household.
 - 10 seconds in all, and 5 MB after unpacking.
 - Stop ends it at once. After a crash it isn't opened again.
 - Tests need a page they can open. `serve` takes one more address and port for that, given only by the code of a test. No setting, route or flag of the program has it, and a gate case checks that it is empty otherwise.
 
-- [ ] Each range above, as a number, as a name that leads there, as a redirect, and as a name that gives a good address first and a bad one second. A server that listens there sees no connection.
-- [ ] A public IPv4 and a public IPv6 address in a network that the server is attached to, one in another /64 of its /48, one behind another interface, and one in the owner's list: refused, also when the network came up after the server started.
-- [ ] An address that the model changed by one letter, or added `?q=` to, is refused.
-- [ ] 1 KB that unpacks to 1 GB, a page that never ends, and one that sends a byte a second.
+- [x] Each range above, as a number, as a name that leads there, as a redirect, and as a name that gives a good address first and a bad one second. A server that listens there sees no connection.
+- [x] A public IPv4 and a public IPv6 address in a network that the server is attached to, one in another /64 of its /48, one behind another interface, and one in the owner's list: refused, also when the network came up after the server started.
+- [x] An address that the model changed by one letter, or added `?q=` to, is refused.
+- [x] 1 KB that unpacks to 1 GB, a page that never ends, and one that sends a byte a second.
 
 ## B2: From a page to text
 
@@ -225,11 +226,12 @@ A page goes through `long/html.ts` in A5's separate process.
   - `{"objective": "Find how long to boil an egg", "search_queries": ["boil egg time minutes"]}` gave 10 results. Both arguments are required, and any that the tool doesn't know is refused.
   - `structuredContent` is `{ search_id, results, warnings, metadata, session_id }`, and the same as JSON text is in `content`. A result is `{ url, title, publish_date, excerpts }`. `publish_date` was null once, and by their schema `title` can be too. Then the host in its address takes its place. `excerpts` is a list of texts.
   - The first search leaves `session_id` out, since Parallel says not to make one up. Sent back with the second, it was accepted.
-  - Wrong arguments come back with status 200, `isError: true` and the reason as text. So the status alone doesn't say that a search worked. What the free limit looks like wasn't seen.
+  - Wrong arguments come back with status 200, `isError: true` and the reason as text. So the status alone doesn't say that a search worked.
+  - The free limit, reached the same day from a cloud computer whose address others share: status 429, `retry-after: 503` in seconds, and `{"error": {"code": -32000, "message": "You've hit the free-tier rate limit for Parallel MCP. …"}}` as plain JSON, without the request's `id`.
 - Parallel takes a goal in a sentence and one to three searches of 3 to 6 words, without quotation marks. It calls sending the same question as both the most common mistake. So **`search_web({ goal, words })`** asks the model for the two apart. It gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
 - Its description tells the bot that shape: the goal in a sentence, one to three searches of 3 to 6 words without quotation marks, the best one first, since SearXNG gets only that. And to leave out names and private details.
 - A search ends after 10 seconds. The bot is told that no answer came and that it may have counted.
-- A search that failed isn't sent again by itself, and nothing goes to another service instead. Parallel doesn't publish its free limit or, as far as I found, how it says that it is reached. Any refusal is shown with its own words, and a 429 also with "add a key in the settings".
+- A search that failed isn't sent again by itself, and nothing goes to another service instead. Parallel doesn't publish its free limit. Any refusal is shown with its own words, and a 429 also with "add a key in the settings".
 - Results stay with the person who asked. **None are shared or reused between people**: [Parallel's terms](https://parallel.ai/customer-terms) forbid it. The same terms seem to allow keeping them for that person, but aren't clear. Eric asks Parallel before Fenir is released. If they say no, Tavily takes its place, whose terms allow it.
 - The address of SearXNG and of Firecrawl is the owner's setting and may be inside the home. No model can name or change it, and a redirect from it is refused.
 

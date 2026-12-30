@@ -77,7 +77,11 @@ function secretsIn(files: File[]): { path: string; line: number }[] {
     const all = text.split("\n"), one = all.map((l) => looksSecret(l))
     // One can also be split over two lines.
     const lines = all.flatMap((l, i) => (one[i] || (i + 1 < all.length && !one[i + 1] && looksSecret(`${l}\n${all[i + 1]}`)) ? [{ path, line: i + 1 }] : []))
-    return lines.length ? lines : [{ path, line: 1 }]
+    if (lines.length) return lines
+    // Over more lines: the last one that it needs, and from there the first.
+    const least = (n: number, holds: (k: number) => boolean) => { let low = 1; while (low < n) { const k = (low + n) >> 1; if (holds(k)) n = k; else low = k + 1 } return low }
+    const end = least(all.length, (k) => looksSecret(all.slice(0, k).join("\n"))), long = least(end, (k) => looksSecret(all.slice(end - k, end).join("\n")))
+    return [{ path, line: end - long + 1 }]
   }).slice(0, 20)
 }
 const sizes = (files: File[]): SkillFile[] => files.map((f) => ({ path: f.path, size: f.data.length }))

@@ -180,6 +180,8 @@ describe("the card", () => {
     assert.deepEqual([h.cards(again), /already/.test(again.text)], [[], true])
     const secret = await h.does(h.chat, [["read_page", {}], ["remember", { text: "The key is sk-proj-abcdefghijklmnopqrstuvwx123456" }]])
     assert.deepEqual([h.cards(secret), /password manager/.test(secret.text)], [[], true])
+    const long = await h.does(h.chat, [["read_page", {}], ["remember", { text: "ads ".repeat(100), forget: [] }]])
+    assert.deepEqual([h.cards(long), /at most 300/.test(long.text)], [[], true])
     assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM asks").get()!.n, 1)
   })
   test("a correction and a forget that the person agrees to", { tags: ["memory.forget"] }, async (t) => {
