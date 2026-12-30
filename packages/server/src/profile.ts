@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto"
 import { most, type Did, type Version } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
-import { alterBot, findBot, keep, textOf, unchanged, versionsOf } from "./bots.ts"
+import { alterBot, findBot, keep, textOf, unchanged, versionsOf, withoutSecret } from "./bots.ts"
 import { showAgain, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { looksSecret } from "./memory/secrets.ts"
@@ -34,7 +34,7 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
   function put(db: Db, text: string, was?: string): boolean {
     const there = profileOf(db), next = textOf("profile", text)
     unchanged("profile", there, was, next)
-    if (next !== there && looksSecret(next)) throw new Refused("Something here looks like a password, a key or a card number. It would go to the model with every message, so take it out first.")
+    withoutSecret(next, there)
     keep(db, "profile", null, there, next, now())
     if (next !== there) db.prepare("UPDATE profile SET text = ?").run(next)
     return next !== there

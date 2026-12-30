@@ -3,6 +3,7 @@
 import { most, personalities, type Bot, type Choice, type Look, type Version } from "@fenir/protocol"
 import { nextN } from "./chats.ts"
 import { Refused } from "./commands.ts"
+import { looksSecret } from "./memory/secrets.ts"
 import { NotFound, type Db } from "./storage.ts"
 
 /** How many versions of a text are kept beside the one in use. */
@@ -45,11 +46,17 @@ export function textOf(field: keyof typeof called, x: string): string {
   return text
 }
 
+/** It would go to the model with every message. What was there before doesn't stand in the way of another change. */
+export function withoutSecret(next: string, there = ""): string {
+  if (next !== there && looksSecret(next)) throw new Refused("Something here looks like a password, a key or a card number. It would go to the model with every message, so take it out first.")
+  return next
+}
+
 /** Its Bot Chat has to be made with it. */
 export function insertBot(db: Db, id: string, o: About & { name: string }, now: number): void {
   if (db.prepare("SELECT 1 FROM gone_bots WHERE bot = ?").get(id)) throw new Refused("This bot was deleted.")
   db.prepare("INSERT INTO bots (id, n, name, personality, instructions, shape, color, notices, account, model, effort, fast, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, nextN(db), nameOf(o.name), textOf("personality", o.personality ?? ""), textOf("instructions", o.instructions ?? ""), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), ...cells(o.model), now)
+    .run(id, nextN(db), nameOf(o.name), withoutSecret(textOf("personality", o.personality ?? "")), withoutSecret(textOf("instructions", o.instructions ?? "")), o.face?.shape ?? null, o.face?.color ?? null, Number(o.notices ?? true), ...cells(o.model), now)
 }
 /** What everyone's first bot is. */
 export const first = { name: "Fenir", personality: personalities[0].text, face: { shape: "wolf", color: "blue" } } as const satisfies About
@@ -65,6 +72,7 @@ export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = 
     if (o[field] === undefined) return row[field]
     const next = textOf(field, o[field])
     unchanged(field, row[field], was[field], next)
+    withoutSecret(next, row[field])
     keep(db, field, bot, row[field], next, now)
     return next
   }
