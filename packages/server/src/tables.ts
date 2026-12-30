@@ -132,15 +132,14 @@ CREATE INDEX requests_chat ON requests (chat, started);
 ALTER TABLE chats ADD COLUMN read INTEGER NOT NULL DEFAULT 0;
 UPDATE chats SET read = coalesce((SELECT max(created) FROM messages WHERE chat = chats.id AND sender = 'model' AND state <> 'writing'), 0);
 ` },
+  { name: "sessions-by-use", sql: `
+CREATE INDEX chats_active ON chats (active) WHERE kind = 'session'; -- so that a page of them takes as long with years of them
+` },
   // How the chosen model is to answer. No effort: as it does by itself.
   { name: "effort", sql: `
 ALTER TABLE bots ADD COLUMN effort TEXT;
 ALTER TABLE bots ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE chats ADD COLUMN effort TEXT;
 ALTER TABLE chats ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
-` },
-  // The list is in this order, and is read without looking at every chat there ever was.
-  { name: "chats-active", sql: `
-CREATE INDEX chats_active ON chats (kind, active);
 ` },
 ]
