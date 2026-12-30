@@ -18,6 +18,8 @@ async function started(h: Household): Promise<Map<string, { chat: string; task: 
   }
   return all
 }
+/** Or the next case would wait for them. */
+async function ended(h: Household, all: Map<string, { chat: string }>): Promise<void> { for (const p of own(h)) await h.ok(p.key, "DELETE", `/v1/chats/${all.get(p.name)!.chat}`) }
 /** Everyone's own, as each sees it. */
 const seen = async (h: Household) => JSON.stringify(await Promise.all(own(h).map((p) => h.ok(p.key, "GET", "/v1/tasks"))))
 /** Another person's task reads like one that doesn't exist, whatever is tried with it. */
@@ -26,6 +28,7 @@ async function closed(h: Household, method: string, rest: string, body?: unknown
   await others(h, (me, them) => h.same(me.key, method, `/v1/tasks/${all.get(them.name)!.task}${rest}`, `/v1/tasks/${h.madeUp}${rest}`, body))
   for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, method, `/v1/tasks/${all.get(h.people.ana.name)!.task}${rest}`, body)).status, 401)
   assert.equal(await seen(h), before)
+  await ended(h, all)
 }
 
 export const cases: Cases = {
@@ -39,6 +42,7 @@ export const cases: Cases = {
       for (const [method, rest, body] of [["GET", ""], ["GET", "/messages"], ["DELETE", ""], ["POST", "/messages", { id: randomUUID(), text: "say Let me in" }]] as const) await h.same(me.key, method, `/v1/chats/${at}${rest}`, `/v1/chats/${h.madeUp}${rest}`, body)
     })
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/tasks")).status, 401)
+    await ended(h, all)
   },
   "task-start": async (h) => {
     const all = await started(h), before = await seen(h), asked = h.asked().length
@@ -52,6 +56,7 @@ export const cases: Cases = {
     for (let i = 0; i < 4; i++) await h.ok(ana.key, "POST", "/v1/tasks", { id: randomUUID(), from: all.get(ana.name)!.chat, goal: "hang" })
     const { chat } = await h.ok(ben.key, "POST", "/v1/tasks", { id: randomUUID(), from: all.get(ben.name)!.chat, goal: "say Mine" })
     await until("Ben's", async () => (await h.ok(ben.key, "GET", `/v1/chats/${chat.id}`)).chat.task.state === "done")
+    await ended(h, all)
   },
   "task-change": (h) => closed(h, "PATCH", "", { most: 1000 }),
   "task-stop": (h) => closed(h, "POST", "/stop"),
