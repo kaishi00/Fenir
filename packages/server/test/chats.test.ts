@@ -156,7 +156,7 @@ test("a message needs text and a model, and what isn't valid is refused", async 
 
 test("each person's list has the models they can use", async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner")
-  assert.deepEqual(await a.ok(ana, "GET", "/v1/models"), { models: [{ ref: model, name: "Stand-in", accountName: "Stand-in", context: null }, { ref: { account: "stand-in", model: "stand-in-2" }, name: "Another stand-in", accountName: "Stand-in", context: null }], problems: [], loading: [] })
+  assert.deepEqual(await a.ok(ana, "GET", "/v1/models"), { models: [{ ref: model, name: "Stand-in", accountName: "Stand-in", context: null }, { ref: { account: "stand-in", model: "stand-in-2" }, name: "Another stand-in", accountName: "Stand-in", context: null }, { ref: { account: "stand-in", model: "stand-in-small" }, name: "Small stand-in", accountName: "Stand-in", context: 1000 }], problems: [], loading: [] })
 })
 
 describe("bots", { tags: ["bot.conversations"] }, () => {

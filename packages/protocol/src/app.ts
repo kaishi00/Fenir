@@ -49,8 +49,8 @@ export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: n
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   | { from: "person" }
-  /** No `count`: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. */
-  | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; count?: Count }
+  /** No `count`: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. */
+  | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count }
 )
 export type State = (typeof states)[number]
 const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
@@ -108,6 +108,7 @@ export function parseMessage(x: unknown): Message {
     ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
     ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }),
     ...(m.until === undefined ? {} : { until: integer(m.until, "until") }),
+    ...(m.since === undefined ? {} : { since: id(m.since, "since") }),
     ...(m.count === undefined ? {} : { count: parseCount(m.count) }),
   }
 }

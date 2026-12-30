@@ -2,10 +2,10 @@
 // before it is sent, and no request is ever sent again by itself.
 import { randomUUID } from "node:crypto"
 import { EngineError, runTurn, type Answer, type Turn, type Wait } from "@fenir/engine"
-import type { Count, Message, State } from "@fenir/protocol"
+import type { Count, Message, ModelRef, State } from "@fenir/protocol"
 import { nextN, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
-import { contextOf } from "./context.ts"
+import { contextOf, fits, type Fit } from "./context.ts"
 import type { Models } from "./models.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { settle, type How } from "./tokens.ts"
@@ -17,9 +17,10 @@ const waits: Record<Wait["wait"], string> = {
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
 }
 
+/** Without a count no model read anything, so there is nothing to say about where it began. */
 function close(db: Db, message: string, o: { text: string; state: State; problem?: string | undefined; until?: number | undefined; count?: Count | undefined; kept?: string | undefined }): boolean {
-  return db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, until = ?, count = ?, kept = ? WHERE id = ?")
-    .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, message).changes > 0
+  return db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, until = ?, count = ?, kept = ?, since = CASE WHEN ? THEN since END WHERE id = ?")
+    .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, o.count ? 1 : 0, message).changes > 0
 }
 const noTools = async () => { throw new Error("A chat has no tools") }
 
@@ -41,12 +42,21 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
   /** Later than every other message of its chat, also when the clock was set back. */
   const nextTime = (db: Db, chat: string) => Math.max(now(), Number(db.prepare("SELECT max(created) AS last FROM messages WHERE chat = ?").get(chat)!.last ?? 0) + 1)
 
+  const botOf = (a: Access, chat: string) => { const { bot, kind } = chats.get(a, chat); return { name: chats.bot(a, bot).name, kind } }
+  /** What the model gets, or a refusal that says why it can't. */
+  function fitting(db: Db, a: Access, chat: string, ref: ModelRef): Omit<Fit, "full"> {
+    const model = models.find(a, ref), { full, ...fit } = contextOf(db, chat, botOf(a, chat), ref, model?.context)
+    if (full === "message") throw new Refused(`This message is too long for ${model!.name}. Make it shorter, or choose a model with more room.`)
+    if (full === "chat") throw new Refused(`This session is too long for ${model!.name}. Start a new session, or choose a model with more room.`)
+    return fit
+  }
+
   /** Saves an answer that is still empty and the request for it. */
   function begin(db: Db, a: Access, chat: string) {
-    const ref = chats.modelOf(a, chat)!, { estimate, ...said } = contextOf(db, chat, chats.bot(a, chats.get(a, chat).bot).name)
+    const ref = chats.modelOf(a, chat)!, { estimate, since, ...said } = fitting(db, a, chat, ref)
     const id = randomUUID(), message = randomUUID(), created = nextTime(db, chat)
     touch(db, chat)
-    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing')").run(message, chat, nextN(db), created, ref.account, ref.model)
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, since) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?)").run(message, chat, nextN(db), created, ref.account, ref.model, since ?? null)
     db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?)").run(id, chat, message, ref.account, ref.model, estimate, now())
     return { id, message, ref, request: { ...said, model: ref.model }, text: "" }
   }
@@ -101,6 +111,16 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
     finish(db, a, chat, b, { state, ended: now(), refused: e instanceof Refused || (e instanceof EngineError && e.reason !== "failed") }, { text: b.text, state, problem })
   }
 
+  /** Answers with why nothing was asked. */
+  function refuse(db: Db, a: Access, chat: string, problem: string): void {
+    const ref = chats.modelOf(a, chat)!
+    transaction(db, () => {
+      touch(db, chat)
+      db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, problem) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'failed', ?)").run(randomUUID(), chat, nextN(db), nextTime(db, chat), ref.account, ref.model, problem)
+    })
+    chats.saved(a.space)
+  }
+
   /** Ends the answer that is on its way as stopped, whatever the provider still sends. */
   function halt(db: Db, a: Access, chat: string): void {
     const r = running.get(key(a.space, chat)), b = r?.writing
@@ -146,6 +166,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
         } catch (e) {
           if (closed) return
           if (r.writing) failed(db, a, chat, r.writing, e)
+          else if (e instanceof Refused) refuse(db, a, chat, e.message)
           else if (!stop.signal.aborted) throw e
         }
         r.writing = undefined
@@ -174,11 +195,17 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
         db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, ?, ?, ?, 'person')").run(id, chat, n, created, text)
         db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text) : "", chat)
         if (!running.has(at)) first = begin(db, a, chat)
+        else fitting(db, a, chat, chats.modelOf(a, chat)!) // what is still being written isn't in it yet
         return { n, created }
       })
       if (first) void answerAll(db, a, chat, first)
       else chats.saved(a.space)
       return { id, chat, ...sent, text, from: "person" }
+    },
+    /** Throws if the chat is too long to go on with this model. Null: its bot's. */
+    checkModel(a: Access, chat: string, model: ModelRef | null): void {
+      const ref = chats.wouldUse(a, chat, model), found = ref && models.find(a, ref)
+      if (found && !fits(chats.open(a), chat, botOf(a, chat), ref!, found.context)) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
     },
     /** Ends an answer where it is. One that has ended stays as it is, so that a stop that came late does no harm to the next. */
     stop(a: Access, chat: string, message: string): Message {

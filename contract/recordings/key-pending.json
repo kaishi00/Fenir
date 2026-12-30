@@ -147,6 +147,15 @@
      },
      {
       "ref": {
+       "account": "stand-in",
+       "model": "stand-in-small"
+      },
+      "name": "Small stand-in",
+      "accountName": "Stand-in",
+      "context": 1000
+     },
+     {
+      "ref": {
        "account": "account-1",
        "model": "claude-sonnet-4-6"
       },

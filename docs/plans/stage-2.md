@@ -346,6 +346,8 @@ A new model takes over at the next message. One being written finishes with the 
 
 A Bot Chat has to go on, so it never says that. Until stage 3 brings compaction, the model gets the newest messages that fit, beginning with one of the person's, and the app says so (Eric, 2026-12-29: fine "as long as it's disclosed"). The answer's message names the first one the model was given, as `since?: string` beside `count`, whenever that wasn't the whole chat. The person still sees everything. For it, any model with room for the next message fits.
 
+A quarter of the model's room, at most 8,192 tokens, stays free for the answer. When messages are left out, what goes along takes at most three quarters of the rest, and the next requests begin at the same message until that is full again. So most of them start with all of the one before, and providers can reuse it. A new model for a bot is never refused: each session that is too long for it says so at its next message. `Models.find` gives one model from the saved lists, so none of this waits for a provider, and a model whose size nobody said gets everything.
+
 **Behaviors:** `chat.switch-model`, `settings.live`, both joined.
 
 - [ ] The history of a chat with an OpenAI-style model goes to an Anthropic-style one and back.
