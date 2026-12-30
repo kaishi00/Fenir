@@ -109,7 +109,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   })
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
-  const remembers = (person: string) => updates.tell("memory", person), meaning = openMeaning(server, o.meaning), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
+  const remembers = (person: string) => updates.tell("memory", person), meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const own: Tool[] = [...memoryTools(memory, chats, (name) => tools.some((t) => t.name === name && t.outside)), profile.tool], tools: Tool[] = o.tools?.(own) ?? own
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),

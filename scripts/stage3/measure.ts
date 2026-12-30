@@ -14,8 +14,8 @@ import { parseArgs } from "node:util"
 import type { Did, ModelRef } from "@fenir/protocol"
 import type { Asker } from "../../packages/engine/src/types.ts"
 import { openChats } from "../../packages/server/src/chats.ts"
-import type { Options as MeaningOptions } from "../../packages/server/src/memory/meaning.ts"
-import { unmeant } from "../../packages/server/src/memory/near.ts"
+import { openMeaning, type Options as MeaningOptions } from "../../packages/server/src/memory/meaning.ts"
+import { near, unmeant } from "../../packages/server/src/memory/near.ts"
 import { ranked } from "../../packages/server/src/memory/rank.ts"
 import { openPeople } from "../../packages/server/src/people.ts"
 import { serve } from "../../packages/server/src/routes.ts"
@@ -100,17 +100,19 @@ export async function measure(o: Options): Promise<Measured> {
     if (!db(p).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await api(p, "POST", "/v1/chats", { id: chat, bot })
     await api(p, "POST", `/v1/chats/${chat}/messages`, { id: message, text })
     let tries = 0
+    const did: Did[] = [] // an answer that ended early can have done something too
     for (const end = Date.now() + 600_000; ;) {
       const last = (await api(p, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1)
       if (last.from === "model" && last.state !== "writing") {
-        if (last.state !== "done" && /\b429\b|rate limit/i.test(last.problem ?? "") && tries < waits.length) { // nothing was answered, so asking again repeats nothing
+        if (last.state !== "done" && /\b429\b|rate limit/i.test(last.problem ?? "") && tries < waits.length && Date.now() + waits[tries]! < end) { // nothing was answered, so asking again repeats nothing
+          did.push(...last.did ?? [])
           await new Promise((go) => setTimeout(go, (o.standin ? 0.001 : 1) * waits[tries++]!))
           await api(p, "POST", `/v1/chats/${chat}/again`, { message: last.id })
           continue
         }
         if (last.state !== "done") throw new Error(`An answer ended as ${last.state}: ${last.problem ?? ""}`)
         const given = [...db(p).prepare("SELECT text FROM given WHERE message = ?").all(message).map((r) => r.text), ...db(p).prepare("SELECT result FROM parts WHERE message = ? AND name = 'search_memory'").all(last.id).map((r) => r.result ?? "")].join("\n")
-        return { chat, text: last.text, given, did: last.did ?? [] }
+        return { chat, text: last.text, given, did: [...did, ...last.did ?? []] }
       }
       if (Date.now() > end) throw new Error("An answer took more than ten minutes")
       await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
@@ -151,7 +153,7 @@ export async function measure(o: Options): Promise<Measured> {
       const waits = db(p).prepare("SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ? AND m.sender = 'person' AND m.created > c.noticed")
       if (waits.get(bot)) await api(p, "POST", "/v1/chats", { id: randomUUID(), bot })
       // One that came back without what it was asked for is asked again a day later.
-      const unusable = db(p).prepare("SELECT 1 FROM requests WHERE bot = ? AND purpose = 'notice' AND state = 'failed' AND output IS NOT NULL")
+      const unusable = db(p).prepare("SELECT 1 FROM requests WHERE bot = ? AND purpose = 'notice' AND state NOT IN ('sent', 'done') AND counted <> 'none'")
       for (const end = Date.now() + 600_000; waits.get(bot) && !unusable.get(bot);) {
         if (Date.now() > end) throw new Error("Noticing took more than ten minutes")
         await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
@@ -192,7 +194,13 @@ export async function measure(o: Options): Promise<Measured> {
       if (stopped) break
       await stop() // what was forgotten has to stay so, and what was remembered too
       await start(tools)
-      if (by) { await api(me, "PUT", "/v1/meaning", { on: true }); await meant() }
+      let means: ReturnType<typeof openMeaning> | undefined
+      if (by) {
+        await api(me, "PUT", "/v1/meaning", { on: true })
+        await meant()
+        means = openMeaning(server, o.meaning === true ? {} : o.meaning) // one of our own, to see why something was missed
+        for (const end = Date.now() + 60_000; !means.ready() && Date.now() < end;) await new Promise((go) => setTimeout(go, 20))
+      }
       await each(all.filter((c) => bots.has(c.id)), (c) => c.id, async (c) => { for (const q of c.asked) { // one after the other, or they could find each other's questions
         const b = bots.get(c.id)!, got = await say(me, b.bot, q.ask)
         // The next one that asks finds what was told, and nothing of this.
@@ -204,9 +212,10 @@ export async function measure(o: Options): Promise<Measured> {
           await undone(judge, said)
           verdict = /\bwrong\b/i.test(text) || !/\bright\b/i.test(text) ? "wrong" : "right"
         }
-        const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given) : undefined
+        const lost = verdict === "wrong" && q.needs.length ? lostAt(c, q, b, got.given, means && await means.of(q.ask, "asked", AbortSignal.timeout(10_000)).catch(() => undefined)) : undefined
         results.push({ case: c.id, kind: c.kind, way, ask: q.ask, answer: got.text, given: got.given, verdict, judged, ...(lost ? { lost } : {}) })
       } })
+      await means?.close()
       tell(`${way}: ${results.filter((r) => r.way === way && r.verdict === "right").length} of ${results.filter((r) => r.way === way).length} right`)
     }
 
@@ -219,21 +228,22 @@ export async function measure(o: Options): Promise<Measured> {
       await api(me, "DELETE", `/v1/chats/${chat}`)
     }
     /** The first place where something that the answer needs went missing. */
-    function lostAt(c: Case, q: Case["asked"][number], b: { bot: string; told: string[] }, given: string): Lost {
+    function lostAt(c: Case, q: Case["asked"][number], b: { bot: string; told: string[] }, given: string, vector?: Float32Array): Lost {
       if (q.right.length && q.right.every((some) => some.some((w) => has(given, w)))) return "not used" // an old message can have it too
       const steps: Lost[] = ["not saved", "saved wrong", "not found", "no room", "not used"]
       let first = steps.length - 1
       for (const n of q.needs) {
         const saved = db(me).prepare("SELECT id, text FROM memories WHERE bot = ? AND chat = ? AND replaced_by IS NULL").all(b.bot, b.told[n]!) as { id: string; text: string }[]
         const mine = q.right.filter((some) => some.some((w) => has(c.told[n]!.say, w))), there = saved.some((m) => given.includes(`m-${m.id.slice(0, 8)}`))
-        const at: Lost = !saved.length ? "not saved" : mine.some((some) => !saved.some((m) => some.some((w) => has(m.text, w)))) ? "saved wrong" : there ? "not used" : found(b.bot, q.ask, saved.map((m) => m.id)) ? "no room" : "not found"
+        const at: Lost = !saved.length ? "not saved" : mine.some((some) => !saved.some((m) => some.some((w) => has(m.text, w)))) ? "saved wrong" : there ? "not used" : found(b.bot, q.ask, saved.map((m) => m.id), vector) ? "no room" : "not found"
         first = Math.min(first, steps.indexOf(at))
       }
       return steps[first]!
     }
     /** Whether looking for the question finds one of these at all, however little room there is. */
-    function found(bot: string, ask: string, ids: string[]): boolean {
-      return ranked(db(me), bot, ask).some((m) => ids.includes(m.id))
+    function found(bot: string, ask: string, ids: string[], vector?: Float32Array): boolean {
+      const nrs = vector ? near(db(me), bot, vector) : []
+      return ranked(db(me), bot, ask).some((m) => ids.includes(m.id)) || ids.some((id) => nrs.includes(db(me).prepare("SELECT nr FROM memories WHERE id = ?").get(id)!.nr as number))
     }
     const end = used(), looked = [me, other].map((p) => db(p).prepare("SELECT count(*) AS asked, total(state = 'done') AS done FROM requests WHERE purpose = 'notice' AND started >= ?").get(began) as { asked: number; done: number }).reduce((x, y) => ({ asked: x.asked + y.asked, done: x.done + y.done }))
     return { results, failed, ...(o.noticed ? { noticed: looked } : {}), tokens: { input: end.input - before.input, output: end.output - before.output, cached: end.cached === null || before.cached === null ? null : end.cached - before.cached }, stopped }

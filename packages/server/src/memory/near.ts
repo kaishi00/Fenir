@@ -34,9 +34,9 @@ export function together(words: number[], near: number[]): number[] {
 }
 
 type Unmeant = { nr: number; id: string; text: string }
-/** One that is in use and waits for its numbers. */
-export const unmeant = (db: Db): Unmeant | undefined =>
-  db.prepare("SELECT nr, id, CASE WHEN applies IS NULL THEN text ELSE text || '. ' || applies END AS text FROM memories m WHERE replaced_by IS NULL AND NOT EXISTS (SELECT 1 FROM meanings WHERE nr = m.nr AND model = ?) ORDER BY nr DESC LIMIT 1").get(model) as Unmeant | undefined
+/** The newest one that is in use and waits for its numbers. `but`: not these. */
+export const unmeant = (db: Db, but: number[] = []): Unmeant | undefined =>
+  db.prepare("SELECT nr, id, CASE WHEN applies IS NULL THEN text ELSE text || '. ' || applies END AS text FROM memories m WHERE replaced_by IS NULL AND nr NOT IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM meanings WHERE nr = m.nr AND model = ?) ORDER BY nr DESC LIMIT 1").get(JSON.stringify(but), model) as Unmeant | undefined
 /** Unless it was forgotten meanwhile. */
 export function keepMeaning(db: Db, { nr, id }: Unmeant, vector: Float32Array): void {
   db.prepare("INSERT OR REPLACE INTO meanings (nr, model, vector) SELECT nr, ?, ? FROM memories WHERE nr = ? AND id = ?").run(model, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength), nr, id)

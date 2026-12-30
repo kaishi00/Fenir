@@ -50,6 +50,8 @@ const around = 8
 const undoMs = 10 * 60_000
 /** How long an answer, and a bot's own search, wait for what a text means. */
 const meaningMs = 150, searchMs = 2000
+/** What a memory means takes some 10 ms. After this long it doesn't come any more. */
+const stuckMs = 30_000
 /** How long everything else goes first between two stretches of indexing. */
 const restMs = 20
 
@@ -138,15 +140,21 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   async function fill(space: string): Promise<void> {
     if (!meaning?.ready() || filling.has(space)) return
     filling.add(space)
+    const failed: number[] = [] // the others go on without these, which wait for the next change
     try {
       for (let db = dbs.get(space); db?.isOpen && meaning.ready();) {
-        const m = unmeant(db)
+        const m = unmeant(db, failed)
         if (!m) return
-        const vector = await meaning.of(m.text, "kept")
-        if (db.isOpen) keepMeaning(db, m, vector)
+        try {
+          const vector = await meaning.of(m.text, "kept", AbortSignal.timeout(stuckMs))
+          if (db.isOpen) keepMeaning(db, m, vector)
+        } catch (e) {
+          failed.push(m.nr)
+          if ((e as Error).name === "TimeoutError") meaning.stuck()
+          else if (db.isOpen) console.error(`What a memory means couldn't be worked out: ${(e as Error).name}`)
+        }
       }
-    } catch (e) { if (dbs.get(space)?.isOpen) console.error(`What memories mean couldn't be worked out: ${(e as Error).name}`) } // they wait for the next change
-    finally { filling.delete(space) }
+    } finally { filling.delete(space) }
   }
   meaning?.onReady(() => { for (const space of dbs.keys()) void fill(space) })
   const kept = (a: Access) => { changed(a.person); setImmediate(() => void fill(a.space)) } // a caller's transaction can still be open

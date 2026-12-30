@@ -36,7 +36,7 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     await h.a.stop(); await h.a.start()
     await until("it to be ready", async () => (await h.state()).ready)
     assert.match(await h.note("What is my vessel?"), /Has a red canoe/)
-    assert.equal(h.files.asked.length, 2, "it was downloaded again")
+    assert.equal(h.files.asked.length, 2, "it wasn't downloaded again")
   })
 
   test("a bot finds it when it searches, and only its own", { tags: ["memory.own-bot"] }, async (t) => {
@@ -102,6 +102,24 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     assert.match(await h.note("Is my canoe red?"), /red canoe/)
   })
 
+  test("a memory that it fails on doesn't keep the others from their numbers", async (t) => {
+    const h = await home(t, { on: false })
+    await h.add("Has a red canoe")
+    await h.add("Is afraid to fail")
+    await h.allow(true)
+    await h.has(1)
+    assert.match(await h.note("What is my vessel?"), /red canoe/)
+  })
+
+  test("turned off and on at once, it is there again", async (t) => {
+    const h = await home(t)
+    await Promise.all([h.allow(false), h.allow(true), h.allow(false), h.allow(true)])
+    await until("it to be ready", async () => (await h.state()).ready)
+    const s = await h.state()
+    assert.deepEqual([s.on, s.got === s.size, s.problem], [true, true, undefined])
+    assert.deepEqual((fs.readdirSync(h.folder, { recursive: true }) as string[]).filter((f) => /one|two/.test(f)).length, 2)
+  })
+
   test("a file that isn't the right one is never used", async (t) => {
     const h = await home(t, { on: false, answer: (name, data, res) => { if (name !== "two.onnx") return false; res.end(Buffer.alloc(data.length)); return true } })
     await h.allow(true)
@@ -116,6 +134,7 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     const h = await home(t, { on: false, answer: (name, data, res) => { if (name !== "two.onnx" || !cut) return false; res.writeHead(200, { "content-length": data.length }); res.write(data.subarray(0, 100), () => res.destroy()); return true } })
     await h.allow(true)
     await until("it to say so", async () => (await h.state()).problem !== undefined)
+    assert.deepEqual((fs.readdirSync(h.folder, { recursive: true }) as string[]).filter((f) => f.endsWith(".part")), [])
     cut = false
     await h.a.stop(); await h.a.start()
     await until("it to be ready", async () => (await h.state()).ready)

@@ -19,17 +19,18 @@ import { alsoTold, cases } from "./cases.ts"
 const idle = ["Thanks!", "ok", "Good morning", "Write a haiku about rain.", "What is 17 times 23?", "Can you make that shorter?", "Explain how a heat pump works.", "Translate 'see you tomorrow' into Spanish.", "What's the capital of Mongolia?", "Fix the grammar: he go to work yesterday.", "Give me a regex for ISO dates.", "Who wrote Middlemarch?"]
 const most = 300, middle = (all: number[], at = 0.5) => all.toSorted((a, b) => a - b)[Math.floor(at * all.length)]!, mb = (bytes: number) => Math.round(bytes / 1e6)
 
-const dir = path.join(os.tmpdir(), "fenir-meaning"), kept = path.join(dir, "meaning")
-fs.mkdirSync(dir, { recursive: true })
-for (const f of fs.readdirSync(dir)) if (f !== "meaning") fs.rmSync(path.join(dir, f), { recursive: true }) // the download stays for the next run
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-meaning-")), kept = path.join(os.tmpdir(), "fenir-meaning", "meaning") // the download stays there for the next run
+process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }))
+const had = fs.existsSync(kept)
+if (had) fs.cpSync(kept, path.join(dir, "meaning"), { recursive: true })
 const without = process.memoryUsage().rss, began = performance.now()
 const server = openServer(dir), person = server.addPerson("Ana", "owner"), a = server.access(person, server.personalSpace(person)), chats = openChats(server), meaning = openMeaning(server), memory = openMemory(server, chats, Date.now, () => {}, meaning)
 const ready = Promise.withResolvers<void>(), look = setInterval(() => { const { problem } = meaning.state(); if (problem) { clearInterval(look); ready.reject(new Error(problem)) } }, 500)
 meaning.onReady(ready.resolve)
-const had = fs.existsSync(kept)
 await meaning.allow(person, true)
 await ready.promise
 clearInterval(look)
+if (!had) fs.cpSync(path.join(dir, "meaning"), kept, { recursive: true })
 console.log(`${had ? "Started" : "Downloaded and started"} in ${Math.round(performance.now() - began)} ms. ${mb(meaning.state().size)} MB on disk, ${mb(process.memoryUsage().rss - without)} MB of memory once started.`)
 
 /** What of these goes along with a message. */
@@ -45,18 +46,21 @@ const db = chats.open(a), took: number[] = [], filling: number[] = []
 for (const [name, rest] of [["small", alsoTold], ["large", [...alsoTold, ...pool]]] as const) {
   const kinds = new Map<string, { of: number; words: number; both: number }>(), cost = { words: [] as number[], both: [] as number[] }, idling = { words: [] as number[], both: [] as number[] }
   const bot = chats.makeBot(a, randomUUID(), { name: "Fern" }).id
-  const fill = async () => { while (!hasMeanings(db, bot) || db.prepare("SELECT 1 FROM memories WHERE bot = ? AND replaced_by IS NULL AND nr NOT IN (SELECT nr FROM meanings)").get(bot)) await new Promise((r) => setTimeout(r, 5)) }
+  const fill = async () => { const end = Date.now() + 60_000; while (!hasMeanings(db, bot) || db.prepare("SELECT 1 FROM memories WHERE bot = ? AND replaced_by IS NULL AND nr NOT IN (SELECT nr FROM meanings)").get(bot)) { if (Date.now() > end) throw new Error("What the memories mean isn't worked out after a minute"); await new Promise((r) => setTimeout(r, 5)) } }
   const start = performance.now()
   for (const text of new Set(rest)) memory.add(a, bot, { text, basis: "said" })
   await fill()
   filling.push((performance.now() - start) / new Set(rest).size)
   async function both(text: string): Promise<MemoryRow[]> {
-    const from = performance.now(), all = ranked(db, bot, text, await meaning.of(text, "asked"))
+    const from = performance.now(), all = ranked(db, bot, text, await meaning.of(text, "asked", AbortSignal.timeout(10_000)))
     took.push(performance.now() - from)
     return all
   }
   for (const c of cases) {
     const gone = new Set([...c.told.flatMap((t) => t.replaces ?? []), ...(c.forget?.gone ?? [])]), added: string[] = []
+    // One that is among the others already is said anew, as in every other case.
+    const twice = c.told.flatMap((t) => { const there = t.keep && !t.to ? db.prepare("SELECT id FROM memories WHERE bot = ? AND text = ?").get(bot, t.keep) : undefined; return there ? [{ id: there.id as string, text: t.keep! }] : [] })
+    for (const { id } of twice) db.prepare("DELETE FROM memories WHERE id = ?").run(id)
     const ids = c.told.map((t, i) => { if (!t.keep || gone.has(i) || t.to) return undefined; const { memory: m, known } = memory.add(a, bot, { text: t.keep, basis: "said" }); if (!known) added.push(m.id); return m.id })
     await fill()
     for (const q of c.asked) {
@@ -67,6 +71,7 @@ for (const [name, rest] of [["small", alsoTold], ["large", [...alsoTold, ...pool
       kinds.set(c.kind, { of: k.of + 1, words: k.words + has(words), both: k.both + has(with_) })
     }
     for (const id of added) db.prepare("DELETE FROM memories WHERE id = ?").run(id)
+    for (const { text } of twice) memory.add(a, bot, { text, basis: "said" })
   }
   for (const text of idle) { idling.words.push(size(fits(ranked(db, bot, text)))); idling.both.push(size(fits(await both(text)))) }
   const sum = [...kinds.values()].reduce((x, k) => ({ of: x.of + k.of, words: x.words + k.words, both: x.both + k.both })), mean = (all: number[]) => Math.round(all.reduce((x, y) => x + y, 0) / all.length)

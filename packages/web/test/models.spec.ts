@@ -259,9 +259,11 @@ test("search by meaning says how large it is, how far it is, and why it isn't th
   await meaning.click()
   await expect(problem(page)).toHaveCount(0)
   await meaning.click()
+  await expect.poll(() => asked).toEqual([true, false, true])
+  await expect(page.getByText(/Downloading/)).toBeVisible()
   now = { ...now, ready: true, got: 38_611_956 }
   await expect(page.getByText(/Downloading/)).toHaveCount(0)
-  expect(asked).toEqual([true, false, true])
+  await expect(meaning).toBeChecked()
 })
 
 test("the work beside the chats gets a model of its own, and goes back to each chat's", async ({ page, open }) => {

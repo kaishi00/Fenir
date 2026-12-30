@@ -29,4 +29,19 @@ The other 30 misses, by cause:
 
 Nothing of another bot's or another person's came up in any answer.
 
+## Reworded questions, with search by meaning, 2026-12-30
+
+The eight cases asked in other words, again with GLM-5.4. Each fact was told once. Then the same bots were asked by words alone, and again with search by meaning beside it. 146,784 tokens.
+
+| | By words | By words and meaning |
+| --- | --- | --- |
+| 300 tokens alone | 2 of 8 | 7 of 8 |
+| With the search too | 3 of 8 | 8 of 8 |
+
+Some were right by luck: the fact wasn't among what the bot was given, and a general answer happened to have it. Without those it is 1 and 6, and 2 and 7.
+
+- **Not found either way:** a daughter born in August, for "We're renting a car for a holiday. What do we have to ask for?" That the car was sold is found only by the bot's own search.
+- **What comes along:** two or three unrelated memories with most questions, about 30 tokens.
+- Each question was asked once each way, so one more or less says little.
+
 Not measured yet: what bots notice by themselves (`--noticed`), and the wishes and the forgotten case again with these fixes.

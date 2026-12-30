@@ -384,6 +384,43 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     h.clean(from + 1, /bandaged|ahead of|Afterwards|operation/)
   })
 
+  test("an answer to several messages at once is about all of them, and only about what was said there", async (t) => {
+    const h = await home(t), one = await h.open(), two = await h.open(), db = h.a.db(h.ana)
+    /** What the person had sent before the bot answered both. */
+    const answer = async (chat: string, first: string, second: string, text: string) => {
+      const m = await h.say(chat, second), { id, created } = (await h.messages(chat)).findLast((x) => x.from === "person")!
+      db.prepare("UPDATE messages SET text = ?, created = created + 20 WHERE id = ?").run(text, m.id)
+      db.prepare("UPDATE messages SET created = created + 10 WHERE id = ?").run(id)
+      db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, ?, ?, ?, 'person')").run(randomUUID(), chat, m.n, created, first)
+    }
+    await answer(one, "I have a knee operation soon.", "How do I get to Leeds?", "By train. Rest that knee on the way. It takes a day.")
+    await answer(two, "How do I get to York?", "I have a knee operation soon.", "By bus. Good luck with the surgeon.")
+    const { id } = await h.add("Has a knee operation"), texts = (await h.places(id)).map((p) => p.text)
+    assert.ok(texts.includes("Rest that knee on the way."))
+    assert.ok(!texts.some((x) => /train|a day|bus/.test(x)), texts.join())
+  })
+
+  test("a memory that goes only because of when it applies doesn't take the answer to what said it", async (t) => {
+    const h = await home(t), chat = await h.open(), m = await h.say(chat, "I drink decaf.")
+    h.a.db(h.ana).prepare("UPDATE messages SET text = ? WHERE id = ?").run("The beans from Ghent are good.", m.id)
+    const [said] = await h.messages(chat), fact = await h.add("Allergic to walnuts"), other = await h.add("I drink decaf", said!.id)
+    h.a.db(h.ana).prepare("UPDATE memories SET applies = ? WHERE id = ?").run("Allergic to walnuts", other.id)
+    assert.ok(!(await h.places(fact.id)).some((p) => p.message === m.id))
+  })
+
+  test("an answer that was being written, in other words, to nothing but that", async (t) => {
+    const go = Promise.withResolvers<void>(), h = await home(t, { between: () => go.promise } as object), chat = await h.open(), m = await h.add("Allergic to walnuts")
+    await h.a.send(h.ana, chat, "slow I'm allergic to walnuts")
+    await until("some of it", async () => { const last = (await h.messages(chat)).at(-1)!; return last.from === "model" && last.text.length > 0 })
+    await h.forget(m.id)
+    const { id } = (await h.messages(chat)).at(-1)!, db = h.a.db(h.ana)
+    db.exec("UPDATE messages SET text = 'I''m allergic to walnuts' WHERE sender = 'person'") // without what the stand-in needs
+    db.exec("UPDATE hidden SET start = 0 WHERE length < 100")
+    go.resolve()
+    const { text } = await h.a.answered(h.ana, chat)
+    assert.deepEqual(db.prepare("SELECT start, length FROM hidden WHERE message = ?").all(id).map((r) => ({ ...r })), [{ start: 0, length: text.length }])
+  })
+
   test("a sentence inside the words it was saved from isn't a question, since it goes with them", async (t) => {
     const h = await home(t), chat = await h.open()
     await h.say(chat, "Allergic to walnuts. Walnuts, I am allergic to those. Bye.")
