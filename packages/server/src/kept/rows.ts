@@ -21,10 +21,10 @@ export const filesWith = (db: Db, now: () => number) => {
 }
 export const stateOf = (f: Pick<Row, "state" | "last">, now: number) => (f.state === "arriving" && f.last < now - stallsAfter ? "stalled" as const : f.state)
 
-/** Whether what the person said last still waits for a file, or has one that will never come. Then only they can say to go on without it. */
-export const waitsForFiles = (db: Db, chat: string): boolean => db.prepare(`SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat JOIN message_files x ON x.message = m.id LEFT JOIN files f ON f.id = x.file
+/** Whether what the person said last still waits for a file, or has one that will never come. Then only they can say to go on without it. `task`: nobody watches it, so it goes on, and its model hears that the file didn't come. */
+export const waitsForFiles = (db: Db, chat: string, task = false): boolean => db.prepare(`SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat JOIN message_files x ON x.message = m.id LEFT JOIN files f ON f.id = x.file
   WHERE m.chat = ?1 AND m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model'), -1)
-    AND (${pending} OR ((f.id IS NULL OR f.state = 'failed') AND m.created = (SELECT max(created) FROM messages WHERE chat = ?1))) LIMIT 1`).get({ 1: chat }) !== undefined
+    AND (${pending} OR (?2 = 0 AND (f.id IS NULL OR f.state = 'failed') AND m.created = (SELECT max(created) FROM messages WHERE chat = ?1 AND NOT (sender = 'fenir' AND wakes = 0)))) LIMIT 1`).get({ 1: chat, 2: Number(task) }) !== undefined
 /** Chats in which something was said with a file that no model has got yet. */
 export const chatsToLookAt = (db: Db): string[] => db.prepare("SELECT DISTINCT m.chat FROM message_files x JOIN messages m ON m.id = x.message WHERE x.told IS NULL").all().map((r) => r.chat as string)
 

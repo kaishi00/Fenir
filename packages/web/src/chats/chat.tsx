@@ -9,7 +9,7 @@ import { toNew } from "./back.ts"
 import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./markdown.tsx"
 import { Recap } from "./recap.tsx"
-import { Reply, Said, Unanswered, Way } from "./message.tsx"
+import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
 import { app, chatIn, messagesIn, shown } from "./state.ts"
 import { draft } from "./drafts.ts"
 import { useReading } from "./read.ts"
@@ -78,7 +78,7 @@ export function Chat({ id }: { id: string }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}

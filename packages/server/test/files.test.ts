@@ -332,6 +332,9 @@ describe("reading", { tags: ["file.read"] }, () => {
   })
 })
 
+/** A tool that only tasks have. Without one there are no tasks. */
+const work = { name: "note", description: "Writes something down.", work: true as const, input: { type: "object", properties: {} }, run: async () => ({ text: "noted" }) }
+
 describe("a picture", { tags: ["file.read"] }, () => {
   const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.from("\0\0\0\0 taken at home")])
   const standing = model
@@ -428,6 +431,15 @@ describe("a picture", { tags: ["file.read"] }, () => {
       assert.equal(p.asked.length, asked + 1)
       assert.ok(!JSON.stringify(p.asked.at(-1)!.body).includes(data))
     }
+  })
+  test("a task that a bot starts hears that a picture came along, and gets none", async (t) => {
+    const h = await gallery(t, { tools: [work] }), chat = await h.open(), id = await h.picture("cat.jpg", jpeg(400, 300))
+    h.a.ai.next.push({ name: "start_task", input: { title: "Cat", goal: "say Fine" } })
+    await h.send(chat, "Whose is it?", [id])
+    const asked = () => h.a.ai.asked.findIndex((r) => r.system.includes("# The task"))
+    await until("the task", () => asked() >= 0)
+    assert.match(h.a.ai.asked[asked()]!.system, /With it came the picture "cat\.jpg", which you can't see here\]/)
+    assert.deepEqual(h.a.ai.pictures[asked()], [])
   })
   test("a copy that is none is refused, and the picture says so", async (t) => {
     const h = await gallery(t), begin = async () => { const { id } = await h.begin("a.heic", heic.length); await h.put(id, 0, heic); return id }
@@ -564,5 +576,59 @@ describe("what goes", () => {
     assert.match(h.got(), /Nothing about it/)
     assert.ok((await h.said(chat))[0]!.files!.every((f) => f.id !== null && f.part === undefined))
     assert.equal((await h.get(id)).state, "ready")
+  })
+})
+
+describe("tasks and files", { tags: ["task.run", "file.add"] }, () => {
+  async function setup(t: TestContext) {
+    const h = await home(t, { tools: [work], slowMs: 10 }), chat = await h.open()
+    const task = async (id: string) => (await h.a.ok(h.ana, "GET", `/v1/chats/${id}`)).chat.task as { state: string }, is = (id: string, state: string) => until(`the task to be ${state}`, async () => (await task(id)).state === state)
+    const start = async (goal: string): Promise<string> => (await h.a.ok(h.ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal })).chat.id
+    return { ...h, chat, task, is, start }
+  }
+
+  test("a task gives up its place until the file is there, also over a restart, and goes on without one that fails", async (t) => {
+    const h = await setup(t), one = await h.start("say Ready"), two = await h.start("say Ready"), four = await Promise.all([1, 2, 3, 4].map(() => h.begin("list.txt", 12)))
+    await h.is(one, "done"); await h.is(two, "done")
+    const asked = h.a.ai.asked.length
+    await h.send(one, "say I have it", [four[0]!.id])
+    await h.send(two, "say I heard", [four[1]!.id])
+    await h.restart()
+    await new Promise((r) => setTimeout(r, 200))
+    assert.deepEqual([(await h.task(one)).state, (await h.task(two)).state, h.a.ai.asked.length], ["queued", "queued", asked])
+    await h.put(four[0]!.id, 0, "Milk, eggs !")
+    await h.is(one, "done")
+    assert.ok(h.a.ai.notes.some((n) => n.join().includes("This is all of it.\n\nMilk, eggs !")))
+    assert.equal((await h.task(two)).state, "queued")
+    await h.put(four[1]!.id, 0, Buffer.from("\0".repeat(12)))
+    await h.is(two, "done")
+    assert.match(h.a.ai.notes.flat().join("\n"), /"list\.txt": you didn't get it/)
+  })
+
+  test("one that works goes on until the file is there", async (t) => {
+    const h = await setup(t), task = await h.start(`slow ${"word ".repeat(60)}`), { id } = await h.begin("list.txt", 12)
+    await until("it to write", () => h.a.ai.asked.length === 1)
+    await h.send(task, "say I have it", [id])
+    await h.is(task, "queued")
+    assert.equal((await h.a.messages(h.ana, task)).find((m) => m.from === "model")!.text.trim().length, 299) // to its end
+    await h.put(id, 0, "Milk, eggs !")
+    await h.is(task, "done")
+  })
+
+  test("a task that a bot starts can read what came with the person's message, and it all goes with the chat", async (t) => {
+    const h = await setup(t), file = await h.add("trip.txt", "The train leaves at 9:12.")
+    h.a.ai.next.push({ name: "start_task", input: { title: "Trip", goal: "say Read it" } })
+    await h.send(h.chat, "Look through this", [file])
+    let task = ""
+    await until("the task", () => { task = h.a.db(h.ana).prepare("SELECT id FROM chats WHERE kind = 'task'").get()?.id as string ?? ""; return task !== "" })
+    await h.is(task, "done")
+    const code = /With it came the file "trip\.txt", (f-[0-9a-f]{8})\]/.exec(h.a.ai.asked.find((r) => r.system.includes("# The task"))!.system)?.[1]
+    assert.ok(code)
+    await h.send(task, `use read 1 {"what":"${code}"}`, [file]) // in the task too now
+    await until("what is in it", async () => (await h.a.messages(h.ana, task)).some((m) => m.from === "model" && m.text.includes("9:12")))
+    await h.is(task, "done")
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/chats/${h.chat}`)).files.map((f: KeptFile) => f.id), [file])
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${h.chat}`)
+    assert.deepEqual([(await h.a.call(h.ana, "GET", `/v1/files/${file}`)).status, h.onDisk()], [404, []])
   })
 })

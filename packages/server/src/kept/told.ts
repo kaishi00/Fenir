@@ -20,6 +20,10 @@ export function shares(needs: number[], all: number): number[] {
   return given
 }
 
+/** The names and codes of the files of a message, for a task that came from it. It reads them itself, and gets no pictures. */
+export const codesOf = (db: Db, message: string): string[] => db.prepare("SELECT x.name, f.type, l.id FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? AND (l.id IS NOT NULL OR f.type LIKE 'image/%') ORDER BY x.nr").all(message)
+  .map((f) => (f.id === null ? `[With it came the picture ${nameOf(f.name as string)}, which you can't see here]` : `[With it came the file ${nameOf(f.name as string)}, ${codeOf(f.id as string)}]`))
+
 type Row = { message: string; nr: number; name: string; file: string | null; type: string | null; state: string | null; problem: string | null; long: string | null; tokens: number }
 /** Saves it for each file in the chat that no model has got yet. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
 export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; room: number | null }): void {

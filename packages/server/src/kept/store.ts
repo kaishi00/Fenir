@@ -24,6 +24,9 @@ const day = 24 * 3600_000, page = 50, longestName = 200
 /** How many are read at once. Of one person it is one. */
 const mostAtOnce = 2
 
+/** A chat, `?1`, and its tasks, which go with it. */
+const withTasks = "SELECT ?1 UNION SELECT id FROM chats WHERE parent = ?1"
+
 type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null }
 
 /** A piece that doesn't go on from what is here. `has`: from where the file does. */
@@ -95,7 +98,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   // Before the messages of a chat or a bot go, since they say which files it had. `keep`: the person keeps the files.
   chats.onRemove((db, a, { chat, bot }, keep) => remove(db, a, keep ? [] : (chat !== undefined
-    ? db.prepare("SELECT DISTINCT x.file AS id FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1 AND x.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_files y JOIN messages o ON o.id = y.message WHERE y.file = x.file AND o.chat <> ?1)").all({ 1: chat })
+    ? db.prepare(`SELECT DISTINCT x.file AS id FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat IN (${withTasks}) AND x.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_files y JOIN messages o ON o.id = y.message WHERE y.file = x.file AND o.chat NOT IN (${withTasks}))`).all({ 1: chat })
     : db.prepare("SELECT file AS id FROM file_bots x WHERE bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots WHERE file = x.file AND bot <> ?1)").all({ 1: bot! })).map((r) => r.id as string)))
 
   /** Whether it is still the one that work began on. An app may delete a file and begin another with its ID. */
@@ -283,7 +286,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** Those that go with a chat when it is deleted. */
     onlyIn(a: Access, chat: string): KeptFile[] {
       const db = chats.open(a)
-      return (db.prepare("SELECT * FROM files f WHERE id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1) AND NOT EXISTS (SELECT 1 FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = f.id AND m.chat <> ?1) ORDER BY created, rowid").all({ 1: chat }) as Row[]).map(shown(db))
+      return (db.prepare(`SELECT * FROM files f WHERE id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat IN (${withTasks})) AND NOT EXISTS (SELECT 1 FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = f.id AND m.chat NOT IN (${withTasks})) ORDER BY created, rowid`).all({ 1: chat }) as Row[]).map(shown(db))
     },
     remove(a: Access, id: string): void {
       const db = chats.open(a)

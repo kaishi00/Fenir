@@ -145,10 +145,10 @@ export function transcript(db: Db, chat: string, from: Mark, end: number, tokens
   let left = tokens * 4, upto: number | undefined, last: number | undefined
   /** Where the exchange that is being read begins. */
   let begins: { parts: number; created: number } | undefined
-  for (const m of db.prepare("SELECT id, created, sender, text FROM messages WHERE chat = ? AND created >= ? AND created <= ? ORDER BY created").iterate(chat, from.created, end) as Iterable<{ id: string; created: number; sender: string; text: string }>) {
-    if (m.sender === "person" && last !== undefined) { upto = last; begins = { parts: all.length, created: m.created } }
-    const used = m.sender === "person" ? [] : (steps.all(m.id) as { name: string; input: string; result: string | null; outside: number }[]).map((s) => `[used ${s.name} with ${shorten(s.input, longestResult)}${s.outside ? "" : `, which gave: ${shorten(s.result ?? "nothing", longestResult)}`}]`) // what strangers wrote isn't for the reader
-    const whole = plain(withoutSecrets([...used, clean(m.id, m.text)].filter((x) => x).join("\n"))), tag = m.sender === "person" ? "person" : "assistant"
+  for (const m of db.prepare("SELECT id, created, sender, outside, text FROM messages WHERE chat = ? AND created >= ? AND created <= ? ORDER BY created").iterate(chat, from.created, end) as Iterable<{ id: string; created: number; sender: string; outside: number; text: string }>) {
+    if (m.sender !== "model" && last !== undefined) { upto = last; begins = { parts: all.length, created: m.created } }
+    const used = m.sender !== "model" ? [] : (steps.all(m.id) as { name: string; input: string; result: string | null; outside: number }[]).map((s) => `[used ${s.name} with ${shorten(s.input, longestResult)}${s.outside ? "" : `, which gave: ${shorten(s.result ?? "nothing", longestResult)}`}]`) // what strangers wrote isn't for the reader
+    const whole = plain(withoutSecrets([...used, m.sender === "fenir" ? (m.text && !m.outside ? `[Fenir says: ${shorten(clean(m.id, m.text), longestResult)}]` : "") : clean(m.id, m.text)].filter((x) => x).join("\n"))), tag = m.sender === "person" ? "person" : "assistant"
     const at = m.created === from.created ? from.at : 0, rest = whole.slice(at), size = Buffer.byteLength(rest) + 30
     if (!rest) { last = m.created; continue }
     if (size > left) {

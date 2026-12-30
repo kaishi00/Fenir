@@ -139,6 +139,7 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     claude.allow(ana, true)
     await claude.signIn(ana)
     await assert.rejects(claude.ask(ana, asks("half a call note this", { tools })), because("failed"))
+    await assert.rejects(claude.ask(ana, asks("broken call note this", { tools })), because("failed")) // half a call is never run
     assert.deepEqual((await claude.ask(ana, asks("call Bash this", { tools }))).calls.map((c) => c.name), ["Bash"]) // Fenir's loop says that there is none
     fs.writeFileSync(`${log}.no-tools`, "")
     const before = asked().length
@@ -165,12 +166,12 @@ describe("a Claude plan", { tags: ["claude.sign-in"] }, () => {
     const { claude, ana, asked, all } = setup(t)
     claude.allow(ana, true)
     await claude.signIn(ana)
-    for (const [text, reason] of [["busy", "failed"], ["limit", "refused"], ["ended", "sign-in-ended"], ["refuse", "refused"], ["gone", "unknown-model"], ["break off", "failed"]] as const) {
+    for (const [text, reason] of [["busy", "failed"], ["limit", "refused"], ["ended", "sign-in-ended"], ["refuse", "refused"], ["gone", "unknown-model"], ["break off", "failed"], ["break halfway", "failed"]] as const) {
       const before = asked().length
       await assert.rejects(claude.ask(ana, asks(text)), because(reason), text)
       assert.equal(asked().length, before + 1, text)
     }
-    // At the length limit it would ask for the rest by itself.
+    // At the length limit it would ask for the rest by itself, as it would after "break halfway".
     const cut = await claude.ask(ana, asks("too long"))
     assert.deepEqual([cut.text, cut.cut], ["Cut", true])
     assert.ok(!all().some((l) => l.again))
