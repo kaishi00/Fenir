@@ -392,6 +392,9 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
           } else if (e?.type === "content_block_delta" && e.delta?.type === "input_json_delta") {
             const part = parts.get(e.index!)
             if (part) part.json += e.delta.partial_json ?? ""
+          } else if (e?.type === "message_stop" && !stopped) {
+            again = true // the connection broke in the middle, and it would ask for the rest by itself
+            end()
           } else if (e?.type === "message_stop" && parts.size && stopped !== "max_tokens") {
             asked = true // that is all of them, and the turn is counted
             end()
