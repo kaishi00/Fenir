@@ -189,6 +189,15 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
 })
 
 describe("a skill that changes", { tags: ["skill.change"] }, () => {
+  test("another one whose ID only begins the same stays in the chat", async (t) => {
+    const h = await home(t), s = await h.add("one", "Do one.", { id: "s1" }), chat = await h.open()
+    await h.add("ten", "Do TENWAY.", { id: "s10" })
+    await h.opens(chat, "ten")
+    await h.a.ok(h.ana, "DELETE", `/v1/skills/${s.id}`)
+    await h.say(chat, "Go on")
+    assert.match(given(last(h.a)).join(), /TENWAY/)
+  })
+
   /** What is done to it, and what a chat that had opened it says then. */
   const changes: [string, (h: Awaited<ReturnType<typeof home>>, s: Skill) => Promise<unknown>, RegExp][] = [
     ["edited", (h, s) => h.edit(s, "NEWWAY now"), /NEWWAY/],

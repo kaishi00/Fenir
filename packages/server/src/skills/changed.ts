@@ -9,7 +9,7 @@ import { isGone, type SkillRef } from "./shown.ts"
 /** `gone`: it isn't available any more, or else it has another text now. `bots`: only for these. In the transaction that changes it. */
 export function changedIn(db: Db, skill: string, { gone, bots }: { gone: boolean; bots?: string[] }): void {
   const only = bots ? JSON.stringify(bots) : null, inBots = "(?2 IS NULL OR c.bot IN (SELECT value FROM json_each(?2)))"
-  const refs = db.prepare(`SELECT p.message, p.nr, p.skill, m.chat, m.created FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE p.skill IS NOT NULL AND instr(p.skill, ?1) AND ${inBots}`).all({ 1: skill, 2: only }) as { message: string; nr: number; skill: string; chat: string; created: number }[]
+  const refs = db.prepare(`SELECT p.message, p.nr, p.skill, m.chat, m.created FROM parts p JOIN messages m ON m.id = p.message JOIN chats c ON c.id = m.chat WHERE p.skill IS NOT NULL AND (?1 IN (p.skill ->> 'open', p.skill ->> 'saved') OR EXISTS (SELECT 1 FROM json_each(p.skill, '$.found') WHERE value = ?1)) AND ${inBots}`).all({ 1: skill, 2: only }) as { message: string; nr: number; skill: string; chat: string; created: number }[]
   const picked = db.prepare(`SELECT s.message, m.chat, m.created FROM skill_picks s JOIN messages m ON m.id = s.message JOIN chats c ON c.id = m.chat WHERE s.skill = ?1 AND ${inBots}`).all({ 1: skill, 2: only }) as { message: string; chat: string; created: number }[]
   /** By chat, from when on it can have read it. */
   const first = new Map<string, number>(), since = (m: { chat: string; created: number }) => { first.set(m.chat, Math.min(m.created, first.get(m.chat) ?? Infinity)) }
