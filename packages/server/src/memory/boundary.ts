@@ -215,11 +215,11 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       return ids
     },
 
-    /** Deletes a chat with what is remembered from it. */
-    async removeWith(a: Access, chat: string): Promise<void> {
+    /** Deletes a chat with what is remembered from it. `gone`: called once the chat is, before anything else is waited for. Once the chat is gone it never fails: it gives what to tell the person if another memory may still have something. */
+    async removeWith(a: Access, chat: string, gone: () => void): Promise<string | undefined> {
       const o = other(a), of = { a, bot: chats.get(a, chat).bot }
-      if (!o) return own.removeWith(a, chat)
-      await inTurn(nameOf(of), async () => {
+      if (!o) { own.removeWith(a, chat); gone(); return undefined }
+      return inTurn(nameOf(of), async () => {
         const from: MemoryRow[] = []
         for (let before: string | undefined; ;) {
           const { memories, next } = await ask(answersMs, (signal) => o.list(nameOf(of), before, signal))
@@ -228,7 +228,9 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
           before = next
         }
         own.removeWith(a, chat, from)
-        await deleted(o, of, from.map((m) => m.id))
+        gone()
+        try { await deleted(o, of, from.map((m) => m.id)) } catch (e) { return (e as Error).message }
+        return undefined
       })
     },
     /** Before a bot is deleted. If the other memory can't delete what it has, the bot stays, so that this can be tried again. */

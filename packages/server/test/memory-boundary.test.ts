@@ -341,6 +341,19 @@ describe("another memory in place of Fenir's own", () => {
     assert.equal(asked, 1)
   })
 
+  test("a chat that is deleted is gone, also if the other memory can't delete what it has from it", { tags: ["memory.forget"] }, async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, "I have a canoe")
+    await h.add("Has a canoe", (await h.a.messages(h.ana, chat))[0]!.id)
+    h.theirs.memory.delete = async () => { throw new Error() }
+    await h.a.send(h.ana, chat, "slow Tell me about canoes")
+    assert.match((await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}?forget=true`)).problem, /may still have it/)
+    assert.equal((await h.a.call(h.ana, "GET", `/v1/chats/${chat}/messages`)).status, 404)
+    const from = h.a.ai.asked.length
+    await h.say(await h.open(), "What canoe do I have?")
+    assert.doesNotMatch(h.sent(from), /Has a canoe/)
+  })
+
   test("a list whose next page is always the same one ends", async (t) => {
     const h = await home(t), { list } = h.theirs.memory
     await h.add("Has a canoe")
