@@ -61,7 +61,7 @@ export async function rig(t: TestContext) {
     cut() { line.cut = true; for (const s of line.open) s.destroy() },
     mend() { line.cut = false },
     async api(method: string, at: string, body?: unknown): Promise<any> {
-      const res = await fetch(`http://127.0.0.1:${port}${at}`, { method, headers: { authorization: `Bearer ${key}`, connection: "close" }, ...(body ? { body: JSON.stringify(body) } : {}) })
+      const res = await fetch(`http://127.0.0.1:${port}${at}`, { method, signal: AbortSignal.timeout(30_000), headers: { authorization: `Bearer ${key}`, connection: "close" }, ...(body ? { body: JSON.stringify(body) } : {}) })
       const answer = await res.json()
       assert.ok(res.ok, `${method} ${at}: ${res.status} ${JSON.stringify(answer)}`)
       return answer

@@ -8,7 +8,7 @@ import type { TestContext } from "node:test"
 import { chromium, devices, expect, type Browser, type Page } from "@playwright/test"
 import { apply, emptyState, loaded, parseMessage, parseMessages, readUpdates, type AppState, type Message, type Update } from "@fenir/protocol"
 import { openChats } from "../packages/server/src/chats.ts"
-import { openServer } from "../packages/server/src/storage.ts"
+import { openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, kill, until } from "../packages/runner/test/helpers.ts"
 
 export { expect, type Page }
@@ -41,13 +41,15 @@ export async function house(t: TestContext, ...more: string[]) {
       return context.newPage()
     },
     kill: async () => { if (p && p.exitCode === null && p.signalCode === null) await kill(p) },
-    /** One more bot of a person's. Nobody can make one in the app yet, so the server's own code does, while the server is off. */
-    async bot(person: string, name: string): Promise<void> {
+    /** What no app can do, done with the server's own code while the server is off. */
+    async inside(f: (server: Server) => void): Promise<void> {
       await h.kill()
       const server = openServer(dir)
-      try { openChats(server).addBot(server.access(person, server.personalSpace(person)), name) } finally { server.close() }
+      try { f(server) } finally { server.close() }
       await h.start()
     },
+    /** One more bot of a person's. Nobody can make one in the app yet. */
+    bot: (person: string, name: string): Promise<void> => h.inside((server) => { openChats(server).addBot(server.access(person, server.personalSpace(person)), name) }),
     /** Sets Fenir up as its owner. */
     async owner(name: string): Promise<Client> {
       const c = client(() => h.base)

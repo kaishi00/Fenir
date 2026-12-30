@@ -12,8 +12,9 @@ import { rig } from "./rig.ts"
 type Rig = Awaited<ReturnType<typeof rig>>
 async function live(t: TestContext, act: (r: Rig, line: string) => Promise<unknown>, seconds = 60): Promise<Live> {
   const r = await rig(t)
+  t.after(() => { if (!t.passed) t.diagnostic(r.log()) }) // what the server and the runner said
   await r.startRunner()
-  return { api: r.api, space: r.space, runner: { id: r.runner, platform: process.platform }, watchMs: 3000, seconds, tell: (line) => void act(r, line), ask: async () => "" }
+  return { api: r.api, space: r.space, runner: { id: r.runner, platform: process.platform }, watchMs: 3000, patience: 3, seconds, tell: (line) => void act(r, line), ask: async () => "" }
 }
 
 async function crash(r: Rig, line: string): Promise<void> {

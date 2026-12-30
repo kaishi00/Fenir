@@ -5,6 +5,7 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { test, type TestContext } from "node:test"
+import { gunzipSync } from "node:zlib"
 import { folder } from "../../runner/test/helpers.ts"
 import { serve } from "../src/routes.ts"
 import { openServer } from "../src/storage.ts"
@@ -16,6 +17,8 @@ async function site(t: TestContext) {
   fs.mkdirSync(path.join(web, "assets"), { recursive: true })
   fs.writeFileSync(path.join(web, "index.html"), "<!doctype html>the app")
   fs.writeFileSync(path.join(web, "assets", "app-1.js"), "let app")
+  const long = "let app = 1;\n".repeat(1000)
+  fs.writeFileSync(path.join(web, "assets", "long-1.js"), long)
   fs.writeFileSync(path.join(web, "a b.svg"), "<svg/>")
   fs.writeFileSync(path.join(dir, "secret.txt"), "outside")
   fs.mkdirSync(path.join(dir, "web-2"))
@@ -28,7 +31,7 @@ async function site(t: TestContext) {
   t.after(() => { listening.closeAllConnections(); listening.close(); server.close() })
   const { port } = listening.address() as AddressInfo
   /** Not fetch, which would tidy the path up first. */
-  return { get: (at: string, method = "GET") => new Promise<Got>((resolve, reject) => {
+  return { base: `http://127.0.0.1:${port}`, long, get: (at: string, method = "GET") => new Promise<Got>((resolve, reject) => {
     http.request({ port, host: "127.0.0.1", path: at, method, agent: false }, async (res) => {
       let text = ""
       for await (const part of res) text += part
@@ -74,6 +77,24 @@ test("no path leaves the folder", async (t) => {
     assert.ok(!r.text.includes("outside"), at)
     assert.equal(r.status, 200, at)
   }
+})
+
+test("what is long comes packed to those who can read that, and stays the same", async (t) => {
+  const { base, long } = await site(t)
+  const get = async (at: string, accept?: string, method = "GET") => {
+    const res = await new Promise<http.IncomingMessage>((resolve, reject) => { http.request(base + at, { method, agent: false, headers: accept === undefined ? {} : { "accept-encoding": accept } }, resolve).on("error", reject).end() })
+    const data = Buffer.concat(await res.toArray())
+    assert.equal(Number(res.headers["content-length"]), method === "HEAD" ? Number(res.headers["content-length"]) : data.length)
+    return { how: res.headers["content-encoding"], data, headers: res.headers }
+  }
+  for (const accept of ["gzip", "br, gzip;q=0.5", "GZIP"]) {
+    const r = await get("/assets/long-1.js", accept)
+    assert.deepEqual([r.how, r.headers.vary, gunzipSync(r.data).toString()], ["gzip", "accept-encoding", long], accept)
+    assert.ok(r.data.length < long.length / 10)
+  }
+  for (const accept of [undefined, "br", "gzip;q=0", "gzip; q=0.0, br"]) assert.deepEqual([(await get("/assets/long-1.js", accept)).how, (await get("/assets/long-1.js", accept)).data.toString()], [undefined, long], accept)
+  assert.equal((await get("/", "gzip")).how, undefined) // too short to be worth it
+  assert.deepEqual([(await get("/assets/long-1.js", "gzip", "HEAD")).how, (await get("/assets/long-1.js", "gzip", "HEAD")).data.length], ["gzip", 0])
 })
 
 test("without a folder the server has only its API", async (t) => {
