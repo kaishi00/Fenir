@@ -471,7 +471,7 @@ A page `/bot/new` with name, personality (a starting point that can be written o
 - A bot's memory page: search, the newest first, noticed ones marked, the way to its source, correct, forget, history, the switch for noticing, download.
 - Forgetting shows the other places first, ticked, with a way to each one, and says what can be missed (B5). If there are none, it asks nothing more.
 - A line in the chat where the summary ends: "Fenir reads a summary of what is above", which opens it.
-- When deleting a chat with memories: "Also forget the 3 things Fenir remembered from it".
+- When deleting a chat with memories: "Also forget the 3 things Fenir remembered from it, also where your other chats say it".
 
 ## D4: The profile
 

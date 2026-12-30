@@ -136,21 +136,27 @@ const forgotten = store<readonly Forgotten[]>([])
 const drop = (forget: string) => forgotten.set(forgotten.get().filter((f) => f.forget !== forget))
 export const useForgotten = (bot: string): Forgotten[] => useStore(forgotten, (all) => all).filter((f) => f.bot === bot)
 type Places = ForgetPlaces["places"]
-/** Which places someone had unticked when they went to look at one, for when they come back. */
-export const left: { at?: { memory: string; off: readonly string[] } } = {}
+/** What someone had searched and unticked when they went to look at one, for when they come back. */
+export const left: { at?: { bot: string; memory: string; words: string; off: readonly string[] } } = {}
+/** Asked to be forgotten, and no answer came. It can be gone already, so it stays in the list until the server says. */
+const unsure = store<readonly { bot: string; memory: Memory }[]>([])
+export const useUnsure = (bot: string): Memory[] => useStore(unsure, (all) => all).flatMap((u) => (u.bot === bot ? [u.memory] : []))
+export const sure = (memory: string): void => { if (unsure.get().some((u) => u.memory.id === memory)) unsure.set(unsure.get().filter((u) => u.memory.id !== memory)) }
 /** Where else it was said, for the person to look over before it is forgotten. */
 export const placesOf = async (bot: string, memory: string): Promise<ForgetPlaces> => parseForgetPlaces(await askMine("GET", `/v1/bots/${bot}/memory/${memory}/places`))
 /** `keep`: the places that aren't about it. Asked again, the server says the same, so a lost answer does no harm. */
 export async function forget(bot: string, m: Memory, keep: Places): Promise<void> {
-  const x = object(await askMine("DELETE", `/v1/bots/${bot}/memory/${m.id}`, keep.length ? { keep: keep.map(({ message, start, length }) => ({ message, start, length })) } : undefined), "answer")
+  unsure.set([...unsure.get().filter((u) => u.memory.id !== m.id), { bot, memory: m }])
+  const x = object(await askMine("DELETE", `/v1/bots/${bot}/memory/${m.id}`, keep.length ? { keep: keep.map(({ message, start, length }) => ({ message, start, length })) } : undefined).catch((e) => { if (!(e instanceof NoAnswer)) sure(m.id); throw e }), "answer")
   if (x.until !== null) {
     const f = { memory: m, bot, forget: text(x.forget, "forget"), until: integer(x.until, "until") }
     forgotten.set([...forgotten.get().filter((o) => o.memory.id !== m.id), f])
     setTimeout(() => drop(f.forget), Math.max(0, f.until - Date.now()))
   }
+  sure(m.id)
   putPage(bot, (p) => ({ ...p, all: p.all.filter((o) => o.id !== m.id) }))
-  old.add(bot) // others from the same words may have gone with it
-  bring()
+  old.add(bot) // others from the same words may have gone with it, also from the saved copy
+  void load(bot)
 }
 /** All of it holds again, and is read again. */
 export async function undoForget(bot: string, forget: string): Promise<void> {
@@ -161,8 +167,8 @@ export async function undoForget(bot: string, forget: string): Promise<void> {
   old.add(bot)
   bring()
 }
-/** These where they were among the others, the newest first. */
-export const among = (all: Memory[], some: Memory[]): Memory[] => some.reduce((list, m) => { const i = list.findIndex((o) => o.created <= m.created); return i < 0 ? [...list, m] : [...list.slice(0, i), m, ...list.slice(i)] }, all)
+/** These where they were among the others, the newest first. One that is there already stays as it is. */
+export const among = (all: Memory[], some: Memory[]): Memory[] => some.reduce((list, m) => { if (list.some((o) => o.id === m.id)) return list; const i = list.findIndex((o) => o.created <= m.created); return i < 0 ? [...list, m] : [...list.slice(0, i), m, ...list.slice(i)] }, all)
 
 line.on(() => { goOn(); bring() })
 onUpdate((u) => {
@@ -170,7 +176,7 @@ onUpdate((u) => {
   for (const bot of [...Object.keys(memories.get().pages), ...running.keys()]) old.add(bot)
   bring()
 })
-onGoneBot((bot) => { forgotten.set(forgotten.get().filter((f) => f.bot !== bot)); put(({ pages: { [bot]: _, ...pages }, changes }) => ({ pages, changes: changes.filter((c) => c.bot !== bot) })) })
+onGoneBot((bot) => { unsure.set(unsure.get().filter((u) => u.bot !== bot)); forgotten.set(forgotten.get().filter((f) => f.bot !== bot)); put(({ pages: { [bot]: _, ...pages }, changes }) => ({ pages, changes: changes.filter((c) => c.bot !== bot) })) })
 
 /** `page`: undefined until it came for the first time. */
 export function useMemories(bot: string): { page: Page | undefined; changes: Change[] } {

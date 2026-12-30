@@ -156,6 +156,9 @@ export async function play(from: string | Recording, o: { after?: string; signed
       // Sent twice with the same id, it is there once.
       const id = (body as { id?: string } | undefined)?.id, before = id !== undefined && steps.slice(0, at + 1).filter(isAsked).find((s) => s.status === 200 && what(s) === key && (s.ask.body as { id?: string }).id === id)
       if (before) return { ...before, answer: given(before.answer) }
+      // What is forgotten twice was forgotten once, and the answer is the same.
+      const same = steps[at]
+      if (method === "DELETE" && where.includes("/memory/") && same && isAsked(same) && what(same) === key && isDeepStrictEqual(same.ask.body, body)) return { ...same, answer: given(same.answer) }
       const plain = (x: unknown) => (x === undefined ? {} : { ...(x as object), device: "", id: "", zone: "" }) // each browser has a name, ids and a time zone of its own
       const i = steps.findIndex((s, i) => i > at && isAsked(s) && what(s) === key && isDeepStrictEqual(plain(s.ask.body), plain(body)))
       if (i >= 0) {

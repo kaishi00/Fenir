@@ -48,7 +48,7 @@ export function textOf(field: keyof typeof called, x: string): string {
 
 /** It would go to the model with every message. What was there before doesn't stand in the way of another change. */
 export function withoutSecret(next: string, there = ""): string {
-  if (next !== there && looksSecret(next)) throw new Refused("Something here looks like a password, a key or a card number. It would go to the model with every message, so take it out first.")
+  if (next !== there && looksSecret(next)) throw new Refused("Something here looks like a password, a key or a card number. It would go to the model with every message, so take it out first. If it isn't one, put it in other words.")
   return next
 }
 

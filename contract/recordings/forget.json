@@ -2026,34 +2026,11 @@
     {
      "place": "place-32",
      "update": {
-      "kind": "chat",
-      "chat": {
-       "id": "chat-2",
-       "bot": "bot-1",
-       "kind": "session",
-       "n": 38,
-       "title": "say Noted. / I’m allergic to walnuts",
-       "model": {
-        "account": "stand-in",
-        "model": "stand-in"
-       },
-       "created": 1767603900000,
-       "active": 1767605280000,
-       "doing": "nothing",
-       "ended": "done",
-       "read": 1767605160001,
-       "answered": 1767605280001
-      }
-     }
-    },
-    {
-     "place": "place-33",
-     "update": {
       "kind": "message",
       "message": {
        "id": "message-10",
        "chat": "chat-2",
-       "n": 39,
+       "n": 40,
        "created": 1767605280001,
        "text": "Forget that I lived in Boston.\n\n[removed by the person]",
        "from": "model",
@@ -2079,6 +2056,29 @@
          "undone": false
         }
        ]
+      }
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 41,
+       "title": "say Noted. / I’m allergic to walnuts",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767605280000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767605160001,
+       "answered": 1767605280001
       }
      }
     }
@@ -2219,7 +2219,7 @@
      {
       "id": "message-10",
       "chat": "chat-2",
-      "n": 39,
+      "n": 40,
       "created": 1767605280001,
       "text": "Forget that I lived in Boston.\n\n[removed by the person]",
       "from": "model",
@@ -2267,7 +2267,7 @@
       "message": {
        "id": "message-10",
        "chat": "chat-2",
-       "n": 40,
+       "n": 42,
        "created": 1767605280001,
        "text": "Forget that I lived in Boston.\n\n[removed by the person]",
        "from": "model",
@@ -2304,7 +2304,7 @@
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 41,
+       "n": 43,
        "title": "say Noted. / I’m allergic to walnuts",
        "model": {
         "account": "stand-in",
@@ -2369,7 +2369,7 @@
      "id": "chat-3",
      "bot": "bot-1",
      "kind": "session",
-     "n": 42,
+     "n": 44,
      "title": "",
      "model": {
       "account": "stand-in",
@@ -2394,7 +2394,7 @@
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 42,
+       "n": 44,
        "title": "",
        "model": {
         "account": "stand-in",
@@ -2425,7 +2425,7 @@
     "message": {
      "id": "message-11",
      "chat": "chat-3",
-     "n": 43,
+     "n": 45,
      "created": 1767605580000,
      "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
      "from": "person"
@@ -2441,7 +2441,7 @@
       "message": {
        "id": "message-11",
        "chat": "chat-3",
-       "n": 43,
+       "n": 45,
        "created": 1767605580000,
        "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
        "from": "person"
@@ -2456,7 +2456,7 @@
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 45,
+       "n": 47,
        "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
        "model": {
         "account": "stand-in",
@@ -2478,7 +2478,7 @@
       "message": {
        "id": "message-12",
        "chat": "chat-3",
-       "n": 46,
+       "n": 48,
        "created": 1767605580001,
        "text": "",
        "from": "model",
@@ -2498,7 +2498,7 @@
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 47,
+       "n": 49,
        "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
        "model": {
         "account": "stand-in",
@@ -2535,7 +2535,7 @@
       "message": {
        "id": "message-12",
        "chat": "chat-3",
-       "n": 48,
+       "n": 50,
        "created": 1767605580001,
        "text": "I teach maths.",
        "from": "model",
@@ -2590,7 +2590,7 @@
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "session",
-       "n": 49,
+       "n": 51,
        "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
        "model": {
         "account": "stand-in",
@@ -2612,7 +2612,7 @@
       "message": {
        "id": "message-12",
        "chat": "chat-3",
-       "n": 50,
+       "n": 52,
        "created": 1767605580001,
        "text": "I teach maths.\n\nGood to know.",
        "from": "model",
@@ -2653,7 +2653,7 @@
      {
       "id": "message-11",
       "chat": "chat-3",
-      "n": 43,
+      "n": 45,
       "created": 1767605580000,
       "text": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach maths\"} / I teach maths. // say Good to know.",
       "from": "person"
@@ -2661,7 +2661,7 @@
      {
       "id": "message-12",
       "chat": "chat-3",
-      "n": 50,
+      "n": 52,
       "created": 1767605580001,
       "text": "I teach maths.\n\nGood to know.",
       "from": "model",
@@ -2736,7 +2736,7 @@
      "id": "chat-3",
      "bot": "bot-1",
      "kind": "session",
-     "n": 49,
+     "n": 51,
      "title": "use remember 1 {\"text\":\"Teaches maths\",\"quote\":\"I teach mat…",
      "model": {
       "account": "stand-in",

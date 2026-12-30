@@ -68,7 +68,7 @@ export function Forgot({ bot, forget, count, until, undone, text }: { bot: Bot; 
     }
   }
   return <div role="status"><p className="remembered small muted" ref={line} tabIndex={-1}><Icon name="keep" size={16} />
-    {again ? <span>You took back forgetting this, so {bot.name} knows it again.</span>
+    {again ? <span>You took back forgetting this.</span>
       : <span>{text === undefined ? "Forgotten." : <>Forgotten: <del>{text}</del></>}{!!count && ` ${count === 1 ? "One place in your chats that said it is" : `${count} places in your chats that said it are`} hidden from ${bot.name}.`}</span>}
     {!again && !late && <button type="button" className="text-button" aria-label={`Undo: ${text ?? "forgetting this"}`} aria-disabled={!!here} onClick={() => void back()}>{here ? "Undoing" : "Undo"}</button>}</p>
     {problem && <p className="problem small" role="alert">{problem}</p>}</div>

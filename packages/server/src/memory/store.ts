@@ -12,7 +12,7 @@ import { countOf, ended, forget, lookFor, takeBack, type Forgotten } from "./for
 import { changedSince, give, shown } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
-import { about, sentencesOf, type Place } from "./places.ts"
+import { placesIn, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
@@ -235,7 +235,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const { facts, others } = lookFor(db, { bot, memories: [id] }), wrote = db.prepare("SELECT (SELECT text FROM profile) AS profile, personality, instructions FROM bots WHERE id = ?").get(bot) as Record<(typeof writtenFor)[number], string>
       return {
         places: others.map((p) => { const m = text.get(p.message) as { chat: string; text: string }; return { ...p, chat: m.chat, text: m.text.slice(p.start, p.start + p.length) } }),
-        texts: writtenFor.filter((t) => about(db, facts, sentencesOf(wrote[t]).map((s) => s.text)).includes(true)),
+        texts: writtenFor.filter((t) => placesIn(db, facts, [{ id: t, text: wrote[t] }]).length),
       }
     },
     /** What was hidden can be read again, unless another forget hides it too. */

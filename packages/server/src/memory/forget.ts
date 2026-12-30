@@ -25,6 +25,7 @@ export type Named = { bot: string; memories: string[]; text?: string | undefined
 const inBot = "FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?"
 const key = (p: Place) => `${p.message} ${p.start} ${p.length}`
 const once = (all: Place[]): Place[] => [...new Map(all.map((p) => [key(p), p])).values()]
+const within = (a: Place, b: Place) => a.message === b.message && a.start >= b.start && a.start + a.length <= b.start + b.length
 const overlap = (a: Place, b: Place) => a.message === b.message && a.start < b.start + b.length && b.start < a.start + a.length
 
 /** With what each one replaced. */
@@ -65,9 +66,9 @@ export function lookFor(db: Db, { bot, memories: ids, text }: Named): { memories
   // What only applies because of it is about something else, so that isn't looked for.
   const facts = [...(same.length ? withHistory(db, bot, [...ids, ...same.map((m) => m.id)]).map((m) => factOf(m.text)) : own), ...(same.length && text !== undefined ? [factOf(text)] : [])]
   if (more.length) memories = withHistory(db, bot, [...ids, ...more.map((m) => m.id)])
-  const all = once(memories.flatMap((m) => sourcesOf(db, m))), known = new Set(all.map(key))
+  const all = once(memories.flatMap((m) => sourcesOf(db, m)))
   const messages = new Map(could<{ id: string; text: string }>(db, `SELECT m.id, m.text ${inBot} AND m.state IS NOT 'writing'`, "m.text", facts, bot).map((m) => [m.id, m]))
-  return { memories, facts, sources: all, others: once(placesIn(db, facts, [...messages.values()])).filter((p) => !known.has(key(p))) }
+  return { memories, facts, sources: all, others: once(placesIn(db, facts, [...messages.values()])).filter((p) => !all.some((s) => within(p, s))) } // what is in those words goes with them
 }
 
 /**
@@ -129,6 +130,7 @@ export function ended(db: Db, message: string, forgets: (id: string) => Forgotte
     if (!f || !m) continue
     db.prepare("DELETE FROM hidden WHERE message = ? AND forget = ?").run(message, f.id)
     hide(db, f.id, placesIn(db, f.facts, [m], 1)) // it was about this, so one word is enough
+    showAgain(db, f.id) // it says how many places are hidden
   }
 }
 
