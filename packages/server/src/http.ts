@@ -28,7 +28,7 @@ import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openShares, type Shares } from "./shares.ts"
 import { openTasks, type Tasks } from "./tasks.ts"
-import { taskTools } from "./tasktools.ts"
+import { endTask, taskTools } from "./tasktools.ts"
 import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
 
@@ -117,7 +117,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now), forTasks = taskTools(chats, tasks)
   const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, ...forTasks], given: Tool[] = o.tools?.(own, long) ?? own
-  const tools = given.some((t) => t.work) ? given : given.filter((t) => !forTasks.includes(t)) // a task without tools could do nothing that an answer can't
+  const tools = [...(given.some((t) => t.work) ? given : given.filter((t) => !forTasks.includes(t))), endTask(chats)] // a task without tools could do nothing that an answer can't
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools), o)

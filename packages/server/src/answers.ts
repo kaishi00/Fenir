@@ -26,8 +26,8 @@ const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `work`: a task has it. It has no others. */
-export type Tool = Described & { outside?: true; work?: true; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `work`: a task has it, and with "only" nothing else does. It has no others. */
+export type Tool = Described & { outside?: true; work?: true | "only"; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -49,7 +49,7 @@ type Begun = { looking?: () => Promise<MemoryRow[]>; forgot: number; began: numb
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
   const db = chats.open(a), { asked, kind, bot } = db.prepare("SELECT c.kind, c.bot, t.asked FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { kind: string; bot: string; asked: string | null }
-  const mine = kind === "task" ? tools.filter((t) => t.work) : tools, able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
+  const mine = tools.filter((t) => (kind === "task" ? t.work : t.work !== "only")), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
   const task = asked === null ? {} : { task: { goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text FROM messages WHERE id = ? AND sender = 'person'").get(id); return m ? [read(id, m.text as string)] : [] }) } }
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, tools: able ? mine.map(({ name, description, input }) => ({ name, description, input })) : [] }
@@ -194,10 +194,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       touch(db, chat)
       if (b.sent) settled(db, b.id, addedTo(b.before, end.text), how)
       // One that was written while something was forgotten can have that in its thoughts and in what its tools gave. So only what the person sees of it stays, without that.
-      const clean = forgotIn(db, chat) === b.began
+      const clean = forgotIn(db, chat) === b.began, said = tasks.saidIn(db, chat, b.message)
       if (!clean) db.prepare("DELETE FROM parts WHERE message = ?").run(b.message)
       close(db, b.message, clean ? end : { ...end, kept: undefined })
-      if (!tasks.ended(db, chat, b.message, end)) note(db, b.message, end.state, now())
+      if (!tasks.ended(db, chat, b.message, { ...end, said, canSay: b.request.tools.length > 0 })) note(db, b.message, end.state, now())
       memory?.ended(a, b.message)
       if (how.state === "stopped") readTo(db, chat)
     }) // the finished answer is the last an app hears
@@ -281,7 +281,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         const why = r.writing && tasks.pause(db, chat, r.writing.message, models.known(a, r.writing.ref).context)
         if (why) {
           const b = r.writing!
-          finish(db, a, chat, b, { state: "done", ended: now() }, { text: b.text, state: why === "steer" ? "steered" : "done", pause: why })
+          finish(db, a, chat, b, { state: "done", ended: now() }, { text: b.text, state: why === "steer" ? "steered" : "done", ...(why === "end" ? {} : { pause: why }) })
           r.writing = undefined
         }
         if (r.writing) {

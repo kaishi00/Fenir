@@ -112,7 +112,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   }
   /** Its goal is what models may read of it. */
   function taskOf(db: Db, chat: string, from: string): Task {
-    const t = db.prepare("SELECT state, why, until, most, ended FROM tasks WHERE chat = ?").get(chat) as Omit<Task, "from" | "goal" | "used">
+    const t = db.prepare("SELECT state, why, until, most, ended, left FROM tasks WHERE chat = ?").get(chat) as Omit<Task, "from" | "goal" | "used">
     return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat) }
   }
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {

@@ -382,7 +382,8 @@
       "until": null,
       "most": 2000000,
       "ended": null,
-      "used": 341
+      "left": null,
+      "used": 471
      }
     }
    }
@@ -417,7 +418,8 @@
         "until": null,
         "most": 2000000,
         "used": 0,
-        "ended": null
+        "ended": null,
+        "left": null
        }
       }
      }
@@ -467,7 +469,8 @@
         "until": null,
         "most": 2000000,
         "used": 0,
-        "ended": null
+        "ended": null,
+        "left": null
        }
       }
      }
@@ -499,8 +502,9 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 341,
-        "ended": null
+        "used": 471,
+        "ended": null,
+        "left": null
        }
       }
      }
@@ -551,8 +555,9 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 341,
-        "ended": null
+        "used": 471,
+        "ended": null,
+        "left": null
        }
       }
      }
@@ -679,7 +684,8 @@
         "until": null,
         "most": 2000000,
         "used": 28,
-        "ended": 1767604020000
+        "ended": 1767604020000,
+        "left": null
        }
       }
      }
@@ -723,7 +729,8 @@
         "task": "chat-3",
         "title": "Compare boilers",
         "state": "done",
-        "why": null
+        "why": null,
+        "left": null
        }
       }
      }
@@ -762,6 +769,7 @@
        "until": null,
        "most": 2000000,
        "ended": 1767604020000,
+       "left": null,
        "used": 28
       }
      }
@@ -862,7 +870,8 @@
        "task": "chat-3",
        "title": "Compare boilers",
        "state": "done",
-       "why": null
+       "why": null,
+       "left": null
       }
      }
     ],
@@ -918,7 +927,8 @@
        "task": "chat-3",
        "title": "Compare boilers",
        "state": "done",
-       "why": null
+       "why": null,
+       "left": null
       }
      }
     ],

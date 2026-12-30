@@ -87,7 +87,7 @@ export function Unanswered({ of }: { of: Message }) {
   return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
 }
 
-const became = { queued: "It waits for its turn.", running: "It is working on it.", waiting: "It waits.", done: "It is done.", failed: "It didn’t get to the end.", stopped: "It was stopped." }
+const became = { queued: "It waits for its turn.", running: "It is working on it.", waiting: "It waits.", done: "It is done.", partly: "Part of it is done.", failed: "It didn’t get to the end.", stopped: "It was stopped." }
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m
@@ -95,7 +95,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   if (card?.kind !== "task") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
-    <p className="small muted">{became[card.state]}</p>
+    <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : `${became[card.state]}${card.left ? ` Still missing: ${card.left}` : ""}`}</p>
     {m.text && <Markdown text={m.text} live={false} />}
     <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>
   </article>

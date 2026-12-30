@@ -13,6 +13,7 @@
 //   use <tool> <n> <text>  calls the tool with the text, or with all of its input as JSON, <n> times one after the other, and answers with the last
 //                   result. What follows a "/" is said beside each call, and what follows "//" is done after the last result.
 // In a task it does what that is to do, and after a message from Fenir it goes on with it: calls it made before count. "%n" in what a tool gets is the number of the call.
+// A task's last words end it as done. "partly <text>" ends it with something missing, "ask <text>" with a question, "quiet <text>" doesn't say how it came out, and "forgets <text>" only once it is asked.
 // What is in `next` it does first, but not in a task, whatever the message says: it calls that tool, and answers with what came back.
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Model, type Wait } from "@fenir/engine"
@@ -24,6 +25,7 @@ export const summary = (o: { instructions?: string[]; gone?: number[]; asked?: s
 
 /** That question, if it is only about what is worth remembering. */
 export const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('"instructions"')
+type Way = { how: "done" | "partly" | "person" | undefined }
 const text = (r: AskRequest) => { const m = r.messages.at(-1); return m && "text" in m ? m.text : "" }
 type Noticed = { text: string; quote: string; stated?: boolean; applies?: string; about?: string; replaces?: string[]; change?: string }
 type Wish = { line: string; quote: string; replaces?: string }
@@ -58,10 +60,16 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
       r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
       asked.push(r)
-      return answer(r)
+      const way: Way = { how: "done" }
+      return ending(r, await answer(r, way), way)
     },
   }
-  async function answer(r: AskRequest): Promise<Answer | Wait> {
+  /** Says how a task came out, beside its last words. */
+  function ending(r: AskRequest, said: Answer | Wait, { how }: Way): Answer | Wait {
+    if ("wait" in said || said.calls.length || said.cut || !r.tools.some((t) => t.name === "end_task") || !how) return said
+    return { ...said, calls: [{ id: `e${asked.length}`, name: "end_task", input: { how, ...(how === "partly" ? { left: "The rest" } : {}) } }] }
+  }
+  async function answer(r: AskRequest, way: Way): Promise<Answer | Wait> {
     let last: string = r.messages.findLast((m) => m.from === "person")?.text ?? ""
     const { signal } = r, goal = last.startsWith("<from-fenir>") && !last.includes("passes this on") ? /# The task\n\n([^]*?)(?=\n\n# |$)/.exec(r.system)?.[1] : undefined
     last = goal ?? /passes this on:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? last
@@ -74,13 +82,15 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       // The older ones can be in a summary. Then the last one says how many there were.
       const had = (goal !== undefined && input!.includes("%n") && Number(/\d+/.exec(results.at(-1)?.text ?? "")?.[0])) || results.length
       const calls = r.tools.length && !r.answerNow && had < Number(times), text = calls ? beside.trim() : then === undefined ? results.at(-1)?.text ?? "I have no tools." : ""
-      if (!calls && then !== undefined) return answer({ ...r, messages: [...r.messages, { from: "person", text: then }] })
+      if (!calls && then !== undefined) return answer({ ...r, messages: [...r.messages, { from: "person", text: then }] }, way)
       if (text) r.write(text)
       const tokens = o.uncounted ? null : { input: 20 + 10 * results.length, output: 5, cached: 10 * results.length }
       r.heard({ id: `standin-${asked.length}`, ...(tokens ? { tokens } : {}) })
       return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: input!.startsWith("{") ? JSON.parse(input!) : { text: input!.replaceAll("%n", String(had + 1)) } }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
-    const [, how = "say", given] = /^(?:(say|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
+    const [, how = "say", given] = /^(?:(say|partly|ask|quiet|forgets|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
+    const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise call end_task"))
+    way.how = how === "partly" ? how : how === "ask" ? "person" : how === "quiet" || (how === "forgets" && !asks) ? undefined : "done"
     if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")
     if (how === "limit") return { wait: "plan-limit", ...(/^\d{1,15}$/.test(given!) ? { until: Number(given) } : {}) }
     if (how === "hang") await pause(2 ** 31 - 1, undefined, { signal, ref: false }).catch(() => signal.throwIfAborted())
