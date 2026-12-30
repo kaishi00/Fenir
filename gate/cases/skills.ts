@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { zipped } from "../../packages/server/src/zip.ts"
-import { others, type Cases, type Household, type Person } from "../household.ts"
+import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
 export const reads = (h: Household): string[] => ["/v1/skills", ...own(h).flatMap((p) => [`/v1/skills/${p.skill}`, `/v1/skills/${p.skill}/file?path=notes.md`, `/v1/skills/${p.skill}/file?path=SKILL.md&version=1`])]
@@ -30,9 +30,11 @@ export const cases: Cases = {
   "skill-file": async (h) => { for (const rest of ["/file?path=notes.md", "/file?path=SKILL.md&version=1"]) await closed(h, "GET", rest) },
   "skill-export": (h) => closed(h, "GET", "/export"),
   "skill-look": async (h) => {
-    // It says which of the asking person's bots have one of that name, and nothing of anyone else's.
-    const name = (p: Person) => h.markers.find((m) => m.owner === p.name && m.where === "skill's name")!.text, look = { zip: zipped([{ path: "SKILL.md", data: Buffer.from(`---\nname: ${name(h.people.ana)}\ndescription: x\n---\n`) }]).toString("base64") }
-    for (const p of own(h)) assert.deepEqual((await h.ok(p.key, "POST", "/v1/skills/look", look)).look.taken, p === h.people.ana ? [p.bot] : [])
+    // It says which of the asking person's bots have one of that name, and nothing of anyone else's. Only Ana has this one.
+    const { ana } = h.people, id = randomUUID(), look = file("x")
+    await h.ok(ana.key, "POST", "/v1/skills", { id, bots: [ana.bot], ...look })
+    for (const p of own(h)) assert.deepEqual((await h.ok(p.key, "POST", "/v1/skills/look", look)).look.taken, p === ana ? [ana.bot] : [])
+    await h.ok(ana.key, "DELETE", `/v1/skills/${id}`)
     await signedOut(h, "POST", "/v1/skills/look", look)
   },
   "skill-add": async (h) => {
