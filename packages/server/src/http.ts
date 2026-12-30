@@ -12,6 +12,7 @@ import { openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
 import { openModels, type Models } from "./models.ts"
+import { openNotices, type Notices, type Transport } from "./notices/send.ts"
 import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Session } from "./people.ts"
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
 import { NotFound, type Server } from "./storage.ts"
@@ -33,7 +34,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; updates: Updates; answers: Answers
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; updates: Updates; answers: Answers; notices: Notices
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -88,8 +89,8 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; now?: () => number } = {}): http.Server {
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: the ways to tell a device something. */
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; settleMs?: number; againMs?: number; now?: () => number } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, o), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
@@ -99,6 +100,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     changed: (a, id) => models.changed(a, id),
   })
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o), answers = openAnswers(chats, models, updates, o.now)
+  const notices = openNotices(server, people, chats, o)
   const app = o.web === undefined ? undefined : files(o.web)
 
   /** By what a request gives up on: the session it came from. */
@@ -127,7 +129,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, updates, answers, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, updates, answers, notices, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -162,6 +164,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     res.end(said.data)
   })
   const lookUps = openLookUps(server, chats, models, o)
-  web.on("close", () => { lookUps.close(); answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close() })
+  web.on("listening", () => void notices.start())
+  web.on("close", () => { notices.close(); lookUps.close(); answers.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close() })
   return web
 }

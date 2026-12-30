@@ -7,6 +7,7 @@ import { nextN, readTo, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { contextOf, fits, type Fit } from "./context.ts"
 import type { Models } from "./models.ts"
+import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { settle, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
@@ -18,9 +19,10 @@ const waits: Record<Wait["wait"], string> = {
 }
 
 /** Without a count no model read anything, so there is nothing to say about where it began. */
-function close(db: Db, message: string, o: { text: string; state: State; problem?: string | undefined; until?: number | undefined; count?: Count | undefined; kept?: string | undefined }): boolean {
-  return db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, until = ?, count = ?, kept = ?, since = CASE WHEN ? THEN since END WHERE id = ?")
-    .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, o.count ? 1 : 0, message).changes > 0
+function close(db: Db, message: string, o: { text: string; state: State; problem?: string | undefined; until?: number | undefined; count?: Count | undefined; kept?: string | undefined }, now: number): void {
+  const { changes } = db.prepare("UPDATE messages SET n = ?, text = ?, state = ?, problem = ?, until = ?, count = ?, kept = ?, since = CASE WHEN ? THEN since END WHERE id = ?")
+    .run(nextN(db), o.text, o.state, o.problem ?? null, o.until ?? null, o.count ? JSON.stringify(o.count) : null, o.kept ?? null, o.count ? 1 : 0, message)
+  if (changes) note(db, message, o.state, now)
 }
 const noTools = async () => { throw new Error("A chat has no tools") }
 
@@ -35,7 +37,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
   // Whatever was being written when the server stopped is as far as it got.
   chats.onOpen((db) => transaction(db, () => {
     for (const { id, chat, message, text } of db.prepare("SELECT r.id, r.chat, r.message, coalesce(m.text, '') AS text FROM requests r LEFT JOIN messages m ON m.id = r.message WHERE r.state = 'sent'").all() as { id: string; chat: string; message: string; text: string }[]) {
-      close(db, message, { text, state: "interrupted", problem: "Fenir stopped while this was being written.", count: counted(id, settle(db, id, text, { state: "lost", ended: now() })) })
+      close(db, message, { text, state: "interrupted", problem: "Fenir stopped while this was being written.", count: counted(id, settle(db, id, text, { state: "lost", ended: now() })) }, now())
       touch(db, chat)
     }
   }))
@@ -98,7 +100,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
 
   /** Saves how an answer ended. */
   function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Omit<Parameters<typeof close>[2], "count">): void {
-    transaction(db, () => { touch(db, chat); close(db, b.message, { ...end, count: counted(b.id, settle(db, b.id, end.text, how)) }); if (how.state === "stopped") readTo(db, chat) }) // the finished answer is the last an app hears
+    transaction(db, () => { touch(db, chat); close(db, b.message, { ...end, count: counted(b.id, settle(db, b.id, end.text, how)) }, now()); if (how.state === "stopped") readTo(db, chat) }) // the finished answer is the last an app hears
     chats.live.delete(b.message)
     chats.saved(a.space)
   }
@@ -116,8 +118,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
   function refuse(db: Db, a: Access, chat: string, problem: string): void {
     const ref = chats.modelOf(a, chat)!
     transaction(db, () => {
+      const message = randomUUID()
       touch(db, chat)
-      db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, problem) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'failed', ?)").run(randomUUID(), chat, nextN(db), nextTime(db, chat), ref.account, ref.model, problem)
+      db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, problem) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'failed', ?)").run(message, chat, nextN(db), nextTime(db, chat), ref.account, ref.model, problem)
+      note(db, message, "failed", now())
     })
     chats.saved(a.space)
   }
