@@ -103,7 +103,7 @@ test("the check of notifications wants each thing it asks for, and fails at the 
   }
   assert.match(await notified(live(ana, ana, person())), /^came to the locked phone.* took the first one's place/)
   assert.match(await notified(live(ana, ana, person(/older one/))), /^came to the locked phone.* the first one stayed/)
-  for (const [wrong, why] of [[/Send a test/, /test notification/], [/locked phone show a notification/, /didn't reach the locked/], [/show one with/, /second answer didn't reach/], [/Tap the one/, /didn't open/], [/reading/, /count as read/], [/"New answer"/, /can't reach Fenir/], [/anywhere\?/, /hidden beginning/], [/on another device/, /read elsewhere/], [/anything of/, /they had left/]] as const)
+  for (const [wrong, why] of [[/Send a test/, /test notification/], [/locked phone show a notification/, /didn't reach the locked/], [/show one with/, /second answer didn't reach/], [/Tap the one/, /didn't open/], [/reading/, /count as read/], [/"New answer"/, /can't reach Fenir/], [/anywhere\?/, /hidden beginning/], [/still off/, /didn't open the saved/], [/on another device/, /read elsewhere/], [/anything of/, /they had left/]] as const)
     await assert.rejects(notified({ ...live(ana, ana, person(wrong)), patience: String(wrong) === "/reading/" ? 0.05 : 1 }), (e) => e instanceof Broken && why.test(e.message), String(wrong))
   assert.equal((await ana.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
 })

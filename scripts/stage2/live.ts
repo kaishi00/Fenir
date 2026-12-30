@@ -271,6 +271,7 @@ export async function notified(l: Live): Promise<string> {
     const three = await answer(chat)
     must(await yes(l, `Does the locked phone show "New answer" from ${first.name}? ${wait}`), "The answer didn't reach a phone that can't reach Fenir")
     must(!(await yes(l, `Does the phone show "${three.mark}" anywhere?`)), "The hidden beginning of an answer was on the phone")
+    must(await yes(l, `Tap that "New answer", with Tailscale still off. Did the chat called "A check" open, with what the phone had of it?`), "A tap didn't open the saved chat on a phone that can't reach Fenir")
 
     await l.ask("Turn Tailscale on again, open Fenir, go to Home, and lock the phone. Then press Enter here.")
     const four = await answer(chat)
@@ -281,7 +282,7 @@ export async function notified(l: Live): Promise<string> {
     await answer(chat)
     must(!(await yes(l, `Did the phone show anything of ${s.name}'s, or that there is something? ${wait}`)), "Something of the first person's came to a phone they had left")
     l.tell(`That was all. Sign in as ${s.name} on the phone again to go on using it, and turn notifications on once more if you want them.`)
-    return `came to the locked phone, also without a way to Fenir, a second one ${alone ? "took the first one's place" : "came while the first one stayed"}, and a tap opened the chat and counted as read. Hidden, read elsewhere and signed out were kept to`
+    return `came to the locked phone, also without a way to Fenir, a second one ${alone ? "took the first one's place" : "came while the first one stayed"}, and a tap opened the chat, the saved one too, and counted as read. Hidden, read elsewhere and signed out were kept to`
   })
 }
 
