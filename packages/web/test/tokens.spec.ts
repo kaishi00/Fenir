@@ -9,10 +9,10 @@ test("counted, estimated and unknown tokens stand side by side, and none is show
   await expect(main.getByText("223 tokens, counted by the providers")).toBeVisible()
   await expect(main.getByText("40 sent to the models, and 183 written by them")).toBeVisible()
   const account = main.getByRole("listitem").filter({ hasText: "Stand-in" })
-  await expect(account.getByRole("definition")).toHaveText(["223", "At least about 444", "1 request, about 229 sent"])
+  await expect(account.getByRole("definition")).toHaveText(["223", "At least about 444", "1 request, about 246 sent"])
 
   await main.getByText("Every day as a table").click()
-  await expect(main.getByRole("row")).toHaveText([/^Day/, "TodayNoneNone1 request, about 229 sent", "Yesterday200At least about 444None", "Monday23NoneNone"])
+  await expect(main.getByRole("row")).toHaveText([/^Day/, "TodayNoneNone1 request, about 246 sent", "Yesterday200At least about 444None", "Monday23NoneNone"])
   await expect(main.getByText(/\b0\b/)).toHaveCount(0)
 
   const days = main.getByRole("slider", { name: "Tokens a day" })

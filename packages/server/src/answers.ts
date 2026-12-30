@@ -6,6 +6,7 @@ import type { Choice, Message, ModelRef, State } from "@fenir/protocol"
 import { nextN, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, fits, joined, turnsOf, type Fit, type For } from "./context.ts"
+import { dayIn } from "./days.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
@@ -254,7 +255,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
 
   return {
     /** Saves a person's message, and answers it. The same ID again gives back what was saved and does nothing more. */
-    send(a: Access, chat: string, id: string, text: string): Message {
+    /** `zone`: where the person is, for which day it is there. */
+    send(a: Access, chat: string, id: string, text: string, zone = "UTC"): Message {
       if (!text.trim()) throw new Refused("There is no text in this message.")
       const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
       let first: Begun | undefined
@@ -266,7 +268,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, now:
         }
         if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
         const n = nextN(db), created = nextTime(db, chat)
-        db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES (?, ?, ?, ?, ?, 'person')").run(id, chat, n, created, text)
+        db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day) VALUES (?, ?, ?, ?, ?, 'person', ?)").run(id, chat, n, created, text, dayIn(zone, now()))
         db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text) : "", chat)
         readTo(db, chat) // whoever goes on has read what was there
         if (!running.has(at)) first = begin(db, a, chat)

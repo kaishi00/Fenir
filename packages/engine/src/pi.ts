@@ -339,7 +339,7 @@ function context(r: AskRequest, model: PiModel<Api>): Context {
 }
 
 function message(m: Message, model: PiModel<Api>): Context["messages"][number] {
-  if (m.from === "person") return { role: "user", content: m.text, timestamp: 0 }
+  if (m.from === "person") return { role: "user", content: m.notes ? `${m.text}\n\n${m.notes}` : m.text, timestamp: 0 }
   if (m.from === "model") return "kept" in m ? JSON.parse(m.kept) as AssistantMessage : {
     role: "assistant", content: [{ type: "text", text: m.text }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 0,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, // the library wants one, and sends none of it

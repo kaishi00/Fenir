@@ -15,18 +15,24 @@
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type Answer, type AskRequest, type Asker, type Engine, type Wait } from "@fenir/engine"
 
-export function standin(o: { slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[] } {
-  const asked: AskRequest[] = []
+export function standin(o: { slowMs?: number; between?: () => Promise<void>; lookUp?: Asker["lookUp"] } = {}): Engine & { asked: AskRequest[]; notes: string[][] } {
+  const asked: AskRequest[] = [], notes: string[][] = []
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
-    asked,
+    /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
+    asked, notes,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
-      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1000 },
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: 1200 },
     ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
-    ask(r) { asked.push(r); return answer(r) },
+    ask(r) {
+      notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
+      r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
+      asked.push(r)
+      return answer(r)
+    },
   }
   async function answer(r: AskRequest): Promise<Answer | Wait> {
     const last = r.messages.findLast((m) => m.from === "person")?.text ?? "", { signal } = r

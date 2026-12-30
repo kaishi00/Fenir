@@ -2,6 +2,7 @@
 import "./routes/runners.ts"
 import "./routes/people.ts"
 import "./routes/commands.ts"
+import "./routes/bots.ts"
 import "./routes/chats.ts"
 import "./routes/notices.ts"
 import "./routes/models.ts"

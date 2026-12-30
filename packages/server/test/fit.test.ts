@@ -3,13 +3,13 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test } from "node:test"
 import type { Message, ModelRef } from "@fenir/protocol"
-import { provider } from "../../../e2e/provider.ts"
+import { provider, written } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { contextOf } from "../src/context.ts"
 import { app, model, type App, type Device } from "./app.ts"
 
 type Answer = Extract<Message, { from: "model" }>
-const small = { account: "stand-in", model: "stand-in-small" } // it takes 1000 tokens, and keeps 250 of them free
+const small = { account: "stand-in", model: "stand-in-small" } // it takes 1200 tokens, and keeps 300 of them free
 const change = (a: App, d: Device, chat: string, model: ModelRef | null) => a.call(d, "PATCH", `/v1/chats/${chat}`, { model })
 /** Sent to the model in the last request. */
 const sent = (a: App) => a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : JSON.parse(m.kept).standin as string))
@@ -38,9 +38,10 @@ describe("switching models", { tags: ["chat.switch-model"] }, () => {
       assert.deepEqual((await a.answered(ana, chat)).model, ref)
     }
     assert.deepEqual(p.asked.map((x) => x.style), ["openai", "anthropic", "openai", "anthropic"])
-    const said = (body: any) => body.messages.filter((m: any) => m.role === "user" || m.role === "assistant").map((m: any) => [m.role, typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text).join("")])
+    const said = (body: any) => body.messages.filter((m: any) => m.role === "user" || m.role === "assistant").map((m: any) => [m.role, written(typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text).join(""))])
     const all = [["user", "say One"], ["assistant", "One"], ["user", "end early Two"], ["assistant", "Two"], ["user", "say Three"], ["assistant", "Three"], ["user", "say Four"]]
     for (const [i, n] of [1, 3, 5, 7].entries()) assert.deepEqual(said(p.asked[i]!.body), all.slice(0, n))
+    for (const { body } of p.asked) assert.equal(JSON.stringify(body.messages).split("say One\\n\\n<from-fenir>\\nToday is ").length, 2)
   })
 
   test("an answer being written ends with the model it began with, and the next has the new one", { tags: ["settings.live"] }, async (t) => {
@@ -182,7 +183,7 @@ describe("a chat that is too long", () => {
   test("an answer that no model was asked for doesn't say from where it was read", async (t) => {
     const p = await provider()
     t.after(() => p.close())
-    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1000 }]
+    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1200 }]
     const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, id = randomUUID()
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model })
     await talk(a, ana, chat, 1, 6)
@@ -213,12 +214,12 @@ describe("a chat that is too long", () => {
     assert.equal(full(1000), "chat")
     assert.equal(full(1200), undefined)
     count(100) // our estimate would be more
-    assert.equal(full(400), undefined)
+    assert.equal(full(600), undefined)
     // Another model's own count says nothing exact about this one, and neither do the thoughts in it.
     count(estimate, 5000)
     assert.deepEqual([full(4000), full(4000, "session", { ...model, model: "stand-in-2" })], ["chat", undefined])
     // It still says how much more than we think this language takes.
     count(estimate * 3)
-    assert.deepEqual([full(1200, "session", { ...model, model: "stand-in-2" }), full(4000, "session", { ...model, model: "stand-in-2" })], ["chat", undefined])
+    assert.deepEqual([full(2000, "session", { ...model, model: "stand-in-2" }), full(4000, "session", { ...model, model: "stand-in-2" })], ["chat", undefined])
   })
 })
