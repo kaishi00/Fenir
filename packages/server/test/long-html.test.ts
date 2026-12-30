@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import { test } from "node:test"
+import { gunzipSync } from "node:zlib"
 import { read } from "../src/long/html.ts"
 
 const bytes = (x: string) => new TextEncoder().encode(x)
@@ -50,6 +52,8 @@ test("characters", () => {
 test("the title, the base address and each address it leads to, once", () => {
   assert.deepEqual(read(bytes("<title> A &amp;\n B </title><base href='https://other.example/x/'><p><a href=y>1</a><a href=y>2</a>"), { address: "https://example.org/" }), { title: "A & B", texts: [{ text: "[1](https://other.example/x/y)[2](https://other.example/x/y)" }], links: ["https://other.example/x/y"] })
   assert.deepEqual(read(bytes("<p><a href=y>1</a>"), {}), { texts: [{ text: "1" }], links: [] })
+  // A link that shows nothing isn't kept: each address that is has to be in the text, where a forget looks.
+  assert.deepEqual(read(bytes("<p>Beans</p><a href=y><div><img src=x></div></a><p><a href=z><img src=x></a>"), { address: "https://example.org/" }), { texts: [{ text: "Beans" }], links: [] })
   assert.deepEqual(read(bytes(""), {}), { texts: [], links: [] })
 })
 
@@ -71,4 +75,24 @@ test("broken and hostile pages are read in a moment", () => {
   const n = 200_000, began = performance.now()
   for (const page of ["<div>".repeat(n), "<b>".repeat(n) + "x", "<table><tr><td>".repeat(n / 10), "<ul><li>".repeat(n / 10) + "x", "<a b='".repeat(n), "<!--".repeat(n), "<script>".repeat(n), "&".repeat(n), "<".repeat(n), "<p " + " ".repeat(n) + "a", "</b>".repeat(n), "<p>a".repeat(n), `<pre>${"` ".repeat(n)}`, `<table>${"<tr><td>a<td>b".repeat(n)}`, `<table><tr><td><h1>a</h1>${"<p>a".repeat(n)}`]) text(page)
   assert.ok(performance.now() - began < 20_000, `${performance.now() - began} ms`)
+})
+
+test("the list of a page's other languages is left out", () => {
+  const long = "<p>What the page is about, in a sentence that is long enough. ".repeat(6), list = (n: number, more: string) => `<ul>${Array.from({ length: n }, (_, i) => `<li><a href=/${i} ${more}>Word ${i}</a>`).join("")}</ul>`
+  const page = (rest: string) => read(bytes(long + rest), { address: "https://example.org/" })
+  assert.deepEqual([page(list(20, "hreflang=de")).links, page(list(20, "")).links!.length, page(list(3, "hreflang=de")).links!.length], [[], 20, 3])
+})
+
+/** Real pages, see pages/README.md: what has to be there, and what is around it. */
+const real: Record<string, { at: string; has: string[]; not: string[] }> = {
+  "wikipedia-de": { at: "https://de.wikipedia.org/wiki/Gartenbohne", has: ["# Gartenbohne", "Phaseolus vulgaris", "## "], not: ["Žemaitėška", "Quelltext anzeigen\n", "Spezialseiten"] },
+  govuk: { at: "https://www.gov.uk/renew-adult-passport", has: ["# Renew or replace your adult passport", "You must be aged 16 or over"], not: ["Accept additional cookies", "Crown copyright"] },
+  usa: { at: "https://www.usa.gov/passport", has: ["# U.S. passports", "## Apply for a new adult passport"], not: ["Here's how you know"] },
+}
+test("real pages give their main text without what is around it", () => {
+  for (const [name, { at, has, not }] of Object.entries(real)) {
+    const got = read(new Uint8Array(gunzipSync(fs.readFileSync(new URL(`./pages/${name}.html.gz`, import.meta.url)))), { address: at }).texts[0]!.text
+    for (const x of has) assert.ok(got.includes(x), `${name} has no "${x}"`)
+    for (const x of not) assert.ok(!got.includes(x), `${name} has "${x}"`)
+  }
 })

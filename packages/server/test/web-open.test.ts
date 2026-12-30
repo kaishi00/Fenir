@@ -82,12 +82,12 @@ test("a site that leads on for ever, fails, or has something else is refused wit
   const s = await site(t, {
     "/round": (_, r) => r.writeHead(302, { location: "/round" }).end(), "/away": (_, r) => r.writeHead(302, { location: "mailto:x@y.z" }).end(), "/gone": (_, r) => r.writeHead(404).end("no"),
     "/film": (_, r) => { r.writeHead(200, { "content-type": "video/mp4" }); const more = setInterval(() => { sent++; r.write(Buffer.alloc(1000)) }, 5); r.on("close", () => clearInterval(more)) },
-    "/odd": (_, r) => r.writeHead(200, { "content-encoding": "rot13" }).end("x"), "/broken": (_, r) => r.writeHead(200, { "content-encoding": "gzip" }).end("not packed"),
+    "/odder": (_, r) => r.writeHead(200, { "content-encoding": "constructor" }).end("x"), "/odd": (_, r) => r.writeHead(200, { "content-encoding": "rot13" }).end("x"), "/broken": (_, r) => r.writeHead(200, { "content-encoding": "gzip" }).end("not packed"),
     "/breaks": (_, r) => { r.writeHead(200, { "content-length": "100" }); r.write("x", () => r.destroy()) }, "/drops": (q) => q.socket.destroy(),
   })
-  assert.deepEqual(await Promise.all(["round", "away", "gone", "odd", "broken", "breaks", "drops"].map((x) => s.why(`http://127.0.0.1:PORT/${x}`))), [
+  assert.deepEqual(await Promise.all(["round", "away", "gone", "odd", "odder", "broken", "breaks", "drops"].map((x) => s.why(`http://127.0.0.1:PORT/${x}`))), [
     "The site leads on to other addresses again and again.", "Only addresses that begin with http or https can be opened.", "The site answered with the error 404.", "The site sent this packed in a way that can't be read.",
-    "The site didn't answer, or broke off.", "The site didn't answer, or broke off.", "The site didn't answer, or broke off.",
+    "The site sent this packed in a way that can't be read.", "The site didn't answer, or broke off.", "The site didn't answer, or broke off.", "The site didn't answer, or broke off.",
   ])
   assert.equal(s.seen.filter((r) => r.url === "/round").length, 6)
   await assert.rejects(s.open("http://127.0.0.1:PORT/film", undefined, (type) => type === "text/html"), { message: "What is at this address can't be read. It is of the type video/mp4." })

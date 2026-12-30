@@ -63,7 +63,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }
@@ -626,6 +627,12 @@
       "kind": "changed",
       "what": "skills"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "web"
+     }
     }
    ]
   },
@@ -650,7 +657,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }
