@@ -55,13 +55,13 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
 
   return {
     name: "reminder",
-    description: "Reminds the person at a set time: Fenir notifies them with the text, and you do nothing then. Set one only if they ask. You know today's date but not the time, so for \"in 20 minutes\" use in_minutes. If the day or time isn't clear, ask first. Say the day, time and time zone that come back.",
+    description: "Fenir notifies the person at a set time with a text. You do nothing then. Set one only if they ask. You know the date but not the time: for \"in 20 minutes\" use in_minutes. Ask if the day or time isn't clear. Say the day, time and time zone that come back.",
     input: {
       type: "object", required: ["do"], properties: {
-        do: { type: "string", enum: ["set", "change", "cancel", "pause", "resume", "list"] }, code: words("Of the one to change, such as r-1a2b3c4d"),
-        text: words("What to remind them of, in their language"), at: words("Local day and time: 2027-01-08T15:00. If it repeats, the first one"), in_minutes: { type: "number" },
-        repeat: { type: "object", description: "every: 2 with week is every other week. days: 1 is Monday. nth: with month and one day, 1 to 4 or -1 for the last. until: last day", properties: { unit: { type: "string", enum: ["minute", "day", "week", "month", "year"] }, every: { type: "integer" }, days: { type: "array", items: { type: "integer" } }, nth: { type: "integer" }, until: { type: "string" } } },
-        zone: words("Only if they name another place: Asia/Tokyo"), missed: { type: "string", enum: ["once", "skip"], description: "If Fenir was off then: once it is back, or not at all" },
+        do: { type: "string", enum: ["set", "change", "cancel", "pause", "resume", "list"] }, code: words("Which one, such as r-1a2b3c4d"),
+        text: words("What of, in their language"), at: words("Local time, of the first if it repeats: 2027-01-08T15:00"), in_minutes: { type: "number" },
+        repeat: { type: "object", description: "week with every 2: every other week. days: 1 is Monday. nth, with month and one day: 1 to 4, or -1 for the last. until: last day", properties: { unit: { type: "string", enum: ["minute", "day", "week", "month", "year"] }, every: { type: "integer" }, days: { type: "array", items: { type: "integer" } }, nth: { type: "integer" }, until: { type: "string" } } },
+        zone: words("Only if they name another place: Asia/Tokyo"), missed: { type: "string", enum: ["once", "skip"], description: "If Fenir was off: once it is back, or not at all" },
         quote: words("Their exact words that ask for this"),
       },
     },

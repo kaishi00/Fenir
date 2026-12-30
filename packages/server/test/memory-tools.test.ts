@@ -75,12 +75,14 @@ describe("remembering", { tags: ["memory.remember"] }, () => {
     assert.deepEqual(h.memories(), [])
   })
 
-  test("the tools together take at most 500 tokens", async (t) => {
+  test("the tools for memory take at most 500 tokens together, and the one for reminders 350", async (t) => {
     const h = await home(t)
     await h.say(await h.open(), "Hello")
-    const { tools } = h.a.ai.asked[0]!
+    const { tools: all } = h.a.ai.asked[0]!, tools = all.filter((x) => x.name !== "reminder"), size = (x: unknown) => estimate(JSON.stringify(x))
     assert.deepEqual(tools.map((x) => x.name), ["search_memory", "remember", "suggest_change"])
-    assert.ok(estimate(JSON.stringify(tools)) <= 500, `${estimate(JSON.stringify(tools))} tokens`)
+    assert.ok(size(tools) <= 500, `${size(tools)} tokens`)
+    const reminder = all.find((x) => x.name === "reminder")
+    assert.ok(size(reminder) <= 350, `${size(reminder)} tokens`)
   })
 })
 

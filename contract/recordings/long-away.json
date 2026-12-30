@@ -620,6 +620,12 @@
       "kind": "changed",
       "what": "memory"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
     }
    ]
   },
