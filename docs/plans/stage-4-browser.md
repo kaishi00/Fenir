@@ -1,0 +1,35 @@
+# Stage 4: the browser for bots
+
+Parts S4 to S6 of the [stage 4 plan](https://claude.ai/artifact/DonS9e4nz4vGZFMPfaLxZH), as they are built. The
+household environment, its filter and its limits are parts S0 to S3.
+
+## Where the two meet
+
+`packages/browser` runs as a process inside one person's limits. It knows nothing of the server. It gets a `Place`:
+
+- `folder`: that person's folder. Profiles and open tabs are in its `browser`, which outlives a stop. The person's
+  commands must not be able to write there.
+- `wayOut`: the socket of the filter for that person. It speaks HTTP with CONNECT and looks up names itself. The box
+  has no other way out, and without the socket no browser starts.
+- `check`: why people can't be kept apart here. It is asked before every start, and any answer means no browser.
+
+## Rules
+
+- **One number for each page.** It goes up when the page becomes another one, a tab comes to the front, a person takes
+  over or gives back, or the browser was stopped. A bot gives the number it read with everything it does. An older one
+  is refused, and the bot gets the page as it is now.
+- **One gate.** During a takeover nothing of the page is read. What waited is never done afterwards. What was under
+  way is given up after 0.7 seconds, and is told as unknown if it could have happened.
+- **Text without secrets.** Fields for passwords, codes and cards, and all that was typed during a takeover, are taken
+  out before a page is cut, searched or compared. They are kept in memory only. After a restart of the process, only
+  the fields themselves are still known. A site can show a secret in another form, and nothing catches that.
+- **Short results.** At most about 2,000 tokens. After an action, only what changed, unless that is most of the page.
+
+## Still to come
+
+1. The connection that carries actions and pictures between the server and the household environment (S4).
+2. The tool, its own switch for each bot, and the refusal where the environment is missing (S5).
+3. The live view in the app, and asking first on signed-in sites (S6).
+
+Not built: pictures for the bot, files and downloads, a full desktop. Two browsers run at once for one person. A limit
+for the whole household belongs to the household environment.
