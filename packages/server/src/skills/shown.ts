@@ -66,4 +66,4 @@ export const skillsWith = (db: Db) => {
     ].join("\n")
   }
 }
-export const hinted = "Skills of yours that are near this. Open one only for the person's own way of doing it, not for what you know how to do:"
+export const hinted = "Skills of yours that are near this:"

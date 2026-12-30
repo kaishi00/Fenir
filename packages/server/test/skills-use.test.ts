@@ -169,7 +169,7 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
       const size = estimate(JSON.stringify(tool), list, hints)
       assert.ok(size <= ceiling, `${size}`)
       sizes.push(estimate(list))
-      assert.equal(listOf(r).length, 5)
+      assert.equal(listOf(r).length, 3)
     }
     assert.ok(sizes[1]! <= sizes[0]!, `${sizes}`)
   })

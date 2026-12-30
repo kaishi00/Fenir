@@ -56,9 +56,9 @@ export const tries: Record<string, Tried> = {
   first: { listed: 0, heading: () => "# Your skills\n\nInstructions for certain work, which the person lets you use. If one fits what they ask, open it with the tool skill before you begin. These aren't all: look for others with find." },
   // It finds more, and is told to open them even if it needs none.
   always: { listed: 0, heading: (more) => `# Your skills\n\nHow the person wants certain work done. Before you do, write, plan, check or explain something for them, open the skill for it with the tool skill, even if you could do it without.${more ? " There are more than these: if none here is for it, look with find first." : ""} For talk or a quick question you need none.` },
-  // As Fenir says it, which is for what it can't know: without a list, and with one.
+  // As Fenir says it: without a list, and with the one it has.
   "no list": { listed: 0 },
-  "a list of 5": { listed: 5 },
+  "its own list": {},
 }
 /** Names with a message found as much as a longer list did in the second test. */
 const standsOut = 0.225
@@ -72,7 +72,7 @@ export type Run = {
 }
 export type Talk = { way: string; text: string; looked: boolean; opened: string[]; tokens: number; ms: number }
 export type Measured = { runs: Run[]; talk: Talk[]; failed: string[]; tokens: Used; stopped: boolean }
-export type Options = TrialOptions & { owner: string; model: ModelRef; ways?: string[]; work?: Work[]; /** Only these requests, although the bot has all the skills. */ asked?: "own" | "known"; others?: string[]; /** How many skills there are. */ count?: number; meaning?: MeaningOptions
+export type Options = TrialOptions & { owner: string; model: ModelRef; ways?: string[]; work?: Work[]; /** Only these requests, although the bot has all the skills. */ asked?: string[]; /** How many of each skill's. */ each?: number; others?: string[]; /** How many skills there are. */ count?: number; meaning?: MeaningOptions
   /** What an earlier run found, which isn't asked again. Its answers are checked anew, since a check can have been wrong. */
   after?: Pick<Measured, "runs" | "talk">
 }
@@ -102,10 +102,13 @@ export async function measure(o: Options): Promise<Measured> {
   await start({ standsOut })
   me = trial.enter(o.owner)
   try {
-    const plain = await makeBot(), full = await makeBot(), some = manySkills(o.count ?? 200).filter((s) => s.name !== "recipe-scaling")
+    const plain = await makeBot(), given = await makeBot(), ways = o.ways ?? Object.keys(tries), some = manySkills(o.count ?? 200).filter((s) => s.name !== "recipe-scaling")
+    // The last ones saved are on the list, which none of the requests is for.
+    const bots = new Map<string, string>()
+    for (const way of ways) bots.set(way, await makeBot())
     for (const s of [...all, ...some]) {
       const id = randomUUID()
-      await api(me, "POST", "/v1/skills", { id, name: s.name, description: s.description, instructions: "instructions" in s ? s.instructions : "Do what the description says, and keep it short.", bots: [full] })
+      await api(me, "POST", "/v1/skills", { id, name: s.name, description: s.description, instructions: "instructions" in s ? s.instructions : "Do what the description says, and keep it short.", bots: [given, ...bots.values()] })
       names.set(id, s.name)
       ids.set(s.name, id)
     }
@@ -115,10 +118,11 @@ export async function measure(o: Options): Promise<Measured> {
       if (s.problem) throw new Error(`Search by meaning didn't start: ${s.problem}`)
       return s.ready && Number(db(me).prepare("SELECT count(*) AS n FROM skill_meanings").get()!.n) >= ids.size
     })
+    db(me).exec("CREATE TRIGGER IF NOT EXISTS skill_uses_none AFTER INSERT ON skill_uses BEGIN DELETE FROM skill_uses WHERE rowid = NEW.rowid; END") // so that no skill comes onto the list by being used here
     trial.begin()
-    const asks = all.filter((w) => !o.asked || w.own === (o.asked === "own")).flatMap((w) => w.asks.map((a) => ({ w, a }))), left = (way: string) => asks.filter(({ a }) => !runs.some((r) => r.way === way && r.ask === a.say))
-    for (const [way, bot] of [["without", plain], ["given", full]] as const) await trial.each(left(way), ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, bot, w, a))
-    for (const way of o.ways ?? Object.keys(tries)) {
+    const asks = all.filter((w) => !o.asked || o.asked.includes(w.name)).flatMap((w) => w.asks.slice(0, o.each).map((a) => ({ w, a }))), left = (way: string) => asks.filter(({ a }) => !runs.some((r) => r.way === way && r.ask === a.say))
+    for (const [way, bot] of [["without", plain], ["given", given]] as const) await trial.each(left(way), ({ w }) => `${w.name}, ${way}`, ({ w, a }) => ask(way, bot, w, a))
+    for (const [way, full] of bots) {
       if (trial.stopped) break
       await trial.stop()
       await start({ standsOut, ...tries[way]! })
@@ -163,10 +167,10 @@ export function report(m: Measured, who: string): string {
 }
 
 if (import.meta.main) {
-  const { values: v } = parseArgs({ options: { dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "skills-worth" }, ways: { type: "string" }, only: { type: "string" }, after: { type: "string" }, most: { type: "string", default: "850000" }, together: { type: "string", default: "4" } } })
-  if (!v.dir || !v.account) throw new Error("Usage: skills-worth.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--ways 'no list,a list of 5'] [--only own|known] [--after <an earlier run's .json>] [--together <chats at once>] [--most <tokens>] [--out <file without its end>]")
+  const { values: v } = parseArgs({ options: { dir: { type: "string" }, account: { type: "string" }, model: { type: "string" }, out: { type: "string", default: "skills-worth" }, ways: { type: "string" }, work: { type: "string" }, each: { type: "string" }, after: { type: "string" }, most: { type: "string", default: "850000" }, together: { type: "string", default: "4" } } })
+  if (!v.dir || !v.account) throw new Error("Usage: skills-worth.ts --dir <data folder> --account <a part of its name> [--model <a part of its name>] [--ways 'no list,its own list'] [--work my-emails,bill-split] [--each <requests of each>] [--after <an earlier run's .json>] [--together <chats at once>] [--most <tokens>] [--out <file without its end>]")
   await onCopy(v.dir, v.account, v.model, async (dir, owner, model, name) => {
-    const m = await measure({ dir, owner, model, most: Number(v.most), together: Number(v.together), tell: console.log, ...(v.ways ? { ways: v.ways.split(",") } : {}), ...(v.only ? { asked: v.only as "own" | "known", others: [] } : {}), ...(v.after ? { after: JSON.parse(fs.readFileSync(v.after, "utf8")) as Measured } : {}) })
+    const m = await measure({ dir, owner, model, most: Number(v.most), together: Number(v.together), tell: console.log, ...(v.ways ? { ways: v.ways.split(",") } : {}), ...(v.work ? { asked: v.work.split(","), others: [] } : {}), ...(v.each ? { each: Number(v.each) } : {}), ...(v.after ? { after: JSON.parse(fs.readFileSync(v.after, "utf8")) as Measured } : {}) })
     fs.writeFileSync(`${v.out}.json`, JSON.stringify(m, null, 1))
     fs.writeFileSync(`${v.out}.md`, report(m, `${name}, ${new Date().toISOString().slice(0, 10)}`))
     console.log(`${v.out}.md`)

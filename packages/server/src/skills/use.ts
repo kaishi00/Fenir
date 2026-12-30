@@ -17,18 +17,18 @@ import { filesIn, textOf, type Row } from "./store.ts"
 
 /** Tokens that the tool, the list and what goes with the messages take together, at most, until the chat has a new summary (Eric, 2026-12-30). */
 export const ceiling = 450
-/** How many the list has. Whether none does as well is to be tried with scripts/stage3/skills-worth.ts. */
-const listed = 5
+/** How many the list has: those that the bot uses most. No more, so that there is room to name others with a message, since a model that isn't shown a name hardly ever looks (scripts/stage3/skills-worth.ts). */
+const listed = 3
 const mostOpened = 3, mostPicked = 3, mostFound = 5, meaningMs = 150, stuckMs = 60_000
 const main = "SKILL.md"
 /**
  * `more`: whether there are others than those that the list names. A skill is worth its tokens for what a model can't know. Told to open one even if
  * it could do without, it read them for sorting a list too, and the answers were no better (scripts/stage3/skills-worth.ts).
  */
-const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain work done: their own formats, rules and steps, which you can't guess. When they ask for something that they may have their own way for, such as a list, a plan, a report or a message, see if there is a skill for it and open that with the tool skill first.${more ? " You don't see all of them: look with find." : ""} What you know how to do and they have no way of their own for, just do.`
+const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain work done, which you can't guess. Before a list, a plan, a report, a message or the like, open the skill for it with the tool skill. What they have no way of their own for, just do.${more ? " You don't see all of them: look with find." : ""}`
 
 const described = {
-  name: "skill", description: "Your skills: saved instructions for certain work. If one fits the task, open it first and follow it. If the person asks, save how something is done: give only a name first, to get the rules.",
+  name: "skill", description: "Your skills: finds and opens saved instructions for certain work. If the person asks, saves how something is done: give only a name first, to get the rules.",
   input: { type: "object", properties: {
     do: { type: "string", enum: ["find", "open", "save"] }, words: { type: "string", description: "To find: what the work is" }, name: { type: "string" },
     file: { type: "string", description: "One of its other files" }, part: { type: "integer" },
