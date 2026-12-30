@@ -1,8 +1,8 @@
 // Ties the chats on this device to whoever is signed in. Nobody ever sees the ones of the person before.
-import { getting, me } from "../me.ts"
+import { getting, me, tidy } from "../me.ts"
 import { kept } from "../store.ts"
 import { begin, end } from "./load.ts"
-import { drop, tidy } from "./drafts.ts"
+import { drop } from "./drafts.ts"
 import * as saves from "./saves.ts"
 import { goOn } from "./send.ts"
 import { app, forget, open } from "./state.ts"

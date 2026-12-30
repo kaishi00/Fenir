@@ -20,6 +20,4 @@ export function giveBack(where: string, text: string): string {
   keep(where, both)
   return both
 }
-/** Leaves only what the one who is signed in wrote. */
-export const tidy = (): void => { if (!Object.keys(read()).length) kept.drop("fenir.drafts") }
 export const drop = (): void => { here = undefined }

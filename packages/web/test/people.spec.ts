@@ -69,6 +69,36 @@ test("a device is signed out from another one, and a new password signs out the 
   await expect(button(page, "Change your password")).toBeFocused()
 })
 
+test("signing out all the others also takes one that isn't in the list yet", { tag: "@account.end-session" }, async ({ page, open }) => {
+  const one = (n: number, device: string) => ({ id: `session-${n}`, device, created: 0, seen: 0 })
+  let there = [one(8, "Ana's PC"), one(9, "Old phone")]
+  await page.route("**/v1/devices", async (r) => { const res = await r.fetch(), mine = (await page.evaluate(() => JSON.parse(localStorage.getItem("fenir.me")!).session)) as string; await r.fulfill({ response: res, json: { devices: [{ ...one(1, "Browser"), id: mine }, ...there] } }) })
+  await page.route("**/v1/devices/*", (r) => { const id = r.request().url().split("/").at(-1); there = there.filter((d) => d.id !== id); return r.fulfill({ json: {} }) })
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/account" })
+  await expect(page.getByRole("listitem").filter({ hasText: "Old phone" })).toBeVisible()
+  there.push(one(10, "New tablet"))
+  await button(page, "Sign out all the others").click()
+  await expect(page.getByText("The others are signed out.")).toBeVisible()
+  expect(there).toEqual([])
+})
+
+test("a list that the server fails to give comes by itself", async ({ page, open }) => {
+  let fails = 1
+  await page.route("**/v1/devices", (r) => (fails-- > 0 ? r.fulfill({ status: 500, json: { error: "broken" } }) : r.continue()))
+  await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/account" })
+  await expect(page.getByRole("listitem").filter({ hasText: "This device" })).toBeVisible()
+})
+
+test("a link that has expired isn't offered any more", async ({ page, open }) => {
+  await page.clock.install({ time: 1767603900000 }) // the recording's
+  await open("invite-and-join", { signedIn: true, path: "/settings/people" })
+  await invite(page, "Ben")
+  await expect(button(page, "Copy link for Ben")).toBeVisible()
+  await page.clock.fastForward(170 * 3_600_000)
+  await expect(page.getByText("The link has expired. Withdraw it to invite them again.")).toBeVisible()
+  await expect(button(page, "Copy link for Ben")).toHaveCount(0)
+})
+
 test("without a connection the lists stay, and a change says that it isn't known", async ({ page, open }) => {
   const server = await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" })
   await expect(page.getByRole("listitem").filter({ hasText: "Ana's PC" })).toBeVisible()

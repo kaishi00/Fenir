@@ -55,10 +55,11 @@ export function Chat({ id }: { id: string }) {
   for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text }))]) { rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined }); before = at.created }
   const waiting = next === undefined && !mine.length
   // Where the model began to read, by the last answer that it really read something for.
-  const read = all.findLast((m) => m.from === "model" && (m.state === "writing" || m.count)), since = read?.from === "model" ? read.since : undefined
+  const read = all.findLast((m) => m.from === "model" && (m.text || (m.count && m.count.kind !== "unknown"))), since = read?.from === "model" ? read.since : undefined
   return <div className="flow" ref={flow}>
     <h2 className="unseen">Messages</h2>
     {up && <button className="text-button earlier" aria-disabled={wants} onClick={more}>{wants ? "Loading earlier messages" : "Earlier messages"}</button>}
+    {since && !shownRows.some((m) => m.id === since) && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from a message further up, and you still see everything.</p>}
     {/* Whatever isn't here yet has a place of its own, and never another chat's messages. */}
     {waiting && all.length === 0 && <><p className="said waiting"><span className="unseen">Loading this chat</span></p><div className="waiting-reply" /></>}
     {!waiting && all.length === 0 && !mine.length && chat && <div className="empty"><h2 className="lead">{chat.kind === "bot-chat" ? `Your Bot Chat with ${bot?.name ?? "Fenir"}` : "Nothing said yet"}</h2>

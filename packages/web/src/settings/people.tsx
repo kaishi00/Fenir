@@ -1,20 +1,21 @@
 import { id, integer, object, text } from "@fenir/protocol"
-import { useRef, useState } from "react"
-import { copy as copyText } from "../copy.ts"
+import { useEffect, useRef, useState } from "react"
+import { copy as copyText, wordFor } from "../copy.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { Icon } from "../icon.tsx"
-import type { Me } from "../me.ts"
+import { getting, me as who, type Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
 import { askMine } from "../chats/state.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { dateOf } from "../chats/when.ts"
-import { put, useList, type Invite } from "./lists.ts"
+import { put, refresh, useList, type Invite } from "./lists.ts"
 import { Choice, Said } from "./settings.tsx"
 
 const roles: Record<string, string> = { owner: "Looks after this Fenir", member: "Member", guest: "Guest" }
 const can = { member: "Uses what you share, and can add model accounts of their own.", guest: "Chats with the models you share." } as const
 /** The server can't say a code twice, so a link can be copied only until the app is closed. */
 const codes = new Map<string, string>()
+getting.on(() => { if (!who()) codes.clear() })
 const local = /^(localhost|127\..*|\[::1\])$/.test(location.hostname)
 
 export function People({ me }: { me: Me }) {
@@ -22,6 +23,13 @@ export function People({ me }: { me: Me }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState<string>(), [said, setSaid] = useState(""), [problem, setProblem] = useState("")
   // Whoever just joined is a person now, also while the list of invitations is still on its way.
   const invites = made?.filter((i) => !people?.some((p) => p.name === i.name))
+  const [now, setNow] = useState(Date.now), others = people?.filter((p) => p.id !== me.person) ?? []
+  useEffect(() => {
+    const next = Math.min(...(made ?? []).map((i) => i.expires).filter((t) => t > now))
+    if (!Number.isFinite(next)) return
+    const t = setTimeout(() => setNow(Date.now()), Math.min(2 ** 31 - 1, Math.max(1000, next - Date.now() + 100)))
+    return () => clearTimeout(t)
+  }, [made, now])
   useGlide(rows)
   const back = () => requestAnimationFrame(() => opener.current?.focus())
   async function withdraw(i: Invite) {
@@ -44,12 +52,12 @@ export function People({ me }: { me: Me }) {
       <p className="muted">Everyone has their own bots, chats and memory. In Fenir, nobody can open someone else’s, not even the owner. Someone who can read the server’s disk still could, so keep that computer safe.</p>
       {people ? <ul className="lines" ref={rows}>
         {people.map((p) => <li key={p.id} data-glide={p.id}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{roles[p.role] ?? p.role}{p.id === me.person ? ", you" : ""}</p></div></li>)}
-        {owner && invites?.map((i) => <li key={i.id} data-glide={i.id}><span className="person invited" data-letter={[...i.name][0]} /><div><b>{i.name}</b><p className="small muted">{roles[i.role] ?? i.role}, invited. The link works once, until {dateOf(i.expires)}</p></div>
+        {owner && invites?.map((i) => <li key={i.id} data-glide={i.id}><span className="person invited" data-letter={[...i.name][0]} /><div><b>{i.name}</b><p className="small muted">{roles[i.role] ?? i.role}, invited. {i.expires > now ? `The link works once, until ${dateOf(i.expires)}` : "The link has expired. Withdraw it to invite them again."}</p></div>
           <div className="buttons">
             <button className="text-button" aria-label={`${busy === i.id ? "Withdrawing" : "Withdraw"} the invitation for ${i.name}`} aria-disabled={!!busy} onClick={() => void withdraw(i)}>{busy === i.id ? "Withdrawing" : "Withdraw"}</button>
-            {codes.has(i.id) && <button className="button" id={`copy-${i.id}`} aria-label={`Copy link for ${i.name}`} onClick={() => void copy(i)}>Copy link</button>}
+            {codes.has(i.id) && i.expires > now && <button className="button" id={`copy-${i.id}`} aria-label={`Copy link for ${i.name}`} onClick={() => void copy(i)}>Copy link</button>}
           </div>
-          {codes.has(i.id) && <div className="link"><code tabIndex={0} aria-label={`The link for ${i.name}`}>{linkOf(i.id)}</code>
+          {codes.has(i.id) && i.expires > now && <div className="link"><code tabIndex={0} aria-label={`The link for ${i.name}`}>{linkOf(i.id)}</code>
             <p className="small muted">{local ? "This address only works on the server’s own computer. Open Fenir at its address in your network, and invite from there." : "Send it to them. It’s shown only now, so copy it before you close Fenir."}</p></div>}
         </li>)}
       </ul> : <p className="muted" role="status">Loading who is here</p>}
@@ -60,11 +68,12 @@ export function People({ me }: { me: Me }) {
     </section>
     {owner && <section className="part"><details>
       <summary>Someone forgot their password</summary>
-      <p className="muted">It can only be reset on the server itself, so nobody can open another person’s Fenir from here. Run this there, and give them the code it prints.</p>
-      <code className="command" tabIndex={0}>pnpm fenir-server reset-password {people?.find((p) => p.id !== me.person)?.name ?? me.name}</code>
+      <p className="muted">It can only be reset on the server itself, so nobody can open another person’s Fenir from here. Run this there, {others.length > 1 && "with their name instead of NAME, "}and give them the code it prints.</p>
+      <code className="command" tabIndex={0}>pnpm fenir-server reset-password {others.length > 1 ? "NAME" : resetFor(others[0] ?? { id: me.person, name: me.name })}</code>
     </details></section>}
   </>
 }
+const resetFor = (p: { id: string; name: string }) => wordFor(p.name) ?? p.id
 const linkOf = (invite: string) => `${location.origin}/join#${codes.get(invite)}`
 
 function InviteForm({ close }: { close: (made: Invite | undefined) => void }) {
@@ -82,6 +91,7 @@ function InviteForm({ close }: { close: (made: Invite | undefined) => void }) {
       close(made)
     } catch (e) {
       setBusy(false)
+      if (e instanceof NoAnswer) refresh("invites") // it may have been made
       setProblem(e instanceof NoAnswer ? `${e.message} If ${name.trim()} is in the list when it’s back, withdraw that invitation and make a new one, because its link got lost.` : (e as Error).message)
       if (e instanceof Refused) first.current?.focus()
     }
@@ -91,6 +101,6 @@ function InviteForm({ close }: { close: (made: Invite | undefined) => void }) {
     <Field label="Their name" ref={first} value={name} onChange={setName} maxLength={100} autoComplete="off" autoCapitalize="words" spellCheck={false} />
     <div className="option"><Choice label="As a member or a guest" all={[["member", "Member"], ["guest", "Guest"]] as const} chosen={role} onChoose={setRole} /><span className="small muted">{can[role]}</span></div>
     <p className="problem" role="alert">{problem}</p>
-    <Submit busy={busy ? "Making the link" : undefined} beside={<button type="button" className="text-button" onClick={() => close(undefined)}>Cancel</button>}>Make the link</Submit>
+    <Submit busy={busy ? "Making the link" : undefined} beside={!busy && <button type="button" className="text-button" onClick={() => close(undefined)}>Cancel</button>}>Make the link</Submit>
   </form>
 }

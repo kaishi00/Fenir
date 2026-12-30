@@ -8,6 +8,7 @@ import { Mark, Word } from "../mark/mark.tsx"
 import { come, enter, look, me, names, signOut, type Getting, type Me } from "../me.ts"
 import { arrive, onPhone } from "../motion.ts"
 import { go } from "../places.ts"
+import { wordFor } from "../copy.ts"
 import { ask, Refused } from "../server.ts"
 import { Field, Password, shortest, Submit } from "./fields.tsx"
 import { useWait } from "./wait.ts"
@@ -166,7 +167,7 @@ function SignIn({ busy, problem, check, show, name: known }: Shared & { name: st
     <Submit busy={busy} wait={wait} beside={<button type="button" className="text-button" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>Forgot your password?</button>}>Sign in</Submit>
     {forgot && <div className="forgot">
       <p className="muted">It can only be reset on the server itself. Whoever looks after it runs this there, and gives you what it prints. That works once, for one hour.</p>
-      <code tabIndex={0}>pnpm fenir-server reset-password {known ?? "your-name"}</code>
+      <code tabIndex={0}>pnpm fenir-server reset-password {(known && wordFor(known)) ?? "your-name"}</code>
       <button type="button" className="text-button" onClick={() => show({ at: "code" })}>I have a code</button>
     </div>}
   </form>

@@ -124,6 +124,18 @@ test("a question that was never answered can be asked again", { tag: "@chat.reco
   expect(asked).toEqual([{ message: "more-1" }])
 })
 
+test("a chat stays usable when only the place its earlier messages were asked from is gone", async ({ page, open }) => {
+  const server = await open("first-chat", { ...inChat, most: 60, path: "/" })
+  server.tell(...Array.from({ length: 130 }, (_, i) => said(i)))
+  let asked = 0
+  await page.route("**/messages?before=*", (r) => (asked++ ? r.fallback() : r.fulfill({ status: 404, json: { error: "not found" } })))
+  await page.goto(`${server.url}/chat/chat-2`)
+  await expect(chat(page).getByText(/Line 129$/)).toBeVisible()
+  await expect(async () => { await chat(page).evaluate((e) => { e.scrollTop = 0 }); expect(asked).toBeGreaterThan(1) }).toPass()
+  await expect(chat(page).locator(".said").first()).toContainText(/Line [12]\d$/)
+  await expect(box(page)).toBeVisible()
+})
+
 test("a new message moves nobody who reads further up, and older ones come after a failed try", async ({ page, open }) => {
   const server = await open("first-chat", { ...inChat, most: 60, path: "/" })
   server.tell(...Array.from({ length: 130 }, (_, i) => said(i)))

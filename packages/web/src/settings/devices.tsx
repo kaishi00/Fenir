@@ -6,7 +6,7 @@ import type { Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
 import { askMine } from "../chats/state.ts"
 import { NoAnswer, Refused } from "../server.ts"
-import { put, useList, type Device } from "./lists.ts"
+import { get, put, useList, type Device } from "./lists.ts"
 import { Said } from "./settings.tsx"
 
 const last = (d: Device) => { const day = dayOf(d.seen); return day === "Today" ? `Last used today at ${timeOf(d.seen)}` : day === "Yesterday" ? "Last used yesterday" : `Last used on ${day}` }
@@ -16,18 +16,20 @@ export function Devices({ me }: { me: Me }) {
   const [busy, setBusy] = useState<string>(), [said, setSaid] = useState(""), [problem, setProblem] = useState("")
   useGlide(rows)
   const here = all?.find((d) => d.id === me.session), others = (all ?? []).filter((d) => d !== here).sort((a, b) => b.seen - a.seen)
+  const rest = async () => (await get("devices")).filter((d) => d.id !== me.session)
   async function end(some: Device[], what: string) {
     if (busy) return
     setBusy(what)
     setSaid("")
     setProblem("")
     try {
-      for (const d of some) {
+      // For all of them the server says who they are, until none is left: one may have signed in since.
+      for (let left = what === "all" ? await rest() : some; left.length; left = what === "all" ? await rest() : []) for (const d of left) {
         // One that is gone already was signed out by itself, or from another device.
         await askMine("DELETE", `/v1/devices/${d.id}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
         put("devices", (now) => now.filter((x) => x.id !== d.id))
       }
-      setSaid(some.length === 1 ? `${some[0]!.device} is signed out.` : "The others are signed out.")
+      setSaid(what !== "all" ? `${some[0]!.device} is signed out.` : "The others are signed out.")
       head.current?.focus()
     } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it’s signed out isn’t known yet." : "It’s still signed in."}`) } finally { setBusy(undefined) }
   }
@@ -81,6 +83,6 @@ function Form({ me, close }: { me: Me; close: (said: string) => void }) {
     <Password label="New password" ref={second} value={next} onChange={setNext} fresh />
     <p className="small muted">Your other devices are signed out when you save it.</p>
     <p className="problem" role="alert">{over ? "" : problem}</p>
-    <Submit busy={busy ? "Saving" : undefined} wait={wait} beside={<button type="button" className="text-button" onClick={() => close("")}>Cancel</button>}>Save it</Submit>
+    <Submit busy={busy ? "Saving" : undefined} wait={wait} beside={!busy && <button type="button" className="text-button" onClick={() => close("")}>Cancel</button>}>Save it</Submit>
   </form>
 }
