@@ -110,7 +110,7 @@ export function alike(db: Db, answer: string, memories: MemoryRow[], passages: O
   const gone = db.prepare("DELETE FROM given WHERE message = ? AND (memory = ? OR passage = ?)"), save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3, ?4)")
   for (const m of memories) { gone.run(asked, m.id, null); save.run(asked, m.id, null, `${memoryLine(m)}${likeIt}`) }
   for (const m of new Set(passages.map((p) => p.message))) gone.run(asked, null, m)
-  for (const p of passages) save.run(asked, null, p.message, `${passageLine(p)}${likeIt}`)
+  for (const p of passages) save.run(asked, null, p.message, `${passageLine({ ...p, text: excerpt(p.text, p.text, passageLetters) })}${likeIt}`)
 }
 /** Once that forget is taken back, they are like any other. */
 export const notAlike = (db: Db, bot: string): void => { db.prepare("UPDATE given SET text = substr(text, 1, length(text) - length(?1)) WHERE substr(text, -length(?1)) = ?1 AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?2)").run({ 1: likeIt, 2: bot }) }

@@ -9,6 +9,8 @@ import { model } from "./model.ts"
  * in every message.
  */
 const mostNear = 3, nearFrom = 0.18
+/** For a search that the bot asks for itself. It costs tokens only then, and in a large memory what is needed is often the 4th to 9th. */
+export const searchedNear = 10
 /** How much the first places of a list count against its later ones. */
 const evenly = 60
 
@@ -17,7 +19,7 @@ const inUse = "FROM meanings v JOIN memories m ON m.nr = v.nr WHERE m.bot = ? AN
 export const hasMeanings = (db: Db, bot: string): boolean => db.prepare(`SELECT 1 ${inUse} LIMIT 1`).get(bot, model) !== undefined
 
 /** Their numbers, the nearest first. */
-export function near(db: Db, bot: string, vector: Float32Array): number[] {
+export function near(db: Db, bot: string, vector: Float32Array, most = mostNear): number[] {
   const found: { nr: number; like: number }[] = []
   for (const r of db.prepare(`SELECT v.nr, v.vector ${inUse}`).iterate(bot, model)) {
     const v = new Float32Array(new Uint8Array(r.vector as Uint8Array).buffer)
@@ -25,7 +27,7 @@ export function near(db: Db, bot: string, vector: Float32Array): number[] {
     for (let i = 0; i < vector.length; i++) like += vector[i]! * v[i]!
     if (like >= nearFrom) found.push({ nr: r.nr as number, like })
   }
-  return found.sort((a, b) => b.like - a.like).slice(0, mostNear).map((f) => f.nr)
+  return found.sort((a, b) => b.like - a.like).slice(0, most).map((f) => f.nr)
 }
 
 /** One list of two. What both have comes first. */

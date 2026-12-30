@@ -15,7 +15,7 @@ import { indexFirst, indexSome } from "./queue.ts"
 import { about, factOf, placesIn, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import type { Meaning } from "./meaning.ts"
-import { hasMeanings, keepMeaning, unmeant } from "./near.ts"
+import { hasMeanings, keepMeaning, unmeant, searchedNear } from "./near.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
 import { openSearch, type Passage } from "./search.ts"
@@ -159,9 +159,9 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   meaning?.onReady(() => { for (const space of dbs.keys()) void fill(space) })
   const kept = (a: Access) => { changed(a.person); setImmediate(() => void fill(a.space)) } // a caller's transaction can still be open
   /** What is found by words and by meaning, or by words alone if the meaning isn't there in time. */
-  async function foundBy(a: Access, bot: string, text: string, waitMs: number): Promise<MemoryRow[]> {
+  async function foundBy(a: Access, bot: string, text: string, waitMs: number, most?: number): Promise<MemoryRow[]> {
     const vector = await meaning!.of(text, AbortSignal.timeout(waitMs)).catch(() => undefined)
-    return ranked(open(a, bot), bot, text, vector)
+    return ranked(open(a, bot), bot, text, vector, most)
   }
   chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db); setImmediate(() => void fill(space)) }) // it may have stopped before either was done
   chats.onChange(later)
@@ -344,7 +344,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         transaction(db, () => indexFirst(db, bot)) // what was said just now. The rest follows by itself
         before = forgot(db, bot)
         passages = words.length ? await search.passages(server.fileOf(a), bot, words) : []
-        memories = (meaning?.ready() ? await foundBy(a, bot, text, searchMs) : ranked(open(a, bot), bot, text)).slice(0, mostFound)
+        memories = (meaning?.ready() ? await foundBy(a, bot, text, searchMs, searchedNear) : ranked(open(a, bot), bot, text)).slice(0, mostFound)
         db = open(a, bot) // meanwhile the person may have lost access
       } while (forgot(db, bot) !== before) // or forgotten something that this has found
       const there = db.prepare("SELECT 1 FROM indexed i JOIN messages m ON m.id = i.message WHERE i.message = ? AND m.chat = ?")

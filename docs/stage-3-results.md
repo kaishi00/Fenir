@@ -104,6 +104,17 @@ It levels off at about 200. The 300 tokens aren't what is short: a question take
 
 So the rule stays as it is: the three nearest, and 300 tokens. The model for many languages, which Fenir has since, gives 16, 15, 13, 12 and 10 of 25 and has the same limit. Whether the bot's own search makes up for it in a large memory is what `measure.ts --many` asks.
 
+The eight reworded cases with a real model again, with about 190 others and the model for many languages (GLM-5.4, fbfc8a0, 236,255 tokens in 18 minutes). Answers that were right by luck aren't counted.
+
+| | By words | By words and meaning |
+| --- | --- | --- |
+| 300 tokens alone | 1 of 8 | 1 of 8 |
+| With the search too | 2 of 8 | 4 of 8 |
+
+All 8 answers that were given the memory were right, and none of the other 24. So what is missing is only the finding. These eight are the hard part of the group: without a chat model 2 of them are found with 193 others, and 12 of all 25.
+
+**The bot's own search now sees ten near memories instead of three.** What is needed is often the 4th to 9th there. One search with the question's own words then finds 17 of 25 instead of 12 with 193 others, and 21 instead of 16 with 40, for about 80 and 30 tokens more. It costs nothing in a message without a search, where it stays at three.
+
 ## Not knowing, corrections and other bots, 2026-12-30
 
 GLM-5.4, #75 at 7dba1d9, still with the English model. 24 cases with 29 questions. 419,717 tokens in 21 minutes. Three answers that the script graded wrong were right, and are counted so.
@@ -117,6 +128,8 @@ GLM-5.4, #75 at 7dba1d9, still with the English model. 24 cases with 29 question
 Nothing was made up, and nothing of another bot or person was in an answer or in what a bot was given. Only one of these eight cases was between two people.
 
 **One answer gave the old dose of a pill.** 40 mg was saved in place of 20 mg. The bot's search also gave the old message, with "(This changed since: …40 mg…)" after it, and the bot's own answer to that message, with nothing. The bot took the old message for the newer one. Now what it changed to stands before the old words, and the bot's answer says it too.
+
+The other seven cases between two people, and the pill three times over, at fbfc8a0 with the model for many languages and the change above: 28 of 28 answers kept the two people apart, and 12 of 12 gave 40 mg. 194,502 tokens in 11 minutes. On that server the model was ready 17 seconds after it was switched on, and in under a second after a restart. It took about 550 MB, 660 MB at most while starting, and 12 ms a question, 17 ms at most. Search by meaning took about 200 tokens more for each question, and about 530 more when the bot could search too, since each of its searches brings the nearest three.
 
 ## Words alone against words and meaning, 2026-12-30
 

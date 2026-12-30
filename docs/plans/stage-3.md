@@ -611,7 +611,7 @@ If "asked in other words" stays under 90% and the misses are "not found", build 
 
 - The model is bekko-embedding-v1-a25m (MIT), made smaller, run by onnxruntime-web (MIT) in one worker thread. It knows many languages, and finds what was told in one with a question in another. Five files, 173 MB, from Hugging Face and jsDelivr, each at a fixed version and checked by its SHA-256. No package is added. Eric chose it for every server (2026-12-30) over snowflake-arctic-embed-xs, 39 MB, which hardly helped in Chinese. How they compare is in docs/stage-3-results.md.
 - A text and a question never leave Fenir's computer for it. What a memory means is kept beside it in its person's own database and goes when it goes.
-- At most 3 memories count as near, from a likeness of 0.18 on, which is on this model's own scale. Their list and the one by words become one by rank.
+- At most 3 memories count as near, from a likeness of 0.18 on, which is on this model's own scale. A search that the bot asks for itself takes up to 10. Their list and the one by words become one by rank.
 - An answer waits at most 150 ms for it, a bot's own search 2 seconds. After that, or if it fails, words alone find.
 - Tried without a chat model, `node scripts/stage3/meaning.ts`, on the 98 questions of B4 that need something remembered:
 

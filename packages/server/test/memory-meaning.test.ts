@@ -61,6 +61,10 @@ describe("search by meaning", { tags: ["memory.meaning"] }, () => {
     for (let i = 0; i < 8; i++) await h.add(`Canoe number ${i}`)
     await h.has(8)
     assert.equal([...(await h.note("What is my vessel?")).matchAll(/Canoe number/g)].length, 3)
+    h.a.ai.next.push({ name: "search_memory", input: { words: "vessel" } }) // the bot asked for these, so it gets more
+    await h.a.send(h.ana, await h.open(), "Look for it")
+    await until("the search", () => /Canoe number/.test(JSON.stringify(h.a.ai.asked.at(-1))))
+    assert.equal(new Set(JSON.stringify(h.a.ai.asked.at(-1)!.messages.filter((m) => m.from === "tool")).match(/Canoe number \d/g)).size, 8)
   })
 
   for (const [how, word] of [["never answers", "hang"], ["fails", "fail"], ["breaks", "break"]] as const) test(`if it ${how}, the answer goes by words alone`, async (t) => {
