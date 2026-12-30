@@ -80,12 +80,12 @@ const toolServer = "fenir", toolPrefix = `mcp__${toolServer}__`
 const withTools = ["--mcp-config", JSON.stringify({ mcpServers: { [toolServer]: { type: "sdk", name: toolServer } } }), "--allowedTools", `mcp__${toolServer}`]
 
 /** Takes our own tags out of what a tool gave, so that nothing in it can pass for something else. Taking one out can make another. */
-function withoutTags(text: string, tags = /<\/?(you|person|call|result|from-[a-z]+)\b[^<>]*>/gi): string {
-  for (let was; was !== text; ) { was = text; text = text.replace(tags, "") }
+function withoutTags(text: string): string {
+  for (let was; was !== text; ) { was = text; text = text.replace(/<\/?(you|person|call|result|from-[a-z]+)\b[^<>]*>/gi, "") }
   return text
 }
-/** Notes come with tags of the server's own, and what is in them had those taken out. */
-const ours = /<\/?(you|person|call|result)\b[^<>]*>/gi
+/** Notes come with tags of the server's own, and what is in them had those taken out. Taking out others could put one together from what is around them, so these are only broken. */
+const broken = (notes: string) => notes.replace(/<(?=\s*\/?\s*(?:you|person|call|result)\b)/gi, "(")
 const word = (x: string) => x.replace(/[^\w.:|-]/g, "_")
 /** The chat as Claude Code gets it, one block for each message, and one for all that the calls of a turn gave. The same always gives the same, so that what the plan has read before costs less. */
 function blocksOf(messages: Message[]): string[] {
@@ -100,7 +100,7 @@ function blocksOf(messages: Message[]): string[] {
       const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }
       // In JSON a "<" can be written another way, so nothing in it can end the tag.
       blocks.push([...(text || !calls.length ? [`<you>\n${text}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
-    } else blocks.push(`<person>\n${m.text}\n</person>${m.notes ? `\n${withoutTags(m.notes, ours)}` : ""}`)
+    } else blocks.push(`<person>\n${m.text}\n</person>${m.notes ? `\n${broken(m.notes)}` : ""}`)
     results = m.from === "tool"
   }
   return blocks

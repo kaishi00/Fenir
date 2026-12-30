@@ -40,10 +40,10 @@ export async function readApart(reader: Source, bytes: Uint8Array, about: About,
 /** The same for what can be long: the texts go into a file, for `linesOf`, and never through the server's own memory. */
 export async function readInto(file: string, reader: Source, bytes: Uint8Array, about: About, signal: AbortSignal, o: Limits = limits): Promise<Head> {
   const to = fs.createWriteStream(file, { mode: 0o600 }), saved = new Promise<void>((resolve, reject) => { to.on("close", resolve); to.on("error", reject) })
-  let goOn = () => {}
+  let goOn = () => {}, broken = false
   to.on("drain", () => goOn())
-  saved.catch(() => {}).finally(() => goOn()) // it is waited for below
-  try { await run(reader, bytes, about, signal, o, (c) => to.write(c) || new Promise<void>((r) => { goOn = r })) } finally { to.end(); await saved }
+  saved.catch(() => { broken = true; goOn() }) // it is waited for below
+  try { await run(reader, bytes, about, signal, o, (c) => broken || to.write(c) || new Promise<void>((r) => { goOn = r })) } finally { to.end(); await saved }
   const lines = jsonLines(file)
   try { return asked(lines.next().value as Head) } finally { lines.return(undefined) }
 }

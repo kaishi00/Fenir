@@ -26,16 +26,16 @@ export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; ro
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.state, f.problem, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL ORDER BY x.message, x.nr`).all(chat) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
-  const most = Math.floor(Math.min(reads || room === null ? mostInAnswer : Infinity, partOfRoom * (room ?? Infinity))), around = 80 // tokens of what is said beside the text
+  const most = Math.floor(Math.min(reads || room === null ? mostInAnswer : Infinity, partOfRoom * (room ?? Infinity))), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
   for (const all of Map.groupBy(rows, (r) => r.message).values()) {
-    const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around))), most)
+    const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around(r)))), most)
     for (const [i, r] of all.entries()) {
       const name = nameOf(r.name), put = (text: string, went: number | null = null) => save.run(between(text), went, went === null ? null : r.tokens, r.message, r.nr)
       if (r.long === null) {
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)
         continue
       }
-      const code = codeOf(r.long), bytes = Math.max(0, got[i]! - around) * 4
+      const code = codeOf(r.long), bytes = Math.max(0, got[i]! - around(r)) * 4
       let text = "", size = 0, page: unknown = null, all = true
       for (const p of pieces.iterate(r.long)) {
         const more = `${p.page === page ? "" : `[page ${page = p.page}]\n`}${p.text}`, larger = size + Buffer.byteLength(more)

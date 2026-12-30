@@ -38,7 +38,9 @@ export class NotSignedIn extends Error {}
 /** An answer that stays open. */
 export class Stream {
   readonly start: (res: http.ServerResponse) => void
-  constructor(start: Stream["start"]) { this.start = start }
+  readonly drop: () => void
+  /** `drop`: lets go of what it holds, if whoever asked has left before it began. */
+  constructor(start: Stream["start"], drop = () => {}) { this.start = start; this.drop = drop }
 }
 /** The browser says that this didn't come from Fenir's own pages. */
 class OtherSite extends Error {}
@@ -178,7 +180,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     const gone = new AbortController()
     res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back
     const [status, body, headers] = await answer(req, gone)
-    if (res.destroyed) return
+    if (res.destroyed) return body instanceof Stream ? body.drop() : undefined
     if (body instanceof Stream) return body.start(res)
     const said = await smaller(req, Buffer.from(JSON.stringify(body)))
     if (res.destroyed) return
