@@ -22,14 +22,14 @@
 .unread { color: var(--ink); font-weight: 700; }
 /* Collapsed: the icons keep their place, and only the words go. */
 .collapsed .list { overflow-x: hidden; }
-.collapsed .brand { margin-bottom: 38px; }
-.collapsed .fold { top: 66px; right: auto; left: 16px; }
-.collapsed .label-row, .collapsed .label { height: 14px; overflow: hidden; padding-block: 0; }
-.collapsed .sessions { display: none; }
-.collapsed .bot .status span { display: none; }
-.collapsed .bot .status { position: absolute; right: 2px; bottom: 0; }
-.collapsed .label-row .tool { display: none; }
-.collapsed .words, .collapsed .brand .word { opacity: 0; visibility: hidden; }
+.collapsed .list .brand { margin-bottom: 38px; }
+.collapsed .list .fold { top: 66px; right: auto; left: 16px; }
+.collapsed .list .label-row, .collapsed .list .label { height: 14px; overflow: hidden; padding-block: 0; }
+.collapsed .list .sessions { display: none; }
+.collapsed .list .bot .status > span:not(.sign) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.collapsed .list .bot .status { position: absolute; right: 2px; bottom: 0; }
+.collapsed .list .label-row .tool { display: none; }
+.collapsed .list .words, .collapsed .list .brand .word { opacity: 0; visibility: hidden; }
 .collapsed .list .pick > .icon:last-child:not(:first-child) { display: none; }
 
 .edge { position: absolute; z-index: 7; top: 0; bottom: 0; left: calc(var(--list) - 7px); width: 13px; display: grid; place-items: center; cursor: col-resize; touch-action: none; outline: 0; }

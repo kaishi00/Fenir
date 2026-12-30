@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { About } from "../chats/about.tsx"
 import { Face } from "../chats/bot.tsx"
-import { Chat } from "../chats/chat.tsx"
+import { Chat, useGone } from "../chats/chat.tsx"
 import { Composer } from "../chats/composer.tsx"
 import { line } from "../chats/connection.ts"
 import { Beside, titleOf } from "../chats/lists.tsx"
@@ -12,7 +12,7 @@ import { app, chatIn } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
 import type { Me } from "../me.ts"
-import { arrive, move, onPhone, useGlide } from "../motion.ts"
+import { arrive, move, onPhone, useGlide, usePhone } from "../motion.ts"
 import { linkTo, pathOf, place, places, type Place } from "../places.ts"
 import { Settings, SettingsTabs } from "../settings/settings.tsx"
 import { useStore } from "../store.ts"
@@ -49,13 +49,14 @@ export function Frame({ me }: { me: Me }) {
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
   }, [])
-  useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir" }, [chat, bot])
+  // Nobody who comes after may read it, so it goes with the page.
+  useEffect(() => { document.title = chat ? `${titleOf(chat, bot)}, Fenir` : "Fenir"; return () => { document.title = "Fenir" } }, [chat, bot])
 
-  const writes = now.id === "home" || now.id === "chat" || now.id === "new"
+  const gone = useGone(chatId), writes = now.id === "home" || (now.id === "chat" && !gone) || now.id === "new", covered = usePhone() && about
   return <div className={`app${collapsed ? " collapsed" : ""}${about ? " with-about" : ""}`} ref={frame} style={{ "--list": `${width}px`, "--about": about ? `${aboutWidth}px` : "0px" }}>
     <List me={me} now={now} />
     <ListEdge />
-    <main className="page" data-page={now.id}>
+    <main className="page" data-page={now.id} inert={covered}>
       <header className="top"><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about} /></div></header>
       <div className="scroll" ref={page} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": "Chat" } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/new.*/, "/new")}>
         {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : <div className="as-page"><Beside now={now} /></div>}
@@ -63,7 +64,7 @@ export function Frame({ me }: { me: Me }) {
       <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told />{writes && <Composer place={now} />}</div></div></div>
     </main>
     <Side open={about} edge={<AboutEdge />}>{chat && <About chat={chat} bot={bot} />}</Side>
-    <Bar now={now} />
+    <Bar now={now} covered={covered} />
   </div>
 }
 
@@ -111,6 +112,9 @@ function Side({ open, edge, children }: { open: boolean; edge: React.ReactNode; 
   useLayoutEffect(() => {
     if (open === was.current) return
     was.current = open
+    // On a phone it covers the page. The focus goes in with it, and back to where it was opened.
+    if (open && onPhone()) side.current?.querySelector("button")?.focus({ preventScroll: true })
+    else if (!open && (onPhone() || side.current?.contains(document.activeElement))) side.current?.parentElement?.querySelector<HTMLElement>(".top [aria-expanded]")?.focus({ preventScroll: true })
     const app = side.current?.parentElement, wide = `${side.current?.offsetWidth || 340}px`
     if (open) { setThere(true); if (onPhone()) move(side.current, [{ transform: "translateX(100%)" }, { transform: "none" }], 300); else move(app, [{ "--about": "0px" } as Keyframe, { "--about": app!.style.getPropertyValue("--about") } as Keyframe], 340); return }
     const a = onPhone() ? move(side.current, [{ transform: "none" }, { transform: "translateX(100%)" }], 240, { fill: "forwards" }) : move(app, [{ "--about": wide } as Keyframe, { "--about": "0px" } as Keyframe], 260)
@@ -141,10 +145,10 @@ function List({ me, now }: { me: Me; now: Place }) {
   </nav>
 }
 
-function Bar({ now }: { now: Place }) {
+function Bar({ now, covered }: { now: Place; covered: boolean }) {
   const bar = useRef<HTMLElement>(null)
   useGlide(bar)
-  return <nav className="bar" aria-label="Main" ref={bar}>
+  return <nav className="bar" aria-label="Main" inert={covered} ref={bar}>
     {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" ? "chats" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
   </nav>
 }

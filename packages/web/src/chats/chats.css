@@ -10,10 +10,11 @@
 .status[data-s="failed"] { color: var(--turn-text); }
 
 .rows { display: grid; gap: 2px; margin: 6px -14px 0; }
-.rows a { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }
+.rows a { display: grid; grid-template-columns: 22px minmax(0, max-content) minmax(max-content, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }
 .rows a:hover { background: var(--raised); }
-.rows b, .last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.last { grid-column: 2 / -1; }
+.rows b, .whose, .last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.whose { max-width: 9rem; }
+.last { grid-column: 2 / -1; width: 0; min-width: 100%; }
 .last:empty { display: none; }
 
 .flow { display: grid; gap: 26px; align-content: start; padding: 10px 0; }
@@ -100,6 +101,7 @@
 
 .menu-from { min-width: 0; }
 .menu { position: absolute; z-index: 20; bottom: calc(100% + 8px); min-width: 270px; max-width: calc(100vw - 24px); padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow: auto; isolation: isolate; }
+.menu:focus { outline: 0; }
 .menu .pick { color: var(--ink); }
 .menu .pick:hover, .menu [data-chosen]::before { background: var(--menu-pick); }
 .menu .pick > .muted { margin-left: auto; padding-left: 16px; color: var(--ink); opacity: 0.75; }

@@ -3,28 +3,35 @@ import type { Message } from "@fenir/protocol"
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { Icon } from "../icon.tsx"
 import { calm, move, rise } from "../motion.ts"
-import { go } from "../places.ts"
+import { go, pathOf } from "../places.ts"
 import { useStore } from "../store.ts"
-import { messages as load, missing, older } from "./load.ts"
+import { toNew } from "./back.ts"
+import { details, messages as load, missing, older } from "./load.ts"
 import { plain } from "./markdown.tsx"
-import { Reply, Said, Way } from "./message.tsx"
+import { Reply, Said, Unanswered, Way } from "./message.tsx"
 import { app, chatIn, messagesIn, seen, shown } from "./state.ts"
-import { firstWord, sentAt } from "./send.ts"
+import { draft } from "./drafts.ts"
+import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay } from "./when.ts"
 
 const step = 50
+/** Whether it was deleted, or was never this person's. */
+export const useGone = (id: string | undefined): boolean => {
+  const none = useStore(missing, (m) => id !== undefined && m.includes(id)), deleted = useStore(app, (a) => id !== undefined && a.data.gone.includes(id))
+  return none || deleted
+}
 type Row = { at: Message | { id: string; created: number; from: "me"; text: string }; day: string | undefined }
 
 export function Chat({ id }: { id: string }) {
   const flow = useRef<HTMLDivElement>(null)
   const chat = useStore(app, (a) => chatIn(a, id)), all = useStore(app, (a) => messagesIn(a, id)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   const unsent = useStore(app, (a) => a.unsent), models = useStore(app, (a) => a.models), next = useStore(app, (a) => a.older[id])
-  const gone = useStore(missing, (m) => m.includes(id)), listed = useStore(app, (a) => a.listed)
-  const [many, setMany] = useState(step), mine = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
+  const gone = useGone(id), mine = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
 
   useEffect(() => {
     shown.chat = id
     void load(id)
+    void details(id)
     const look = () => { if (document.visibilityState === "visible") seen(id) }
     look()
     document.addEventListener("visibilitychange", look)
@@ -34,18 +41,22 @@ export function Chat({ id }: { id: string }) {
   useEffect(() => { if (last?.from === "model" && last.text && sentAt.has(id)) firstWord(id) }, [last, id])
 
   // More of what is saved first, and then from the server.
-  const from = Math.max(0, all.length - many), up = from > 0 || !!next
-  const more = () => { if (from > 0) setMany(many + step); else if (next) void older(id).then(() => setMany((n) => n + step)) }
+  // `top`: the first one drawn. It stays that when new ones come, so that nobody loses the one they are reading.
+  const [top, setTop] = useState<string>(), [wants, setWants] = useState(false), at = all.findIndex((m) => m.id === top), from = at < 0 ? Math.max(0, all.length - step) : at, up = from > 0 || !!next
+  const show = () => setTop(all[Math.max(0, from - step)]!.id), more = () => { if (from > 0) show(); else if (next) { setWants(true); void older(id) } }
+  useLayoutEffect(() => {
+    if (wants && from > 0) { setWants(false); show() } else if (at < 0 && all.length) setTop(all[from]!.id)
+  })
   const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more)
 
-  if (gone || (listed && !chat && all.length === 0 && next !== undefined)) return <Gone />
+  if (gone) return <Gone id={id} unsent={mine.map((u) => u.text)} bot={chat?.bot} />
   const rows: Row[] = [], shownRows = all.slice(from)
   let before = from > 0 ? all[from - 1]!.created : undefined
   for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text }))]) { rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined }); before = at.created }
   const waiting = next === undefined && !mine.length
   return <div className="flow" ref={flow}>
     <h2 className="unseen">Messages</h2>
-    {up && <button className="text-button earlier" onClick={more}>Earlier messages</button>}
+    {up && <button className="text-button earlier" aria-disabled={wants} onClick={more}>{wants ? "Loading earlier messages" : "Earlier messages"}</button>}
     {/* Whatever isn't here yet has a place of its own, and never another chat's messages. */}
     {waiting && all.length === 0 && <><p className="said waiting"><span className="unseen">Loading this chat</span></p><div className="waiting-reply" /></>}
     {!waiting && all.length === 0 && !mine.length && chat && <div className="empty"><h2 className="lead">{chat.kind === "bot-chat" ? `Your Bot Chat with ${bot?.name ?? "Fenir"}` : "Nothing said yet"}</h2>
@@ -57,13 +68,16 @@ export function Chat({ id }: { id: string }) {
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}
+    {last?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.n > last.n && <Unanswered of={last} />}
     <Finished of={all.findLast((m) => m.from === "model")} name={bot?.name ?? "Fenir"} here={next !== undefined} />
     {button}
   </div>
 }
 
-function Gone() {
-  return <div className="empty"><h2 className="lead">This chat isn’t here</h2><p className="muted">It may have been deleted on another device, or the link is to someone else’s chat.</p><button className="button" onClick={() => go({ id: "home" })}>Go to Home</button></div>
+function Gone({ id, unsent, bot }: { id: string; unsent: string[]; bot: string | undefined }) {
+  const text = [...unsent, draft(pathOf({ id: "chat", chat: id }))].filter((t) => t.trim()).join("\n\n")
+  return <div className="empty"><h2 className="lead">This chat isn’t here</h2><p className="muted">It may have been deleted on another device, or the link is to someone else’s chat.</p>
+    {text && <><p>What you wrote here wasn’t sent, and is still on this device:</p><p className="said">{text}</p><button className="button first" onClick={() => { for (const u of app.get().unsent) if (u.chat === id) letGo(u.id); toNew(bot, text, pathOf({ id: "chat", chat: id })) }}>Put it in a new session</button></>}<button className="button" onClick={() => go({ id: "home" })}>Go to Home</button></div>
 }
 
 /** Says an answer once, when it is finished. What streams isn't said, and neither is what was here already. */

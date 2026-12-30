@@ -1,6 +1,7 @@
 // What the app knows of a person's bots and chats. Everything shown comes from here, never straight from an
 // answer, so a slow or lost connection changes how new it is and not whether it's there.
 import { apply, emptyState, loaded, type AppState, type Bot, type Chat, type Message, type Models, type ModelRef, type Update } from "@fenir/protocol"
+import { ask } from "../server.ts"
 import { store } from "../store.ts"
 import * as saves from "./saves.ts"
 import type { Head, Unsent } from "./saves.ts"
@@ -25,16 +26,35 @@ export const app = store<App>(nothing)
 /** The chat on the screen. */
 export const shown = { chat: undefined as string | undefined }
 
-/** Puts the saved copy on the screen. An app without one starts empty, and says so by `listed`. */
-export async function open(person: string): Promise<void> {
-  const slow = new Promise<undefined>((r) => setTimeout(r, 1000)), saved = await Promise.race([saves.read(person), slow])
+/** Someone else is here by now, and the answer isn't theirs. */
+export class Over extends Error {}
+/** Asks for whoever is here, and gives nothing to anyone who comes after. */
+export async function askMine(...what: Parameters<typeof ask>): Promise<unknown> {
+  const { person } = app.get(), here = () => { if (app.get().person !== person) throw new Over() }
+  const answer = await ask(...what).catch((e) => { here(); throw e })
+  here()
+  return answer
+}
+
+const onTheirWay = (all: Unsent[]): Unsent[] => all.map((u) => (u.how === "sending" ? { ...u, how: "unsure" } : u))
+/** Puts the saved copy on the screen, `still` saying whose turn it is. An app without one starts empty, and says so by `listed`. `late`: what wasn't sent came after all. */
+export async function open(person: string, still: () => boolean, late: () => void): Promise<void> {
+  const slow = new Promise<undefined>((r) => setTimeout(r, 1000)), reading = saves.read(person), saved = await Promise.race([reading, slow])
+  if (!still()) return
+  // Nobody waits longer for the history, which the server has too. What wasn't sent is only here.
+  if (!saved) void reading.then((s) => {
+    const more = onTheirWay(s?.unsent ?? []).filter((u) => !app.get().unsent.some((x) => x.id === u.id))
+    if (!more.length || app.get().person !== person) return
+    change((a) => ({ ...a, unsent: [...more, ...a.unsent] }))
+    late()
+  })
   if (!saved) { app.set({ ...nothing, person }); return }
   const { head: { bots, chats, reload, old, gone, person: _, ...head }, messages, unsent } = saved
   try {
     // A copy from an older version of the app, or half a one. Loading again costs less than an app that won't open.
     for (const c of Object.values(chats)) if (typeof c.active !== "number" || !Object.hasOwn(bots, c.bot)) throw new Error("not whole")
-    app.set({ ...nothing, ...head, person, data: { bots, chats, messages, reload, old, gone }, unsent: unsent.map((u) => (u.how === "sending" ? { ...u, how: "unsure" } : u)) })
-  } catch { app.set({ ...nothing, person, unsent: Array.isArray(unsent) ? unsent : [] }) }
+    app.set({ ...nothing, ...head, person, data: { bots, chats, messages, reload, old, gone }, unsent: onTheirWay(unsent) })
+  } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent) }) }
 }
 /** Nothing of this person stays on the device. */
 export async function forget(): Promise<void> {
@@ -57,7 +77,7 @@ function save(): void {
   saving = setTimeout(() => (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f)))(saveNow, { timeout: 2000 }), 1000)
 }
 function saveNow(): void {
-  if (saving === undefined) return
+  if (!mine || (saving === undefined && !dirty.size)) return // what couldn't be saved before is tried once more when the page goes
   clearTimeout(saving)
   saving = undefined
   const { person, data: { messages, ...data }, unsent: _, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
@@ -69,12 +89,14 @@ function saveNow(): void {
 addEventListener("pagehide", saveNow)
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow() })
 
+/** Whether this browser can't keep what wasn't sent. Then it is only on the page. */
+export const unkept = store(false)
 export function change(f: (a: App) => App): void {
   const before = app.get(), after = f(before)
   if (after === before) return
   app.set(after)
   if (after.data.messages !== before.data.messages) for (const c of new Set([...Object.keys(before.data.messages), ...Object.keys(after.data.messages)])) if (before.data.messages[c] !== after.data.messages[c]) dirty.add(c)
-  if (after.unsent !== before.unsent && after.person) void saves.writeUnsent(after.person, after.unsent).catch(() => {}) // at once: only this device has them
+  if (after.unsent !== before.unsent && after.person) void saves.writeUnsent(after.person, before.unsent, after.unsent).then(() => unkept.set(false), () => unkept.set(true)) // at once: only this device has them
   save()
 }
 
@@ -93,6 +115,7 @@ export function take(updates: { place?: string; update: Update }[]): void {
       data = apply(data, u)
       place = at ?? place
       if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") listed = false
+      if (u.kind === "start") begins = true
       if (u.kind === "start-over") { older = {}; unread = [] }
       if (u.kind === "message") {
         const { id } = u.message
@@ -104,6 +127,15 @@ export function take(updates: { place?: string; update: Update }[]): void {
   })
 }
 export const putBots = (bots: Bot[]): void => change((a) => ({ ...a, data: bots.reduce((s, bot) => apply(s, { kind: "bot", bot }), a.data) }))
+/**
+ * A chat's messages can come before the server begins to say what changes, and miss what came in between. Whatever
+ * happens in a chat also changes the chat, so one that is newer than all of its messages here is loaded again.
+ */
+let begins = false
+const wentOn = (data: AppState, chats: Chat[]): AppState => {
+  const more = chats.filter((c) => Object.hasOwn(data.messages, c.id) && !data.reload.includes(c.id) && data.messages[c.id]!.every((m) => m.n < c.n)).map((c) => c.id)
+  return more.length ? { ...data, reload: [...data.reload, ...more], old: [...new Set([...data.old, ...more])] } : data
+}
 export const putChat = (chat: Chat): void => change((a) => ({ ...a, data: apply(a.data, { kind: "chat", chat }) }))
 export const putMessage = (message: Message): void => take([{ update: { kind: "message", message } }])
 /** A page of the list. After the first one, what else was known may have changed or gone since, and comes back with its own page. */
@@ -121,14 +153,17 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     // One that this device never heard of was no news before either, or a new device would mark them all.
     const news = some.filter((c) => a.data.chats[c.id] && isNews(a.data.chats[c.id], c)).map((c) => c.id)
     if (some.length) data = { ...data, chats: { ...data.chats, ...Object.fromEntries(some.map((c) => [c.id, c])) } }
-    return { ...a, data, next: first && a.listed ? a.next : next, listed: first ? true : a.listed, unread: news.length ? [...new Set([...a.unread, ...news])] : a.unread }
+    if (first && begins) { begins = false; data = wentOn(data, chats) }
+    return { ...a, data, next, listed: first ? true : a.listed, unread: news.length ? [...new Set([...a.unread, ...news])] : a.unread }
   })
 }
 export function putMessages(chat: string, messages: Message[], next: string | null, page: "latest" | "older"): void {
   change((a) => {
     const known = Object.hasOwn(a.older, chat) && !a.data.old.includes(chat)
     // Without a hole before them, older ones that are here already stay, and so does where they end.
-    return { ...a, data: loaded(a.data, chat, messages, page), older: { ...a.older, [chat]: page === "latest" && known ? a.older[chat]! : next } }
+    const data = loaded(a.data, chat, messages, page)
+    // An empty one is known too, or nothing would say when it has to be loaded again.
+    return { ...a, data: Object.hasOwn(data.messages, chat) || data.gone.includes(chat) ? data : { ...data, messages: { ...data.messages, [chat]: [] } }, older: { ...a.older, [chat]: page === "latest" && known ? a.older[chat]! : next } }
   })
 }
 export const seen = (chat: string): void => change((a) => (a.unread.includes(chat) ? { ...a, unread: a.unread.filter((c) => c !== chat) } : a))

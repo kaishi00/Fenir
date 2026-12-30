@@ -2,12 +2,12 @@
 import { parseBot, parseChat, type Bot, type Chat } from "@fenir/protocol"
 import { useState } from "react"
 import { Icon } from "../icon.tsx"
-import { go, linkTo } from "../places.ts"
-import { ask, Refused } from "../server.ts"
+import { go, linkTo, place } from "../places.ts"
+import { Refused } from "../server.ts"
 import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { Rows } from "./lists.tsx"
-import { app, putBots, putChat, same, take } from "./state.ts"
+import { app, askMine, putBots, putChat, same, take } from "./state.ts"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
@@ -27,7 +27,7 @@ function Default({ bot }: { bot: Bot }) {
       return <li key={key}><button className="pick" aria-pressed={on} {...(on ? { "data-chosen": "" } : {})} onClick={async () => {
         setAsked(key)
         setProblem("")
-        try { putBots([parseBot((await ask("PATCH", `/v1/bots/${bot.id}`, { model: m.ref }) as { bot: unknown }).bot)]) } catch (e) { setProblem(`${(e as Error).message} The model stays as it was.`) } finally { setAsked(undefined) }
+        try { putBots([parseBot((await askMine("PATCH", `/v1/bots/${bot.id}`, { model: m.ref }) as { bot: unknown }).bot)]) } catch (e) { setProblem(`${(e as Error).message} The model stays as it was.`) } finally { setAsked(undefined) }
       }}><span>{m.name}</span><span className="small muted">{asked === key ? "Saving" : m.accountName}</span></button></li>
     })}</ul>
     <p className="problem small" role="alert">{problem}</p>
@@ -41,14 +41,15 @@ function Session({ chat }: { chat: Chat }) {
     if (title.trim() === chat.title || saying) return
     setSaying("Saving")
     setProblem("")
-    try { putChat(parseChat((await ask("PATCH", `/v1/chats/${chat.id}`, { title }) as { chat: unknown }).chat)); setTitle(undefined) } catch (e) { setProblem((e as Error).message) } finally { setSaying("") }
+    try { putChat(parseChat((await askMine("PATCH", `/v1/chats/${chat.id}`, { title }) as { chat: unknown }).chat)); setTitle((t) => (t === title ? undefined : t)) } catch (e) { setProblem((e as Error).message) } finally { setSaying("") }
   }
   async function remove() {
     setSaying("Deleting")
     setProblem("")
     try {
-      await ask("DELETE", `/v1/chats/${chat.id}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
-      go({ id: "home" })
+      await askMine("DELETE", `/v1/chats/${chat.id}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      const at = place.get()
+      if (at.id === "chat" && at.chat === chat.id) go({ id: "home" })
       take([{ update: { kind: "gone", chat: chat.id } }])
     } catch (e) { setProblem(`${(e as Error).message} The session is still here.`); setSaying("") }
   }

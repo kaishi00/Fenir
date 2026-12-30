@@ -25,6 +25,7 @@ export function useStore<T, P = T>(s: Store<T>, pick: (all: T) => P = (all) => a
 /** What this browser keeps between visits. Some don't allow it, and then everything works but for that. */
 export const kept = {
   get(name: string): string | null { try { return localStorage.getItem(name) } catch { return null } },
-  set(name: string, value: string): void { try { localStorage.setItem(name, value) } catch { /* full, or not allowed */ } },
+  /** False if it can't: full, or not allowed. */
+  set(name: string, value: string): boolean { try { localStorage.setItem(name, value); return true } catch { return false } },
   drop(name: string): void { try { localStorage.removeItem(name) } catch { /* not allowed */ } },
 }

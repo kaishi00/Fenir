@@ -75,7 +75,7 @@ async function connect(run: number): Promise<boolean> {
     if (!(e instanceof Error) && !(e instanceof DOMException)) end = String(e)
   } finally {
     clearTimeout(watch)
-    if (running) note({ what: "connection", at, answered, lasted: Date.now() - at, bytes, end })
+    if (run === turn) note({ what: "connection", at, answered, lasted: Date.now() - at, bytes, end })
   }
   return answered !== null
 }

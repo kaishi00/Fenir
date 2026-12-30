@@ -34,9 +34,14 @@ export function useSessions(): Chat[] {
   return [...now].sort((x, y) => known.get(x.id)! - known.get(y.id)!)
 }
 const page = 40
-function usePart<T>(all: T[]): { part: T[]; more: (() => void) | undefined } {
+/** `of`: only this bot's, so a page that comes may have none of them. */
+function usePart(all: Chat[], of?: string): { part: Chat[]; more: (() => void) | undefined } {
   const [many, setMany] = useState(page), next = useStore(app, (a) => a.next)
-  return { part: all.slice(0, many), more: all.length > many || next !== null ? () => { if (many + page >= all.length) void moreChats(); setMany(many + page) } : undefined }
+  return { part: all.slice(0, many), more: all.length > many || next !== null ? () => { if (many + page >= all.length) void find(of); setMany(many + page) } : undefined }
+}
+async function find(of: string | undefined): Promise<void> {
+  const count = () => sessions(app.get()).filter((c) => !of || c.bot === of).length, had = count()
+  for (let at; count() === had && (at = app.get().next) !== null;) { await moreChats(); if (app.get().next === at) return }
 }
 export const titleOf = (c: Chat, bot: Bot | undefined): string => (c.kind === "bot-chat" ? bot?.name ?? "Fenir" : c.title || "New session")
 
@@ -55,19 +60,20 @@ export function Beside({ now }: { now: Place }) {
 }
 function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
   const unread = useDoing(chat.id).doing === "done"
-  return <li data-glide={chat.id}><a className={unread ? "pick unread" : "pick"} title={chat.title} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">With {bot?.name}: </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
+  return <li data-glide={chat.id}><a className={unread ? "pick unread" : "pick"} title={`${titleOf(chat, bot)}, with ${bot?.name ?? "Fenir"}`} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">With {bot?.name}: </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
 }
 
-/** On Home, with the last words of each. */
-export function Row({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
+/** On Home, with the last words of each. `named`: says whose session it is, where nothing above it does. */
+export function Row({ chat, bot, named = false }: { chat: Chat; bot: Bot | undefined; named?: boolean }) {
   const last = useStore(app, (a) => messagesIn(a, chat.id).findLast((m) => m.text !== "")), s = useDoing(chat.id), never = chat.active === chat.created && !last
   return <li data-glide={chat.id}><a {...linkTo({ id: "chat", chat: chat.id })}>
     <Face bot={bot} size="small" /><b>{titleOf(chat, bot)}</b>
+    <span className="small muted whose">{named && `with ${bot?.name ?? "Fenir"}`}</span>
     {s.doing === "idle" ? <span className="small muted">{never ? "" : dayOf(chat.active, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
     <span className="last muted">{last ? plain(last.text.slice(0, 300)) : chat.kind === "bot-chat" && never ? `Never starts over, so ${bot?.name ?? "Fenir"} knows where you left off.` : ""}</span>
   </a></li>
 }
 export function Rows({ of, label }: { of?: string; label: string }) {
-  const bots = useBots(), all = useSessions(), mine = of ? all.filter((c) => c.bot === of) : all, { part, more } = usePart(mine)
-  return part.length ? <section><h2 className="label">{label}</h2><ul className="rows">{part.map((c) => <Row key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} />)}</ul>{more && <button className="text-button" onClick={more}>More sessions</button>}</section> : null
+  const bots = useBots(), all = useSessions(), mine = of ? all.filter((c) => c.bot === of) : all, { part, more } = usePart(mine, of)
+  return part.length || more ? <section><h2 className="label">{label}</h2><ul className="rows">{part.map((c) => <Row key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} named={!of} />)}</ul>{more && <button className="text-button" onClick={more}>More sessions</button>}</section> : null
 }

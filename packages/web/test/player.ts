@@ -84,6 +84,8 @@ export async function play(from: string | Recording, o: { after?: string; signed
   function read(where: string): unknown {
     const [, chat, before] = /^\/v1\/chats\/([^/]+)\/messages(?:\?before=(.+))?$/.exec(where) ?? []
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
+    const one = /^\/v1\/chats\/([^/]+)$/.exec(where)?.[1]
+    if (one) return { chat: now().chats[one] }
     if (where.startsWith("/v1/chats") && !chat) {
       const from = where.split("before=")[1], chats = Object.values(now().chats)
       const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
@@ -102,7 +104,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     p.asked.push(asked)
     if (method === "GET") {
       if (key !== "GET /v1/house" && !signedIn) return { status: 401, answer: { error: "not signed in" } }
-      if (/^\/v1\/chats\/[^/]+\/messages/.test(where) && !Object.hasOwn(now().chats, where.split("/")[3]!)) return { status: 404, answer: { error: "not found" } }
+      if (/^\/v1\/chats\/[^/]+/.test(where) && !Object.hasOwn(now().chats, where.split("/")[3]!)) return { status: 404, answer: { error: "not found" } }
       const have = read(where)
       if (have !== undefined) return { status: 200, answer: swap(have, theirs) }
       // What held after the last change, or what comes next if the app asks sooner than the recorded one did.

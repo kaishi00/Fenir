@@ -41,6 +41,7 @@ export function enter(m: Me): void {
   getting.set({ at: "in", me: m })
 }
 function leave(ended: boolean): void {
+  entered.times++
   forget()
   // The next person starts at home, not where this one was. An invitation that is open stays.
   if (location.pathname !== "/join") go({ id: "home" })
@@ -119,6 +120,6 @@ export async function look(): Promise<void> {
 }
 
 // Another tab signed out, or signed in as someone else. Starting again leaves nothing of the last person behind.
-addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) location.reload() })
+addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); location.reload() } })
 addEventListener("online", () => void look())
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void look() })

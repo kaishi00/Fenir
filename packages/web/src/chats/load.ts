@@ -1,11 +1,11 @@
 // Loads what the updates don't bring: the lists, a chat's messages and the models. What is on the screen goes first.
-import { parseBots, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
+import { parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
 import { look } from "../me.ts"
-import { ask, NoAnswer, Refused } from "../server.ts"
+import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
-import { app, change, putBots, putChats, putMessages, shown } from "./state.ts"
+import { app, askMine, change, Over, putBots, putChat, putChats, putMessages, shown } from "./state.ts"
 
 /** Chats that aren't there, or are someone else's. Nobody says which. */
 export const missing = store<readonly string[]>([])
@@ -13,11 +13,13 @@ export const missing = store<readonly string[]>([])
 export const loading = store<readonly string[]>([])
 
 const running = new Map<string, Promise<void>>()
+/** Further pages that someone asked for and that didn't come. */
+const failed = new Map<string, () => Promise<void>>()
 /** The same thing is asked for once at a time, and again only when something says so. */
-function once(what: string, f: () => Promise<void>): Promise<void> {
+function once(what: string, f: () => Promise<void>, page = false): Promise<void> {
   const have = running.get(what)
   if (have) return have
-  const p = f().catch((e) => { if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e); again() }).finally(() => running.delete(what))
+  const p = f().catch((e) => { if (e instanceof Over) return; if (!(e instanceof NoAnswer || e instanceof Refused)) console.error(e); if (page && e instanceof NoAnswer) failed.set(what, f); again() }).finally(() => { if (running.get(what) === p) running.delete(what) })
   running.set(what, p)
   return p
 }
@@ -33,47 +35,54 @@ const only = (chat: string) => { const a = app.get(); return !Object.hasOwn(a.da
 export function messages(chat: string): Promise<void> {
   if (!app.get().person || !stale(chat) || only(chat) || missing.get().includes(chat)) return Promise.resolve()
   return once(`messages ${chat}`, async () => {
-    const { person } = app.get()
     loading.set([...loading.get(), chat])
     try {
-      const x = await ask("GET", `/v1/chats/${chat}/messages`)
-      if (app.get().person === person) putMessages(chat, parseMessages(x), parseNext(x), "latest")
+      const x = await askMine("GET", `/v1/chats/${chat}/messages`)
+      putMessages(chat, parseMessages(x), parseNext(x), "latest")
     } catch (e) {
       if (!(e instanceof Refused) || e.status !== 404) throw e
       missing.set([...missing.get(), chat])
     } finally { loading.set(loading.get().filter((c) => c !== chat)) }
   })
 }
+/** A chat that isn't in the part of the list that is here, such as an old one opened by its address. */
+export function details(chat: string): Promise<void> {
+  const a = app.get()
+  if (!a.listed || Object.hasOwn(a.data.chats, chat) || a.data.gone.includes(chat) || only(chat) || missing.get().includes(chat)) return Promise.resolve()
+  return once(`chat ${chat}`, async () => {
+    try { putChat(parseChat((await askMine("GET", `/v1/chats/${chat}`) as { chat: unknown }).chat)) } catch (e) {
+      if (!(e instanceof Refused) || e.status !== 404) throw e
+      missing.set([...missing.get(), chat])
+    }
+  })
+}
 export function older(chat: string): Promise<void> {
   const before = app.get().older[chat]
   if (!before) return Promise.resolve()
   return once(`older ${chat}`, async () => {
-    const { person } = app.get(), x = await ask("GET", `/v1/chats/${chat}/messages?before=${before}`)
-    if (app.get().person === person && app.get().older[chat] === before) putMessages(chat, parseMessages(x), parseNext(x), "older")
-  })
+    const x = await askMine("GET", `/v1/chats/${chat}/messages?before=${before}`)
+    if (app.get().older[chat] === before) putMessages(chat, parseMessages(x), parseNext(x), "older")
+  }, true)
 }
 const lists = () => once("lists", async () => {
-  const { person } = app.get(), [bots, chats] = await Promise.all([ask("GET", "/v1/bots"), ask("GET", "/v1/chats")])
-  if (app.get().person !== person) return
+  const [bots, chats] = await Promise.all([askMine("GET", "/v1/bots"), askMine("GET", "/v1/chats")])
   putBots(parseBots(bots))
   putChats(parseChats(chats), parseNext(chats), true)
 })
 export function moreChats(): Promise<void> {
-  const { next, person } = app.get()
+  const { next } = app.get()
   if (next === null) return Promise.resolve()
   return once("more chats", async () => {
-    const x = await ask("GET", `/v1/chats?before=${next}`)
-    if (app.get().person === person && app.get().next === next) putChats(parseChats(x), parseNext(x), false)
-  })
+    const x = await askMine("GET", `/v1/chats?before=${next}`)
+    if (app.get().next === next) putChats(parseChats(x), parseNext(x), false)
+  }, true)
 }
 export const models = (): Promise<void> => once("models", async () => {
-  const { person } = app.get()
   // What changes while they are on their way asks again, or it would be missed.
   while (modelsOld) {
     modelsOld = false
     try {
-      const models = parseModels(await ask("GET", "/v1/models"))
-      if (app.get().person !== person) return
+      const models = parseModels(await askMine("GET", "/v1/models"))
       change((a) => ({ ...a, models }))
     } catch (e) { modelsOld = true; throw e }
   }
@@ -85,7 +94,9 @@ export async function bring(): Promise<void> {
   if (shown.chat !== undefined && stale(shown.chat)) await messages(shown.chat)
   if (!app.get().listed) await lists()
   if (opened && app.get().listed) { note({ what: "current", at: Date.now(), took: Date.now() - opened }); opened = 0 }
+  if (shown.chat !== undefined) await details(shown.chat).then(() => messages(shown.chat!)) // the list may show that it went on
   if (modelsOld) await models()
+  for (const [what, f] of [...failed]) { failed.delete(what); await once(what, f, true) }
 }
 onUpdate((u) => {
   if (u.kind === "changed" && u.what === "models") modelsOld = true
@@ -95,4 +106,4 @@ onUpdate((u) => {
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); if (shown.chat !== undefined) void messages(shown.chat) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); loading.set([]); running.clear() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); loading.set([]); running.clear(); failed.clear() }

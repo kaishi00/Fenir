@@ -66,7 +66,7 @@ export async function house(t: TestContext, ...more: string[]) {
       return c
     },
   }
-  t.after(async () => { await (await browser)?.close(); await h.kill() })
+  t.after(async () => { await (await browser?.catch(() => undefined))?.close(); await h.kill() })
   await h.start()
   return h
 }

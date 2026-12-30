@@ -175,12 +175,14 @@ test("a session gets another name, and one that is deleted is gone everywhere", 
 test("nothing in an answer runs, and no address in it is opened by itself", async ({ page, open }) => {
   const server = await open("first-chat", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }), asked: string[] = []
   page.on("request", (r) => { if (!r.url().startsWith(server.url)) asked.push(r.url()) })
-  const text = "![a cat](https://example.com/cat.png) <img src=x onerror=alert(1)><script>alert(2)</script>\n\n[bad](javascript:alert(3)) and [good](https://example.com/)"
+  const text = "![a cat](https://example.com/cat.png) <img src=x onerror=alert(1)><script>alert(2)</script>\n\n[bad](javascript:alert(3)) and [good](https://example.com/) [https://example.com/a](https://example.com/b)"
   server.tell({ kind: "message", message: { id: "message-90", chat: "chat-2", n: 90, created: 1767604500000, text, from: "model", model: { account: "stand-in", model: "stand-in" }, state: "done" } })
   const last = answers(page).last()
   await expect(last).toContainText("<script>alert(2)</script>")
   await expect(last.getByRole("link", { name: "Picture: a cat" })).toHaveAttribute("rel", "noopener noreferrer")
   await expect(last.getByRole("link", { name: "bad" })).toHaveCount(0)
+  await expect(last.locator('a[href*="example.com/a"], a a')).toHaveCount(0)
+  await expect(last.getByRole("link", { name: "https://example.com/a" })).toHaveAttribute("href", "https://example.com/b")
   await expect(last.locator("img, script")).toHaveCount(0)
   expect(asked).toEqual([])
 })

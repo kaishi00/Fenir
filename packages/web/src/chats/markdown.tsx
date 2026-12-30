@@ -9,22 +9,22 @@ const inline = /\\([\\`*_{}[\]()#+\-.!~|>])|(`+)([^`]|[^`][\s\S]*?[^`])\2(?!`)|!
 const safe = (url: string) => (/^(https?:\/\/|mailto:)/i.test(url) ? url : undefined)
 const link = (url: string, words: ReactNode, key: number) => { const to = safe(url); return to ? <a key={key} href={to} target="_blank" rel="noopener noreferrer">{words}</a> : <span key={key}>{words}</span> }
 
-/** `live`: each word is a part of its own, so that only a new one fades in. */
-function words(text: string, live: boolean, depth = 0): ReactNode[] {
+/** `live`: each word is a part of its own, so that only a new one fades in. `linked`: these are the words of a link, which holds no other. */
+function words(text: string, live: boolean, depth = 0, linked = false): ReactNode[] {
   const all: ReactNode[] = []
   let at = 0
   const plain = (t: string) => { if (!t) return; if (live) for (const w of t.match(/\s*\S+\s*|\s+/g) ?? []) all.push(<span key={all.length} className="word-in">{w}</span>); else all.push(t) }
   if (depth < 6) for (const m of text.matchAll(inline)) {
     plain(text.slice(at, m.index))
     at = m.index + m[0].length
-    const [whole, escaped, , code, label, url, bold, bold2, italic, italic2, struck, address] = m, key = all.length, inner = (t: string) => words(t, live, depth + 1)
+    const [whole, escaped, , code, label, url, bold, bold2, italic, italic2, struck, address] = m, key = all.length, inner = (t: string, link = linked) => words(t, live, depth + 1, link)
     if (escaped) plain(escaped)
     else if (code !== undefined) all.push(<code key={key}>{code.replace(/^ (.*) $/s, "$1")}</code>)
-    else if (url !== undefined) all.push(link(url, whole.startsWith("!") ? `Picture: ${label || url}` : inner(label || url), key))
+    else if (url !== undefined) all.push(link(url, whole.startsWith("!") ? `Picture: ${label || url}` : inner(label || url, true), key))
     else if (bold ?? bold2) all.push(<strong key={key}>{inner((bold ?? bold2)!)}</strong>)
     else if (italic ?? italic2) all.push(<em key={key}>{inner((italic ?? italic2)!)}</em>)
     else if (struck) all.push(<s key={key}>{inner(struck)}</s>)
-    else if (address) all.push(link(address, address, key))
+    else if (address) { if (linked) plain(address); else all.push(link(address, address, key)) }
   }
   plain(text.slice(at))
   return all

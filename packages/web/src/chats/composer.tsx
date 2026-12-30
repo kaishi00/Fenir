@@ -8,11 +8,12 @@ import { Choice } from "../settings/settings.tsx"
 import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
-import { draft, giveBack, keep } from "./drafts.ts"
+import { bringBack } from "./back.ts"
+import { draft, keep } from "./drafts.ts"
 import { Menu } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
-import { send, startWith, stop, takeBack } from "./send.ts"
+import { send, startWith, stop } from "./send.ts"
 import { app, chatIn, messagesIn, modelFor } from "./state.ts"
 import { dayOf } from "./when.ts"
 
@@ -34,13 +35,16 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   // The server has the message, and hasn't said yet that it answers.
   const owed = useStore(app, (a) => !!chatId && messagesIn(a, chatId).at(-1)?.from === "person")
   // `wish`: Stop was pressed in this chat before there was an answer to stop.
-  const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), choice = picked?.where === where ? picked.model : null
+  const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
+  /** The page now, for an answer that comes when one is elsewhere. */
+  const now = useRef(where), tell = (why: string) => { if (now.current === where) setProblem(why) }
   const goesTo = useStore(app, (a) => (fresh ? undefined : chatId ? chatIn(a, chatId) : bot && a.data.chats[bot.chat]))
   const model = fresh ? choice ?? bot?.model ?? null : modelFor(app.get(), goesTo, bot)
 
   // Its size follows its text, where the browser doesn't do that by itself.
   const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
   useLayoutEffect(() => {
+    now.current = where
     text.current!.value = draft(where)
     fit()
     setProblem("")
@@ -82,14 +86,13 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   async function halt() {
     if (!writing) {
       // One that isn't on its way yet comes back. Any other gets its answer stopped as soon as there is one.
-      const back = waits && takeBack(waits)
-      if (back) { text.current!.value = giveBack(where, back); fit() } else setWish(where)
+      if (!waits || !bringBack(waits)) setWish(where)
       return
     }
     if (stopping === writing) return
     setStopping(writing)
     setProblem("")
-    try { await stop(chatId!, writing) } catch (e) { setProblem(`${(e as Error).message} It may still be writing.`) } finally { setStopping(undefined) }
+    try { await stop(chatId!, writing) } catch (e) { tell(`${(e as Error).message} It may still be writing.`) } finally { setStopping(undefined) }
   }
   useEffect(() => {
     if (wish === undefined || (wish === where && (busy || owed) && !writing)) return
@@ -114,7 +117,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <div className="composer-end">
         <span className="space" />
-        <ModelMenu key={where} bot={bot} chat={goesTo} picked={choice} onPick={(m) => setPicked({ where, model: m })} onProblem={setProblem} />
+        <ModelMenu key={where} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: ModelRef | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
         {/* While an answer comes in, a message that is written already can still go out. */}
         {busy && <button type="button" className="go halt" ref={press} aria-label="Stop" title="Stop" aria-disabled={wish === where || (stopping === writing && !!writing)} onClick={() => void halt()}><Icon name="stop" /></button>}
         <button className={busy ? "go also" : "go"} {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>

@@ -6,11 +6,11 @@ import { useStore } from "../store.ts"
 import { Sign, useSteady, type Doing } from "../status.tsx"
 import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
-import { giveBack } from "./drafts.ts"
+import { bringBack } from "./back.ts"
 import { Markdown } from "./markdown.tsx"
 import type { Unsent } from "./saves.ts"
-import { again, takeBack, tryAgain } from "./send.ts"
-import { nameOf } from "./state.ts"
+import { again, tryAgain } from "./send.ts"
+import { nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
 
 /** Where the message box was for messages that were just sent from it, so that they come out of it. */
@@ -34,16 +34,16 @@ export const Said = memo(function Said({ id, text }: { id: string; text: string 
 
 /** Under a message that is still on its way. */
 export function Way({ of: u }: { of: Unsent }) {
-  const told = useStore(line, (l) => l.told)
+  const told = useStore(line, (l) => l.told), only = useStore(unkept)
   if (u.how === "refused") return <div className="not-sent" role="alert">
     <p><b>Not sent.</b> <span className="muted">{u.why}</span></p>
     <div className="buttons">
-      <button className="button quiet-button" onClick={() => { const t = takeBack(u.id), box = document.querySelector<HTMLTextAreaElement>("#message"); if (t && box) { box.value = giveBack(`/chat/${u.chat}`, t); box.focus() } }}>Take it back</button>
+      <button className="button quiet-button" onClick={() => bringBack(u.id)}>Take it back</button>
       <button className="button first" onClick={() => tryAgain(u.id)}>Try again</button>
     </div>
   </div>
   const words = u.how === "unsure" ? (told ? "Not confirmed yet" : "Checking whether it arrived") : told ? "Waits for the connection" : "Sending"
-  return <p className="way small muted" role="status">{words}</p>
+  return <p className="way small muted" role="status">{words}{only && ". Keep this page open: this browser can’t save it"}</p>
 }
 
 const number = (n: number) => n.toLocaleString("en-US")
@@ -69,8 +69,23 @@ function Now({ lost, wrote, model }: { lost: boolean; wrote: boolean; model: str
   return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : `${model} is ${s.words}`}</p>
 }
 
+function Again({ of: m }: { of: Message }) {
+  const [asking, setAsking] = useState(false), [problem, setProblem] = useState("")
+  async function ask() {
+    if (asking) return
+    setAsking(true)
+    setProblem("")
+    try { await again(m.chat, m.id) } catch (e) { setProblem((e as Error).message) } finally { setAsking(false) }
+  }
+  return <><div className="buttons"><button className="button" aria-disabled={asking} onClick={() => void ask()}>{asking ? "Asking" : "Ask again"}</button></div><p className="problem small" role="alert">{problem}</p></>
+}
+/** Under the last question, when the server stopped before it came to that one. */
+export function Unanswered({ of }: { of: Message }) {
+  return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
+}
+
 export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean }) {
-  const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null), [asking, setAsking] = useState(false), [problem, setProblem] = useState("")
+  const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
   const writing = m.state === "writing", came = useRef(writing), model = nameOf(models, m.model), end = ends[m.state], count = tokens(m.count)
   useLayoutEffect(() => {
     if (!came.current) return
@@ -79,12 +94,6 @@ export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Ans
   }, [])
   const card = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (came.current && end) rise(card.current) }, [end])
-  async function askAgain() {
-    if (asking) return
-    setAsking(true)
-    setProblem("")
-    try { await again(m.chat, m.id) } catch (e) { setProblem((e as Error).message) } finally { setAsking(false) }
-  }
   return <article className="reply" ref={all} aria-busy={writing}>
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
@@ -92,8 +101,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last }: { of: Ans
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{(end.more(!m.text) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>
-        {last && m.state !== "too-long" && <div className="buttons"><button className="button" aria-disabled={asking} onClick={() => void askAgain()}>{asking ? "Asking" : "Ask again"}</button></div>}
-        <p className="problem small" role="alert">{problem}</p></div>
+        {last && m.state !== "too-long" && <Again of={m} />}</div>
     </div>}
     {!writing && <p className="small muted by">{[model, count].filter(Boolean).join(", ")}</p>}
   </article>

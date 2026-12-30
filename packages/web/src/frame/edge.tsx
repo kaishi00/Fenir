@@ -1,5 +1,5 @@
 // The edge of a panel beside the page. It shows itself only under the pointer or the keyboard.
-import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react"
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react"
 import { aboutLeast, aboutMost, dragTo, narrowest, panels, resize, strip, useAboutWidth, useListWidth, widest } from "./panels.ts"
 
 const useMost = (f: () => number) => useSyncExternalStore((on) => { addEventListener("resize", on); return () => removeEventListener("resize", on) }, f)
@@ -46,6 +46,7 @@ function Edge({ name, className, width, least, most, says, grows, to, dropped, s
     document.body.classList.remove("dragging")
     dropped(d.was)
   }
+  useEffect(() => () => { if (drag.current) document.body.classList.remove("dragging") }, []) // it can go while it is held
   const key = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (e.key === "ArrowRight") step(24 * grows)

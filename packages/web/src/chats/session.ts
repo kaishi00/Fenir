@@ -14,7 +14,7 @@ async function follow(): Promise<void> {
   if (whose) { end(); kept.drop("fenir.drafts"); kept.drop("fenir.log"); drop(); void forget() }
   whose = now
   if (!now) return
-  await open(now)
+  await open(now, () => whose === now, goOn)
   if (whose !== now || app.get().person !== now) return
   begin()
   goOn()
@@ -22,6 +22,6 @@ async function follow(): Promise<void> {
 getting.on(() => void follow())
 /** The saved copy, before anything is drawn. */
 export async function ready(): Promise<void> {
-  if (!me()) { kept.drop("fenir.drafts"); void saves.clear().catch(() => {}); return }
+  if (!me()) { kept.drop("fenir.drafts"); kept.drop("fenir.log"); void saves.clear().catch(() => {}); return }
   await follow()
 }

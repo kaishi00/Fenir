@@ -128,8 +128,8 @@ test("Ana stops an answer on one device, and the next question is answered on bo
 test("an answer that broke off when the server died stays, and is asked for again only when Ana says so", { tags: ["chat.recover"] }, async (t) => {
   const { p, h, client, fenir, enter } = await ana(t), computer = await enter("computer")
   await computer.goto(`${h.base}/chat/${fenir.chat}`)
-  await write(computer, "slow The canoe story, from the start to the very end of it, told slowly by the fire")
-  await expect(answers(computer)).toContainText("from the start") // the server saves what arrived once a second
+  await write(computer, "slow The canoe story, from the start to the very end of it, told slowly by the fire, with every bend that the river takes on its way to the sea")
+  await expect(answers(computer)).toContainText("told slowly") // about 2 seconds in, and the server saves what arrived once a second
   await h.kill()
   await h.start()
   await expect(answers(computer)).toContainText("The answer was cut off.", { timeout: 20_000 })
@@ -137,7 +137,7 @@ test("an answer that broke off when the server died stays, and is asked for agai
   assert.equal(p.asked.length, 1)
   await computer.getByRole("button", { name: "Ask again" }).click()
   await expect(answers(computer)).toHaveCount(2)
-  await expect(answers(computer).last()).toContainText("The canoe story, from the start to the very end of it, told slowly by the fire")
+  await expect(answers(computer).last()).toContainText("The canoe story, from the start to the very end of it, told slowly by the fire, with every bend that the river takes on its way to the sea")
   await client.answered(fenir.chat)
   assert.equal(p.asked.length, 2)
 })
