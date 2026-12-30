@@ -13,7 +13,8 @@ For whoever builds a part of stage 2. The [plan](https://claude.ai/artifact/5hK8
 | C. Models | When A is merged | `packages/engine/src/{pi,providers}.ts`, `packages/server/src/{models,accounts,shares,chatgpt,claude}.ts`, `packages/server/src/routes/{models,chatgpt,claude}.ts`, `gate/cases/{models,chatgpt,claude}.ts` |
 | D. Web app | When A is merged | `packages/web`, and its job in `ci.yml` |
 | E. Joining | When B, C and D are merged | What is left of `e2e`, and the checks on real computers |
-| F. Notifications, voice, devices | After E | Gets a plan of its own then |
+| F. Notifications, and what was read on any device | After E | [notifications.md](notifications.md) |
+| Voice, devices | Later | Get plans of their own then |
 
 ## Rules for every part
 
