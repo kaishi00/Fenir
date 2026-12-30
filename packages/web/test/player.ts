@@ -94,7 +94,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
     const one = /^\/v1\/chats\/([^/]+)$/.exec(where)?.[1]
     if (one) return { chat: now().chats[one] }
-    if (where.startsWith("/v1/chats") && !chat) {
+    if (/^\/v1\/chats(\?|$)/.test(where)) {
       const from = where.split("before=")[1], chats = Object.values(now().chats)
       const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
       const page = sessions.slice(i, i + most)

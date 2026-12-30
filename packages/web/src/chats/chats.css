@@ -23,6 +23,12 @@
 .day, .note { justify-self: center; text-align: center; }
 .day { font-weight: 600; padding-top: 6px; }
 .note { max-width: 46ch; text-wrap: balance; }
+.recap { display: grid; justify-items: center; }
+.recap .slide { width: 100%; }
+.recap .icon { display: inline-block; vertical-align: -3px; margin-left: 4px; transition: transform 200ms ease; }
+.recap [aria-expanded="true"] .icon { transform: rotate(180deg); }
+.recap-in { display: grid; gap: 12px; padding: 14px 16px; margin-top: 12px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .recap .icon { transition: none; } }
 .takes-over { text-align: center; text-wrap: balance; }
 .takes-over:empty { display: none; }
 .earlier { justify-self: center; }

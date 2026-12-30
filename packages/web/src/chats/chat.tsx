@@ -8,6 +8,7 @@ import { useStore } from "../store.ts"
 import { toNew } from "./back.ts"
 import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./markdown.tsx"
+import { Recap } from "./recap.tsx"
 import { Reply, Said, Unanswered, Way } from "./message.tsx"
 import { app, chatIn, messagesIn, shown } from "./state.ts"
 import { draft } from "./drafts.ts"
@@ -61,6 +62,8 @@ export function Chat({ id }: { id: string }) {
   const waiting = next === undefined && !mine.length
   // Where the model began to read, by the last answer that it really read something for.
   const read = all.findLast((m) => m.from === "model" && (m.text || (m.count && m.count.kind !== "unknown"))), since = read?.from === "model" ? read.since : undefined
+  // The first one that the model gets word for word, after its summary.
+  const upto = chat?.summary?.upto, onward = upto === undefined ? undefined : shownRows.find((m, i) => m.created > upto && (from + i === 0 || all[from + i - 1]!.created <= upto))?.id
   return <div className="flow" ref={flow}>
     <h2 className="unseen">Messages</h2>
     {up && <button className="text-button earlier" aria-disabled={wants} onClick={more}>{wants ? "Loading earlier messages" : "Earlier messages"}</button>}
@@ -72,6 +75,7 @@ export function Chat({ id }: { id: string }) {
     {rows.map(({ at, day }) => <Fragment key={at.id}>
       {day && <p className="day small muted">{day}</p>}
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
+      {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
         {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
