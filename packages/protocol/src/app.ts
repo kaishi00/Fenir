@@ -32,6 +32,12 @@ export type Count =
   | { kind: "estimated"; tokens: Tokens }
   /** It isn't known whether the provider got the request. Our estimate of what was sent. */
   | { kind: "unknown"; input: number }
+/** One request to a model. `count`: null if the provider refused it or never got one. `ended`: null while it is running. */
+export type Asked = { id: string; message: string; model: ModelRef; purpose: string; count: Count | null; started: number; ended: number | null }
+/** Three kinds of amounts, which are never added up into one. `cached`: null if nobody ever said. `unknown.input`: our estimate of what was sent. */
+export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
+/** `day`: as 2026-12-29, where the person is. */
+export type Spent = { day: string; account: string; purpose: string; totals: Totals }
 /**
  * A profile that a person talks to. `model` is what its conversations use, unless one has a model of its own.
  * `chat` is its Bot Chat, the one that keeps going. `n` rises with every change in the person's account, so
@@ -81,9 +87,27 @@ export { parseModel as parseModelRef }
 function parseCount(x: unknown): Count {
   const c = object(x, "count"), kind = oneOf(c.kind, "count's kind", ["final", "estimated", "unknown"])
   if (kind === "unknown") return { kind, input: integer(c.input, "input") }
-  const t = object(c.tokens, "tokens")
-  return { kind, tokens: { input: integer(t.input, "input"), output: integer(t.output, "output"), cached: t.cached === null ? null : integer(t.cached, "cached") } }
+  return { kind, tokens: parseTokens(c.tokens) }
 }
+
+function parseTokens(x: unknown): Tokens {
+  const t = object(x, "tokens")
+  return { input: integer(t.input, "input"), output: integer(t.output, "output"), cached: t.cached === null ? null : integer(t.cached, "cached") }
+}
+export const parseAsked = (x: unknown): Asked[] => list(object(x, "answer").requests, "requests", (y) => {
+  const r = object(y, "request")
+  return {
+    id: id(r.id), message: id(r.message, "message"), model: parseModel(r.model), purpose: text(r.purpose, "purpose"), count: r.count === null ? null : parseCount(r.count),
+    started: integer(r.started, "started"), ended: r.ended === null ? null : integer(r.ended, "ended"),
+  }
+})
+export const parseSpent = (x: unknown): Spent[] => list(object(x, "answer").days, "days", (y) => {
+  const d = object(y, "day"), t = object(d.totals, "totals"), u = object(t.unknown, "unknown")
+  return {
+    day: text(d.day, "day"), account: id(d.account, "account"), purpose: text(d.purpose, "purpose"),
+    totals: { final: parseTokens(t.final), estimated: parseTokens(t.estimated), unknown: { requests: integer(u.requests, "requests"), input: integer(u.input, "input") } },
+  }
+})
 
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")

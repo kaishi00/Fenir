@@ -4,7 +4,7 @@
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export * from "./app.ts"
-export { id, isId, list, object, oneOf, text } from "./parse.ts"
+export { bad, id, integer, isId, list, object, oneOf, text } from "./parse.ts"
 
 export type Level = "contained" | "ask" | "trusted"
 export type Command = {

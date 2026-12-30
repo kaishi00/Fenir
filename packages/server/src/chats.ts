@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto"
 import type { Bot, Chat, Message, ModelRef, Update } from "@fenir/protocol"
 import { Refused } from "./commands.ts"
+import { requestsOf } from "./tokens.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
 const page = 50, sessionsPage = 100, longestTitle = 200
@@ -181,6 +182,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return { messages: some.reverse().map((r) => messageOf(a, r)), next: rows.length > page ? some[0]!.id : null }
     },
 
+    /** What was asked in a chat, by the answers in it. */
+    requests(a: Access, chat: string, before?: string): ReturnType<typeof requestsOf> {
+      const db = open(a)
+      find(db, chat)
+      return requestsOf(db, chat, before)
+    },
     message(a: Access, chat: string, message: string): Message {
       const db = open(a)
       find(db, chat)
