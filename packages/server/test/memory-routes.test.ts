@@ -108,5 +108,8 @@ test("a download has every bot's memories with their history", async (t) => {
   assert.deepEqual(bots.map((b: any) => [b.name, b.memories.map((m: any) => [m.text, m.history.map((h: any) => h.text)])]), [["Fenir", []], ["Fern", [["Lives in Lyon # not a *heading*", ["Lives in Boston"]]]]])
   const { markdown } = await a.ok(ana, "GET", "/v1/memory/download?as=markdown")
   assert.match(markdown, /^# What Fenir's bots remember\n[^]*## Fern\n\n- Lives in Lyon # not a \*heading\* \(\d{4}-\d\d-\d\d\)\n  - Before: Lives in Boston \(\d{4}-\d\d-\d\d\)\n$/)
-  assert.equal((await a.call(ana, "GET", "/v1/memory/download?as=pdf")).status, 400)
+  // At any time, it is one day further in the first of these than in the second.
+  const [east, west] = await Promise.all(["Pacific/Kiritimati", "Etc/GMT%2B12"].map(async (zone) => /\((.{10})\)/.exec((await a.ok(ana, "GET", `/v1/memory/download?as=markdown&zone=${zone}`)).markdown)![1]!))
+  assert.ok(east! > west!)
+  for (const wrong of ["as=pdf", "as=markdown&zone=Nowhere"]) assert.equal((await a.call(ana, "GET", `/v1/memory/download?${wrong}`)).status, 400)
 })

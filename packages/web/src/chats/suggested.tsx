@@ -35,9 +35,9 @@ export function Suggested({ of: given, bot }: { of: Suggestion; bot: Bot | undef
     <p className="small muted">{given.replaces === null ? `${name} would add this to ${place}:` : `${name} would change a line in ${place}:`}</p>
     {given.replaces !== null && <p><span className="small muted">Now</span><del>{given.replaces}</del></p>}
     {edits === undefined ? <p>{given.replaces !== null && <span className="small muted">Then</span>}<b>{given.line}</b></p>
-      : <textarea ref={input} className="input" aria-label="The line" value={edits} maxLength={most.line} rows={2} onChange={(e) => setEdits(e.target.value.replace(/\n/g, " "))} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEdits(undefined) } }} />}
+      : <textarea ref={input} className="input" aria-label="The line" value={edits} maxLength={most.line} rows={2} onChange={(e) => { setProblem(""); setEdits(e.target.value.replace(/\n/g, " ")) }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEdits(undefined) } }} />}
     {gone && <p className="small" role="alert"><b>The line it would replace isn’t there any more.</b> <span className="muted">Nothing was changed. You can still add the new one.</span></p>}
-    <div className="buttons">{button(saying === "add" ? "Adding" : gone ? "Add it anyway" : given.replaces === null ? "Add" : "Change it", () => { if (edits === undefined || edits.trim()) void say(true, gone) }, true)}
+    <div className="buttons">{button(saying === "add" ? "Adding" : gone ? "Add it anyway" : given.replaces === null ? "Add" : "Change it", () => { if (edits === undefined || edits.trim()) return void say(true, gone); setProblem("Write the line first."); input.current?.focus() }, true)}
       {edits === undefined && button("Edit", () => setEdits(given.line))}{button(saying === "no" ? "Saying no" : "No", () => void say(false))}</div>
     <p className="problem small" role="alert">{problem}</p>
   </div>

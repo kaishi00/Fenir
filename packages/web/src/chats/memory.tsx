@@ -106,7 +106,7 @@ export function Download() {
     setGetting(as)
     setProblem("")
     try {
-      const x = object(await askMine("GET", `/v1/memory/download?as=${as}`), "answer"), a = document.createElement("a")
+      const x = object(await askMine("GET", `/v1/memory/download?as=${as}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`), "answer"), a = document.createElement("a")
       a.href = URL.createObjectURL(new Blob([as === "json" ? JSON.stringify(x, null, 2) : text(x.markdown, "text")], { type: as === "json" ? "application/json" : "text/markdown" }))
       a.download = as === "json" ? "fenir-memory.json" : "fenir-memory.md"
       a.click()

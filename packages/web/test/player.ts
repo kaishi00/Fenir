@@ -79,7 +79,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   const given = <T>(x: T): T => swap(readTo.size && x !== undefined ? JSON.parse(JSON.stringify(x), (_, v) => (typeof v?.read === "number" && readTo.has(v.id) ? { ...v, read: Math.max(v.read, readTo.get(v.id)!) } : v)) as T : x, theirs)
   /** The app says what was read when it was, which is another moment than in the recording. So that is kept here. */
   const readTo = new Map<string, number>()
-  const known = (where: string) => where.split("/").map((p) => ours.get(p) ?? p).join("/")
+  const known = (where: string) => where.replace(/&zone=[^&]*/, "").split("/").map((p) => ours.get(p) ?? p).join("/")
 
   /** What a client that kept up knows now. Recordings about signing in have no bots, so those come from another. */
   const beginning = steps.some((s) => "updates" in s) ? [] : recording("first-chat").steps.filter((s) => isAsked(s) && /^GET \/v1\/(bots|chats)$/.test(what(s))).slice(0, 2)
