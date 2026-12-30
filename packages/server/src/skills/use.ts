@@ -39,11 +39,11 @@ export function writing(db: Db, chat: string): { id: string; start: number } {
   return { id, start: sentFrom(db, id) }
 }
 
-/** What a test tries. `standsOut`: how much one has to, to go along with a message by itself, see find.ts. */
-export type Tried = { listed?: number; standsOut?: number }
+/** What a test tries. `standsOut`: how much one has to, to go along with a message by itself, see find.ts. `heading`: what a bot is told about when to use them. */
+export type Tried = { listed?: number; standsOut?: number; heading?: typeof heading }
 /** `has`: the tools that Fenir has now, by name. */
 export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meaning?: Meaning, o: { now?: () => number; skills?: Tried } = {}) {
-  const { now = Date.now } = o, { listed: mostListed = listed, standsOut } = o.skills ?? {}
+  const { now = Date.now } = o, { listed: mostListed = listed, standsOut, heading: says = heading } = o.skills ?? {}
   const from = "FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE b.bot = ?1 AND s.off = 0"
   /** Those that a bot can use now, one at a time, since most of what asks needs only a few. Whoever stops early has to close it, as `take`, `some` and `find` do: an open one locks the database. `rest`: which of them, and in what order. */
   function* usable(db: Db, bot: string, rest = "", ...values: string[]): Generator<Row> {
@@ -54,7 +54,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   const byUse = "ORDER BY s.pinned DESC, (SELECT count(*) FROM skill_uses u WHERE u.skill = s.id AND u.bot = ?1) DESC, s.changed DESC, s.id"
   const those = (db: Db, bot: string, ids: string[]): Map<string, Row> => new Map(usable(db, bot, "AND s.id IN (SELECT value FROM json_each(?2))", JSON.stringify(ids)).map((r) => [r.id, r]))
   const toolSize = estimate(JSON.stringify(described))
-  const textOfList = (rows: { name: string; description: string }[], more: boolean) => (rows.length || more ? [heading(more), ...(rows.length ? [rows.map((r) => lineOf(r)).join("\n")] : [])].join("\n\n") : "")
+  const textOfList = (rows: { name: string; description: string }[], more: boolean) => (rows.length || more ? [says(more), ...(rows.length ? [rows.map((r) => lineOf(r)).join("\n")] : [])].join("\n\n") : "")
 
   /** Which ones the list names. The same until the chat has another summary, since a provider reads all again when it changes. The first skill of a bot changes its tools anyway. */
   function listIn(db: Db, chat: string, bot: string, summary: string | null): string[] {

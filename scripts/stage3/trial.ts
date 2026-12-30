@@ -82,14 +82,14 @@ export function openTrial(o: Options, people: () => Person[]) {
         await new Promise((go) => setTimeout(go, o.standin ? 5 : 250))
       }
     },
-    /** Says something, in a session of its own unless there is one, and waits for the answer. `enough`: when what is there of it says all that the test wants to know, so that the rest isn't written. */
-    async say(p: Person, bot: string, text: string, chat: string = randomUUID(), enough: (text: string) => boolean = () => false): Promise<Said> {
+    /** Says something, in a session of its own unless there is one, and waits for the answer. `enough`: when what is there of it says all that the test wants to know, so that the rest isn't written. `skills`: those that the person picks for it. */
+    async say(p: Person, bot: string, text: string, chat: string = randomUUID(), enough: (text: string) => boolean = () => false, skills: string[] = []): Promise<Said> {
       const spent = used()
       if (spent.input + spent.output >= o.most) { stopped = true; throw new Enough() }
       const message = randomUUID()
       if (!db(p).prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) await api(p, "POST", "/v1/chats", { id: chat, bot })
       let tries = 0, asked = Date.now(), first: number | undefined, cut = false
-      await api(p, "POST", `/v1/chats/${chat}/messages`, { id: message, text })
+      await api(p, "POST", `/v1/chats/${chat}/messages`, { id: message, text, ...(skills.length ? { skills } : {}) })
       const did: Did[] = [] // an answer that ended early can have done something too
       for (const end = Date.now() + 600_000; ;) {
         const last = (await api(p, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1)
