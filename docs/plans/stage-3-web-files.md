@@ -224,12 +224,14 @@ A page goes through `long/html.ts` in A5's separate process.
 | Sent | `objective`: the goal. `search_queries`: the words, as a list. Without a key, from a chat's second search on, `session_id` as Parallel's last good answer without a key in that chat gave it. If a search with it is refused, the next one goes without. With a key never, since the tool doesn't have it then and refuses what it doesn't know. Not `client_model` | The first of the words |
 
 - **Tried on 2026-12-30** at that address without an account, two searches of 0.35 seconds each:
+  - Later the same day a `tools/call` alone was answered as well, without the two messages before it. So a search is one request.
   - `initialize`, `notifications/initialized` and `tools/call`, with the `mcp-session-id` header that the first one gave. That is another ID than `session_id`. `notifications/initialized` got an empty 202. The search came as an event stream (`text/event-stream`). [MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) also allows plain JSON, other messages before the answer, and one event over several `data:` lines. So the answer is the message with the request's `id`, however it comes.
   - `{"objective": "Find how long to boil an egg", "search_queries": ["boil egg time minutes"]}` gave 10 results. Both arguments are required, and any that the tool doesn't know is refused.
   - `structuredContent` is `{ search_id, results, warnings, metadata, session_id }`, and the same as JSON text is in `content`. A result is `{ url, title, publish_date, excerpts }`. `publish_date` was null once, and by their schema `title` can be too. Then the host in its address takes its place. `excerpts` is a list of texts.
   - The first search leaves `session_id` out, since Parallel says not to make one up. Sent back with the second, it was accepted.
   - Wrong arguments come back with status 200, `isError: true` and the reason as text. So the status alone doesn't say that a search worked.
   - The free limit, reached the same day from a cloud computer whose address others share: status 429, `retry-after: 503` in seconds, and `{"error": {"code": -32000, "message": "You've hit the free-tier rate limit for Parallel MCP. …"}}` as plain JSON, without the request's `id`.
+  - A wrong key: status 401 and `{"code": 16, "message": "Invalid API key (C.1)"}`.
 - Parallel takes a goal in a sentence and one to three searches of 3 to 6 words, without quotation marks. It calls sending the same question as both the most common mistake. So **`search_web({ goal, words })`** asks the model for the two apart. It gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
 - Its description tells the bot that shape: the goal in a sentence, one to three searches of 3 to 6 words without quotation marks, the best one first, since SearXNG gets only that. And to leave out names and private details.
 - A search ends after 10 seconds. The bot is told that no answer came and that it may have counted.
@@ -237,9 +239,9 @@ A page goes through `long/html.ts` in A5's separate process.
 - Results stay with the person who asked. **None are shared or reused between people**: [Parallel's terms](https://parallel.ai/customer-terms) forbid it. The same terms seem to allow keeping them for that person, but aren't clear. Eric asks Parallel before Fenir is released. If they say no, Tavily takes its place, whose terms allow it.
 - The address of SearXNG and of Firecrawl is the owner's setting and may be inside the home. No model can name or change it, and a redirect from it is refused.
 
-- [ ] Both against recorded answers: results, one without a title, none, a refusal, one of the `session_id`, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
-- [ ] The owner adds a key in the middle of a chat, and takes it away again: the next search works each time.
-- [ ] Beside the bot's words, what is sent holds no name, address or ID of a person, a chat or the household. The test reads the whole request.
+- [x] Both against recorded answers: results, one without a title, none, a refusal, one of the `session_id`, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
+- [x] The owner adds a key in the middle of a chat, and takes it away again: the next search works each time.
+- [x] Beside the bot's words, what is sent holds no name, address or ID of a person, a chat or the household. The test reads the whole request.
 
 ## B4: Settings, limits and routes
 
@@ -257,9 +259,9 @@ A page goes through `long/html.ts` in A5's separate process.
 
 **Behaviors:** `web.search`: "A bot can search the web, and the person sees what it searched for and which pages it read." `web.read`: "A bot reads a page that the person links to or a search found, and never opens an address inside the home." `web.outside`: "What a bot read on the web or in a file can't make it save or forget anything without the person." All joined.
 
-- [ ] A gate case for each route, and one person's searches and pages are nowhere in another's.
-- [ ] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.
-- [ ] On, off, another service and a new key, each while an answer is being written.
+- [x] A gate case for each route, and one person's searches and pages are nowhere in another's.
+- [x] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.
+- [x] On, off, another service and a new key, each while an answer is being written.
 
 ---
 

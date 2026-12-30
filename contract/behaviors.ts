@@ -75,10 +75,20 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
   },
+  "web.search": {
+    promise: "A bot can search the web, and the person sees what it searched for and which pages it read.",
+    joined: true,
+    open: "A test with the real app is missing, since the app doesn't show it yet.",
+  },
   "web.read": {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
     joined: true,
     open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
+  },
+  "web.outside": {
+    promise: "What a bot read on the web or in a file can't make it save or forget anything without the person.",
+    joined: true,
+    open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",

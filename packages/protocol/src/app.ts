@@ -69,6 +69,8 @@ export type Bot = {
   face: Look | null
   /** Whether it may notice by itself what is worth remembering. */
   notices: boolean
+  /** Whether it may search the web and open addresses. */
+  web: boolean
 }
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
 export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
@@ -117,7 +119,7 @@ export const writtenFor = ["profile", "personality", "instructions"] as const
 const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const, wants = ["remember", "correct", "forget"] as const, askAnswers = ["open", "done", "declined"] as const
 export type State = (typeof states)[number]
 const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "web"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
@@ -191,7 +193,7 @@ export function parseBot(x: unknown): Bot {
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
-    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false,
+    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false,
   }
 }
 /** Null for one that only a newer server knows. */
@@ -315,6 +317,29 @@ export function parseMemory(x: unknown): Memory {
     history: list(m.history, "history", (y) => { const h = object(y, "history"); return { text: text(h.text, "text"), created: integer(h.created, "created"), replaced: integer(h.replaced, "replaced") } }),
   }
 }
+export const webServices = ["parallel", "searxng"] as const
+/**
+ * How bots search the web, as this person sees it. `limit`: searches a day for each person. `today`, `month`: how often theirs searched, `month` in the
+ * last 30 days. `note`: what to know before turning it on. `owner`: the rest, which only the owner gets. `key`: the end of Parallel's, null without one.
+ * `home`: networks that are home too. `people`: how often those of each person searched, never what for.
+ */
+export type Web = {
+  on: boolean; service: (typeof webServices)[number]; limit: number | null; today: number; month: number; note: string
+  owner: { key: string | null; searxng: string | null; firecrawl: string | null; home: string[]; people: { person: string; today: number; month: number }[] } | null
+}
+export function parseWeb(x: unknown): Web {
+  const w = object(x, "web"), or = <T>(v: unknown, f: (v: unknown) => T): T | null => (v === null ? null : f(v))
+  const counts = (y: Record<string, unknown>) => ({ today: integer(y.today, "today"), month: integer(y.month, "month") })
+  if (typeof w.on !== "boolean") return bad("on")
+  return {
+    on: w.on, service: oneOf(w.service, "service", webServices), limit: or(w.limit, (v) => integer(v, "limit")), ...counts(w), note: text(w.note, "note"),
+    owner: or(w.owner, (y) => {
+      const o = object(y, "owner"), some = (k: "key" | "searxng" | "firecrawl") => or(o[k], (v) => text(v, k))
+      return { key: some("key"), searxng: some("searxng"), firecrawl: some("firecrawl"), home: list(o.home, "home", (n) => text(n, "network")), people: list(o.people, "people", (z) => { const p = object(z, "person"); return { person: id(p.person, "person"), ...counts(p) } }) }
+    }),
+  }
+}
+
 /** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */
 export type MeaningState = { on: boolean; ready: boolean; size: number; got: number; problem?: string }
 export function parseMeaning(x: unknown): MeaningState {

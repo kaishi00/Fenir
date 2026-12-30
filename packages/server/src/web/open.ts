@@ -15,10 +15,10 @@ type Ip = { address: string; family: number }
 const mostRedirects = 5, longestMs = 10_000, mostBytes = 5 * 2 ** 20
 const unpacks: Record<string, () => zlib.Unzip | zlib.BrotliDecompress | zlib.ZstdDecompress> = { gzip: zlib.createUnzip, "x-gzip": zlib.createUnzip, deflate: zlib.createUnzip, br: zlib.createBrotliDecompress, zstd: zlib.createZstdDecompress }
 
-/** An address in the one form it is compared in: without what is after `#`. Undefined if it is none. */
+/** An address in the one form it is compared in: without what is after `#`. Undefined if it is none, or has a name or a password in it. */
 export function tidy(address: string): string | undefined {
   const url = URL.parse(address.trim())
-  if (!url || !/^https?:$/.test(url.protocol)) return undefined
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return undefined
   url.hash = ""
   return url.href
 }

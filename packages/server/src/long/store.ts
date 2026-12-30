@@ -102,8 +102,20 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   }
   /** What the answer that is being written may still take in with one result. */
   function left(db: Db, a: Access, chat: string): number {
-    const used = Number(db.prepare("SELECT total(s.tokens) AS n FROM step_counts s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.state = 'writing' AND s.tool = 'read'").get(chat)!.n)
+    const used = Number(db.prepare("SELECT total(s.tokens) AS n FROM step_counts s JOIN messages m ON m.id = s.message WHERE m.chat = ? AND m.state = 'writing' AND s.tool IN ('read', 'search_web')").get(chat)!.n)
     return Math.min(mostInResult, Math.floor(Math.min(mostInAnswer, partOfRoom * roomOf(a, chat))) - used)
+  }
+
+  /** How much one more result may hold. Throws if that is next to nothing. */
+  function room(a: Access, chat: string): number {
+    const n = left(chats.open(a), a, chat)
+    if (n < least) throw new Refused("This answer has read as much as it can. Answer with what you have, and say what you didn't get to.")
+    return n
+  }
+  /** What a model gets first of something that was just saved. `text`: makes it, in about so many bytes. */
+  function give(a: Access, chat: string, id: string, what: string, text: (bytes: number) => string): string {
+    const db = chats.open(a), r = find(db, chats.get(a, chat).bot, chat, codeOf(id)), n = room(a, chat)
+    return shown(r, what, text(n * 4 - 500), n)
   }
 
   const tool: Tool = {
@@ -117,8 +129,8 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
       const db = chats.open(a), { bot } = chats.get(a, chat), address = open && known(db, chat, what)
       if (address === undefined) find(db, bot, chat, what)
-      if (left(db, a, chat) < least) throw new Refused("This answer has read as much as it can. Answer with what you have, and say what you didn't get to.")
-      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(db, a, chat), did = address === undefined ? {} : { did: didOnWeb(writingIn(db, chat)) }
+      room(a, chat)
+      const r = find(db, bot, chat, address === undefined ? what : codeOf(await open!(a, chat, address, signal))), tokens = left(db, a, chat), did = address === undefined ? {} : didOnWeb(db, writingIn(db, chat))
       const get = db.prepare("SELECT at, heading, page, text FROM pieces WHERE long = ? AND at = ?"), one = (at: number) => get.get(r.id, at) as Found | undefined
       if (piece !== undefined) {
         const p = one(piece as number)
@@ -138,6 +150,6 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       return { text: shown(r, `about ${r.tokens} tokens, ${where({ ...first, heading: null }, r.pieces)}`, list + first.text, tokens, "Cut here. Ask for piece 1 to get all of it."), ...did }
     },
   }
-  return { save, tool, close: threads.close }
+  return { save, tool, room, give, close: threads.close }
 }
 export type Long = ReturnType<typeof openLong>

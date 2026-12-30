@@ -30,7 +30,7 @@ test("a bot can open what the person wrote and what a page of this chat leads to
   assert.equal(may(one, "https://example.org/garden?bed=2"), "https://example.org/garden?bed=2")
   assert.equal(may(one, "https://example.org/garden?bed=2#other"), "https://example.org/garden?bed=2")
   assert.equal(may(one, "http://seeds.example"), "http://seeds.example/")
-  for (const other of ["https://example.org/garden?bed=3", "https://example.org/garden", "https://example.org/garden?bed=2&q=secret", "https://example.org/Garden?bed=2", "http://example.org/garden?bed=2", "https://made.example/up", "nonsense", "file:///etc/passwd"]) assert.equal(may(one, other), undefined, other)
+  for (const other of ["https://example.org/garden?bed=3", "https://example.org/garden", "https://example.org/garden?bed=2&q=secret", "https://example.org/Garden?bed=2", "http://example.org/garden?bed=2", "https://made.example/up", "https://ana:pw@example.org/garden?bed=2", "nonsense", "file:///etc/passwd"]) assert.equal(may(one, other), undefined, other)
   assert.deepEqual([may(two, "https://example.org/garden?bed=2"), may(bens, "https://example.org/garden?bed=2", a.db(ben))], [undefined, undefined])
 
   const { id } = await long.save(at, { kind: "page", bot, chat: one, name: "Garden", texts: [{ text: "Beans" }], links: ["https://example.org/may#first", "https://example.org/may", "mailto:x@y.z"] })

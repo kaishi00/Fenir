@@ -54,6 +54,10 @@ CREATE INDEX targets_session ON targets (session);
   { name: "fast", sql: `
 ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
+  // How often each person's bots searched the web on a day, and nothing of what for.
+  { name: "web", sql: `
+CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (person, day)) STRICT, WITHOUT ROWID;
+` },
 ]
 
 /** Each space.db */
@@ -416,4 +420,6 @@ CREATE TABLE web (
 CREATE INDEX web_message ON web (message);
 CREATE INDEX web_long ON web (long);
 ` },
+  // Whether a bot may search the web and open addresses.
+  { name: "web-bots", sql: `ALTER TABLE bots ADD COLUMN web INTEGER NOT NULL DEFAULT 1` },
 ]

@@ -39,9 +39,9 @@ const nothing: Pending = { pending: null, ending: null, why: null, tries: 0, aga
 const pauses = [1, 5, 30, 60].map((minutes) => minutes * 60_000)
 /** Whether a provider said no to the key itself. Anything else may pass: it is down, busy, or something is in between. */
 const saysNo = (e: EngineError) => e.status !== undefined && e.status >= 400 && e.status < 500 && ![404, 408, 425, 429].includes(e.status)
-const wrongKey = (key: string) => (!/^[\x21-\x7e]{1,2000}$/.test(key) ? "That isn't a key. Check that you copied only the key." : key.includes("sk-ant-oat") ? "That is the sign-in of a Claude plan, not a key." : undefined)
+export const wrongKey = (key: string) => (!/^[\x21-\x7e]{1,2000}$/.test(key) ? "That isn't a key. Check that you copied only the key." : key.includes("sk-ant-oat") ? "That is the sign-in of a Claude plan, not a key." : undefined)
 /** What apps show of a key. The end of a short one would be most of it. */
-const endOf = (key: string) => (key.length >= 16 ? key.slice(-4) : "")
+export const endOf = (key: string) => (key.length >= 16 ? key.slice(-4) : "")
 
 /** The person's role. Throws if this isn't their own space, the only one that holds accounts. */
 export function roleAtHome(server: Server, a: Access): Role {
