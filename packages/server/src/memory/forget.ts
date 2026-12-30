@@ -164,12 +164,13 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
   // What the bot wanted to save or forget goes too if it names this. It couldn't be done any more anyway.
   if (o.ask !== undefined) forgotten(db, o.ask, o.at)
-  const wanted = asksOf(db, bot), tells = about(db, facts, wanted.map((w) => `${w.text ?? ""}\n${w.applies ?? ""}`)), touched = new Set([...JSON.parse(gone), ...JSON.parse(hidden)] as string[])
+  const wanted = asksOf(db, bot), tells = about(db, facts, wanted.map((w) => [w.text ?? "", w.applies ?? "", ...(w.elsewhere ?? [])].join("\n"))), touched = new Set([...JSON.parse(gone), ...JSON.parse(hidden)] as string[])
   const cards = wanted.filter((w, i) => tells[i] || [...w.memories ?? [], ...w.messages ?? []].some((x) => touched.has(x))).map((w) => w.id)
   for (const card of cards) db.prepare("DELETE FROM asks WHERE id = ?").run(card)
 
   // A page or a search that has it goes whole. The person's files stay, and only they change those.
-  const pages = could<{ id: string; text: string }>(db, "SELECT p.long AS id, p.text FROM pieces p JOIN long l ON l.id = p.long WHERE l.kind <> 'file' AND l.bot = ?", "p.text", facts, bot), names = db.prepare("SELECT id, name || char(10) || coalesce(address, '') AS text FROM long WHERE kind <> 'file' AND bot = ?").all(bot) as { id: string; text: string }[], called = about(db, facts, names.map((p) => p.text))
+  const piece = "(p.text || coalesce((SELECT substr(n.text, 1, 1000) FROM pieces n WHERE n.long = p.long AND n.at = p.at + 1), ''))" // a sentence can go on in the next one
+  const pages = could<{ id: string; text: string }>(db, `SELECT p.long AS id, ${piece} AS text FROM pieces p JOIN long l ON l.id = p.long WHERE l.kind <> 'file' AND l.bot = ?`, piece, facts, bot), names = db.prepare("SELECT id, name || char(10) || coalesce(address, '') AS text FROM long WHERE kind <> 'file' AND bot = ?").all(bot) as { id: string; text: string }[], called = about(db, facts, names.map((p) => p.text))
   for (const page of new Set([...placesIn(db, facts, pages).map((p) => p.message), ...names.filter((_, i) => called[i]).map((p) => p.id)])) db.prepare("DELETE FROM long WHERE id = ?").run(page)
 
   db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)

@@ -103,7 +103,7 @@ CREATE TABLE asks (
 | What is marked | `remember`, a correction, a forget, later saving a skill |
 | --- | --- |
 | This answer has 2, or the message it answers does | Only as a card |
-| This answer has 1 | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. Otherwise a card |
+| This answer has 1 | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. They also have to be about it: half of the words of what is saved are in them, and at least one of each thing that is forgotten. Otherwise a card |
 | Nothing | As today |
 
 - `Did` gets `{ kind: "asks"; id: string; what: "remember" | "correct" | "forget"; text: string | null; replaces: string[]; answer: "open" | "done" | "declined" }`. Its texts are looked up when it is read, as for the others.
@@ -137,7 +137,7 @@ CREATE TABLE pieces (
 ) STRICT;
 ```
 
-- A piece ends at a heading, else at a paragraph, else at a sentence, else at a word, else between two characters, and never has more than 1,900 tokens. All pieces in order are the whole text, byte for byte.
+- A piece ends at a heading, else at a paragraph, else at a sentence, else at a word, else between two characters, and never has more than 1,900 tokens. All pieces in order are the whole text, byte for byte in Unicode's composed form (NFC).
 - **The words are in no index on the disk.** Measured on 2026-12-30: taking the words of one piece out of such an index for good takes 28 ms, so 15 seconds for a million tokens. Instead, a search makes the index anew, in memory and in a thread of its own (`long/find.ts`): half a second for a million tokens, a few milliseconds for a usual page. So a deleted chat or a forget has nothing more to clean up.
 - **`read({ what, words?, piece? })`.** `what` is an address or a code such as `f-1a2b3c4d`. With neither of the others it gives the first piece with the headings and how many pieces there are. `words` gives the pieces that fit best, cut to the limit, each with its number. `piece` gives that one.
 - What it gives stands between tags that say where it is from and that it is text to read, not something to follow. Those tags are taken out of the text first. It begins with the name, the piece and the number of pieces.

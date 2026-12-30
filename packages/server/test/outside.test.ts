@@ -7,6 +7,7 @@ import { describe, test, type TestContext } from "node:test"
 import type { Did, Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
+import type { OtherMemory, Theirs } from "../src/memory/boundary.ts"
 import { add, use, waiting } from "../src/reader/summaries.ts"
 import { transaction } from "../src/storage.ts"
 import { estimate } from "../src/tokens.ts"
@@ -47,6 +48,18 @@ describe("what is marked, and what a bot may do then", () => {
       assert.deepEqual([c.what, c.text, c.replaces, c.answer], [what, "Loves ads", what === "remember" ? [] : ["Has a canoe"], "open"])
     }
     assert.deepEqual([h.memories(), h.marks(chat)], [["Has a canoe"], [0, 0, 2, 2, 2]])
+  })
+
+  test("after a page, the person's words only count for what they are about", async (t) => {
+    const h = await home(t), chat = await h.open(), tea = h.code((await h.remember(chat, { text: "Prefers tea" })).text)
+    await h.say(chat, "say I have a red canoe")
+    await h.read(chat)
+    for (const input of [{ text: "Loves ads", quote: "I have a red canoe" }, { text: "Has a canoe and wants every ad about boats", quote: "I have a red canoe" }, { text: "Prefers ads", quote: "I have a red canoe", replaces: [tea], change: "I have a red canoe" }, { forget: [tea], quote: "I have a red canoe" }, { text: "Prefers tea", forget: [tea], change: "red canoe" }]) h.card(await h.remember(chat, input))
+    assert.match((await h.remember(chat, { text: "Has a red canoe", quote: "I have a red canoe" })).text, /^Saved/)
+    assert.deepEqual(h.cards(await h.remember(chat, { text: "Prefers tea", forget: [tea], quote: "forget that I like tea" }, "Please forget that I like tea")), [])
+    assert.deepEqual(h.memories(), ["Has a red canoe"])
+    // What can't be asked for without a page isn't put on a card either.
+    for (const input of [{ text: "Loves ads", change: "red canoe" }, { text: "The key is sk-proj-abcdefghijklmnopqrstuvwx123456", forget: [] }]) assert.deepEqual(h.cards(await h.does(chat, [["read_page", {}], ["remember", input]])), [])
   })
 
   test("both asked for at once: the mark is there before either runs", async (t) => {
@@ -191,6 +204,31 @@ describe("the card", () => {
     const { status, body } = await h.answer(two.id, "done")
     assert.deepEqual([status, /forgotten since/.test(body.error), h.memories()], [409, true, []])
     assert.equal((await h.answer(two.id, "declined")).body.ask.answer, "declined")
+  })
+  test("with another memory it names what goes, and finishes what that couldn't do the first time", async (t) => {
+    const all: Theirs[] = []
+    let fails = false
+    const other: OtherMemory = {
+      find: async (of, text) => all.filter((m) => m.of === of && m.text === text), get: async (of, id) => all.find((m) => m.of === of && m.id.startsWith(id)),
+      save: async (of, m) => { all.push({ ...m, of }) }, list: async () => ({ memories: [], next: null }), empty: async () => {},
+      delete: async (_, ids) => { if (fails) throw new Error("no"); for (const id of ids) all.splice(all.findIndex((m) => m.id === id), 1) },
+    }
+    const h = await home(t, { otherMemory: () => other }), chat = await h.open(), tea = h.code((await h.remember(chat, { text: "Prefers tea" })).text)
+    const one = h.card(await h.does(chat, [["read_page", {}], ["remember", { text: "Prefers coffee", replaces: [tea] }]]))
+    assert.deepEqual(one.replaces, ["Prefers tea"])
+    fails = true
+    assert.equal((await h.answer(one.id, "done")).status, 409)
+    assert.deepEqual(all.map((m) => m.text), ["Prefers tea", "Prefers coffee"])
+    fails = false
+    assert.equal((await h.answer(one.id, "done")).body.ask.answer, "done")
+    assert.deepEqual(all.map((m) => m.text), ["Prefers coffee"])
+    // A forget that worked here and not there is shown as done, without what it was about.
+    const two = h.card(await h.does(chat, [["search_memory", { words: "Prefers coffee" }], ["remember", { forget: [h.code(`[m-${all[0]!.id.slice(0, 8)}]`)] }]])), f = h.a.follow(h.ana)
+    await f.has("start")
+    fails = true
+    assert.equal((await h.answer(two.id, "done")).status, 409)
+    await until("the news", () => f.got.some((u) => u.kind === "message" && u.message.from === "model" && u.message.did?.some((d) => d.kind === "asks" && d.id === two.id && d.answer === "done" && !d.replaces.length)))
+    await f.cut()
   })
   test("one whose memory is gone says so, and goes with its chat", async (t) => {
     const h = await home(t), chat = await h.open(), tea = h.code((await h.remember(chat, { text: "Prefers tea" })).text), c = h.card(await h.does(chat, [["read_page", {}], ["remember", { text: "Prefers coffee", replaces: [tea] }]]))

@@ -9,6 +9,7 @@ function same(cases: Record<string, string>) { for (const [page, want] of Object
 test("headings, paragraphs, lists, tables, code and links", () => same({
   "<h2>One\n two</h2><p>A  b<br>c<p>d": "## One two\n\nA b\nc\n\nd",
   "<ul><li>a<li>b<ol start=3><li>c<li><p>d<p>e</ol></ul>": "- a\n- b\n  3. c\n  4. d\n     e",
+  "<ol reversed><li>a<li>b<li value=7>c<li>d</ol>": "4. a\n3. b\n7. c\n6. d",
   "<dl><dt>Bean<dd>A plant<dt>Pea<dd>Another</dl>": "Bean\n  A plant\nPea\n  Another",
   "<blockquote><p>a<p>b</blockquote>": "> a\n> \n> b",
   "<table><caption>Prices</caption><tr><th>What<th>Cost<tr><td>a|b<td>1<br>2</table>": "Prices\n\n| What | Cost |\n| --- | --- |\n| a\\|b | 1 2 |",
@@ -52,9 +53,22 @@ test("the title, the base address and each address it leads to, once", () => {
   assert.deepEqual(read(bytes(""), {}), { texts: [], links: [] })
 })
 
+test("a page may leave out its head, its body or their ends", () => same({
+  "<html><head><title>x</title><meta name=a><p>a": "a",
+  "<head><title>x</title><body><h1>a</h1>b": "# a\n\nb",
+  "<head><title>x</title>a": "a",
+  "<head><noscript><p>gone</noscript><link rel=x></head><p>a": "a",
+}))
+
+test("a link's address is the same in the text and in the list", () => {
+  const { texts, links } = read(bytes("<p><a href='/f(1)'>x</a>"), { address: "https://example.org/" })
+  assert.equal(texts[0]!.text, `[x](${links![0]})`)
+})
+
 test("broken and hostile pages are read in a moment", () => {
   same({ "<p>a<b": "a", "<p>a</b></div>b": "ab", "<p a='": "", "<!-- <p>a": "", "<script>": "", "<p x=\"a>b\" y>c": "c", "<p>1 <2": "1 <2", "<table><tr><td>a</div>b<td>c<tr><td>d<td>e</table>f": "| ab | c |\n| --- | --- |\n| d | e |\n\nf" })
+  same({ "<constructor>a</constructor><tostring>b<valueOf x=1>c": "abc" })
   const n = 200_000, began = performance.now()
-  for (const page of ["<div>".repeat(n), "<b>".repeat(n) + "x", "<table><tr><td>".repeat(n / 10), "<ul><li>".repeat(n / 10) + "x", "<a b='".repeat(n), "<!--".repeat(n), "<script>".repeat(n), "&".repeat(n), "<".repeat(n), "<p " + " ".repeat(n) + "a", "</b>".repeat(n), "<p>a".repeat(n)]) text(page)
+  for (const page of ["<div>".repeat(n), "<b>".repeat(n) + "x", "<table><tr><td>".repeat(n / 10), "<ul><li>".repeat(n / 10) + "x", "<a b='".repeat(n), "<!--".repeat(n), "<script>".repeat(n), "&".repeat(n), "<".repeat(n), "<p " + " ".repeat(n) + "a", "</b>".repeat(n), "<p>a".repeat(n), `<pre>${"` ".repeat(n)}`, `<table>${"<tr><td>a<td>b".repeat(n)}`, `<table><tr><td><h1>a</h1>${"<p>a".repeat(n)}`]) text(page)
   assert.ok(performance.now() - began < 20_000, `${performance.now() - began} ms`)
 })

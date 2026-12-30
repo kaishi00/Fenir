@@ -214,7 +214,7 @@ export async function household(t: TestContext) {
     // A card is about an answer, so there has to be one. This one says nothing.
     const answer = randomUUID(), card = openAsks(openBoundary(openMemory(server, mine), mine, () => {}), mine)
     mine.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, 0, 1, '', 'model', 'stand-in', 'stand-in', 'done')").run(answer, bot.chat)
-    p.ask = card.ask(a, answer, { what: "remember", text: mark(p.name, "card") }).id!
+    p.ask = (await card.ask(a, answer, { what: "remember", text: mark(p.name, "card") }, new AbortController().signal)).id!
     mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }]), answer)
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
     await ok(p.key, "POST", "/v1/chats", { id: p.chat, bot: p.bot, title: mark(p.name, "chat's title") })

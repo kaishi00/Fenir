@@ -49,6 +49,7 @@ if (args[0] === "auth") {
     if (fs.existsSync(`${log}.no-tools`)) { // what is in there is the status that it ends with before it asked for the list
       const status = Number(fs.readFileSync(`${log}.no-tools`, "utf8"))
       if (status) say({ type: "result", subtype: "success", is_error: true, api_error_status: status, result: "It ended" })
+      await new Promise((r) => { process.stdout.write("", r) }) // or it could be lost
       process.exit(1)
     }
     ask(0, "initialize", { protocolVersion: "2025-11-25" })

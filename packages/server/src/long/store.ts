@@ -16,7 +16,7 @@ import { cut, fits } from "./pieces.ts"
 /** Tokens of one result, and of all of them in one answer, which is also at most this part of the model's room. */
 export const mostInResult = 2000, mostInAnswer = 12_000, partOfRoom = 0.25
 /** With less than this left, reading says no more than that. */
-const least = 200
+const least = 300
 /** What the headings of a whole text may take, in tokens. */
 const forHeadings = 300
 /** How long saving holds up everything else at a time. */
@@ -125,7 +125,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       }
       const first = one(1)
       if (!first) throw new Refused("There is no text in it.")
-      const headings = db.prepare("SELECT min(at) AS at, heading FROM pieces WHERE long = ? AND heading IS NOT NULL GROUP BY heading ORDER BY at").all(r.id).map((h) => `${h.at}: ${short(h.heading as string)}`).join("\n")
+      const headings = db.prepare("SELECT at, heading FROM (SELECT at, heading, lag(heading) OVER (ORDER BY at) AS before FROM pieces WHERE long = ?) WHERE heading IS NOT NULL AND heading IS NOT before ORDER BY at").all(r.id).map((h) => `${h.at}: ${short(h.heading as string)}`).join("\n")
       const list = r.pieces > 1 && headings ? `Where its headings are, by piece:\n${clip(headings, Math.min(forHeadings, Math.floor(tokens / 4)) * 4)}\n\n` : ""
       return { text: shown(r, `about ${r.tokens} tokens, ${where({ ...first, heading: null }, r.pieces)}`, list + first.text, tokens, "Cut here. Ask for piece 1 to get all of it.") }
     },

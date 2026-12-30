@@ -49,16 +49,19 @@ function textOf(bytes: Uint8Array<ArrayBuffer>, charset?: string): string {
 // ---- From tags to a tree
 
 /** What an opening tag ends, and what it can't look past for it. */
-const ends: Record<string, [Set<string>, Set<string>]> = {
+const ends = new Map<string, [Set<string>, Set<string>]>(Object.entries({
   li: [set("li"), set("ul ol menu dir table")], dt: [set("dt dd"), set("dl table")], dd: [set("dt dd"), set("dl table")],
   td: [set("td th"), set("tr table")], th: [set("td th"), set("tr table")], tr: [set("tr"), set("table")],
   tbody: [set("tbody thead tfoot"), set("table")], thead: [set("tbody thead tfoot"), set("table")], tfoot: [set("tbody thead tfoot"), set("table")],
-}
+}))
+/** What can be in the head of a page. Anything else begins its body, even if the head was never closed. */
+const inHead = set("title meta link script style base noscript template basefont bgsound noframes")
 const inP = [set("p"), set("table td th button object")] as [Set<string>, Set<string>], cells = set("td th table")
 
 function treeOf(html: string): Element {
   const top: Element = { name: "", attributes: new Map(), in: [] }, open = [top], tooDeep = new Map<string, number>()
-  const say = (text: string) => { if (text) open.at(-1)!.in.push(text) }
+  const say = (text: string) => { if (!text) return; if (text.trim()) endHead(); open.at(-1)!.in.push(text) }
+  const endHead = () => { if (open.at(-1)!.name === "head") open.pop() }
   const close = ([names, until]: [Set<string>, Set<string>]) => {
     for (let i = open.length - 1; i > 0 && !until.has(open[i]!.name); i--) if (names.has(open[i]!.name)) { open.length = i; return }
   }
@@ -115,15 +118,17 @@ function treeOf(html: string): Element {
     at++
 
     if (blocks.has(name)) close(inP)
-    if (ends[name]) close(ends[name])
+    const over = ends.get(name)
+    if (over) close(over)
+    if (!inHead.has(name)) endHead()
     const e: Element = { name, attributes, in: [] }
     open.at(-1)!.in.push(e)
     if (raw.has(name)) {
-      const over = new RegExp(`</${name}(?=[\\s/>])`, "gi")
-      over.lastIndex = at
-      const end = over.exec(html)?.index ?? html.length, text = html.slice(at, end)
+      const end = new RegExp(`</${name}(?=[\\s/>])`, "gi")
+      end.lastIndex = at
+      const till = end.exec(html)?.index ?? html.length, text = html.slice(at, till)
       e.in.push(withEntities.has(name) ? decoded(text) : text)
-      const gt = html.indexOf(">", end)
+      const gt = html.indexOf(">", till)
       at = gt < 0 ? html.length : gt + 1
     } else if (!alone.has(name) && !(closed && /^(?:svg|path|g|use|math)$/.test(name))) {
       if (open.length < deepest) open.push(e)
@@ -162,8 +167,9 @@ function writer(base: string | undefined, loose: boolean) {
     if (!href || href.startsWith("#")) return
     const u = URL.parse(href, base)
     if (!u || !/^https?:$/.test(u.protocol) || u.href.length > longestLink) return
-    if (links.size < mostLinks) links.add(u.href)
-    return u.href.replaceAll("(", "%28").replaceAll(")", "%29")
+    const shown = u.href.replaceAll("(", "%28").replaceAll(")", "%29") // these would end it in Markdown
+    if (links.size < mostLinks) links.add(shown)
+    return shown
   }
   const left = (e: Element, inArticle: boolean) => hidden(e) || (!loose && !(inArticle && /^(?:header|footer|aside)$/.test(e.name) && !role(e)) && (around.has(e.name) || aroundRoles.has(role(e))))
 
@@ -209,7 +215,7 @@ function writer(base: string | undefined, loose: boolean) {
       skip()
       if (row.some(Boolean)) rows.push(row)
     }
-    const wide = Math.max(0, ...rows.map((r) => r.length))
+    const wide = rows.reduce((n, r) => Math.max(n, r.length), 0)
     if (rows.length < 2 || wide < 2) return
     const as = (r: string[]) => `| ${Array.from({ length: wide }, (_, i) => r[i] ?? "").join(" | ")} |`
     const name = e.in.find((c) => typeof c !== "string" && c.name === "caption") as Element | undefined
@@ -220,7 +226,7 @@ function writer(base: string | undefined, loose: boolean) {
   function parts(e: Element, inArticle: boolean): string[] {
     const out: string[] = []
     let going: Element["in"] = []
-    const put = (text: string) => { if (text.trim()) out.push(text) }
+    const put = (text: string) => { if (text.trim()) out.push(text) }, all = (texts: string[]) => { for (const t of texts) out.push(t) } // too many for one call
     const flush = () => { if (going.length) put(tidy(line({ name: "", attributes: new Map(), in: going }, inArticle))); going = [] }
     for (const c of e.in) {
       if (typeof c === "string") { going.push(c); continue }
@@ -230,30 +236,33 @@ function writer(base: string | undefined, loose: boolean) {
       const inside = inArticle || c.name === "article" || c.name === "main" || role(c) === "main"
       if (/^h[1-6]$/.test(c.name)) { const text = tidy(line(c, inside)).replace(/\n/g, " "); if (text) put(`${"#".repeat(Number(c.name[1]))} ${text}`) }
       else if (c.name === "pre") {
-        const text = exact(c).replace(/^\n/, "").trimEnd(), fence = "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((x) => x.length + 1)))
+        const text = exact(c).replace(/^\n/, "").trimEnd(), fence = "`".repeat((text.match(/`+/g) ?? []).reduce((n, x) => Math.max(n, x.length + 1), 3))
         if (text) put(`${fence}\n${text}\n${fence}`)
       } else if (/^(?:ul|ol|menu|dir)$/.test(c.name)) put(list(c, inside))
       else if (c.name === "blockquote") put(parts(c, inside).join("\n\n").replace(/^/gm, "> "))
       else if (c.name === "dl") put(parts(c, inside).join("\n"))
       else if (c.name === "dd") put(parts(c, inside).join("\n").replace(/^/gm, "  "))
-      else if (c.name === "table") { const rows = table(c, inside); if (rows === undefined) out.push(...parts(c, inside)); else put(rows) }
+      else if (c.name === "table") { const rows = table(c, inside); if (rows === undefined) all(parts(c, inside)); else put(rows) }
       else if (c.name === "a") {
-        const to = address(c), all = parts(c, inside) // a card that leads somewhere
-        if (all.length) out.push(...all, ...(to === undefined ? [] : [to]))
-      } else out.push(...parts(c, inside))
+        const to = address(c), card = parts(c, inside) // one that leads somewhere
+        all(card)
+        if (card.length && to !== undefined) out.push(to)
+      } else all(parts(c, inside))
     }
     flush()
     return out
   }
   function list(e: Element, inArticle: boolean): string {
-    const first = Number.parseInt(e.attributes.get("start") ?? "1", 10), items: string[] = []
-    let n = Number.isNaN(first) ? 1 : first
+    const number = (x: Element, key: string) => { const n = Number.parseInt(x.attributes.get(key) ?? "", 10); return Number.isNaN(n) ? undefined : n }, items: string[] = [], down = e.attributes.has("reversed")
+    let n = number(e, "start") ?? (down ? e.in.filter((c) => typeof c !== "string" && c.name === "li").length : 1)
     for (const c of e.in) {
       const one = typeof c === "string" ? { name: "li", attributes: new Map(), in: [c] } : c
       if (left(one, inArticle)) continue
       const text = (one.name === "li" ? parts(one, inArticle) : parts({ name: "", attributes: new Map(), in: [one] }, inArticle)).join("\n")
       if (!text) continue
-      const mark = e.name === "ol" ? `${n++}. ` : "- "
+      if (e.name === "ol") n = number(one, "value") ?? n
+      const mark = e.name === "ol" ? `${n}. ` : "- "
+      n += down ? -1 : 1
       items.push(mark + text.replace(/\n(?=.)/g, `\n${" ".repeat(mark.length)}`))
     }
     return items.join("\n")

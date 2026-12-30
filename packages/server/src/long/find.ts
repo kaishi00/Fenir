@@ -13,7 +13,7 @@ import { fits } from "./pieces.ts"
 export type Asked = { long: string; words: string; bytes: number }
 export type Found = { at: number; heading: string | null; page: number | null; text: string }
 /** How many pieces it takes something from, and what is said around each, in bytes. */
-const mostPieces = 5, aroundEach = 250
+const mostPieces = 5, aroundEach = 250, leastOfEach = 400
 
 export function find(db: Db, { long, words, bytes }: Asked): Found[] {
   const index = openEmpty()
@@ -37,7 +37,7 @@ export function find(db: Db, { long, words, bytes }: Asked): Found[] {
     let found = best(words, pieces.length, (look) => having.get(JSON.stringify(look)) ?? [])
     // A word that is all over the text says little about where to look, but it is there.
     if (!found.length) found = [...new Set([...having.values()].flat())]
-    const some = found.slice(0, mostPieces), each = Math.floor(bytes / some.length) - aroundEach, places = matchesIn(index, "words", matches)
+    const some = found.slice(0, Math.min(mostPieces, Math.max(1, Math.floor(bytes / (aroundEach + leastOfEach))))), each = Math.floor(bytes / some.length) - aroundEach, places = matchesIn(index, "words", matches)
     return some.map((nr) => {
       const p = pieces[nr - 1]!, size = Buffer.byteLength(p.text)
       if (size <= each) return p

@@ -100,6 +100,12 @@ describe("reading", () => {
     assert.equal(h.a.db(h.ana).prepare("SELECT outside FROM messages WHERE sender = 'model' ORDER BY created DESC LIMIT 1").get()!.outside, 2)
   })
 
+  test("each part with the same heading is listed, once", async (t) => {
+    const h = await home(t), chat = await h.open(), part = (name: string) => `# ${name}\n\n${"Some words. ".repeat(1000)}\n\n`
+    const page = await h.save({ kind: "page", chat, name: "Study", text: part("Results") + part("Method") + part("Results") }), list = (await h.read(chat, { what: page.code })).match(/^\d+: .*$/gm)!
+    assert.deepEqual(list.map((l) => l.replace(/^\d+: /, "")), ["Results", "Method", "Results"])
+  })
+
   test("one answer reads so much and no more, less with a small model, and goes on", async (t) => {
     const h = await home(t, { small: 8000 }), chat = await h.open(), { code } = await h.save({ kind: "page", chat, name: "A book", text: "The river was near the harbour. ".repeat(3000) })
     const sizes = () => h.a.db(h.ana).prepare("SELECT tokens, failed FROM step_counts WHERE message = (SELECT id FROM messages ORDER BY rowid DESC LIMIT 1) ORDER BY nr").all() as { tokens: number; failed: number }[]
@@ -164,6 +170,15 @@ describe("what goes", { tags: ["memory.forget"] }, () => {
     assert.doesNotMatch(JSON.stringify([h.a.ai.asked.slice(from), h.a.ai.notes.slice(from)]), /walnut|doctor/i)
     assert.match(await h.read(chat, { what: rest.code }), /grow slowly/)
     assert.match(await h.read(chat, { what: file.code }), /walnuts cause/)
+  })
+
+  test("a fact that two pieces share, in the middle of its sentence", async (t) => {
+    const h = await home(t), chat = await h.open(), at = `/v1/bots/${h.bot.id}/memory`, fact = "allergic to walnuts", fill = "word ".repeat(1518)
+    const page = await h.save({ kind: "page", chat, name: "Long", text: `${fill}${fact} since then` })
+    assert.ok(!h.a.db(h.ana).prepare("SELECT text FROM pieces").all().some((p) => (p.text as string).includes(fact)))
+    const { memory } = await h.a.ok(h.ana, "POST", at, { id: randomUUID(), text: "Allergic to walnuts" })
+    await h.a.ok(h.ana, "DELETE", `${at}/${memory.id}`)
+    assert.equal(await h.read(chat, { what: page.code }), nothing)
   })
 
   test("something forgotten while a page is being saved", async (t) => {
