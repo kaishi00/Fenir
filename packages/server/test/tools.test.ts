@@ -247,7 +247,7 @@ describe("tools and other models", { tags: ["chat.switch-model"] }, () => {
     await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Tools", address: p.address })
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } })
     // A refusal for another reason says nothing about the model, whatever words are in it.
-    for (const text of ["odd tools", "busy"]) { await a.send(ana, chat, text); assert.ok(!(await a.answered(ana, chat)).problem!.includes("without them"), text) }
+    for (const text of ["odd tools", "many tools", "busy"]) { await a.send(ana, chat, text); assert.ok(!(await a.answered(ana, chat)).problem!.includes("without them"), text) }
     p.asked.length = 0
     const told: Update[] = [], f = a.follow(ana, { seen: (u) => told.push(u) })
     await f.has("start")
@@ -261,6 +261,26 @@ describe("tools and other models", { tags: ["chat.switch-model"] }, () => {
     await act(a, ana, chat, "again", m.id)
     assert.equal((await a.answered(ana, chat)).text, "Hello")
     assert.deepEqual([p.asked.length, p.asked[1]!.body.tools], [2, undefined])
+  })
+
+  test("a shared model that refuses tools for one person gets none for anyone who has it, and nothing else of theirs is told", async (t) => {
+    const p = await provider(), { a, ana } = await setup(t), ben = a.person("Ben"), account = randomUUID(), told: Update[] = []
+    t.after(() => p.close())
+    await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "address", provider: "openai", name: "Family", address: p.address })
+    await a.ok(ana, "PUT", `/v1/accounts/${account}/share`, { on: true, limits: [] })
+    const tools = async (d: Device) => (await a.ok(d, "GET", "/v1/models")).models.find((m: { ref: ModelRef }) => m.ref.account === account && m.ref.model === "small")?.tools
+    await until("the models", async () => await tools(ana) && await tools(ben))
+    const mine = async (d: Device) => { const chat = await a.chat(d); await a.ok(d, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } }); return chat }
+    const his = await mine(ben), hers = await mine(ana), f = a.follow(ana, { seen: (u) => told.push(u) })
+    await f.has("start")
+    await until("her chats", async () => told.some((u) => u.kind === "chat" && u.chat.id === hers))
+    told.length = 0
+    await a.send(ben, his, "no tools Hello")
+    assert.match((await a.answered(ben, his)).problem!, /can't use Fenir's tools/)
+    await until("her new list", async () => told.length > 0)
+    assert.deepEqual([told, await tools(ana), await tools(ben)], [[{ kind: "changed", what: "models" }], false, false])
+    await a.send(ana, hers, "no tools Hi")
+    assert.equal((await a.answered(ana, hers)).text, "Hi")
   })
 })
 

@@ -107,8 +107,12 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   const toolless = new Set<string>()
   const toollessKey = (a: Access, account: string, model: string) => `${key(a, account)}/${model}`
   const takesTools = (at: Access | undefined, account: string, model: string) => account !== "claude" && !(at && toolless.has(toollessKey(at, account, model)))
-  /** Only an answer that says it, not one that mentions tools for another reason, or whose account is named that way: what the provider said comes after its status. */
-  const refusesTools = (e: EngineError) => e.reason === "refused" && [400, 404, 422].includes(e.status ?? 0) && /support\w*[^.]*\b(tools?|function.?call\w*)\b(?!\[|\.\d)|\b(tools?|function.?call\w*)\b(?!\[|\.\d)[^.]*support|enable-auto-tool-choice/i.test(e.message.slice(e.message.indexOf(`(${e.status})`)))
+  /** Only an answer that says it in one sentence, not one that mentions tools for another reason, or whose account is named that way: what the provider said comes after its status. */
+  function refusesTools(e: EngineError): boolean {
+    const said = e.message.split("answered with an error (").at(-1)!
+    return e.reason === "refused" && [400, 404, 422].includes(e.status ?? 0)
+      && said.split(/\.(?!\d)|\n/).some((x) => /\btools?\b(?!\[|\.\d)|function.?call/i.test(x) && /support|enable-auto-tool-choice/i.test(x) && /\bno\b|\bnot\b|n't|cannot|unsupported|enable-auto-tool-choice/i.test(x))
+  }
   const forgetToolless = (a: Access, account: string) => { for (const k of toolless) if (k.startsWith(`${key(a, account)}/`)) toolless.delete(k) }
   /** Nobody's list says which models can't use tools, but their answer does. It gets none from then on, and the person decides whether it is asked again. */
   async function askAccount(at: Access, account: string, r: AskRequest): Promise<Answer | Wait> {
