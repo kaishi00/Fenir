@@ -106,6 +106,31 @@ export const cases: Cases = {
       await h.same(me.key, "GET", `${at}${first.id}`, `${at}${h.madeUp}`)
     })
   },
+  "chat-stop": async (h) => {
+    const { ana, ben } = h.people
+    await h.ok(ana.key, "PATCH", `/v1/chats/${ana.chat}`, { model: { account: "stand-in", model: "stand-in" } })
+    await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/messages`, { id: randomUUID(), text: "hang" })
+    const last = async () => (await h.ok(ana.key, "GET", `/v1/chats/${ana.chat}/messages`)).messages.at(-1), { id } = await last()
+    await closed(h, "POST", "/stop", { message: id })
+    // Hers through a chat of his, and a chat of his with the same ID.
+    await h.same(ben.key, "POST", `/v1/chats/${ben.chat}/stop`, `/v1/chats/${h.madeUp}/stop`, { message: id })
+    await h.ok(ben.key, "POST", "/v1/chats", { id: ana.chat, bot: ben.bot })
+    assert.equal((await h.call(ben.key, "POST", `/v1/chats/${ana.chat}/stop`, { message: id })).status, 404)
+    await h.ok(ben.key, "DELETE", `/v1/chats/${ana.chat}`)
+    h.server.space(h.server.access(ben.id, ben.space)).prepare("DELETE FROM gone").run()
+    assert.equal((await last()).state, "writing")
+    assert.equal((await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/stop`, { message: id })).message.state, "stopped")
+  },
+  "chat-again": async (h) => {
+    const { ana } = h.people
+    await h.ok(ana.key, "PATCH", `/v1/chats/${ana.chat}`, { model: { account: "stand-in", model: "stand-in" } })
+    await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/messages`, { id: randomUUID(), text: "fail" })
+    const last = async () => (await h.ok(ana.key, "GET", `/v1/chats/${ana.chat}/messages`)).messages.at(-1)
+    await until("the failure", async () => (await last()).state === "failed")
+    const before = await all(h), asked = h.asked().length
+    await closed(h, "POST", "/again", { message: (await last()).id })
+    assert.deepEqual([await all(h), h.asked().length], [before, asked])
+  },
   "message-send": async (h) => {
     const before = await all(h), asked = h.asked().length
     await closed(h, "POST", "/messages", { id: randomUUID(), text: "say Let me in" })

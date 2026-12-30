@@ -5,17 +5,8 @@ import type { Bot } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { contextOf } from "../src/context.ts"
 import { estimate } from "../src/tokens.ts"
-import { app, type App, type Device } from "./app.ts"
+import { app } from "./app.ts"
 import { openai, says, streams, thought, words } from "./openai.ts"
-
-/** Signs a person in to a ChatGPT plan, and has their first bot use it. Gives a new session with it. */
-async function onPlan(a: App, d: Device): Promise<string> {
-  const sealed = a.server.secrets.seal(JSON.stringify({ type: "oauth", access: "access-secret", refresh: "refresh-secret", expires: Date.now() + 1e9, clientId: "c" }), `sign-in/${d.space}/openai`)
-  a.server.space(a.server.access(d.person, d.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(sealed)
-  const chat = await a.chat(d)
-  await a.ok(d, "PATCH", `/v1/chats/${chat}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
-  return chat
-}
 
 test("a request holds the bot and its own chat, and nothing else", { tags: ["bot.conversations"] }, async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana) as [Bot], other = await a.chat(ana), chat = await a.chat(ana)
@@ -34,7 +25,7 @@ test("a request holds the bot and its own chat, and nothing else", { tags: ["bot
 
 test("the next request starts with all of the one before, byte for byte, also after a restart", async (t) => {
   const ai = openai(t, { model: (_, n) => (n === 2 ? streams(["Half an"], "error") : says([thought, { ...words(`Answer ${n}`), id: `m${n}` }])) })
-  const a = await app(t), ana = a.person("Ana", "owner"), chat = await onPlan(a, ana)
+  const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.planChat(ana)
   for (const n of [1, 2, 3, 4]) {
     if (n === 4) { await a.stop(); await a.start() }
     await a.send(ana, chat, `Question ${n}`)

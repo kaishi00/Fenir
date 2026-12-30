@@ -1,0 +1,1027 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "break once The canoe story, from the start to the end"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767603960000,
+     "text": "break once The canoe story, from the start to the end",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767603960000,
+       "text": "break once The canoe story, from the start to the end",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "thinking",
+       "ended": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "The c"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": "anoe "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 10,
+      "text": "story"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 15,
+      "text": ", fro"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 20,
+      "text": "m"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "nothing",
+       "ended": "interrupted"
+      }
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 10,
+       "created": 1767603960001,
+       "text": "The canoe story, from",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "interrupted",
+       "problem": "The connection to the stand-in broke.",
+       "count": {
+        "kind": "estimated",
+        "tokens": {
+         "input": 226,
+         "output": 6,
+         "cached": null
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "break once The canoe story, from the start to the end",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "The canoe story, from",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "interrupted",
+      "problem": "The connection to the stand-in broke.",
+      "count": {
+       "kind": "estimated",
+       "tokens": {
+        "input": 226,
+        "output": 6,
+        "cached": null
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/again",
+    "body": {
+     "message": "message-2"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 12,
+     "created": 1767604080000,
+     "text": "",
+     "from": "model",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "state": "writing"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 11,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null
+      }
+     }
+    },
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604080000,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 13,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing",
+       "ended": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 0,
+      "text": "The c"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 5,
+      "text": "anoe "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 10,
+      "text": "story"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 15,
+      "text": ", fro"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 20,
+      "text": "m the"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 25,
+      "text": " star"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 30,
+      "text": "t to "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 35,
+      "text": "the e"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-3",
+      "at": 40,
+      "text": "nd"
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 14,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 15,
+       "created": 1767604080000,
+       "text": "The canoe story, from the start to the end",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 11,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/again",
+    "body": {
+     "message": "message-2"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 15,
+     "created": 1767604080000,
+     "text": "The canoe story, from the start to the end",
+     "from": "model",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "state": "done",
+     "count": {
+      "kind": "final",
+      "tokens": {
+       "input": 20,
+       "output": 11,
+       "cached": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "break once The canoe story, from the start to the end",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "The canoe story, from",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "interrupted",
+      "problem": "The connection to the stand-in broke.",
+      "count": {
+       "kind": "estimated",
+       "tokens": {
+        "input": 226,
+        "output": 6,
+        "cached": null
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 15,
+      "created": 1767604080000,
+      "text": "The canoe story, from the start to the end",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 11,
+        "cached": 0
+       }
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/again",
+    "body": {
+     "message": "message-3"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "This answer is finished."
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-4",
+     "text": "limit 1767615060000"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-4",
+     "chat": "chat-2",
+     "n": 16,
+     "created": 1767604320000,
+     "text": "limit 1767615060000",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 16,
+       "created": 1767604320000,
+       "text": "limit 1767615060000",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 18,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604320000,
+       "doing": "thinking",
+       "ended": null
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 19,
+       "created": 1767604320001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 20,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604320000,
+       "doing": "nothing",
+       "ended": "failed"
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 21,
+       "created": 1767604320001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "failed",
+       "problem": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
+       "until": 1767615060000
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "break once The canoe story, from the start to the end",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 10,
+      "created": 1767603960001,
+      "text": "The canoe story, from",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "interrupted",
+      "problem": "The connection to the stand-in broke.",
+      "count": {
+       "kind": "estimated",
+       "tokens": {
+        "input": 226,
+        "output": 6,
+        "cached": null
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 15,
+      "created": 1767604080000,
+      "text": "The canoe story, from the start to the end",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 11,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 16,
+      "created": 1767604320000,
+      "text": "limit 1767615060000",
+      "from": "person"
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 21,
+      "created": 1767604320001,
+      "text": "",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "failed",
+      "problem": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
+      "until": 1767615060000
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/again",
+    "body": {
+     "message": "message-5"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-6",
+     "chat": "chat-2",
+     "n": 23,
+     "created": 1767604440000,
+     "text": "",
+     "from": "model",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "state": "writing"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 22,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604440000,
+       "doing": "thinking",
+       "ended": null
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 23,
+       "created": 1767604440000,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 24,
+       "title": "break once The canoe story, from the start to the end",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604440000,
+       "doing": "nothing",
+       "ended": "failed"
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 25,
+       "created": 1767604440000,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "failed",
+       "problem": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
+       "until": 1767615060000
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -31,7 +31,7 @@ export async function house(t: TestContext) {
     },
     setUpCode: () => code,
     /** Another device: a browser that shares nothing with the others. */
-    async device(kind: "computer" | "phone" = "computer"): Promise<Page> {
+    async browser(kind: "computer" | "phone" = "computer"): Promise<Page> {
       browser ??= await chromium.launch()
       const context = await browser.newContext(kind === "phone" ? devices["Pixel 7"] : { viewport: { width: 1280, height: 800 } })
       context.setDefaultTimeout(10_000)
@@ -42,6 +42,12 @@ export async function house(t: TestContext) {
     async owner(name: string): Promise<Client> {
       const c = client(() => h.base)
       c.secret = (await c.ok("POST", "/v1/set-up", { code, name, password: `${name}'s own password`, device: "A script", keep: "secret" })).secret
+      return c
+    },
+    /** Another device of someone who is there already. */
+    async device(name: string): Promise<Client> {
+      const c = client(() => h.base)
+      c.secret = (await c.ok("POST", "/v1/sign-in", { name, password: `${name}'s own password`, device: "Another script", keep: "secret" })).secret
       return c
     },
     async join(by: Client, name: string, role: "member" | "guest" = "member"): Promise<Client> {

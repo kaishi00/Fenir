@@ -6,7 +6,7 @@ import type { Db } from "./storage.ts"
 export const estimate = (...texts: string[]) => Math.ceil(texts.reduce((n, t) => n + Buffer.byteLength(t), 0) / 4)
 
 type Request = { estimate: number; input: number | null; output: number | null; cached: number | null; provider_id: string | null }
-export type How = { state: "done" | "failed" | "interrupted" | "lost"; ended: number; tokens?: Tokens | null; refused?: boolean }
+export type How = { state: "done" | "stopped" | "failed" | "interrupted" | "lost"; ended: number; tokens?: Tokens | null; refused?: boolean }
 
 /** Closes a request's row, and says what its answer shows as its count. */
 export function settle(db: Db, id: string, text: string, { state, ended, tokens, refused }: How): Count | undefined {

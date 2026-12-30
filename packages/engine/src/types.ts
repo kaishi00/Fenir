@@ -40,8 +40,8 @@ export type Answer = {
   /** The whole answer as the provider wants it back in the next request, its reasoning included. */
   kept: string
 }
-/** Not a failure: the same request can work later. */
-export type Wait = { wait: "plan-limit" | "plan-unavailable" }
+/** Not a failure: the same request can work later. `until`: when, in milliseconds since 1970, if the provider said so. */
+export type Wait = { wait: "plan-limit" | "plan-unavailable"; until?: number }
 
 /** Where sign-ins are saved. Each value is a secret. */
 export type SignIns = {
