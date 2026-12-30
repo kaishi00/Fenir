@@ -139,4 +139,8 @@ ALTER TABLE bots ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE chats ADD COLUMN effort TEXT;
 ALTER TABLE chats ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ` },
+  // The list is in this order, and is read without looking at every chat there ever was.
+  { name: "chats-active", sql: `
+CREATE INDEX chats_active ON chats (kind, active);
+` },
 ]
