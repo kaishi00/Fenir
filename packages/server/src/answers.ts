@@ -135,7 +135,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
   /** Saves the first request of an answer that waited for it. What was found before something was forgotten isn't used. */
   function firstRequest(db: Db, a: Access, chat: string, b: Begun, found: MemoryRow[]): void {
-    const forgot = forgotIn(db, chat), { fit, request } = withMemory(db, a, chat, b.ref, forgot === b.forgot ? found : [], b.message)
+    const forgot = forgotIn(db, chat), { fit, request } = withMemory(db, a, chat, b.ref, forgot === b.forgot ? found : undefined, b.message)
     delete b.looking
     db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
     Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, request, forgot, began: forgot })

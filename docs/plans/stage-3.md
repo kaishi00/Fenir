@@ -20,7 +20,7 @@ The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, e
 
 B and C meet in one place: C reads old messages and hands what it noticed to B's `notice()`. Until B has it, C tests against a stand-in. In `tables.ts` each part adds its own steps at the end. C needs the switch between two rounds in `answers.ts`, so A leaves one place for it there: a function that is asked before each round what to send.
 
-**Not here:** files, web search, projects, skills, schedules, workstreams, permissions, search by meaning (E3), a bot's own picture from a file, sharing or copying bots, importing, loading or choosing a memory plugin (stage 6; B6 builds only the boundary for it). Leave no stubs.
+**Not here:** files, web search, projects, skills, schedules, workstreams, permissions, a bot's own picture from a file, sharing or copying bots, importing, loading or choosing a memory plugin (stage 6; B6 builds only the boundary for it). Leave no stubs.
 
 ## What goes into a request, in this order
 
@@ -242,7 +242,7 @@ export interface Memory {                                  // every function tak
 
 - **Built** in `scripts/stage3/measure.ts`, with a scripted model in CI. It restarts the server between telling and asking.
 
-- [ ] The report of the first full run, with its misses by cause, is in the pull request.
+- [x] The report of the first full run, with its misses by cause: [stage-3-results.md](../stage-3-results.md).
 
 ## B5: Forgetting for good
 
@@ -278,7 +278,7 @@ ALTER TABLE bots ADD COLUMN forgot INTEGER NOT NULL DEFAULT 0;   -- goes up with
 - **The limit, said in the dialog:** a mention in completely different words can be missed. Deleting the chat removes that too.
 - For stage 5: putting back a backup from before a forget brings the fact back. That plan has to deal with it.
 - **Built** in `memory/{forget,places,readable}.ts`, with a few lines in `reader/`. What differs from the above:
-  - A sentence has to share two telling words. Words that memories are only phrased with, such as "likes", "lives" and "prefers", don't count. In the message that asked for it, and in an answer that was being written, one is enough.
+  - A sentence has to share two telling words. Words that memories are only phrased with, such as "likes", "lives" and "prefers", don't count. In the message that asked for it, in an answer that was being written, and in the bot's answers to a message that said it, one is enough. If that message said nothing else, all of its answer goes.
   - Another memory goes too if it is from the same words, or has all of the telling words. One that is only similar stays, also if it is from the same message.
   - From the first message on that has the fact or was given it, every answer of that chat loses its `kept` and its `parts`, since a model's hidden thoughts can hold the fact without a word of it on screen.
   - The bot can also forget what no memory has: `forget` is an empty list then, and `text` says what. A call that a model asked for before a forget isn't run after it. The model is asked anew.
@@ -603,4 +603,23 @@ Project isolation from the brief is tested when projects exist.
 
 If "asked in other words" stays under 90% and the misses are "not found", build it. If they are "left out by the 300 tokens" or "not used", it wouldn't help. A trial on 2026-12-30 with a small local model (bge-small, 30 LongMemEval questions about preferences): a right chat in the first 5 for 83% by words, 97% by meaning, 90% with both ranked together. On 40 other questions words found 100% and meaning 97.5%. So how the two are combined matters as much as having both. It would be a download that the owner turns on, since it adds a program and a model file.
 
-**Words alone won't reach 90%.** B1's thread tried its 25 cases asked in other words, among about 40 other memories: by words 2 are found within the 300 tokens, by bge-small-en 19 and by multilingual-e5-small 20, at 8 ms a question. A model without tools can't use what isn't found. So the recommendation is to build this right after B2 instead of after E2. That is Eric's choice and is open. Until then nothing changes in the order.
+**Words alone won't reach 90%.** B1's thread tried its 25 cases asked in other words, among about 40 other memories: by words 2 are found within the 300 tokens, by bge-small-en 19 and by multilingual-e5-small 20, at 8 ms a question. A model without tools can't use what isn't found. So the recommendation was to build this right after B2 instead of after E2.
+
+**Built** in `memory/{meaning,meaning-worker,model,near}.ts`, as a switch in Settings, Models that only the owner has. It is off until they turn it on. Without it nothing changes.
+
+- The model is snowflake-arctic-embed-xs (Apache 2.0), run by onnxruntime-web (MIT) in one worker thread. Five files, 39 MB, from Hugging Face and jsDelivr, each at a fixed version and checked by its SHA-256. No package is added. It knows English best.
+- A text and a question never leave Fenir's computer for it. What a memory means is kept beside it in its person's own database and goes when it goes.
+- At most 3 memories count as near, from a likeness of 0.5 on. Their list and the one by words become one by rank.
+- An answer waits at most 150 ms for it, a bot's own search 2 seconds. After that, or if it fails, words alone find.
+- Tried without a chat model, `node scripts/stage3/meaning.ts`, on the 98 questions of B4 that need something remembered:
+
+| | 40 other memories: words, with meaning | 193 others: words, with meaning |
+| --- | --- | --- |
+| Found within the 300 tokens | 68, 86 | 68, 80 |
+| Of the 25 asked in other words | 2, 17 | 2, 12 |
+| Tokens with such a question | 23, 51 | 59, 82 |
+| Tokens with a message about nothing remembered | 6, 51 | 19, 62 |
+
+- Others on the same cases, with 193 others and as many near ones as fit: bge-small-en 83, multilingual-e5-small 81 at 118 MB, this one 85.
+- A question takes 12 to 14 ms, a new memory about 10 ms beside everything else. It takes about 220 MB of memory while it is on.
+- Upkeep: two fixed addresses, and our own code that splits text as the model expects (compared with the original on 609 texts). Another model means new numbers for every memory, which happens by itself.

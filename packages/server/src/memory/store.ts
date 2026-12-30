@@ -14,6 +14,8 @@ import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
 import { about, factOf, placesIn, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
+import type { Meaning } from "./meaning.ts"
+import { hasMeanings, keepMeaning, unmeant } from "./near.ts"
 import { columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
 import { openSearch, type Passage } from "./search.ts"
@@ -46,11 +48,13 @@ const longest = most.memory, mostSimilar = 5, mostFound = 10, page = 50
 const around = 8
 /** How long a forget can be taken back. */
 const undoMs = 10 * 60_000
+/** How long an answer, and a bot's own search, wait for what a text means. */
+const meaningMs = 150, searchMs = 2000
 /** How long everything else goes first between two stretches of indexing. */
 const restMs = 20
 
-/** `changed`: called after what a person's bots remember has changed. */
-export function openMemory(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}) {
+/** `changed`: called after what a person's bots remember has changed. `meaning`: finds what says the same in other words, if the owner has that. */
+export function openMemory(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, meaning?: Meaning) {
   const search = openSearch()
 
   /** The person's database, once the bot is known to be theirs. */
@@ -129,7 +133,29 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       try { if (db.isOpen && !indexSome(db)) later(space) } catch (e) { console.error(`Old messages couldn't be indexed: ${(e as NodeJS.ErrnoException).code ?? (e as Error).name}`) } // they wait for the next change
     }, restMs).unref())
   }
-  chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db) }) // it may have stopped before either was done
+  const filling = new Set<string>()
+  /** Works out what the memories mean that wait for that, one after another. Nobody waits for it. */
+  async function fill(space: string): Promise<void> {
+    if (!meaning?.ready() || filling.has(space)) return
+    filling.add(space)
+    try {
+      for (let db = dbs.get(space); db?.isOpen && meaning.ready();) {
+        const m = unmeant(db)
+        if (!m) return
+        const vector = await meaning.of(m.text, "kept")
+        if (db.isOpen) keepMeaning(db, m, vector)
+      }
+    } catch (e) { if (dbs.get(space)?.isOpen) console.error(`What memories mean couldn't be worked out: ${(e as Error).name}`) } // they wait for the next change
+    finally { filling.delete(space) }
+  }
+  meaning?.onReady(() => { for (const space of dbs.keys()) void fill(space) })
+  const kept = (a: Access) => { changed(a.person); setImmediate(() => void fill(a.space)) } // a caller's transaction can still be open
+  /** What is found by words and by meaning, or by words alone if the meaning isn't there in time. */
+  async function foundBy(a: Access, bot: string, text: string, waitMs: number): Promise<MemoryRow[]> {
+    const vector = await meaning!.of(text, "asked", AbortSignal.timeout(waitMs)).catch(() => undefined)
+    return ranked(open(a, bot), bot, text, vector)
+  }
+  chats.onOpen((db, space) => { dbs.set(space, db); later(space); emptyLog(db); setImmediate(() => void fill(space)) }) // it may have stopped before either was done
   chats.onChange(later)
 
   /** By their IDs, for as long as they can be taken back. Only here is what they were about. */
@@ -144,7 +170,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       forgets.set(f.id, { ...f, space: a.space, until: now() + undoMs, timer: setTimeout(() => forgets.delete(f.id), undoMs).unref() })
       emptyLog(db)
       chats.saved(a.space)
-      changed(a.person)
+      kept(a)
       return { forget: f.id, until: until(a.space, f.id) }
     })
   }
@@ -210,19 +236,19 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       })
       emptyLog(db)
       chats.saved(a.space)
-      changed(a.person)
+      kept(a)
     },
     /** Keeps what is there. `similar`: what else is about this, for whoever has to tell a correction from something new. */
     add(a: Access, bot: string, m: NewMemory): Added {
       const db = open(a, bot), text = check(db, bot, m), count = () => Number(db.prepare("SELECT count(*) AS n FROM memories").get()!.n), before = count()
       const memory = transaction(db, () => insert(db, bot, text, m))
-      changed(a.person)
+      kept(a)
       return { memory, known: count() === before, similar: ranked(db, bot, text).filter((s) => s.id !== memory.id).slice(0, mostSimilar) }
     },
     /** Puts one in the place of others, which are named one by one. `change`: the person's words that say so. */
     replace(a: Access, bot: string, named: string[], m: NewMemory, change: string): MemoryRow {
       const db = open(a, bot), memory = transaction(db, () => correct(db, bot, named, m, change))
-      changed(a.person)
+      kept(a)
       return memory
     },
     /** What it replaced, and what that had replaced, the last first. */
@@ -268,7 +294,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       clearTimeout(f.timer)
       forgets.delete(id)
       chats.saved(a.space)
-      changed(a.person)
+      kept(a)
     },
     /** How many a chat's bot has from it. */
     from: (a: Access, chat: string): number => Number(chats.open(a).prepare("SELECT count(*) AS n FROM memories WHERE chat = ? AND replaced_by IS NULL").get(chat)!.n),
@@ -287,6 +313,11 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     /** Goes up with each forget. Whoever sends a bot's messages to a model notes it before, and gives it with what came back. */
     forgot: (a: Access, bot: string): number => forgot(open(a, bot), bot),
     lookForgot(a: Access, id: string): { count: number; until: number | null; undone: boolean } { const db = chats.open(a); return { count: countOf(db, id), until: until(a.space, id), undone: !!db.prepare("SELECT undone FROM forgets WHERE id = ?").get(id)?.undone } },
+    /** What is remembered about a text, for `give`. Undefined if words alone find it, since `give` does that itself. */
+    before(a: Access, chat: string, text: string): (() => Promise<MemoryRow[]>) | undefined {
+      const { bot } = chats.get(a, chat)
+      return meaning?.ready() && hasMeanings(open(a, bot), bot) ? () => foundBy(a, bot, text, meaningMs) : undefined
+    },
     /** What is remembered about a text, as much as `tokens` hold. */
     find(a: Access, bot: string, text: string, tokens: number): MemoryRow[] {
       let left = tokens
@@ -300,15 +331,16 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     /** That, and passages of this bot's old messages, which another thread looks for. */
     async search(a: Access, bot: string, text: string): Promise<Found> {
       const words = wordsOf(text)
-      let db = open(a, bot), before: number, passages: Passage[]
+      let db = open(a, bot), before: number, passages: Passage[], memories: MemoryRow[]
       do {
         transaction(db, () => indexFirst(db, bot)) // what was said just now. The rest follows by itself
         before = forgot(db, bot)
         passages = words.length ? await search.passages(server.fileOf(a), bot, words) : []
+        memories = (meaning?.ready() ? await foundBy(a, bot, text, searchMs) : ranked(open(a, bot), bot, text)).slice(0, mostFound)
         db = open(a, bot) // meanwhile the person may have lost access
       } while (forgot(db, bot) !== before) // or forgotten something that this has found
       const there = db.prepare("SELECT 1 FROM indexed i JOIN messages m ON m.id = i.message WHERE i.message = ? AND m.chat = ?")
-      return { memories: ranked(db, bot, text).slice(0, mostFound), passages: passages.filter((p) => there.get(p.message, p.chat)).map((p) => { const now = changedSince(db, bot, p.message); return now ? { ...p, now } : p }) }
+      return { memories, passages: passages.filter((p) => there.get(p.message, p.chat)).map((p) => { const now = changedSince(db, bot, p.message); return now ? { ...p, now } : p }) }
     },
     /**
      * Saves what a model noticed in old messages, each only if the person's own words are in the message it names. One that
@@ -337,7 +369,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
           if (!(e instanceof Refused || e instanceof NotFound)) throw e
         } finally { db.exec("RELEASE noticed") }
       }
-      if (saved.length) changed(a.person)
+      if (saved.length) kept(a)
       return saved
     },
     /**

@@ -22,7 +22,7 @@ const isReading = (r: AskRequest) => { const last = r.messages.at(-1); return la
 export const summary = (o: { instructions?: string[]; gone?: number[]; asked?: string; decided?: string; open?: string; facts?: string } = {}) => JSON.stringify({ instructions: [], gone: [], asked: "", decided: "", open: "", facts: "- They talked.", ...o })
 
 /** That question, if it is only about what is worth remembering. */
-const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('"instructions"')
+export const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('"instructions"')
 const text = (r: AskRequest) => { const m = r.messages.at(-1); return m && "text" in m ? m.text : "" }
 type Noticed = { text: string; quote: string; stated?: boolean; applies?: string; about?: string; replaces?: string[]; change?: string }
 type Wish = { line: string; quote: string; replaces?: string }

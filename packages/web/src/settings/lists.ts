@@ -1,6 +1,6 @@
 // What the settings show from the server: devices, people, invitations, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseModel, parseSpent, text, type Account, type ModelRef, type Spent } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseMeaning, parseModel, parseSpent, text, type Account, type MeaningState, type ModelRef, type Spent } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -16,7 +16,7 @@ export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note:
 export type Claude = { on: boolean; signedIn: boolean; note: string }
 /** Which model reads the chats beside them. Null: each chat's own. */
 export type Reader = { model: ModelRef | null }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -30,6 +30,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   reader: (x) => { const { model } = object(x, "answer"); return { model: model === null ? null : parseModel(model) } },
   tokens: (x) => { const t = object(x, "answer"); return parseSpent({ days: t.days ?? t.tokens }) },
   profile: (x) => { const p = object(x, "answer"); return text(p.text ?? p.profile, "text") },
+  meaning: parseMeaning,
   chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
@@ -39,7 +40,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<All>>(saved())

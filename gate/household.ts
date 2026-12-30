@@ -21,6 +21,7 @@ import { carrier } from "../packages/server/test/carrier.ts"
 import { openai, streams } from "../packages/server/test/openai.ts"
 import { signedIn } from "../packages/server/test/session.ts"
 import { standin } from "../packages/server/test/standin.ts"
+import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import * as bots from "./cases/bots.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
@@ -72,7 +73,7 @@ export async function household(t: TestContext) {
   const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
   /** What each person's devices were told, by the name in their address. */
   const told: Captured[] = [], post = carrier((s) => { told.push({ person: s.to.slice(3), from: "a notification", text: JSON.stringify(s.told) }); return "handed-over" })
-  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50 })
+  const house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t) })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })

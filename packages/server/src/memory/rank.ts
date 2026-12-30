@@ -1,6 +1,7 @@
 // Which of a few texts share the most with a question. A word that fewer of
 // them have says more.
 import type { Db } from "../storage.ts"
+import { near, together } from "./near.ts"
 import { looksFor, wordsOf, type Look } from "./words.ts"
 
 export type MemoryRow = {
@@ -32,12 +33,12 @@ export function best(text: string, all: number, having: (look: Look) => number[]
   return [...seen].filter(([, s]) => s.rare || s.words > 1).sort(([a, x], [b, y]) => y.score - x.score || b - a).map(([nr]) => nr)
 }
 
-/** What a bot has in use that shares words with a text, the best first. Counted in this bot's memory alone. */
-export function ranked(db: Db, bot: string, text: string): MemoryRow[] {
+/** What a bot has in use that shares words with a text, or with its `vector` that means much the same, the best first. Counted in this bot's memory alone. */
+export function ranked(db: Db, bot: string, text: string, vector?: Float32Array): MemoryRow[] {
   const all = Number(db.prepare("SELECT count(*) AS n FROM memories WHERE bot = ? AND replaced_by IS NULL").get(bot)!.n)
   const matching = db.prepare("SELECT m.nr FROM memory_words w JOIN memories m ON m.nr = w.rowid WHERE memory_words MATCH ? AND m.bot = ? AND m.replaced_by IS NULL")
   const holding = db.prepare("SELECT nr FROM memories WHERE text LIKE ? AND bot = ? AND replaced_by IS NULL")
   const get = db.prepare(`SELECT nr, ${columns} FROM memories WHERE nr = ?`)
-  return best(text, all, (look) => ("match" in look ? matching.all(look.match, bot) : look.inside.flatMap((like) => holding.all(like, bot))).map((r) => r.nr as number))
-    .slice(0, 100).map((nr) => rowOf(get.get(nr) as Kept))
+  const words = best(text, all, (look) => ("match" in look ? matching.all(look.match, bot) : look.inside.flatMap((like) => holding.all(like, bot))).map((r) => r.nr as number))
+  return (vector ? together(words, near(db, bot, vector)) : words).slice(0, 100).map((nr) => rowOf(get.get(nr) as Kept))
 }

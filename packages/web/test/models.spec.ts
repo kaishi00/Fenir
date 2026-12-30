@@ -240,6 +240,30 @@ test("a Claude plan can be reached while ChatGPT's part doesn't answer", async (
   await expect(button(page, "Add a model account")).toBeVisible()
 })
 
+test("search by meaning says how large it is, how far it is, and why it isn't there", { tag: "@memory.meaning" }, async ({ page, open }) => {
+  let now: object = { on: false, ready: false, size: 38_611_956, got: 0 }
+  const asked: unknown[] = []
+  await page.route("**/v1/meaning", (r) => {
+    if (r.request().method() === "PUT") { const { on } = r.request().postDataJSON(); asked.push(on); now = { ...now, on, got: on ? 12_000_000 : 0, problem: undefined } }
+    return r.fulfill({ json: now })
+  })
+  await open("sign-in", { signedIn: true, after: "GET /v1/bots", path: "/settings/models" })
+  const meaning = page.getByRole("switch", { name: "Find memories by meaning" })
+  await expect(meaning).not.toBeChecked()
+  await expect(page.getByText("a download of 39 MB")).toBeVisible()
+  await meaning.click()
+  await expect(meaning).toBeChecked()
+  await expect(page.getByText("Downloading, 12 of 39 MB.")).toBeVisible()
+  now = { ...now, problem: "The download didn't finish. Turn it off and on again to try once more." }
+  await expect(problem(page)).toContainText("The download didn't finish.")
+  await meaning.click()
+  await expect(problem(page)).toHaveCount(0)
+  await meaning.click()
+  now = { ...now, ready: true, got: 38_611_956 }
+  await expect(page.getByText(/Downloading/)).toHaveCount(0)
+  expect(asked).toEqual([true, false, true])
+})
+
 test("the work beside the chats gets a model of its own, and goes back to each chat's", async ({ page, open }) => {
   const server = await open("reader", { signedIn: true, after: "POST /v1/accounts", path: "/settings/models" })
   const part = page.locator("section").filter({ has: page.getByRole("heading", { name: "Work beside your chats" }) }), again = button(page, "Use each chat’s own model again")

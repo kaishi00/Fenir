@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto"
 import { showAgain, touch } from "../chats.ts"
 import type { Db } from "../storage.ts"
-import { about, couldBe, factOf, placeOf, placesIn, type Fact, type Place } from "./places.ts"
+import { about, couldBe, factOf, placeOf, placesIn, sentencesOf, type Fact, type Place } from "./places.ts"
 import { quoted } from "./quotes.ts"
 import type { MemoryRow } from "./rank.ts"
 
@@ -70,7 +70,24 @@ export function lookFor(db: Db, { bot, memories: ids, text, elsewhere: rows = []
   if (more.length) memories = withHistory(db, bot, [...ids, ...more.map((m) => m.id)])
   const all = once([...memories, ...elsewhere].flatMap((m) => sourcesOf(db, m)))
   const messages = new Map(could<{ id: string; text: string }>(db, `SELECT m.id, m.text ${inBot} AND m.state IS NOT 'writing'`, "m.text", facts, bot).map((m) => [m.id, m]))
-  return { memories, facts, sources: all, others: once(placesIn(db, facts, [...messages.values()])).filter((p) => !all.some((s) => within(p, s))) } // what is in those words goes with them
+  const said = placesIn(db, facts, [...messages.values()]), replies = answersTo(db, facts, [...all, ...said])
+  const others = once([...said.filter((p) => !replies.some((r) => within(p, r))), ...replies]).filter((p) => !all.some((s) => within(p, s))) // what is in those words goes with them
+  const order = new Map(db.prepare("SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY chat, created").all(JSON.stringify(others.map((p) => p.message))).map((r, i) => [r.id as string, i]))
+  return { memories, facts, sources: all, others: others.sort((a, b) => order.get(a.message)! - order.get(b.message)! || a.start - b.start) }
+}
+
+/** Where the bot's answers to what said it are about it. One word is enough there. If the person's message said nothing else, all of the answer is, whatever its words are. */
+function answersTo(db: Db, facts: Fact[], places: Place[]): Place[] {
+  const at = new Map<string, Place[]>(), found: Place[] = []
+  for (const p of places) at.set(p.message, [...(at.get(p.message) ?? []), p])
+  const asked = db.prepare("SELECT chat, created, text FROM messages WHERE id = ? AND sender = 'person'"), after = db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'model' AND state IS NOT 'writing' AND created > ?2 AND created < coalesce((SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created > ?2), ?3)")
+  for (const [id, some] of at) {
+    const m = asked.get(id) as { chat: string; created: number; text: string } | undefined
+    if (!m) continue
+    const answers = (after.all({ 1: m.chat, 2: m.created, 3: Number.MAX_SAFE_INTEGER }) as { id: string; text: string }[]).filter((a) => a.text), only = sentencesOf(m.text).every((s) => some.some((p) => within({ message: id, ...s }, p)))
+    found.push(...(only ? answers.map((a) => ({ message: a.id, start: 0, length: a.text.length })) : placesIn(db, facts, answers, 1)))
+  }
+  return found
 }
 
 /** Deletes what Fenir's own memory has. */

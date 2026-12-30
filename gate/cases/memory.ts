@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { until } from "../../packages/runner/test/helpers.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (h: Household): string[] => ["/v1/reader", "/v1/memory/download?as=json", "/v1/memory/download?as=markdown", ...own(h).flatMap((p) => [`/v1/bots/${p.bot}/memory`, `/v1/bots/${p.bot}/memory?words=mark`])]
+export const reads = (h: Household): string[] => ["/v1/reader", "/v1/meaning", "/v1/memory/download?as=json", "/v1/memory/download?as=markdown", ...own(h).flatMap((p) => [`/v1/bots/${p.bot}/memory`, `/v1/bots/${p.bot}/memory?words=mark`])]
 
 /** Every person's bots remember something, with a marker in it. */
 const all = async (h: Household) => JSON.stringify(await Promise.all(own(h).map((p) => h.ok(p.key, "GET", "/v1/memory/download?as=json"))))
@@ -89,5 +90,32 @@ export const cases: Cases = {
       }
       for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, "GET", `/v1/memory/download?as=${as}`)).status, 401)
     }
+  },
+  "meaning": async (h) => {
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "GET", "/v1/meaning")).status, 401)
+    assert.deepEqual(await h.ok(h.people.ben.key, "GET", "/v1/meaning"), await h.ok(h.people.ana.key, "GET", "/v1/meaning"))
+  },
+  "meaning-allow": async (h) => {
+    const { ana, ben, gia } = h.people, at = "/v1/meaning", now = () => h.ok(ana.key, "GET", at)
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", at, { on: true })).status, 401)
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", at, { on: true })).status, 409)
+    assert.equal((await h.call(ana.key, "PUT", at, { on: "yes" })).status, 400)
+    assert.equal((await now()).on, false)
+    // The stand-in finds "vessel" and "canoe" alike. Each has one, and gets only their own.
+    const mine = new Map(await Promise.all(own(h).map(async (p) => [p.name, (await h.ok(p.key, "POST", `/v1/bots/${p.bot}/memory`, { id: randomUUID(), text: `Has a canoe called ${p.name}boat` })).memory.id] as const)))
+    await h.ok(ana.key, "PUT", at, { on: true })
+    await until("it to be ready", async () => (await now()).ready)
+    for (const p of own(h)) await until("their memory to be found by it", async () => {
+      const chat = randomUUID(), before = h.canned.asked.length
+      await h.ok(p.key, "POST", "/v1/chats", { id: chat, bot: p.bot, model: { account: "stand-in", model: "stand-in" } })
+      await h.ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "What is my vessel?" })
+      await until("the answer", async () => { const last = (await h.ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1); return last.from === "model" && last.state !== "writing" })
+      await h.ok(p.key, "DELETE", `/v1/chats/${chat}`)
+      const got = JSON.stringify(h.canned.notes.slice(before))
+      for (const x of own(h)) if (x !== p) assert.ok(!got.includes(`${x.name}boat`), `${p.name} got what ${x.name}'s bot remembers`)
+      return got.includes(`${p.name}boat`)
+    })
+    await h.ok(ana.key, "PUT", at, { on: false })
+    for (const p of own(h)) await h.ok(p.key, "DELETE", `/v1/bots/${p.bot}/memory/${mine.get(p.name)}`)
   },
 }

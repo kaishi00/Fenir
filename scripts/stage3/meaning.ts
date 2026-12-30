@@ -1,0 +1,76 @@
+// What search by meaning adds to word search, with the real model and without
+// any other: what is found for the questions in cases.ts, what it costs in
+// tokens, and how long it takes. The first run downloads the model.
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { openChats } from "../../packages/server/src/chats.ts"
+import { noteOf, memoryLine } from "../../packages/server/src/memory/lines.ts"
+import { openMeaning } from "../../packages/server/src/memory/meaning.ts"
+import { hasMeanings } from "../../packages/server/src/memory/near.ts"
+import { ranked, type MemoryRow } from "../../packages/server/src/memory/rank.ts"
+import { openMemory } from "../../packages/server/src/memory/store.ts"
+import { openServer } from "../../packages/server/src/storage.ts"
+import { estimate } from "../../packages/server/src/tokens.ts"
+import { alsoTold, cases } from "./cases.ts"
+
+/** Messages that are about nothing that is remembered. */
+const idle = ["Thanks!", "ok", "Good morning", "Write a haiku about rain.", "What is 17 times 23?", "Can you make that shorter?", "Explain how a heat pump works.", "Translate 'see you tomorrow' into Spanish.", "What's the capital of Mongolia?", "Fix the grammar: he go to work yesterday.", "Give me a regex for ISO dates.", "Who wrote Middlemarch?"]
+const most = 300, middle = (all: number[], at = 0.5) => all.toSorted((a, b) => a - b)[Math.floor(at * all.length)]!, mb = (bytes: number) => Math.round(bytes / 1e6)
+
+const dir = path.join(os.tmpdir(), "fenir-meaning"), kept = path.join(dir, "meaning")
+fs.mkdirSync(dir, { recursive: true })
+for (const f of fs.readdirSync(dir)) if (f !== "meaning") fs.rmSync(path.join(dir, f), { recursive: true }) // the download stays for the next run
+const without = process.memoryUsage().rss, began = performance.now()
+const server = openServer(dir), person = server.addPerson("Ana", "owner"), a = server.access(person, server.personalSpace(person)), chats = openChats(server), meaning = openMeaning(server), memory = openMemory(server, chats, Date.now, () => {}, meaning)
+const ready = Promise.withResolvers<void>(), look = setInterval(() => { const { problem } = meaning.state(); if (problem) { clearInterval(look); ready.reject(new Error(problem)) } }, 500)
+meaning.onReady(ready.resolve)
+const had = fs.existsSync(kept)
+await meaning.allow(person, true)
+await ready.promise
+clearInterval(look)
+console.log(`${had ? "Started" : "Downloaded and started"} in ${Math.round(performance.now() - began)} ms. ${mb(meaning.state().size)} MB on disk, ${mb(process.memoryUsage().rss - without)} MB of memory once started.`)
+
+/** What of these goes along with a message. */
+function fits(all: MemoryRow[]): MemoryRow[] {
+  const some: MemoryRow[] = []
+  for (const m of all) if (estimate(noteOf([...some, m].map((x) => ({ memory: x.id, text: memoryLine(x) })))) <= most) some.push(m)
+  return some
+}
+const size = (all: MemoryRow[]) => (all.length ? estimate(noteOf(all.map((x) => ({ memory: x.id, text: memoryLine(x) })))) : 0)
+const pool = cases.filter((c) => !c.forget).flatMap((c) => { const gone = new Set(c.told.flatMap((t) => t.replaces ?? [])); return c.told.filter((t, i) => t.keep && !gone.has(i) && !t.to).map((t) => t.keep!) })
+const db = chats.open(a), took: number[] = [], filling: number[] = []
+
+for (const [name, rest] of [["small", alsoTold], ["large", [...alsoTold, ...pool]]] as const) {
+  const kinds = new Map<string, { of: number; words: number; both: number }>(), cost = { words: [] as number[], both: [] as number[] }, idling = { words: [] as number[], both: [] as number[] }
+  const bot = chats.makeBot(a, randomUUID(), { name: "Fern" }).id
+  const fill = async () => { while (!hasMeanings(db, bot) || db.prepare("SELECT 1 FROM memories WHERE bot = ? AND replaced_by IS NULL AND nr NOT IN (SELECT nr FROM meanings)").get(bot)) await new Promise((r) => setTimeout(r, 5)) }
+  const start = performance.now()
+  for (const text of new Set(rest)) memory.add(a, bot, { text, basis: "said" })
+  await fill()
+  filling.push((performance.now() - start) / new Set(rest).size)
+  async function both(text: string): Promise<MemoryRow[]> {
+    const from = performance.now(), all = ranked(db, bot, text, await meaning.of(text, "asked"))
+    took.push(performance.now() - from)
+    return all
+  }
+  for (const c of cases) {
+    const gone = new Set([...c.told.flatMap((t) => t.replaces ?? []), ...(c.forget?.gone ?? [])]), added: string[] = []
+    const ids = c.told.map((t, i) => { if (!t.keep || gone.has(i) || t.to) return undefined; const { memory: m, known } = memory.add(a, bot, { text: t.keep, basis: "said" }); if (!known) added.push(m.id); return m.id })
+    await fill()
+    for (const q of c.asked) {
+      const words = fits(ranked(db, bot, q.ask)), with_ = fits(await both(q.ask))
+      cost.words.push(size(words)); cost.both.push(size(with_))
+      if (!q.needs.length) continue
+      const k = kinds.get(c.kind) ?? { of: 0, words: 0, both: 0 }, has = (all: MemoryRow[]) => Number(q.needs.every((n) => all.some((m) => m.id === ids[n])))
+      kinds.set(c.kind, { of: k.of + 1, words: k.words + has(words), both: k.both + has(with_) })
+    }
+    for (const id of added) db.prepare("DELETE FROM memories WHERE id = ?").run(id)
+  }
+  for (const text of idle) { idling.words.push(size(fits(ranked(db, bot, text)))); idling.both.push(size(fits(await both(text)))) }
+  const sum = [...kinds.values()].reduce((x, k) => ({ of: x.of + k.of, words: x.words + k.words, both: x.both + k.both })), mean = (all: number[]) => Math.round(all.reduce((x, y) => x + y, 0) / all.length)
+  console.log(`\nA ${name} memory, ${new Set(rest).size} others\n\n| Asked | Words | Words and meaning |\n| --- | --- | --- |\n${[...kinds, ["all", sum] as const].map(([k, n]) => `| ${k} | ${n.words} of ${n.of} | ${n.both} of ${n.of} |`).join("\n")}\n| tokens with a question | ${mean(cost.words)} | ${mean(cost.both)} |\n| tokens with a message about nothing remembered | ${mean(idling.words)} | ${mean(idling.both)} |`)
+}
+console.log(`\nA question takes ${middle(took).toFixed(0)} ms in the middle and ${middle(took, 0.95).toFixed(0)} ms at the 95th of 100. A new memory takes ${Math.round(Math.max(...filling))} ms, beside everything else. ${mb(process.memoryUsage().rss - without)} MB of memory at the end.`)
+await memory.close(); await meaning.close(); server.close()

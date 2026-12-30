@@ -369,6 +369,21 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     assert.doesNotMatch(JSON.stringify(h.a.ai.asked.slice(from)), /walnut|parrot/i)
   })
 
+  test("the bot's answers to what said it are about it too, in fewer words or in others", async (t) => {
+    const h = await home(t), one = await h.open(), two = await h.open(), three = await h.open()
+    const answers = async (chat: string, text: string, answer: string) => { const m = await h.say(chat, text); h.a.db(h.ana).prepare("UPDATE messages SET text = ? WHERE id = ?").run(answer, m.id); return m.id }
+    const packing = await answers(one, "My knee operation is on the 9th. What should I pack?", "Bring your insurance card. Ask your team ahead of the 9th. Wear trousers that fit over a bandaged knee.")
+    const later = await answers(one, "And how do I get to Leeds?", "By train. The 9th platform is the quickest.") // about something else
+    const pain = await answers(two, "Is a knee operation painful?", "Afterwards some of it is normal. Physiotherapy helps.")
+    const other = await answers(three, "What happened on the 9th?", "A storm in Leeds.")
+    const { id } = await h.add("Has a knee operation on the 9th"), places = await h.places(id), of = (m: string) => places.filter((p) => p.message === m).map((p) => p.text)
+    assert.deepEqual([packing, later, pain, other].map(of), [["Ask your team ahead of the 9th.", "Wear trousers that fit over a bandaged knee."], [], ["Afterwards some of it is normal. Physiotherapy helps."], []])
+    await h.forget(id)
+    const from = h.a.ai.asked.length
+    await h.uses(await h.open(), "search_memory", { words: "planned 9th knee physiotherapy" }, "Is anything planned?")
+    h.clean(from + 1, /bandaged|ahead of|Afterwards|operation/)
+  })
+
   test("a sentence inside the words it was saved from isn't a question, since it goes with them", async (t) => {
     const h = await home(t), chat = await h.open()
     await h.say(chat, "Allergic to walnuts. Walnuts, I am allergic to those. Bye.")

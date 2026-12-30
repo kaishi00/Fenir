@@ -1,0 +1,127 @@
+// Finding what says the same in other words. It needs a small model, which the
+// owner turns on and Fenir then downloads. Everything works without it, and
+// goes on with words alone whenever it isn't there, fails or takes too long.
+import { createHash } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { Worker } from "node:worker_threads"
+import type { MeaningState } from "@fenir/protocol"
+import { Refused } from "../commands.ts"
+import type { Server } from "../storage.ts"
+import { files, model, type File, type Kind } from "./model.ts"
+
+export type Asked = { nr: number; text: string; kind: Kind }
+export type Answered = { nr: number; vector: Float32Array } | { nr: number; failed: string }
+
+/** More of a text says little more about what it means, and takes longer. */
+const longest = 2000
+/** How long a download may stand still. */
+const stillMs = 30_000
+
+/** Others than the real ones, for tests. */
+export type Options = { files?: File[]; worker?: URL }
+export function openMeaning(server: Server, o: Options = {}) {
+  const needed = o.files ?? files, size = needed.reduce((n, f) => n + f.size, 0), all = path.join(server.dir, "meaning"), dir = path.join(all, createHash("sha256").update(model).digest("hex").slice(0, 16))
+  const on = () => server.setting("meaning", () => "off") === "on"
+  const waiting = new Map<number, PromiseWithResolvers<Float32Array>>(), whenReady: (() => void)[] = []
+  let worker: Worker | undefined, ready = false, last = 0, got = 0, problem: string | undefined, loading: AbortController | undefined, closed = false, ending: Promise<unknown> = Promise.resolve()
+
+  function end(why: string): void {
+    const w = worker
+    worker = undefined
+    ready = false
+    for (const p of waiting.values()) p.reject(new Error(why))
+    waiting.clear()
+    if (w) ending = Promise.all([ending, w.terminate()])
+  }
+  function start(): void {
+    const w = worker = new Worker(o.worker ?? new URL("./meaning-worker.ts", import.meta.url), { workerData: { dir } })
+    w.unref()
+    const over = () => {
+      if (worker !== w) return
+      end("It ended early")
+      problem = "It stopped working. Turn it off and on again."
+      console.error("Search by meaning ended early")
+    }
+    w.on("message", (a: Answered | "ready") => {
+      if (worker !== w) return
+      if (a === "ready") { ready = true; for (const f of whenReady) f(); return }
+      const p = waiting.get(a.nr)
+      waiting.delete(a.nr)
+      if ("failed" in a) p?.reject(new Error(`What a text means couldn't be worked out: ${a.failed}`))
+      else p?.resolve(a.vector)
+    })
+    w.on("error", over)
+    w.on("exit", over)
+  }
+
+  /** One file, under its own name only once all of it is there and is what it should be. */
+  async function fetchOne(f: File, signal: AbortSignal): Promise<void> {
+    const to = path.join(dir, f.name), part = `${to}.part`, hash = createHash("sha256"), still = new AbortController()
+    if (fs.existsSync(to)) { got += f.size; return }
+    let timer = setTimeout(() => still.abort(), stillMs), n = 0
+    const out = await fs.promises.open(part, "w")
+    try {
+      const res = await fetch(f.from, { signal: AbortSignal.any([signal, still.signal]) })
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+      for await (const piece of res.body) {
+        timer.refresh()
+        if ((n += piece.length) > f.size) throw new Error("too long")
+        hash.update(piece)
+        await out.write(piece)
+        got += piece.length
+      }
+      await out.sync()
+    } finally { clearTimeout(timer); await out.close() }
+    if (n !== f.size || hash.digest("hex") !== f.sha256) { fs.rmSync(part, { force: true }); throw new Error("not the right file") }
+    signal.throwIfAborted()
+    fs.renameSync(part, to)
+  }
+  async function load(): Promise<void> {
+    if (loading || worker || closed) return
+    const mine = loading = new AbortController()
+    problem = undefined
+    got = 0
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      for (const f of needed) await fetchOne(f, mine.signal)
+      if (!mine.signal.aborted) start()
+    } catch (e) {
+      if (mine.signal.aborted) return
+      console.error(`Search by meaning couldn't be downloaded: ${(e as Error).message}`)
+      problem = "The download didn't finish. Turn it off and on again to try once more."
+    } finally {
+      if (loading === mine) loading = undefined
+    }
+  }
+  if (on()) void load()
+
+  return {
+    state: (): MeaningState => ({ on: on(), ready, size, got: loading ? Math.min(got, size) : ready ? size : 0, ...(problem === undefined ? {} : { problem }) }),
+    /** Off also deletes the files. */
+    async allow(person: string, yes: boolean): Promise<void> {
+      if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.")
+      server.changeSetting("meaning", yes ? "on" : "off")
+      if (yes) { void load(); return }
+      loading?.abort()
+      loading = undefined
+      problem = undefined
+      end("It was turned off")
+      await ending
+      fs.rmSync(all, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    },
+    ready: () => ready,
+    onReady(f: () => void): void { whenReady.push(f) },
+    /** What a text means, as numbers. */
+    of(text: string, kind: Kind, signal?: AbortSignal): Promise<Float32Array> {
+      if (!worker || !ready) return Promise.reject(new Error("It isn't there"))
+      const p = Promise.withResolvers<Float32Array>(), nr = ++last
+      waiting.set(nr, p)
+      signal?.addEventListener("abort", () => { waiting.delete(nr); p.reject(signal.reason) }, { once: true })
+      worker.postMessage({ nr, text: text.slice(0, longest), kind } satisfies Asked)
+      return p.promise
+    },
+    async close(): Promise<void> { closed = true; loading?.abort(); end("Fenir is stopping"); await ending },
+  }
+}
+export type Meaning = ReturnType<typeof openMeaning>
