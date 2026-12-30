@@ -47,6 +47,71 @@ test("by keyboard: turned on, the beginning hidden, a test sent, and turned off"
   await expect.poll(() => asked).toEqual(["GET /v1/notices/key", "PUT /v1/notices/device true", "PUT /v1/notices/device false", "POST /v1/notices/device/ID/test", "DELETE /v1/notices/device/ID"])
 })
 
+test("while a browser is being set up, no push of someone before comes in between", async ({ page, open }) => {
+  await browser(page)
+  await open("sign-in", account)
+  await tell(page).click()
+  await expect(button(page, "Send a test")).toBeVisible()
+  // The worker takes turns by this lock, and lets go of a subscription that is nobody's.
+  expect(await page.evaluate(() => (window as unknown as { held: string[] }).held)).toContain("fenir.notices")
+})
+
+const leave = async (page: Page) => { await button(page, "Sign out").click(); await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible() }
+const subscribed = (page: Page) => page.evaluate(async () => await (await navigator.serviceWorker.getRegistration())!.pushManager.getSubscription() !== null)
+/** The server's key comes only when the test says so. */
+async function slowKey(page: Page) {
+  const held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>()
+  await page.route("**/v1/notices/key", async (r) => { asked.resolve(); await held.promise; await r.fallback() })
+  return { asked: asked.promise, come: () => held.resolve() }
+}
+
+test("setting up for someone who has left by now takes nothing from whoever came next", async ({ page, open }) => {
+  await browser(page)
+  const key = await slowKey(page)
+  await open("sign-in", account)
+  await tell(page).click()
+  await key.asked
+  await leave(page)
+  // What the next person has turned on meanwhile.
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.pushManager.subscribe() })
+  key.come()
+  await page.waitForTimeout(300)
+  expect(await subscribed(page)).toBe(true)
+})
+
+test("whoever leaves while the browser is being set up is never written down in it", async ({ page, open }) => {
+  await browser(page)
+  await page.addInitScript(() => {
+    const w = window as unknown as { wrote: string[]; slow: Promise<void>; come: () => void }, set = Storage.prototype.setItem
+    w.wrote = []
+    w.slow = new Promise((done) => { w.come = done })
+    Storage.prototype.setItem = function (k, v) { w.wrote.push(k); set.call(this, k, v) }
+  })
+  await open("sign-in", account)
+  await tell(page).click()
+  await expect.poll(() => page.evaluate(() => "held" in window)).toBe(true)
+  await leave(page)
+  await page.evaluate(() => (window as unknown as { come: () => void }).come())
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => (window as unknown as { wrote: string[] }).wrote)).not.toContain("fenir.notices")
+  expect(await subscribed(page)).toBe(false)
+})
+
+test("a check of the subscription that ends after someone has left sets nothing up again", async ({ page, open }) => {
+  const asked = await browser(page, { permission: "granted" })
+  await open("sign-in", account)
+  await tell(page).click()
+  await expect(button(page, "Send a test")).toBeVisible()
+  const key = await slowKey(page), before = asked.length
+  await page.reload() // the stand-in has lost its subscription by then, as browsers do now and then
+  await key.asked
+  await leave(page)
+  key.come()
+  await page.waitForTimeout(300)
+  expect(asked.slice(before).filter((a) => a.startsWith("PUT"))).toEqual([])
+  expect(await subscribed(page)).toBe(false)
+})
+
 test("someone who says no to the browser can still turn it on later, and one who blocks it reads what to do", async ({ page, open }) => {
   const asked = await browser(page, { says: "denied" })
   await open("sign-in", account)
