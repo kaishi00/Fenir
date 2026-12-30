@@ -34,6 +34,7 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
   function put(db: Db, text: string, was?: string): boolean {
     const there = profileOf(db), next = textOf("profile", text)
     unchanged("profile", there, was, next)
+    if (next !== there && looksSecret(next)) throw new Refused("Something here looks like a password, a key or a card number. It would go to the model with every message, so take it out first.")
     keep(db, "profile", null, there, next, now())
     if (next !== there) db.prepare("UPDATE profile SET text = ?").run(next)
     return next !== there

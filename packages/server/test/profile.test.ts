@@ -45,6 +45,7 @@ describe("a person's profile", { tags: ["profile.everywhere"] }, () => {
   test("it has a limit, keeps older versions, and doesn't overwrite another device's change", async (t) => {
     const { a, ana } = await setup(t), put = (body: object) => a.call(ana, "PUT", "/v1/profile", body)
     assert.deepEqual([(await put({ text: "x".repeat(most.profile + 1) })).status, (await put({})).status], [409, 400])
+    assert.deepEqual([(await put({ text: "I teach.\npassword: letmein" })).status, await profile(a, ana)], [409, ""])
     await put({ text: "One", was: "" })
     assert.equal((await put({ text: "Two", was: "" })).status, 409)
     await put({ text: "Two", was: "One" })

@@ -52,7 +52,11 @@ export function details(chat: string): Promise<void> {
   const a = app.get()
   if (!a.listed || Object.hasOwn(a.data.chats, chat) || a.data.gone.includes(chat) || only(chat) || missing.get().includes(chat)) return Promise.resolve()
   return once(`chat ${chat}`, async () => {
-    try { putChat(parseChat((await askMine("GET", `/v1/chats/${chat}`) as { chat: unknown }).chat)) } catch (e) {
+    try {
+      const c = parseChat((await askMine("GET", `/v1/chats/${chat}`) as { chat: unknown }).chat)
+      if (app.get().data.goneBots.includes(c.bot)) take([{ update: { kind: "gone", chat } }]) // it went with its bot meanwhile
+      else putChat(c)
+    } catch (e) {
       if (!(e instanceof Refused) || e.status !== 404) throw e
       missing.set([...missing.get(), chat])
       take([{ update: { kind: "gone", chat } }]) // and nothing of it stays

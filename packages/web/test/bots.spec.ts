@@ -131,8 +131,22 @@ test("a bot is deleted with all that is its own once its name is typed, and the 
   await expect(list.getByRole("link", { name: /^Fenir/ })).toHaveCount(1)
   await expect(list.getByRole("link", { name: /^Kiki/ })).toHaveCount(0)
   await list.getByRole("link", { name: /^Fenir/ }).click()
-  await button(page, "Profile").click()
+  if (await button(page, "Profile").getAttribute("aria-expanded") === "false") await button(page, "Profile").click() // it stays open on a computer
   await expect(page.getByText("Fenir is your only bot, so it can’t be deleted.")).toBeVisible()
+})
+
+test("a chat opened by its address goes with its bot, also while it is loading", { tag: "@bot.make" }, async ({ page, open: start }) => {
+  let go = () => {}
+  const held = new Promise<void>((done) => { go = done })
+  await page.route("**/v1/chats", async (r) => { const res = await r.fetch(), x = await res.json(); await r.fulfill({ json: { ...x, chats: x.chats.filter((c: { id: string }) => c.id !== "chat-2") } }) })
+  await page.route("**/v1/chats/chat-2", async (r) => { const res = await r.fetch(); await held; await r.fulfill({ response: res }) })
+  const server = await start("own-bots", kiko)
+  await expect(answers(page)).toContainText("Hello from Kiko")
+  server.tell({ kind: "bot-gone", bot: "bot-2" })
+  await page.waitForTimeout(500) // on a phone, nothing on this screen says that the news is here
+  go()
+  await expect(page.getByRole("heading", { name: "This chat isn’t here" })).toBeVisible()
+  await expect(answers(page)).toHaveCount(0)
 })
 
 const about = (page: Page) => field(page, "About you")
