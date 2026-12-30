@@ -38,6 +38,14 @@ test("the checks of keys, addresses and two people at once pass when all is well
   assert.deepEqual((await accounts(l.owner))[1]!.share, { limits: [] }) // as it was
   for (const c of [ana, ben]) assert.equal((await c.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
 
+  // Someone with only the shared model, and a model that fails: that is said at once, and no chat stays.
+  await ben.ok("DELETE", `/v1/accounts/${(await accounts(l.other))[0]!.id}`)
+  assert.match(await together(l), /^four answers, \d of them at once, from 2 models/)
+  p.down = true
+  await assert.rejects(together({ ...l, patience: 5 }), (e) => !(e instanceof Broken) && /gave no answer/.test((e as Error).message))
+  p.down = false
+  for (const c of [ana, ben]) assert.equal((await c.ok("GET", "/v1/chats")).chats.length, 1)
+
   // A provider that takes any key, and one that is down: the first is a fault, the second shows nothing.
   p.key = undefined
   await assert.rejects(account(l, key!), (e) => e instanceof Broken && e.message === "A wrong key was taken")

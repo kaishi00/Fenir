@@ -130,30 +130,32 @@ export async function together(l: Live, o: { dir?: string | undefined; log?: str
     await session(s, refs[k]!, async (chat) => {
       await say(s, chat, `Begin your answer with the word ${marks[k]}. Then describe a walk along a river in about 500 words.`)
       const m = await reply(l, s, chat, (m) => m.text !== "")
-      needs(m.state === "writing", m.problem ? `A model gave no answer: ${m.problem}` : "A model was finished before anything could happen meanwhile")
-      if (k === 1) sharing++
+      needs(m.state !== "failed", `A model gave no answer: ${m.problem}`)
+      const theirs = i === 1 && refs[k]!.account === shared.ref.account
+      if (theirs) sharing++
       most = Math.max(most, ++going)
       const end = await reply(l, s, chat)
       going--
-      if (k === 1) sharing--
+      if (theirs) sharing--
       whole(end, "a model")
       must(end.text.includes(marks[k]!), "An answer is missing its word")
       await then()
     })
   }
-  let going = 0, most = 0, sharing = 0, changed = false, waiting = 0
+  /** `sharing`: how many answers of the shared model the other person is getting now. */
+  let going = 0, most = 0, sharing = 0, changed = false, waiting = 0, over = false
   const all = Promise.withResolvers<void>(), looked = Promise.withResolvers<void>() // the chats stay until they were looked at
-  const run = every([0, 1].flatMap((i) => [0, 1].map((k) => inEach(i, k, async () => { if (++waiting === 4) all.resolve(); await looked.promise }))))
+  const each = [0, 1].flatMap((i) => [0, 1].map((k) => inEach(i, k, async () => { if (++waiting === 4) all.resolve(); await looked.promise }))), run = Promise.all(each)
   run.catch((e) => all.reject(e)) // one that failed ends the others' wait
   all.promise.catch(() => {})
   try {
     const change = async () => {
-      await Promise.race([run, until(l, 5, "both answers of the shared model to begin", async () => sharing === 2)])
+      await Promise.race([run, until(l, 5, "an answer of the shared model to begin", async () => sharing > 0 || waiting === 4 || over)])
       const limits = share?.limits.filter((x) => x.person !== person) ?? []
       changed = true
       await api("PUT", `/v1/accounts/${shared.ref.account}/share`, { on: true, limits: [...limits, { person, tokens: 10_000_000, days: 30 }] })
       await api("PUT", `/v1/accounts/${shared.ref.account}`, { name: shared.accountName })
-      needs(sharing === 2, "The shared model was finished before its settings changed")
+      needs(sharing > 0, "The shared model was finished before its settings changed")
     }
     await change()
     await all.promise
@@ -168,8 +170,9 @@ export async function together(l: Live, o: { dir?: string | undefined; log?: str
     looked.resolve()
     await run
   } finally {
+    over = true // a wait that nobody needs any more would keep the command from ending
     looked.resolve()
-    await run.catch(() => {}) // so that their chats are gone
+    await Promise.allSettled(each) // so that their chats are gone, also when one failed
     if (changed) await api("PUT", `/v1/accounts/${shared.ref.account}/share`, { on: true, limits: share?.limits ?? [] })
   }
   return `four answers, ${most} of them at once, from ${new Set(sides.flatMap((x) => x.refs.map((r) => `${r.account} ${r.model}`))).size} models. None stopped when the shared model's settings changed, and nobody's words were with the other${o.dir ? ", on the disk either" : ""}${o.log ? " or in the log" : ""}`
