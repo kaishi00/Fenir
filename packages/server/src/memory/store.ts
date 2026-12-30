@@ -108,9 +108,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       if (o.basis === "said" && m.basis === "noticed") throw new Refused("What a person said isn't replaced by something that was only noticed.")
       if (same(o, text, m)) throw new Refused("This is what is remembered already.")
     }
-    const last = Number(db.prepare("SELECT max(nr) AS nr FROM memories").get()!.nr), memory = insert(db, bot, text, m), made = Number(db.prepare("SELECT nr FROM memories WHERE id = ?").get(memory.id)!.nr) > last
-    const at = made ? memory.created : Math.max(now(), memory.created + 1) // later than it was made says that it was there before (`undo`)
-    for (const id of old) db.prepare("UPDATE memories SET replaced_by = ?, replaced = ?, change = ?, change_chat = ? WHERE id = ?").run(memory.id, at, change, m.chat ?? null, id)
+    const last = Number(db.prepare("SELECT max(nr) AS nr FROM memories").get()!.nr), memory = insert(db, bot, text, m), joined = Number(db.prepare("SELECT nr FROM memories WHERE id = ?").get(memory.id)!.nr) <= last
+    for (const id of old) db.prepare("UPDATE memories SET replaced_by = ?, replaced = ?, change = ?, change_chat = ?, joined = ? WHERE id = ?").run(memory.id, now(), change, m.chat ?? null, joined ? memory.id : null, id)
     return memory
   }
 
@@ -162,8 +161,8 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
         const m = get(db, bot, id)
         if (!m) throw new NotFound()
         if (m.replaced_by !== null) throw new Refused("This was corrected since. Take that back first.")
-        const own = !db.prepare("SELECT 1 FROM memories WHERE replaced_by = ? AND replaced > ?").get(id, m.created)
-        db.prepare("UPDATE memories SET replaced_by = NULL, replaced = NULL, change = NULL, change_chat = NULL WHERE replaced_by = ? AND (? OR replaced > ?)").run(id, Number(own), m.created)
+        const own = !db.prepare("SELECT 1 FROM memories WHERE joined = ?").get(id) // also if this was asked before, and the answer was lost
+        db.prepare("UPDATE memories SET replaced_by = NULL, replaced = NULL, change = NULL, change_chat = NULL WHERE replaced_by = ? AND (? OR joined = ?)").run(id, Number(own), id)
         if (!own) return // it was remembered before it took their place
         db.prepare("DELETE FROM memories WHERE id = ?").run(id)
         db.prepare("UPDATE forgotten SET undone = 1 WHERE id = ?").run(id)

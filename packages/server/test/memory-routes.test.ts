@@ -83,7 +83,7 @@ test("taking a correction back leaves what was remembered before it", { tags: ["
   for (const [old, there] of [[boston, lyon], [lyon, cat]] as const) {
     const { memory } = await a.ok(ana, "PATCH", `${at}/${old.id}`, { id: randomUUID(), text: there.text })
     assert.equal(memory.id, there.id)
-    await a.ok(ana, "POST", `${at}/${there.id}/undo`)
+    for (let i = 0; i < 2; i++) await a.ok(ana, "POST", `${at}/${there.id}/undo`)
     assert.deepEqual(texts(await page()).sort(), ["Has a cat", "Lives in Boston", "Lives in Lyon"])
   }
   assert.deepEqual((await page()).find((m) => m.id === cat.id)!.history.map((h) => h.text), ["Has a dog"], "what it replaced when it was made stays replaced")

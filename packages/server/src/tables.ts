@@ -305,6 +305,8 @@ CREATE TABLE suggestions (
 CREATE INDEX suggestions_bot ON suggestions (bot);
 CREATE INDEX suggestions_chat ON suggestions (chat);
 CREATE TABLE to_unindex (nr INTEGER PRIMARY KEY) STRICT;
+ALTER TABLE memories ADD COLUMN joined TEXT; -- the memory that took its place, if that was there before. Taking the correction back leaves that one
+CREATE INDEX memories_joined ON memories (joined) WHERE joined IS NOT NULL;
 DROP TRIGGER indexed_out;
 CREATE TRIGGER indexed_out AFTER DELETE ON indexed BEGIN INSERT INTO to_unindex (nr) VALUES (OLD.nr); END;
 UPDATE bots SET shape = 'wolf', color = 'blue', personality = 'You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.
