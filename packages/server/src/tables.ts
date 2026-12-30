@@ -365,4 +365,40 @@ CREATE TABLE reader (account TEXT NOT NULL, model TEXT NOT NULL) STRICT;
   { name: "meanings", sql: `
 CREATE TABLE meanings (nr INTEGER PRIMARY KEY REFERENCES memories (nr) ON DELETE CASCADE, model TEXT NOT NULL, vector BLOB NOT NULL) STRICT;
 ` },
+  // What each step of an answer cost. It holds no words, so a forget leaves it. `ms`: null if it never ended. `tokens`: our estimate of what came back.
+  // `outside`: whether it is, or was given, something that neither the person nor Fenir wrote, see outside.ts. In `parts`: the call reads such a thing.
+  // `asks`: what a bot wants to save or forget and may not by itself. The person answers it. `input`: what would be done, with the whole IDs of what
+  // it names, and only `what` once it was a forget that is done. `forgot`: that of the bot at the time.
+  { name: "outside", sql: `
+CREATE TABLE step_counts (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  tool TEXT NOT NULL, started INTEGER NOT NULL, ms INTEGER, failed INTEGER, tokens INTEGER,
+  PRIMARY KEY (message, nr)
+) STRICT;
+ALTER TABLE messages ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE summaries ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE parts ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE asks (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, input TEXT NOT NULL,
+  forgot INTEGER NOT NULL, answer TEXT CHECK (answer IN ('done', 'declined')), at INTEGER
+) STRICT;
+CREATE INDEX asks_message ON asks (message);
+` },
+  // Texts that are too long for a chat, such as a page or a file, in pieces that a bot reads one at a time. `chat`: null for a file, which every
+  // chat of its bot can read. `whole`: whether all its pieces are there. Nobody reads one before. `heading`: what a piece is under. `at`: its
+  // place, from 1. Their words are in no index, see long/find.ts.
+  { name: "long", sql: `
+CREATE TABLE long (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('page', 'search', 'file')),
+  bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT REFERENCES chats ON DELETE CASCADE,
+  name TEXT NOT NULL, address TEXT, tokens INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, whole INTEGER NOT NULL DEFAULT 0,
+  CHECK ((chat IS NULL) = (kind = 'file'))
+) STRICT;
+CREATE INDEX long_bot ON long (bot);
+CREATE INDEX long_chat ON long (chat);
+CREATE TABLE pieces (
+  nr INTEGER PRIMARY KEY, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, at INTEGER NOT NULL,
+  heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
+) STRICT;
+` },
 ]

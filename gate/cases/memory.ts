@@ -37,6 +37,17 @@ export const cases: Cases = {
     await none(h, "PATCH", `/${h.people.ana.memory}`, body)
     assert.equal(await all(h), before)
   },
+  "ask": async (h) => {
+    const before = await all(h), cards = async () => JSON.stringify(await Promise.all(own(h).map((p) => h.ok(p.key, "GET", `/v1/chats/${p.botChat}/messages`)))), was = await cards()
+    for (const answer of ["done", "declined"]) {
+      await others(h, (me, them) => h.same(me.key, "POST", `/v1/asks/${them.ask}`, `/v1/asks/${h.madeUp}`, { answer }))
+      for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, "POST", `/v1/asks/${h.people.ana.ask}`, { answer })).status, 401)
+    }
+    await others(h, async (me, them) => { assert.ok(!JSON.stringify(await h.ok(me.key, "GET", `/v1/chats/${me.botChat}/messages`)).includes(them.ask)) })
+    assert.deepEqual([await all(h), await cards()], [before, was])
+    // Each can still answer their own, so nobody did it for them.
+    for (const p of own(h)) assert.equal((await h.ok(p.key, "POST", `/v1/asks/${p.ask}`, { answer: "done" })).ask.answer, "done")
+  },
   "memory-undo": async (h) => {
     const before = await all(h)
     await others(h, async (me, them) => { for (const bot of [me.bot, them.bot]) await h.same(me.key, "POST", `/v1/bots/${bot}/memory/${them.memory}/undo`, `/v1/bots/${bot}/memory/${h.madeUp}/undo`) })

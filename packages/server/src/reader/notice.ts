@@ -43,7 +43,7 @@ export function read(db: Db, upto: Upto): void {
 }
 
 type Row = { id: string; chat: string; created: number; day: string | null; text: string; answer: string | null; before: string | null }
-/** What the person said in one message, or in a piece of it, on which day, and the end of the answer that it follows. */
+/** What the person said in one message, or in a piece of it, on which day, and the end of the answer that it follows. That is empty if something from outside is in it, see outside.ts. */
 export type Heard = { chat: string; id: string; day: string; text: string; answer: string }
 /** `last`: the last message of each chat in it, and `upto`: the last that is whole. `more`: where the only message goes on, if that was too long for one request. */
 export type Unread = { messages: Heard[]; last: Upto; upto: Upto; more: From | undefined }
@@ -54,7 +54,7 @@ export function unread(db: Db, chats: string[], tokens: number, from?: From): Un
   const messages: Heard[] = [], last: Upto = new Map(), upto: Upto = new Map(), clean = readable(db)
   let left = tokens * 4, more: From | undefined
   for (const r of db.prepare(`
-    SELECT m.id, m.chat, m.created, m.day, m.text, b.id AS answer, b.text AS before FROM messages m JOIN chats c ON c.id = m.chat
+    SELECT m.id, m.chat, m.created, m.day, m.text, CASE b.outside WHEN 0 THEN b.id END AS answer, CASE b.outside WHEN 0 THEN b.text END AS before FROM messages m JOIN chats c ON c.id = m.chat
     LEFT JOIN messages b ON b.chat = m.chat AND b.created = (SELECT max(created) FROM messages WHERE chat = m.chat AND created < m.created AND created > c.unheard AND sender = 'model') WHERE c.id IN (SELECT value FROM json_each(?1)) AND m.sender = 'person' AND m.created > c.noticed AND (?2 IS NULL OR m.id = ?2) ORDER BY m.created`).iterate({ 1: JSON.stringify(chats), 2: from?.id ?? null }) as Iterable<Row>) {
     const whole = plain(withoutSecrets(clean(r.id, r.text))), said = r.before ? plain(withoutSecrets(clean(r.answer!, r.before))).trim() : ""
     const answer = said.length > before ? `…${said.slice(-before)}` : said, around = Buffer.byteLength(answer) + 120
