@@ -401,4 +401,9 @@ CREATE TABLE pieces (
   heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
 ) STRICT;
 ` },
+  // Where a page or a search leads, which a bot may open next in that chat. They go with it.
+  { name: "links", sql: `
+CREATE TABLE links (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
+CREATE INDEX links_long ON links (long);
+` },
 ]
