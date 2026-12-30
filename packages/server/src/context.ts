@@ -3,11 +3,12 @@
 // what was found for it in the bot's memory, which is saved with it.
 // Nothing else enters a request. The same chat always gives the same request, and the next
 // one starts with all of it, so that a provider can reuse what it has read.
+import fs from "node:fs"
 import type { Message as Said, Request, Tool } from "@fenir/engine"
 import type { Choice, Message, ModelRef } from "@fenir/protocol"
 import { inWords } from "./days.ts"
 import { askedAbout, withoutLike } from "./memory/given.ts"
-import { toldWith } from "./kept/rows.ts"
+import { picturesWith, toldWith, type Shown } from "./kept/rows.ts"
 import { givenWith } from "./memory/lines.ts"
 import { readable } from "./memory/readable.ts"
 import type { Summary } from "./reader/summaries.ts"
@@ -61,8 +62,8 @@ export const turnsOf = (db: Db, message: string): string[] => db.prepare("SELECT
 
 type Row = { id: string; sender: Message["from"]; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
 type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
-/** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. `files`: what went along of its files. */
-type Item = { id: string; said: Said; size: number; row?: Row; day?: string | null; given?: string; files?: string }
+/** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. `files`: what went along of its files. `pictures`: those that go with it. */
+type Item = { id: string; said: Said; size: number; pictures?: Shown[]; row?: Row; day?: string | null; given?: string; files?: string }
 
 const roomIn = (context: number | null) => (context === null ? Infinity : context - forAnswer(context))
 /** How much of the room a chat's messages take after some were left out. The rest is for what comes, so that each request goes on from the one before for a while. */
@@ -82,10 +83,18 @@ export type Fit = Omit<Request, "model"> & {
   /** Of all that stands in front, so that a provider that has read this can use that again if the next one has the same. */
   began: string
 }
-/** `tools`: what the model can call. A chat that used tools goes on without them if there are none. */
-export type For = { bot: Told; ref: Choice; context?: number | null | undefined; tools?: Tool[] }
+/** `blind`: it can't see pictures. `tools`: what the model can call. A chat that used tools goes on without them if there are none. */
+export type For = { bot: Told; ref: Choice; context?: number | null | undefined; tools?: Tool[]; blind?: boolean }
 /** `answering`: the answer that is being written, which it goes on with. `all`: also what was said last, as for a next message. `summary`: what the request begins with, in place of all that it covers. */
 export type With = { answering?: string | undefined; all?: boolean; summary?: Summary | undefined }
+
+/** Providers take only so many in one request. When there are more, some of the oldest go at once, so that the requests after it can begin the same. */
+const mostPictures = 50, goAtOnce = 10
+/** What one takes, about as Anthropic counts it. Others count less. */
+const pictureSize = ({ wide, high }: Shown) => Math.ceil(wide * high / 750)
+const unseen = fromFenir("You can't see the pictures that came with this message. If they matter for your answer, say so.")
+/** From the disk only when it is sent. One that was deleted by then is left out. */
+const sent = ({ file }: Shown) => ({ type: "image/jpeg", read: () => fs.promises.readFile(file, "base64").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return undefined; throw e }) })
 
 const isSame = (ref: ModelRef, r: Row | undefined) => r?.account === ref.account && r.model === ref.model
 
@@ -97,8 +106,8 @@ type Read = { items: Item[]; whole: boolean; goesOn: boolean }
  * What is before that can't be sent, so it isn't read. `answering`: the answer that is being written. Then nothing after
  * it is read. `all`: also what was said last, as for a next message.
  */
-function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { answering, all = false, summary }: With): Read {
-  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), told = toldWith(db), clean = readable(db), groups: Item[][] = []
+function read(db: Db, chat: string, { ref, tools = [], blind = false }: For, room: number, { answering, all = false, summary }: With): Read {
+  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), told = toldWith(db), seen = picturesWith(db), clean = readable(db), groups: Item[][] = []
   let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. */
@@ -140,9 +149,9 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
       answers.push(m)
       continue
     }
-    const found = givenTo(m.id), files = told(m.id), newest = !groups.length, codes = newest && !all && tools.length ? askedAbout(db, m.id) : []
+    const found = givenTo(m.id), files = told(m.id), pictures = seen(m.id), newest = !groups.length, codes = newest && !all && tools.length ? askedAbout(db, m.id) : []
     const given = [groups.length > 1 ? withoutLike(found) : found, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
-    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0) + estimate(files), day: m.day, given, files }, ...answered(!all && !groups.length)])
+    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0) + estimate(files) + (blind && pictures.length ? estimate(unseen) : pictures.reduce((n, p) => n + pictureSize(p), 0)), day: m.day, given, files, pictures }, ...answered(!all && !groups.length)])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
   }
@@ -194,14 +203,19 @@ const systemSize = (system: string, tools: Tool[]) => dateSize + estimate(system
  * fits, the model gets the newest messages that do, and `since` says from where.
  */
 export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
-  const { bot, ref, tools = [], context = null } = to, { summary } = o, system = systemOf(bot, summary?.text), room = roomIn(context)
+  const { bot, ref, tools = [], context = null, blind = false } = to, { summary } = o, system = systemOf(bot, summary?.text), room = roomIn(context)
   const found = read(db, chat, to, room, o), { items, whole, goesOn } = found, { size, raw } = sizes(db, chat, systemSize(system, tools), found, ref, summary)
   const needs = whole ? size(0) : Infinity
   function given(i: number, full?: true): Fit {
     const from = items.slice(i), days = new Map(newDays(from))
+    const all = from.reduce((n, p) => n + (p.pictures?.length ?? 0), 0)
+    let left = all > mostPictures ? Math.ceil((all - mostPictures) / goAtOnce) * goAtOnce : 0 // to leave out, the oldest first
     const messages = from.map(({ said }, at): Said => {
-      const { given, files } = from[at]!, notes = [...(days.has(at) || given ? [notesOf(days.get(at), given)] : []), ...(files ? [files] : [])]
-      return said.from === "person" && notes.length ? { ...said, notes: notes.join("\n") } : said
+      if (said.from !== "person") return said
+      const { given, files, pictures = [] } = from[at]!, hides = blind || left > 0
+      left -= pictures.length
+      const notes = [...(days.has(at) || given ? [notesOf(days.get(at), given)] : []), ...(files ? [files] : []), ...(pictures.length && hides ? [unseen] : [])]
+      return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(pictures.length && !hides ? { pictures: pictures.map(sent) } : {}) }
     })
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))
     return { system, messages, tools, estimate: size(i), needs, raw: raw(i), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }

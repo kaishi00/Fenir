@@ -14,9 +14,25 @@ export const readers: Record<string, Source> = {
   "application/pdf": { file: new URL("./pdf.ts", import.meta.url), library: pdfjs },
   "application/zip": { file: new URL("./office.ts", import.meta.url), with: new URL("../zip.ts", import.meta.url) },
 }
+export const isPicture = (type: string) => type.startsWith("image/")
+/** A JPEG without what is written beside the picture, such as where it was taken, and how large it is. Undefined if it doesn't say, as a damaged one. */
+export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number } | undefined {
+  const parts = [jpeg.subarray(0, 2)]
+  let size: { wide: number; high: number } | undefined
+  for (let at = 2; at + 9 < jpeg.length && jpeg[at] === 0xff;) {
+    const mark = jpeg[at + 1]!
+    if (mark === 0xff) { at++; continue }
+    if (mark === 0xda) return size && { bytes: Buffer.concat([...parts, jpeg.subarray(at)]), ...size } // the picture itself
+    if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) { const high = jpeg.readUInt16BE(at + 5), wide = jpeg.readUInt16BE(at + 7); if (wide && high) size = { wide, high } }
+    const end = at + 2 + jpeg.readUInt16BE(at + 2)
+    if (mark !== 0xfe && (mark < 0xe1 || mark > 0xef || mark === 0xe2 || mark === 0xee)) parts.push(jpeg.subarray(at, end)) // these two say which colors it has
+    at = end
+  }
+  return undefined
+}
 /** Kinds that a browser may be told of. Any other is only bytes to it. */
 export const harmless = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"])
-export const works = "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), text, Markdown, tables as CSV, code and web pages work."
+export const works = "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work."
 const old = "This is an old Word or Excel file, or one with a password. Save it as .docx or .xlsx without a password and add it again."
 
 const starts = (b: Uint8Array, ...bytes: number[]) => bytes.every((x, i) => b[i] === x)
@@ -24,6 +40,12 @@ const starts = (b: Uint8Array, ...bytes: number[]) => bytes.every((x, i) => b[i]
 export function typeOf(bytes: Buffer, whole = true): string {
   if (starts(bytes, 0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf"
   if (starts(bytes, 0x50, 0x4b, 3, 4)) return "application/zip"
+  if (starts(bytes, 0xff, 0xd8, 0xff)) return "image/jpeg"
+  if (starts(bytes, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png"
+  const word = (from: number, to: number) => bytes.toString("latin1", from, to)
+  if (/^GIF8[79]a$/.test(word(0, 6))) return "image/gif"
+  if (word(0, 4) === "RIFF" && word(8, 12) === "WEBP") return "image/webp"
+  if (word(4, 8) === "ftyp" && /^(?:hei[cxms]|hev[cxms]|mif1|msf1)$/.test(word(8, 12))) return "image/heic"
   if (starts(bytes, 0xd0, 0xcf, 0x11, 0xe0)) throw new Refused(old)
   const wide = starts(bytes, 0xff, 0xfe) || starts(bytes, 0xfe, 0xff) // text with two bytes for each letter
   if (!wide && bytes.includes(0)) throw new Refused(works)

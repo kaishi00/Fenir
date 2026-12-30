@@ -1,13 +1,14 @@
 // What the database says about files in messages. Chats, answers and requests
 // all go by this, and none of it touches the files themselves.
+import path from "node:path"
 import type { AddedFile } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
 
 /** After this long without a byte, a file is still on the device that it comes from. */
 export const stallsAfter = 10 * 60_000
 
-/** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. */
-const pending = "(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))"
+/** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture has none. */
+const pending = "(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))"
 
 type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null }
 /** The files of a message, as its chat shows them. */
@@ -27,6 +28,16 @@ export const waitsForFiles = (db: Db, chat: string): boolean => db.prepare(`SELE
 /** Chats in which something was said with a file that no model has got yet. */
 export const chatsToLookAt = (db: Db): string[] => db.prepare("SELECT DISTINCT m.chat FROM message_files x JOIN messages m ON m.id = x.message WHERE x.told IS NULL").all().map((r) => r.chat as string)
 
+/** The pictures of a message that models get: where each is, and how large. */
+export const picturesWith = (db: Db) => {
+  const all = db.prepare("SELECT (SELECT disk || ' ' || wide || ' ' || high FROM files s WHERE s.small_of = x.file AND s.state = 'ready' LIMIT 1) AS is_ FROM message_files x WHERE x.message = ? AND x.seen = 1 AND x.file IS NOT NULL ORDER BY x.nr"), at = db.location()
+  return (message: string): Shown[] => all.all(message).flatMap(({ is_ }) => {
+    if (typeof is_ !== "string" || !at) return []
+    const [disk, wide, high] = is_.split(" ") as [string, string, string]
+    return [{ file: path.join(path.dirname(at), "files", disk), wide: Number(wide), high: Number(high) }]
+  })
+}
+export type Shown = { file: string; wide: number; high: number }
 /** What went to the model of the files of a message. */
 export const toldWith = (db: Db) => {
   const all = db.prepare("SELECT told FROM message_files WHERE message = ? AND told IS NOT NULL ORDER BY nr")

@@ -10,7 +10,7 @@ const nameOf = (name: string) => `"${short(name, 200)}"`
 /** For one that was deleted. */
 export const deleted = (name: string) => between(`${nameOf(name)}: the person deleted it.`)
 /** Without its text, which has something that the person had the bot forget. */
-export const emptied = (name: string, long: string) => between(`${nameOf(name)}, ${codeOf(long)}. What was here of it was taken out.`)
+export const emptied = (name: string, long?: string) => between(`${nameOf(name)}${long === undefined ? "" : `, ${codeOf(long)}`}. What was here of it was taken out.`)
 
 /** Shares out what there is. Each gets the same at most, and what one doesn't need goes to the others. */
 export function shares(needs: number[], all: number): number[] {
@@ -20,10 +20,10 @@ export function shares(needs: number[], all: number): number[] {
   return given
 }
 
-type Row = { message: string; nr: number; name: string; file: string | null; state: string | null; problem: string | null; long: string | null; tokens: number }
+type Row = { message: string; nr: number; name: string; file: string | null; type: string | null; state: string | null; problem: string | null; long: string | null; tokens: number }
 /** Saves it for each file in the chat that no model has got yet. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
 export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; room: number | null }): void {
-  const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.state, f.problem, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
+  const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL ORDER BY x.message, x.nr`).all(chat) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
   const most = Math.floor(Math.min(reads || room === null ? mostInAnswer : Infinity, partOfRoom * (room ?? Infinity))), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
@@ -31,6 +31,11 @@ export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; ro
     const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around(r)))), most)
     for (const [i, r] of all.entries()) {
       const name = nameOf(r.name), put = (text: string, went: number | null = null) => save.run(between(text), went, went === null ? null : r.tokens, r.message, r.nr)
+      if (r.state === "ready" && r.type?.startsWith("image/")) {
+        put(`${name}: a picture.`)
+        db.prepare("UPDATE message_files SET seen = 1 WHERE message = ? AND nr = ?").run(r.message, r.nr)
+        continue
+      }
       if (r.long === null) {
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)
         continue

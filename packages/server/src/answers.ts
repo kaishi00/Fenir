@@ -50,7 +50,7 @@ type Begun = { looking?: () => Promise<MemoryRow[]>; forgot: number; began: numb
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
   const able = tools.length > 0 && models.takesTools(a, ref)
   const { name, personality, instructions } = chats.bot(a, chats.get(a, chat).bot)
-  return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
+  return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, blind: models.sees(a, ref) === false, tools: able ? tools.map(({ name, description, input }) => ({ name, description, input })) : [] }
 }
 
 export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach">) {

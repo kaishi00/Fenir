@@ -431,4 +431,10 @@ CREATE INDEX file_bots_bot ON file_bots (bot);
 ALTER TABLE long ADD COLUMN file TEXT REFERENCES files ON DELETE CASCADE;
 CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
 ` },
+  // `wide` and `high`: of the copy of a picture that models get, once all of it is there. `seen`: that copy goes along with the message.
+  { name: "pictures", sql: `
+ALTER TABLE files ADD COLUMN wide INTEGER;
+ALTER TABLE files ADD COLUMN high INTEGER;
+ALTER TABLE message_files ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
+` },
 ]

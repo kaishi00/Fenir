@@ -68,7 +68,7 @@ if (args[0] === "auth") {
     if (fs.existsSync(`${log}.no-list`)) process.exit(1)
     say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5-6", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] }, { value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsFastMode: true }] } } })
   } else {
-    const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { text: string }) => b.text) as string[]
+    const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { type: string; text: string }) => (b.type === "text" ? b.text : JSON.stringify(b))) as string[]
     note({ asked: blocks, system: fs.readFileSync(file, "utf8"), env: process.env, cwd: process.cwd() })
     const ask = /^<person>\n([^]*)\n<\/person>/.exec(blocks.findLast((b) => b.startsWith("<person>"))!)![1]!
     /** "call note the milk" asks for one, "calls" for two in one turn. Then it says what they gave. */

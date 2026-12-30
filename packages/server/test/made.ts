@@ -22,3 +22,11 @@ export const links = (all: Link[]) => `<?xml version="1.0"?><Relationships>${all
 export const office = (main: string, files: Record<string, string>) => zipped(Object.entries({ "_rels/.rels": links([{ id: "r1", kind: "officeDocument", to: main }]), ...files }).map(([path, text]) => ({ path, data: Buffer.from(text) })))
 export const docx = (body: string, files: Record<string, string> = {}, uses: Link[] = []) => office("word/document.xml", { "word/document.xml": `<?xml version="1.0"?><w:document><w:body>${body}</w:body></w:document>`, "word/_rels/document.xml.rels": links(uses), ...files })
 export const p = (text: string, rules = "") => `<w:p><w:pPr>${rules}</w:pPr><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
+
+/** A JPEG as large as it says, without a picture that anything could show. `extra`: what a camera writes beside it. */
+export function jpeg(wide: number, high: number, extra = "", rest = "the picture"): Buffer {
+  const part = (mark: number, body: Buffer) => { const head = Buffer.from([0xff, mark, 0, 0]); head.writeUInt16BE(body.length + 2, 2); return Buffer.concat([head, body]) }
+  const size = Buffer.from([8, 0, 0, 0, 0, 1, 1, 0x11, 0])
+  size.writeUInt16BE(high, 1); size.writeUInt16BE(wide, 3)
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), part(0xe0, Buffer.from("JFIF\0")), ...(extra ? [part(0xe1, Buffer.from(`Exif\0\0${extra}`)), part(0xfe, Buffer.from(extra))] : []), part(0xc0, size), part(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), Buffer.from(rest), Buffer.from([0xff, 0xd9])])
+}

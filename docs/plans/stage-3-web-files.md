@@ -333,11 +333,12 @@ Each is read in A5's separate process.
 
 - `Message` from the person in `packages/engine` gets `pictures?: { type: string; data: string }[]`. Only `pi.ts` knows how a provider wants them.
 - The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it as a file of its own that names the original (`small_of`). The picture is ready when both are there whole. The copy isn't in a message's `files`, the Files page or a dialog, counts for no limit, and goes with its original. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
-- `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
-- Whether Claude Code takes pictures through its input is tried with A1. If it doesn't, `sees` is false there.
+- The server takes out whatever else is written in the copy, such as where it was taken. `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
+- Claude Code passes on pictures from its input: tried on 2026-12-30 with version 2.1.358 against a stand-in for Anthropic's service. What a real plan answers to one isn't tried yet.
+- Where nobody says whether a model can see, as at an address of someone's own, it gets the picture. If it refuses, the person is told, and it gets none from then on, as with tools.
 - A picture's tokens are in the estimate, and what the provider counts corrects it.
 
-- [ ] A chat with a picture goes on with a model that can't see, and back.
+- [x] A chat with a picture goes on with a model that can't see, and back.
 - [ ] A HEIC photo from an iPhone. If the browser can't read it, the person is told, and nothing is sent.
 
 **Behaviors:** `file.add`: "A person can add a file to a message, and it arrives whole after a lost connection." `file.read`: "A bot can read a file it was given in all of that bot's chats, and no other bot can." Both joined.

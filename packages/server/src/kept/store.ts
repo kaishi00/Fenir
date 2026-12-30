@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { largestFile, mostFiles, type KeptFile, type Space } from "@fenir/protocol"
+import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type Space } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
 import { nextN, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
@@ -18,7 +18,7 @@ import { plain } from "../memory/places.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { chatsToLookAt, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
-import { harmless, readers, typeOf, works } from "./types.ts"
+import { bare, harmless, isPicture, readers, typeOf, works } from "./types.ts"
 
 const day = 24 * 3600_000, page = 50, longestName = 200
 /** How many are read at once. Of one person it is one. */
@@ -56,6 +56,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
 
   const find = (db: Db, id: string) => db.prepare("SELECT * FROM files WHERE id = ? AND small_of IS NULL").get(id) as Row | undefined
+  /** Also the copy of a picture, which nobody sees as a file. */
+  const any = (db: Db, id: string) => db.prepare("SELECT * FROM files WHERE id = ?").get(id) as Row | undefined
+  /** A picture is ready once all of it is here and models have their copy. In a transaction. */
+  const settle = (db: Db, id: string) => db.prepare("UPDATE files SET state = 'ready' WHERE id = ? AND state = 'arriving' AND has = size AND type LIKE 'image/%' AND EXISTS (SELECT 1 FROM files c WHERE c.small_of = files.id AND c.state = 'ready')").run(id)
   const get = (db: Db, id: string): Row => find(db, id) ?? (() => { throw new NotFound() })()
   const shown = (db: Db) => {
     const all = db.prepare("SELECT DISTINCT m.chat FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ? ORDER BY m.created")
@@ -96,7 +100,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
 
   /** It won't come to anything. Its bytes are of no use then. */
   function fail(a: Access, id: string, problem: string): void {
-    const db = chats.open(a), f = find(db, id)
+    const db = chats.open(a), f = any(db, id)
     if (!f) return
     db.prepare("UPDATE files SET state = 'failed', problem = ? WHERE id = ?").run(problem, id)
     wipe(a, [f.disk])
@@ -117,31 +121,47 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       working.set(a.space, work(a, id).finally(() => { working.delete(a.space); next() }))
     }
   }
+  /** The copy of a picture is here. Only the picture itself stays in it. */
+  async function copied(a: Access, { id, disk }: Row, of: string, bytes: Buffer | undefined): Promise<void> {
+    const db = chats.open(a), good = bytes && bare(bytes)
+    if (!good || Math.max(good.wide, good.high) > longestSide) return fail(a, of, "This picture couldn't be read. Add it again.")
+    const aside = textAt(a, disk)
+    await fs.promises.writeFile(aside, good.bytes, { mode: 0o600 })
+    await fs.promises.rename(aside, at(a, disk))
+    if (!db.isOpen) return
+    transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = 'image/jpeg', wide = ?, high = ? WHERE id = ?").run(good.wide, good.high, id); settle(db, of) })
+    changed(a, of)
+  }
   /** Has its text read if that isn't done, and saves it for each bot that it was given to. */
   async function work(a: Access, id: string): Promise<void> {
     let f: Row | undefined
     try {
       const db = chats.open(a)
-      f = find(db, id)
+      f = any(db, id)
       if (f?.state === "reading") {
         const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
+        if (f.small_of !== null) return await copied(a, f, f.small_of, looks === "image/jpeg" ? bytes : undefined)
+        if (isPicture(looks)) {
+          transaction(db, () => { db.prepare("UPDATE files SET state = 'arriving', type = ?, last = ? WHERE id = ?").run(looks, now(), id); settle(db, id) })
+          return changed(a, id)
+        }
         const { texts, type = looks } = await readInto(textAt(a, f.disk), readers[looks]!, bytes, {}, signal, reading)
         if (type === "application/zip") throw new Refused(works)
         if (!texts) throw new Refused("There is no text in this file.")
         if (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ?").run(type, id).changes) changed(a, id)
       }
-      const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
+      const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
       for (let to; f && (to = without.get(id));) {
         try { await long.save(a, { kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
       }
     } catch (e) {
       if (signal.aborted) return // the next start does it
-      if (find(chats.open(a), id)) {
+      if (any(chats.open(a), id)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
         fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
       }
-    } finally { if (f && !signal.aborted && !find(chats.open(a), id)) wipe(a, [f.disk]) } // it was deleted meanwhile
+    } finally { if (f && !signal.aborted && !any(chats.open(a), id)) wipe(a, [f.disk]) } // it was deleted meanwhile
   }
 
   /** By file: the last piece that is being written. Two devices can send the same one at once. */
@@ -181,31 +201,39 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
       wipe(a, [...new Set(there.map((n) => n.replace(/\.text$/, "")))].filter((n) => !known.has(n)))
       sweep(a)
-      for (const f of db.prepare("SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))").all()) read(a, f.id as string)
+      for (const f of db.prepare("SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND type NOT LIKE 'image/%' AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))").all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)
     }),
-    /** The app makes the ID, so that asking again begins nothing new. */
-    begin(a: Access, id: string, name: string, size: number): KeptFile {
-      const db = chats.open(a), as = named(name)
+    /** The app makes the ID, so that asking again begins nothing new. `smallOf`: the picture that this is the copy of. */
+    begin(a: Access, id: string, name: string, size: number, smallOf: string | null = null): KeptFile {
+      const db = chats.open(a), of = smallOf === null ? undefined : get(db, smallOf), as = of?.name ?? named(name)
       if (size < 1) throw new Refused("This file is empty.")
       if (size > largestFile) throw new Refused(`This file is too large. One can have up to ${largestFile / 2 ** 20} MB.`)
+      const old: string[] = []
       const made = transaction(db, () => {
-        const known = db.prepare("SELECT * FROM files WHERE id = ?").get(id) as Row | undefined
+        const known = any(db, id)
         if (known) {
-          if (known.size !== size || known.name !== as || known.small_of !== null) throw new Refused("Another file already has this ID.")
+          if (known.size !== size || known.name !== as || known.small_of !== smallOf) throw new Refused("Another file already has this ID.")
           return false
         }
-        const limit = limitOf(a.person)
+        if (of) {
+          if (of.state === "failed") throw new Refused(of.problem!)
+          if (size > largestCopy) throw new Refused(`The copy of a picture can have up to ${largestCopy / 2 ** 20} MB.`)
+          if (db.prepare("SELECT 1 FROM files WHERE small_of = ? AND state IN ('reading', 'ready')").get(of.id)) throw new Refused("This picture has its copy already.")
+          old.push(...db.prepare("DELETE FROM files WHERE small_of = ? RETURNING disk").all(of.id).map((r) => r.disk as string)) // one that never came whole
+        }
+        const limit = of ? null : limitOf(a.person)
         if (limit !== null && usedBy(db) + size > limit) throw new Refused("There is no room for this file. Delete some of your files, or ask the owner of this Fenir for more room.")
-        db.prepare("INSERT INTO files (id, disk, name, size, last, created, state) VALUES (?, ?, ?, ?, ?, ?, 'arriving')").run(id, randomUUID(), as, size, now(), now())
+        db.prepare("INSERT INTO files (id, disk, name, size, last, created, small_of, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'arriving')").run(id, randomUUID(), as, size, now(), now(), smallOf)
         return true
       })
-      if (made) tell(a.person)
-      return shown(db)(get(db, id))
+      wipe(a, old)
+      if (made && !of) tell(a.person)
+      return shown(db)(any(db, id)!)
     },
     /** The bytes from `from` on. Those that are here already are left as they are. */
     put: (a: Access, id: string, from: number, bytes: Buffer): Promise<KeptFile> => inTurn(`${a.space}/${id}`, async () => {
-      const db = chats.open(a), f = get(db, id)
+      const db = chats.open(a), f = any(db, id) ?? get(db, id)
       if (f.state === "failed") throw new Refused(f.problem!)
       if (from > f.has) throw new Gap(f.has)
       if (from + bytes.length > f.size) throw new Refused("This is more than the file was said to have.")
@@ -228,7 +256,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (!db.isOpen || !db.prepare("UPDATE files SET has = ?, last = ?, state = ? WHERE id = ? AND state = 'arriving'").run(has, now(), whole ? "reading" : "arriving", id).changes) { if (db.isOpen) wipe(a, [f.disk]); throw new NotFound() } // it was deleted meanwhile
       if (stalled.delete(id) || whole) changed(a, id)
       if (whole) read(a, id)
-      return shown(db)(get(db, id))
+      return shown(db)(any(db, id)!)
     }),
     get(a: Access, id: string): KeptFile { const db = chats.open(a); return shown(db)(get(db, id)) },
     /** Where its bytes are, once all are there. `type`: what a browser is told that it is. */

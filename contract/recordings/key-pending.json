@@ -159,7 +159,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -180,7 +181,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -195,7 +197,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -216,7 +219,8 @@
       "guessed": false,
       "effort": "off",
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": true
      }
     ],
     "problems": [],
