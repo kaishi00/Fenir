@@ -14,6 +14,7 @@ function aboutIn(b: Fields): About {
     ...maybe(b, "name", "personality", "instructions"),
     ...(face === undefined ? {} : { face: face && { shape: oneOf(face.shape, "shape", shapes), color: oneOf(face.color, "color", faceColors) } }),
     ...(b.notices === undefined ? {} : { notices: yes(b.notices, "notices") }),
+    ...(b.web === undefined ? {} : { web: yes(b.web, "web") }),
     ...(b.model === undefined ? {} : { model: parseChoice(b.model) }),
   }
 }

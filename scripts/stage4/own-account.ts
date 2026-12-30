@@ -3,6 +3,7 @@
 // only for a computer that is thrown away. Run it from the account that ran the setup:
 //   node scripts/stage4/own-account.ts <set-up code>
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 
@@ -61,9 +62,11 @@ if (process.platform === "linux") {
     const v = await as(gia, command)
     assert.ok(v.outcome.kind === "ended" && v.outcome.exitCode !== 0, `Gia: ${command} gave ${JSON.stringify(v)}`)
   }
-  const share = `/sys/fs/cgroup/system.slice/fenir-household.service/person-${gia.space}`, sleeps = as(gia, "sleep 3")
-  for (const end = Date.now() + 20_000; !fs.existsSync(`${share}/cgroup.procs`) || !fs.readFileSync(`${share}/cgroup.procs`, "utf8"); await new Promise((r) => setTimeout(r, 100))) assert.ok(Date.now() < end, "Gia's command has no share of its own")
-  assert.match(fs.readFileSync(`${share}/memory.max`, "utf8"), /^\d+$/m)
+  // Only its own account can look into the share, so this asks as root.
+  const share = (name: string) => spawnSync("sudo", ["-n", "cat", `/sys/fs/cgroup/system.slice/fenir-household.service/person-${gia.space}/${name}`], { encoding: "utf8" }).stdout
+  const sleeps = as(gia, "sleep 3")
+  for (const end = Date.now() + 20_000; !share("cgroup.procs"); await new Promise((r) => setTimeout(r, 100))) assert.ok(Date.now() < end, "Gia's command has no share of its own")
+  assert.match(share("memory.max"), /^\d+$/m)
   await sleeps
   fs.rmSync(left)
   console.log("Everyone else's run as fenir-home, and one person's couldn't reach another's, the owner's or the server's.")

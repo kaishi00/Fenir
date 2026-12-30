@@ -55,6 +55,9 @@ jobs:
       - name: Set up containment (Linux)
         if: runner.os == 'Linux'
         run: sudo sh scripts/setup/linux.sh
+      - name: Get Chromium for the bots' browser (Linux)
+        if: runner.os == 'Linux'
+        run: pnpm exec playwright install --with-deps --no-shell chromium
       - name: Set up containment (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

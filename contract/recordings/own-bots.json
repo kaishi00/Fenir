@@ -63,7 +63,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }
@@ -123,7 +124,8 @@
       "shape": "wolf",
       "color": "blue"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -149,7 +151,8 @@
         "shape": "wolf",
         "color": "blue"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     }
@@ -206,7 +209,8 @@
       "shape": "fox",
       "color": "amber"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -232,7 +236,8 @@
         "shape": "fox",
         "color": "amber"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     },
@@ -459,7 +464,8 @@
       "shape": "fox",
       "color": "amber"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -485,7 +491,8 @@
         "shape": "fox",
         "color": "amber"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     }
@@ -517,7 +524,8 @@
       "shape": "fox",
       "color": "amber"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -543,7 +551,8 @@
         "shape": "fox",
         "color": "amber"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     }
@@ -610,7 +619,8 @@
       "shape": "owl",
       "color": "amber"
      },
-     "notices": true
+     "notices": true,
+     "web": true
     }
    }
   },
@@ -636,7 +646,8 @@
         "shape": "owl",
         "color": "amber"
        },
-       "notices": true
+       "notices": true,
+       "web": true
       }
      }
     }
@@ -668,7 +679,8 @@
       "shape": "owl",
       "color": "amber"
      },
-     "notices": false
+     "notices": false,
+     "web": true
     }
    }
   },
@@ -694,7 +706,8 @@
         "shape": "owl",
         "color": "amber"
        },
-       "notices": false
+       "notices": false,
+       "web": true
       }
      }
     }
@@ -772,7 +785,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }

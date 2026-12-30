@@ -32,7 +32,7 @@ function setup(t: Parameters<typeof folder>[0]) {
   const server = openServer(folder(t))
   t.after(() => server.close())
   const clock = { now: 1_000_000 }
-  const commands = openCommands(server, { now: () => clock.now })
+  const commands = openCommands(server, { now: () => clock.now, home: () => ["198.51.100.0/24"] })
   const pairing = openPairing(server)
   const ana = server.addPerson("Ana", "owner"), ben = server.addPerson("Ben", "member")
   const { runner } = pairing.pair(pairing.newCode(ana), "mac", "darwin")
@@ -206,7 +206,7 @@ test("a wrong --gone-after is refused", (t) => {
 })
 
 test("whoever needs Fenir's own computer gets the runner that works for them there, started if it isn't", { tags: ["work.household"] }, (t) => {
-  const { server, commands, pairing, ana, ben, mine } = setup(t), bens = server.access(ben, server.personalSpace(ben)), wanted = path.join(server.dir, "household-wanted")
+  const { server, commands, pairing, ana, ben, mine, say } = setup(t), bens = server.access(ben, server.personalSpace(ben)), wanted = path.join(server.dir, "household-wanted")
   for (const a of [mine, bens]) assert.throws(() => commands.ready(a), Refused)
   const local = pairing.local(ana, "here", "linux").runner
   pairing.handOver("household")
@@ -220,6 +220,9 @@ test("whoever needs Fenir's own computer gets the runner that works for them the
   fs.rmSync(wanted)
   for (const _ of [1, 2]) commands.requestStop(bens, id)
   assert.equal(fs.existsSync(wanted), false)
+  // It hears what else the owner calls home, as it is when the command goes there.
+  const next = commands.queue(bens, undefined, { job: "j1", command: "echo x", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 })
+  assert.deepEqual(commands.sync(household, say()).run.map((c) => [c.id, c.home]), [[next, ["198.51.100.0/24"]]])
   commands.ready(bens)
   pairing.localOff()
   assert.equal(fs.existsSync(wanted), false)

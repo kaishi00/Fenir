@@ -23,7 +23,7 @@ const windows = process.platform === "win32", mac = process.platform === "darwin
  * folder for temporary files. The runner's folder is closed, apart from those
  * three. So is each of `closed`. `space` holds all jobs of one space. `output` is the file it prints to.
  */
-export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[]; homeClosed: boolean }
+export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[]; homeClosed: boolean; networks: string[] }
 export type Contained = {
   file: string; args: string[]; cwd: string; env: Record<string, string>
   /** What it tried and was refused. */
@@ -196,7 +196,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   }
   const links: string[] = [], name = `fenir-${id}`
   // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
-  const filter = l.homeClosed ? openWayOut(openHome()) : undefined
+  const filter = l.homeClosed ? openWayOut(openHome({ networks: () => l.networks })) : undefined
   const close = async () => {
     filter?.close()
     filter?.closeAllConnections()

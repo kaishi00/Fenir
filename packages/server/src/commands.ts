@@ -35,7 +35,7 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null }
 
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number } = {}) {
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; home?: () => string[] } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -127,7 +127,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     /** One answer, without waiting. Everything it says is saved before it returns. */
     sync(runner: string, r: SyncRequest): SyncResponse {
       if (r.closing && r.reports.some((x) => x.state === "running")) throw new Refused("A runner that is closing can't have a command running")
-      const before = db.prepare("SELECT record, changes FROM runners WHERE id = ?").get(runner)
+      const before = db.prepare("SELECT record, changes, kind FROM runners WHERE id = ?").get(runner)
       if (!before) throw new NotFound()
       const record: Seen = before.record === null || (before.record === r.record.id && r.record.changes >= Number(before.changes)) ? "same" : "replaced"
       const answer: SyncResponse = { run: [], stop: [], settled: [], notFound: [] }
@@ -155,7 +155,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   const c = JSON.parse(row.command) as Command, why = row.state === "queued" && !report ? refusal(server, row.person, c) : undefined
                   if (why) { settle(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
-                  answer.run.push(c)
+                  answer.run.push(before.kind === "household" ? { ...c, home: o.home?.() ?? [] } : c)
                 } else if (report) set("received")
                 break
               case "take":
