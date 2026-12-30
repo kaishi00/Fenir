@@ -17,12 +17,13 @@ export type Notice = { id: string; chat: string; bot: string; why: Why; text: st
 export type Delivery = { notice: string; device: string; tries: number; again: number }
 
 /** Takes away what was read by now or is old. */
-export const clean = (db: Db, now: number): void => {
+const clean = (db: Db, now: number): void => {
   db.prepare("DELETE FROM notices WHERE created <= ? OR EXISTS (SELECT 1 FROM chats c JOIN messages m ON m.chat = c.id WHERE c.id = notices.chat AND m.id = notices.message AND c.read >= m.created)").run(now - lastsMs)
 }
-/** Gives those that waited long enough to each device there is now. */
-export const share = (db: Db, before: number, devices: () => string[]): void => transaction(db, () => {
-  const due = db.prepare("SELECT id FROM notices WHERE shared = 0 AND created <= ?").all(before)
+/** Gives those that waited long enough, and are still news, to each device there is now. */
+export const share = (db: Db, now: number, settleMs: number, devices: () => string[]): void => transaction(db, () => {
+  clean(db, now)
+  const before = now - settleMs, due = db.prepare("SELECT id FROM notices WHERE shared = 0 AND created <= ?").all(before)
   if (!due.length) return
   const all = devices()
   for (const { id } of due) for (const d of all) db.prepare("INSERT INTO deliveries (notice, device, tries, again) VALUES (?, ?, 0, 0)").run(id!, d)
