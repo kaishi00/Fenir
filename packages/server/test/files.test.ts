@@ -523,8 +523,30 @@ describe("what goes", () => {
     const h = await home(t)
     await h.add("a.txt", "A")
     for (const name of [randomUUID(), `${randomUUID()}.text`]) fs.writeFileSync(path.join(h.a.dir, "spaces", h.ana.space, "files", name), "left")
+    // One that failed has none either, if they couldn't be deleted then.
+    const { id } = await h.begin("b.bin", 4)
+    assert.equal((await h.put(id, 0, Buffer.from([0, 1, 2, 3]))).status, 409)
+    const { disk } = h.a.db(h.ana).prepare("SELECT disk FROM files WHERE id = ?").get(id) as { disk: string }
+    fs.writeFileSync(path.join(h.a.dir, "spaces", h.ana.space, "files", disk), "left")
     await h.restart()
     await until("only the file", () => h.onDisk().length === 2)
+  })
+  test("if one is deleted while a piece of it is written, another with its ID begins with nothing", async (t) => {
+    const h = await home(t), { id } = await h.begin("a.txt", 8), open = fs.promises.open
+    let go = () => {}
+    const wait = new Promise<void>((r) => { go = r }), there = new Promise<void>((r) => {
+      t.mock.method(fs.promises, "open", async (...a: Parameters<typeof open>) => { r(); await wait; return open(...a) })
+    })
+    const late = h.put(id, 0, "old ")
+    await there
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    await h.begin("a.txt", 8, id)
+    go()
+    assert.equal((await late).status, 404)
+    assert.deepEqual([(await h.get(id)).has, h.onDisk()], [0, []])
+    assert.equal((await h.put(id, 0, "new text")).status, 200)
+    await h.over(id)
+    assert.equal((await h.get(id)).state, "ready")
   })
   test("forgetting takes out what went along of a file, changes no file, and says which say the same", { tags: ["memory.forget"] }, async (t) => {
     const h = await home(t), chat = await h.open(), at = `/v1/bots/${h.bot.id}/memory`

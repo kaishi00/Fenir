@@ -98,10 +98,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     ? db.prepare("SELECT DISTINCT x.file AS id FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat = ?1 AND x.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_files y JOIN messages o ON o.id = y.message WHERE y.file = x.file AND o.chat <> ?1)").all({ 1: chat })
     : db.prepare("SELECT file AS id FROM file_bots x WHERE bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots WHERE file = x.file AND bot <> ?1)").all({ 1: bot! })).map((r) => r.id as string)))
 
+  /** Whether it is still the one that work began on. An app may delete a file and begin another with its ID. */
+  const still = (db: Db, f: Row) => any(db, f.id)?.disk === f.disk
   /** It won't come to anything. Its bytes are of no use then. */
-  function fail(a: Access, id: string, problem: string): void {
+  function fail(a: Access, id: string, problem: string, disk?: string): void {
     const db = chats.open(a), f = any(db, id)
-    if (!f) return
+    if (!f || (disk !== undefined && f.disk !== disk)) return
     db.prepare("UPDATE files SET state = 'failed', problem = ? WHERE id = ?").run(problem, id)
     wipe(a, [f.disk])
     changed(a, id)
@@ -122,13 +124,13 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     }
   }
   /** The copy of a picture is here. Only the picture itself stays in it. */
-  async function copied(a: Access, { id, disk }: Row, of: string, bytes: Buffer | undefined): Promise<void> {
-    const db = chats.open(a), good = bytes && bare(bytes)
+  async function copied(a: Access, f: Row, of: string, bytes: Buffer | undefined): Promise<void> {
+    const { id, disk } = f, db = chats.open(a), good = bytes && bare(bytes)
     if (!good || Math.max(good.wide, good.high) > longestSide) return fail(a, of, "This picture couldn't be read. Add it again.")
     const aside = textAt(a, disk)
     await fs.promises.writeFile(aside, good.bytes, { mode: 0o600 })
     await fs.promises.rename(aside, at(a, disk))
-    if (!db.isOpen) return
+    if (!db.isOpen || !still(db, f)) return
     transaction(db, () => { db.prepare("UPDATE files SET state = 'ready', type = 'image/jpeg', wide = ?, high = ? WHERE id = ?").run(good.wide, good.high, id); settle(db, of) })
     changed(a, of)
   }
@@ -142,13 +144,14 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const bytes = await fs.promises.readFile(at(a, f.disk)), looks = typeOf(bytes)
         if (f.small_of !== null) return await copied(a, f, f.small_of, looks === "image/jpeg" ? bytes : undefined)
         if (isPicture(looks)) {
+          if (!still(db, f)) return
           transaction(db, () => { db.prepare("UPDATE files SET state = 'arriving', type = ?, last = ? WHERE id = ?").run(looks, now(), id); settle(db, id) })
           return changed(a, id)
         }
         const { texts, type = looks } = await readInto(textAt(a, f.disk), readers[looks]!, bytes, {}, signal, reading)
         if (type === "application/zip") throw new Refused(works)
         if (!texts) throw new Refused("There is no text in this file.")
-        if (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ?").run(type, id).changes) changed(a, id)
+        if (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ? AND disk = ?").run(type, id, f.disk).changes) changed(a, id)
       }
       const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
       for (let to; f && (to = without.get(id));) {
@@ -157,11 +160,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
     } catch (e) {
       if (signal.aborted) return // the next start does it
-      if (any(chats.open(a), id)) {
+      if (f && still(chats.open(a), f)) {
         if (!(e instanceof Refused)) console.error(`A file couldn't be read: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
         fail(a, id, e instanceof Refused ? e.message : "Something went wrong on the server. Add the file again.")
       }
-    } finally { if (f && !signal.aborted && !any(chats.open(a), id)) wipe(a, [f.disk]) } // it was deleted meanwhile
+    } finally { if (f && !signal.aborted && !still(chats.open(a), f)) wipe(a, [f.disk]) } // it was deleted meanwhile
   }
 
   /** By file: the last piece that is being written. Two devices can send the same one at once. */
@@ -198,7 +201,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   return {
     /** Goes on with what the last stop left. */
     start: () => everyoneBut("Files couldn't be looked through", (a) => {
-      const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
+      const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
       wipe(a, [...new Set(there.map((n) => n.replace(/\.text$/, "")))].filter((n) => !known.has(n)))
       sweep(a)
       for (const f of db.prepare("SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND type NOT LIKE 'image/%' AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))").all()) read(a, f.id as string)
@@ -249,11 +252,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const { code } = e as NodeJS.ErrnoException
         if (code === "ENOSPC" || code === "EDQUOT") throw new Refused("There is no space left on Fenir's computer.")
         if (code !== "ENOENT") throw e
-        fail(a, id, "What was here of this file is gone. Add it again.")
+        fail(a, id, "What was here of this file is gone. Add it again.", f.disk)
         throw new Refused("What was here of this file is gone. Add it again.")
       }
       const has = f.has + more.length, whole = has === f.size
-      if (!db.isOpen || !db.prepare("UPDATE files SET has = ?, last = ?, state = ? WHERE id = ? AND state = 'arriving'").run(has, now(), whole ? "reading" : "arriving", id).changes) { if (db.isOpen) wipe(a, [f.disk]); throw new NotFound() } // it was deleted meanwhile
+      if (!db.isOpen || !db.prepare("UPDATE files SET has = ?, last = ?, state = ? WHERE id = ? AND disk = ? AND state = 'arriving'").run(has, now(), whole ? "reading" : "arriving", id, f.disk).changes) { if (db.isOpen) wipe(a, [f.disk]); throw new NotFound() } // it was deleted meanwhile
       if (stalled.delete(id) || whole) changed(a, id)
       if (whole) read(a, id)
       return shown(db)(any(db, id)!)
