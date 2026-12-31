@@ -138,7 +138,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
     input: {
       type: "object", required: ["what"],
-      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's address exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer", description: "This one, and those after it that fit" } },
+      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's address exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer" } },
     },
     async run(a, chat, { what, words, piece }, signal) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")

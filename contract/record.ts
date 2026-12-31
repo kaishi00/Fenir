@@ -41,7 +41,7 @@ async function house(dir: string, can: string[]) {
   const pieces: (() => void)[] = []
   /** Whoever asks for a summary, until `summarize`. */
   const summaries: ((text: string) => void)[] = []
-  const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
+  const ai = standin({ small: 4140, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
   // What is searched with, and one site.
   const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"

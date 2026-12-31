@@ -1,6 +1,6 @@
 // Files that a bot made: a card where it says so, and what is in one, shown here without saving it first.
 // Nothing in a file runs. A web page stands in a frame of its own that can do nothing and gets nothing.
-import { object, parseFile, parseMadeText, type Did, type MadeSheet, type MadeText, type Source } from "@fenir/protocol"
+import { object, parseFile, parseMadeText, type Did, type MadeSheet, type MadeText, type Writing } from "@fenir/protocol"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { line } from "../chats/connection.ts"
 import { Markdown } from "../chats/markdown.tsx"
@@ -13,7 +13,7 @@ import { useStore } from "../store.ts"
 import { contentOf, sizeOf } from "./files.tsx"
 
 type Made = Extract<Did, { kind: "made" }>
-type Shown = { id: string; name: string; source: Source }
+type Shown = { id: string; name: string; source: Writing }
 
 /** What a bot made, below its answer. */
 export function MadeFiles({ of }: { of: Made[] }) {

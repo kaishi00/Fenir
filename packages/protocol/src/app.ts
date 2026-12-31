@@ -126,14 +126,14 @@ export type Message = { id: string; chat: string; n: number; created: number; te
  */
 const fileStates = ["arriving", "stalled", "reading", "ready", "failed"] as const
 /** What a bot wrote for a file, by how an app shows it. "page": a web page or a drawing, which "/page" gives so that nothing in it can run. */
-export const sources = ["markdown", "table", "page", "text"] as const
-export type Source = (typeof sources)[number]
+export const writings = ["markdown", "table", "page", "text"] as const
+export type Writing = (typeof writings)[number]
 /** One that a bot made. `versions`: all that there are, the oldest first. Deleting one deletes them all. */
-export type MadeFile = { source: Source; versions: { id: string; name: string; size: number; created: number }[] }
+export type MadeFile = { source: Writing; versions: { id: string; name: string; size: number; created: number }[] }
 /** One sheet of a table, with what its formulas come to. `head`: its first row says what is in the columns. `more`: how many rows aren't here. `right`: a number. */
 export type MadeSheet = { name: string | null; head: boolean; more: number; rows: { text: string; right?: true }[][] }
 /** What "/text" gives of one that a bot made: what the bot wrote for it, and for a table how that looks. */
-export type MadeText = { source: Source; text: string; sheets?: MadeSheet[] }
+export type MadeText = { source: Writing; text: string; sheets?: MadeSheet[] }
 /** `made`: only of one that a bot made. `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
 export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; made?: MadeFile }
 /** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
@@ -149,7 +149,8 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
 export type Did =
-  | { kind: "remembered"; memory: string; text: string | null; undone: boolean }
+  /** `source`: if it is from a page or a file and not from the person. `now`: what they put right about such a one. */
+  | { kind: "remembered"; memory: string; text: string | null; undone: boolean; source?: Source; now?: string }
   | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
   /** It started one. As it is now. */
@@ -157,14 +158,18 @@ export type Did =
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[]; now?: { site: string | null } }
   /** It made a file. `name`: null once that is deleted. `newer`: there is a version after this one. */
-  | { kind: "made"; file: string; name: string | null; size: number; source: Source; newer?: true }
+  | { kind: "made"; file: string; name: string | null; size: number; source: Writing; newer?: true }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
+  /** How many restrictions that could do harm, such as an allergy, had no room beside this message. */
+  | { kind: "left-out"; count: number }
   /** It set or changed a reminder, or would like to. As that is now. */
   | { kind: "schedule"; schedule: Schedule }
-  /** What a bot may not do by itself, since it read something from outside. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
+  /** What a bot may not do by itself, since it read something from outside and the person didn't clearly ask for it. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
   | { kind: "asks"; id: string; what: (typeof wants)[number]; text: string | null; replaces: string[]; answer: (typeof askAnswers)[number] }
+/** Where a fact is from that neither the person said nor the bot concluded from what they said. "other": what they read isn't known any more. */
+export type Source = { kind: "page"; name: string; address: string } | { kind: "file"; name: string } | { kind: "other" }
 /** One thing a bot remembers. `chat` and `message`: where it comes from, null if that is gone or it was typed in. `about`: when it was true, if that is another time. `applies`: the situation it holds for, null for always. `history`: what it replaced, the last first. */
-export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; created: number; about: number | null; applies: string | null; history: { text: string; created: number; replaced: number }[] }
+export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; created: number; about: number | null; applies: string | null; source?: Source; history: { text: string; created: number; replaced: number }[] }
 /** What forgetting it takes besides itself: where else in the bot's chats it was said. And what stays as it is: what the person wrote, and their files that say it. */
 export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][]; files: { id: string; name: string }[] }
 /** What a person writes that goes with every message to a bot. */
@@ -279,15 +284,16 @@ function parseTask(x: unknown): Task {
 }
 
 /** What a newer server knows can always be shown as text. */
-const sourceOf = (x: unknown): Source => sources.find((s) => s === x) ?? "text"
+const sourceOf = (x: unknown): Writing => writings.find((s) => s === x) ?? "text"
 /** Undefined for one that only a newer server knows. */
 export function parseDid(x: unknown): Did | undefined {
   const d = object(x, "did")
   switch (d.kind) {
-    case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true }
+    case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true, ...(d.source === undefined ? {} : { source: parseSource(d.source) }), ...(d.now === undefined ? {} : { now: text(d.now, "now") }) }
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
     case "searched": return { kind: d.kind }
+    case "left-out": return { kind: d.kind, count: integer(d.count, "count") }
     case "schedule": return { kind: d.kind, schedule: parseSchedule(d.schedule) }
     case "web": return {
       kind: d.kind, searches: list(d.searches, "searches", (x) => { const { words } = object(x, "search"); return { words: words === null ? null : text(words, "words") } }),
@@ -425,11 +431,19 @@ export function parseNext(x: unknown): string | null {
 }
 export const parseMessages = (x: unknown): Message[] => list(object(x, "answer").messages, "messages", parseMessage)
 
+function parseSource(x: unknown): Source {
+  const s = object(x, "source"), kind = oneOf(s.kind, "kind", ["page", "file", "other"])
+  if (kind === "other") return { kind }
+  const name = text(s.name, "name")
+  if (kind === "file") return { kind, name }
+  const address = text(s.address, "address")
+  return /^https?:\/\//.test(address) ? { kind, name, address } : { kind: "other" }
+}
 export function parseMemory(x: unknown): Memory {
   const m = object(x, "memory"), or = <T>(v: unknown, f: (v: unknown) => T): T | null => (v === null ? null : f(v))
   return {
     id: id(m.id), text: text(m.text, "text"), basis: oneOf(m.basis, "basis", ["said", "noticed"]), chat: or(m.chat, (v) => id(v, "chat")), message: or(m.message, (v) => id(v, "message")),
-    created: integer(m.created, "created"), about: or(m.about, (v) => integer(v, "about")), applies: or(m.applies, (v) => text(v, "applies")),
+    created: integer(m.created, "created"), about: or(m.about, (v) => integer(v, "about")), applies: or(m.applies, (v) => text(v, "applies")), ...(m.source === undefined ? {} : { source: parseSource(m.source) }),
     history: list(m.history, "history", (y) => { const h = object(y, "history"); return { text: text(h.text, "text"), created: integer(h.created, "created"), replaced: integer(h.replaced, "replaced") } }),
   }
 }

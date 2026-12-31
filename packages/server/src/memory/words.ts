@@ -17,7 +17,7 @@ const common = Object.values({
 
 const mostText = 4000, mostWords = 32
 /** Written without spaces between the words, so one is only found by looking inside the text. */
-const joined = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
+export const joined = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
 const between = new Intl.Segmenter("und", { granularity: "word" })
 
 /** Of a long text the beginning and the end, where a question usually is. */

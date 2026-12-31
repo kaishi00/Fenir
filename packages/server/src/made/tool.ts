@@ -9,7 +9,7 @@ export const makeTool = (kept: () => Pick<Kept, "make">): Tool => ({
   description: "Makes a file that the person can open and download. Write Markdown for .docx and .pdf, CSV with formulas for .xlsx (`## Name` begins a sheet), and else its own text.",
   input: {
     type: "object", required: ["name", "content"],
-    properties: { name: { type: "string", description: "With its ending" }, content: { type: "string" }, replaces: { type: "string", description: "Code of one you made, to change it" } },
+    properties: { name: { type: "string" }, content: { type: "string" }, replaces: { type: "string", description: "Code of one you made, to change it" } },
   },
   async run(a, chat, { name, content, replaces }, signal) {
     if (typeof name !== "string" || !name.trim() || typeof content !== "string" || !content.trim() || (replaces !== undefined && typeof replaces !== "string")) throw new Refused("`name` and `content` are texts, and neither is empty. `replaces` is the code of a file that you made.")
