@@ -1,8 +1,8 @@
 // The other end of main.ts: a person's browsers in another process, used as if
 // they were here.
 import type { Readable, Writable } from "node:stream"
-import { NoBrowser } from "./box.ts"
-import type { Act, Done, Input, Picture } from "./browsers.ts"
+import { NoBrowser } from "./place.ts"
+import type { Act, Done, Input, Kept, Picture } from "./browsers.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 /** Without its number, which `ask` gives it. */
@@ -19,7 +19,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
   function end(): void {
     if (ended) return
     ended = true
-    for (const c of calls.values()) c.answer.reject(new NoBrowser(lost))
+    for (const c of calls.values()) c.answer.reject(new Error(lost)) // it was on its way, so nobody knows how far it came
     calls.clear()
     to.destroy()
     over.resolve()
@@ -58,7 +58,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
       try { return await ask<Done>({ do: "act", bot, chat, act }, signal) } catch (e) {
         // It was on its way when the process ended, so nobody saw whether it was done.
         if (ended && act.do !== "read" && act.do !== "find") return { done: "unknown", why: "The browser ended during this, and it isn't known whether it took effect. Look at the page before you go on, and don't just repeat it." }
-        throw e
+        throw ended && !(e instanceof NoBrowser) ? new NoBrowser(lost) : e
       }
     },
     takeOver: (bot: string, chat: string) => ask<null>({ do: "takeOver", bot, chat }).then(() => {}),
@@ -67,6 +67,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),
     turn: (bot: string, chat: string) => ask<"bot" | "person">({ do: "turn", bot, chat }),
+    kept: () => ask<Kept[]>({ do: "kept" }),
     running: () => ask<string[]>({ do: "running" }),
     dropChat: (bot: string, chat: string) => ask<null>({ do: "dropChat", bot, chat }).then(() => {}),
     dropBot: (bot: string) => ask<null>({ do: "dropBot", bot }).then(() => {}),

@@ -381,3 +381,37 @@
 .reminds .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 14px; }
 .reminds .input { background: var(--bg); font-family: inherit; font-size: 1rem; }
 .reminds select.input { appearance: none; padding-right: 36px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 18px; }
+/* A bot's browser. Its frame says whose turn it is, in the colors that mean that everywhere. */
+.browser { display: grid; gap: 12px; align-content: start; }
+.address { display: flex; align-items: center; gap: 6px; min-height: 40px; }
+.address .input { flex: 1; height: 40px; font-size: 1rem; }
+.address .tool { margin-left: -8px; }
+.address > .cut { flex: 1; }
+.address > :last-child:not(.input) { flex: none; }
+.screen { position: relative; display: grid; min-height: 180px; padding: 3px; border-radius: calc(14px * var(--k)); background: var(--work); transition: background-color 0.24s, opacity 0.24s; }
+.screen[data-turn="person"] { background: var(--turn); }
+.screen[data-lost] { opacity: 0.55; }
+.screen > p { display: grid; place-items: center; padding: 24px; border-radius: calc(11px * var(--k)); background: var(--raised); text-align: center; text-wrap: balance; }
+.page-frame { position: relative; overflow: hidden; border-radius: calc(11px * var(--k)); background: var(--raised); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.page-frame img { display: block; width: 100%; height: auto; transform-origin: 0 0; }
+.typing { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; font-size: 1rem; }
+.screen:has(.typing:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.pressed { position: absolute; width: 36px; height: 36px; margin: -18px; border: 3px solid var(--turn); border-radius: 50%; opacity: 0; pointer-events: none; }
+.page-asks { position: absolute; inset: auto 12px 12px; display: grid; gap: 12px; padding: 14px 16px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.page-asks p { max-height: 30vh; overflow: auto; }
+.whose-turn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.whose-turn p { flex: 1 1 15rem; }
+.taken { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 0 4px 12px; }
+.taken p { flex: 1 1 14rem; }
+.asked { overflow-wrap: anywhere; }
+.asked:focus { outline: 0; }
+.allowed { display: grid; gap: 2px; }
+.allowed li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.status[data-s="attention"] { color: var(--turn-text); }
+@media (max-width: 760px) {
+  .side[data-shows="browser"] .side-in { padding: 0 10px 14px; }
+  .side[data-shows="browser"] .side-top { min-height: 52px; padding: 0 10px 0 14px; }
+  .page-frame { min-height: 0; transition: min-height 0.26s var(--ease, ease); }
+  .page-frame[data-near] { min-height: 44vh; }
+}
+@media (forced-colors: active) { .screen { border: 2px solid ButtonBorder; } .screen[data-turn="person"] { border-color: Highlight; } }

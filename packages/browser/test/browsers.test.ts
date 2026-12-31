@@ -257,6 +257,33 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     await until("the yes", () => p.web.seen.includes("/paid"))
     end.abort()
   })
+
+  test("a page that asks for words gets them, and pasted lines don't send a form", async (t) => {
+    const p = await person(t, { "/": `<body style="margin:0"><form action="/sent"><input id=n autofocus></form><textarea id=l style="position:fixed;top:200px;left:0;width:300px;height:100px"></textarea><button style="position:fixed;top:400px;left:0;width:300px;height:100px" onclick="fetch('/named/'+prompt('Your name?','Ana')+'/'+l.value.split('\\n').length)">Name</button>` }), b = p.browsers
+    const seen: Picture[] = [], end = new AbortController(), press = async (y: number) => { await b.input("nova", "c1", { do: "down", x: 100, y }); void b.input("nova", "c1", { do: "up", x: 100, y }) }
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await b.takeOver("nova", "c1")
+    await press(10)
+    assert.equal(await b.input("nova", "c1", { do: "text", text: "one\ntwo" }), true)
+    await press(250)
+    assert.equal(await b.input("nova", "c1", { do: "text", text: "one\ntwo" }), true)
+    await press(450)
+    await until("the question", () => seen.at(-1)?.words === "Ana")
+    await b.input("nova", "c1", { do: "answer", yes: true, text: "Bea" })
+    await until("the name", () => p.web.seen.includes("/named/Bea/2"))
+    assert.ok(!p.web.seen.some((x) => x.startsWith("/sent")))
+    end.abort()
+  })
+})
+
+test("a bot that is deleted while it does something leaves that unknown, and no profile", { ...real, tags: ["browser.use"] }, async (t) => {
+  const p = await person(t, (q, r) => { if (q.url === "/") r.end("x") }), b = p.browsers, d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+  const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow", page: d.page!.number })
+  await until("the request", () => p.web.seen.includes("/slow"))
+  await b.dropBot("nova")
+  assert.equal((await slow).done, "unknown")
+  assert.equal(fs.existsSync(path.join(p.dir, "browser", "nova")), false)
 })
 
 describe("watching", { ...real, tags: ["browser.takeover"] }, () => {

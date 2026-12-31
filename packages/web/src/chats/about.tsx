@@ -1,6 +1,6 @@
 // Beside a chat: its bot, the bot's model, and what can be done with this session.
-import { integer, most, object, parseChat, parseFiles, type Bot, type Chat } from "@fenir/protocol"
-import { useId, useRef, useState } from "react"
+import { integer, list, most, object, parseChat, parseFiles, text, type Bot, type Chat } from "@fenir/protocol"
+import { useEffect, useId, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { go, linkTo, place } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
@@ -25,6 +25,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Texts key={`texts ${bot.id}`} bot={bot} />
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
+    <Browses key={`browser ${bot.id}`} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
     <div><a className="button" {...linkTo({ id: "new", bot: bot.id })}><Icon name="plus" size={16} />New session</a></div>
     <Remove key={`remove ${bot.id}`} bot={bot} />
@@ -98,6 +99,27 @@ function Remove({ bot }: { bot: Bot }) {
     <p className="problem small" role="alert">{problem}</p>
   </section>
 }
+/** Whether it has a browser of its own, and what it may do without asking. */
+function Browses({ bot }: { bot: Bot }) {
+  const id = useId(), { value, edit } = useEdit(`${bot.id} browser`), on = value === "true", [has, setHas] = useState<Allowed>(), [problem, setProblem] = useState(""), [taking, setTaking] = useState<string>()
+  const look = () => askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { const a = object(x, "answer"); setHas({ here: a.browser === true, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true } }) }) }).catch(() => {})
+  useEffect(() => { void look() }, [bot.id, bot.n])
+  async function back(s: Allowed["sites"][number]) {
+    if (taking) return
+    setTaking(s.value)
+    setProblem("")
+    try { await askMine("DELETE", `/v1/bots/${bot.id}/allowed`, { of: s.of, value: s.value }); setHas((h) => h && { ...h, sites: h.sites.filter((x) => x !== s) }) } catch (e) { if (!(e instanceof Over)) setProblem(`${(e as Error).message} ${bot.name} may still do it without asking.`) } finally { setTaking(undefined) }
+  }
+  if (!has) return null
+  return <>{(has.here || on) && <section><div className="turn"><div><b id={id}>Its own browser</b><p className="small muted" id={`${id}more`}>{has.here ? `${bot.name} can open pages, click and type. It keeps its sign-ins, and does things where it is signed in without asking.` : `${bot.name} can’t use it now, because Fenir can’t keep a browser apart on this computer.`}</p></div>
+    <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} browser`, String(!on))} /></div>
+    {edit?.why && <p className="problem small" role="alert">{edit.why}</p>}
+  </section>}
+  {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={`${s.of} ${s.value}`}><span className="cut">{s.value}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${s.value}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === s.value ? "Saving" : "Ask again"}</button></li>)}</ul>
+    <p className="problem small" role="alert">{problem}</p>
+  </section>}</>
+}
+type Allowed = { here: boolean; sites: { of: string; value: string; chat: boolean }[] }
 function Default({ bot }: { bot: Bot }) {
   const [problem, setProblem] = useState("")
   return <section><h2 className="label">Default model</h2>

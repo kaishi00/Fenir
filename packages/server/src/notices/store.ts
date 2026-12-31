@@ -13,6 +13,11 @@ export function note(db: Db, message: string, ended: State, now: number): void {
   db.prepare("INSERT INTO notices (id, chat, message, why, created) SELECT ?, chat, id, ?, ? FROM messages WHERE id = ?").run(randomUUID(), why, now, message) // none if the chat was deleted
 }
 
+/** An answer that is still being written waits for the person, or not any more. */
+export function unread(db: Db, message: string, waits: boolean, now: number): void {
+  db.prepare("DELETE FROM notices WHERE message = ?").run(message)
+  if (waits) db.prepare("INSERT INTO notices (id, chat, message, why, created) SELECT ?, chat, id, 'needs-you', ? FROM messages WHERE id = ?").run(randomUUID(), now, message)
+}
 /** A reminder came. It waits for nothing, and takes only the place of the one that the same reminder had before. */
 export function noteReminder(db: Db, message: string, slot: string, now: number): void {
   noMore(db, slot)
@@ -46,7 +51,7 @@ export const deliveries = (db: Db): Delivery[] => db.prepare("SELECT d.notice, n
 /** When the oldest that nobody was told of yet was made. */
 export const waiting = (db: Db): number | undefined => (db.prepare("SELECT min(created) AS first FROM notices WHERE shared = 0").get()!.first ?? undefined) as number | undefined
 export const notice = (db: Db, id: string): Notice | undefined => db.prepare(`
-  SELECT n.id, n.chat, n.slot, m.created AS at, b.name AS bot, n.why, m.text, m.problem, n.created FROM notices n JOIN messages m ON m.id = n.message JOIN chats c ON c.id = n.chat JOIN bots b ON b.id = c.bot WHERE n.id = ?`).get(id) as Notice | undefined
+  SELECT n.id, n.chat, n.slot, m.created AS at, b.name AS bot, n.why, m.text, coalesce(m.problem, (SELECT title FROM approvals WHERE message = m.id AND answer IS NULL)) AS problem, n.created FROM notices n JOIN messages m ON m.id = n.message JOIN chats c ON c.id = n.chat JOIN bots b ON b.id = c.bot WHERE n.id = ?`).get(id) as Notice | undefined
 export const over = (db: Db, d: Delivery): void => transaction(db, () => { db.prepare("DELETE FROM deliveries WHERE notice = ? AND device = ?").run(d.notice, d.device); drop(db) })
 export const later = (db: Db, d: Delivery, again: number): void => { db.prepare("UPDATE deliveries SET tries = tries + 1, again = ? WHERE notice = ? AND device = ?").run(again, d.notice, d.device) }
 

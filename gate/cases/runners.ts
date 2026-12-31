@@ -25,6 +25,27 @@ export const cases: Cases = {
     assert.deepEqual(await h.ok(them.key, "GET", `/v1/spaces/${them.space}/commands/${them.running}`), before)
     assert.equal((await h.call(me.key, "POST", "/v1/runner/sync", {})).status, 401)
   }),
+  "runner-asks": (h) => others(h, async (me, them) => {
+    for (const key of [undefined, me.key, h.madeUp]) assert.equal((await h.call(key, "GET", "/v1/runner/asks")).status, 401)
+    // My computer hears what I ask it, and nothing that is asked of theirs. I can't ask theirs.
+    const [mine, theirs] = await Promise.all([h.listen(me), h.listen(them)])
+    try {
+      const what = h.mark(me.name, "question"), asked = h.runnerAsks.ask(h.server.access(me.id, me.space), me.runner, "do", what)
+      const [n] = await mine.asked()
+      assert.deepEqual(n, { n: n.n, space: me.space, to: "do", what })
+      await assert.rejects(h.runnerAsks.ask(h.server.access(me.id, me.space), them.runner, "do", 1), /not found/i)
+      // Nor can theirs answer it, with its real number and connection.
+      const answer = { asks: mine.id(), n: n.n, result: "forged" }
+      assert.deepEqual(await h.call(them.secret, "POST", "/v1/runner/answers", answer), { status: 404, body: { error: "not found" } })
+      await h.ok(me.secret, "POST", "/v1/runner/answers", { ...answer, result: "mine" })
+      assert.equal(await asked, "mine")
+      assert.deepEqual(theirs.heard(), [])
+    } finally { mine.cut(); theirs.cut() }
+  }),
+  "runner-answers": (h) => others(h, async (me) => {
+    for (const key of [undefined, me.key]) assert.equal((await h.call(key, "POST", "/v1/runner/answers", { asks: "a", n: 1, result: 1 })).status, 401)
+    assert.equal((await h.call(me.secret, "POST", "/v1/runner/answers", { asks: "a", n: 1, result: 1 })).status, 404)
+  }),
   "runners": (h) => others(h, async (me, them) => {
     const { runners } = await h.ok(me.key, "GET", "/v1/runners")
     assert.ok(runners.some((r: any) => r.id === me.runner))

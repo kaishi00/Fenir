@@ -55,8 +55,10 @@ describe("browsers in their own process", { skip: !linux, concurrency: 3, timeou
     const page = (await b.act("nova", "c1", { do: "read" })).page!.number
     const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow", page })
     await until("the request", () => web.seen.includes("/slow"))
+    const input = b.takeOver("nova", "c1")
     child.kill("SIGKILL")
     assert.equal((await slow).done, "unknown")
+    await assert.rejects(input, (e) => !(e instanceof NoBrowser), "what a person did isn't known either")
     await b.ended
     await assert.rejects(b.act("nova", "c1", { do: "read" }), NoBrowser)
     await assert.rejects(b.takeOver("nova", "c1"), NoBrowser)
@@ -77,8 +79,9 @@ test("what isn't JSON, or never ends, ends the connection", async () => {
   for (const bad of ["{nonsense\n", "x".repeat(17 * 1024 * 1024)]) {
     const to = new PassThrough(), from = new PassThrough(), b = joinBrowsers(to, from, async () => undefined), waiting = b.running()
     from.write(bad)
-    await assert.rejects(waiting, NoBrowser)
+    await assert.rejects(waiting, /ended/)
     await b.ended
+    await assert.rejects(b.running(), NoBrowser)
   }
 })
 
