@@ -145,7 +145,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     // A picture can say that the browser was given back when the answer to that was lost.
     watch: (a, chat, send, signal) => browser.watch(a, chat, (p) => { if (p.turn === "bot") tasks.gaveBack(a, chat); return send(p) }, signal),
   }, o)
-  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now)
+  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person))
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const schedules = openSchedules(server, chats, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const forTasks = taskTools(chats, tasks, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't

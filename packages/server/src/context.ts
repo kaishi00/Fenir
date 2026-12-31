@@ -19,6 +19,7 @@ import { forAnswer } from "./reader/when.ts"
 import { momentInWords } from "./schedules/times.ts"
 import { fingerprint, type Db } from "./storage.ts"
 import { estimate } from "./tokens.ts"
+import { addedTo, joined } from "./turns.ts"
 
 /** For every bot, so it says only what holds for all of them. It is paid for in every request. */
 const core = `You are a personal assistant in Fenir, an app on a server in the person's own home.
@@ -88,13 +89,6 @@ const justForgot = "You just forgot something, because the person asked for it h
 /** For the message after that one: the question names what is hidden now, so the model can't read it any more. */
 const hadAsked = (codes: string[]) => `These are like what you forgot just before this: ${codes.join(", ")}. If you asked about them and the person agrees now, use remember with "forget" and the codes that they mean, and save nothing about it. If it isn't clear which ones they mean, ask first. If they don't agree, leave them.`
 const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM messages, json_each(did) d WHERE messages.id = ? AND did IS NOT NULL AND d.value ->> 'kind' = 'forgot'").get(message) !== undefined
-
-/** What the person sees of an answer: what the model said in each of its turns. */
-export const joined = (turns: string[]): string => turns.filter((t) => t).join("\n\n")
-/** What came after `before`, which `text` starts with. */
-export const addedTo = (before: string, text: string): string => (before ? text.slice(before.length + 2) : text)
-/** What the model said in the turns of an answer in which it asked for tools. */
-export const turnsOf = (db: Db, message: string): string[] => db.prepare("SELECT text FROM parts WHERE message = ? AND call IS NULL ORDER BY nr").all(message).map((r) => r.text as string)
 
 type Row = { id: string; sender: Message["from"]; created: number; card: string | null; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
 type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }

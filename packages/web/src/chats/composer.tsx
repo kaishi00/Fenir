@@ -16,6 +16,7 @@ import { Menu } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
 import { send, startWith, stop } from "./send.ts"
+import { isTask, TaskLine } from "./tasks.tsx"
 import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor } from "./state.ts"
 import { dayOf } from "./when.ts"
 
@@ -42,7 +43,8 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   const owed = useStore(app, (a) => { const last = chatId ? messagesIn(a, chatId).at(-1) : undefined; return last?.from === "person" && !last.files?.some((f) => f.state === "failed" || f.state === "gone") && !waitsFor(messagesIn(a, chatId!)) })
   const files = useStore(app, (a) => !!chatId && waitsFor(messagesIn(a, chatId)) > 0)
   // `wish`: Stop was pressed in this chat before there was an answer to stop.
-  const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
+  const task = chat?.kind === "task" // it has a button of its own that stops all of it
+  const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = task ? !!waits : !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
   /** The page now, for an answer that comes when one is elsewhere. */
   const now = useRef(where), tell = (why: string) => { if (now.current === where) setProblem(why) }
   const goesTo = useStore(app, (a) => (fresh ? undefined : chatId ? chatIn(a, chatId) : bot && a.data.chats[bot.chat]))
@@ -128,10 +130,11 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }, [wish, where, busy, owed, files, writing])
   const last = useStore(app, (a) => (bot && messagesIn(a, bot.chat).at(-1)) || (bot && a.data.chats[bot.chat]?.active !== a.data.chats[bot.chat]?.created ? a.data.chats[bot.chat] : undefined))
   const hint = fresh ? "Starts empty. The Bot Chat stays as it is" : last ? `Goes on from ${dayOf("active" in last ? last.active : last.created).replace(/^(To|Yester)day$/, (d) => d.toLowerCase())}` : "Your first message"
-  const ask = fresh ? `Start a session with ${bot?.name ?? "Fenir"}` : chat?.kind === "session" ? `Reply to ${bot?.name ?? "Fenir"}` : `Message ${bot?.name ?? "Fenir"}`
+  const ask = fresh ? `Start a session with ${bot?.name ?? "Fenir"}` : task ? "Write to this task" : chat?.kind === "session" ? `Reply to ${bot?.name ?? "Fenir"}` : `Message ${bot?.name ?? "Fenir"}`
 
   return <>
     <p className="problem small" role="alert">{problem}</p>
+    {chat && isTask(chat) && <TaskLine key={chat.id} chat={chat} />}
     <Takeover chat={goesTo} bot={bot} />
     <form className="composer" ref={box} onSubmit={submit} data-busy={busy && !told ? "" : undefined} data-over={over ? "" : undefined}>
       {place.id === "home" && <div className="composer-top">
