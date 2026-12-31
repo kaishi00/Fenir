@@ -68,6 +68,10 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "an address to add": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: "An address of your own" }).click() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
+  "Home with what is coming up": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer" }),
+  "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
+  "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),
+  "what is coming up": async (page, open) => { await open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/coming-up" }); await button(page, "Change: Water the tomatoes").click(); await button(page, "Add a reminder").click(); await button(page, "Change your time zone").click() },
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 

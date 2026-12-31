@@ -10,6 +10,7 @@ import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
 import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
+import { Came, SetBy } from "./reminders.tsx"
 import { Suggested } from "./suggested.tsx"
 import type { Unsent } from "./saves.ts"
 import { SkillCard, SkillsIn, With } from "./skills.tsx"
@@ -93,6 +94,7 @@ const became = { queued: "It waits for its turn.", running: "It is working on it
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m
   if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} /></article>
+  if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
   if (card?.kind !== "task") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
@@ -120,6 +122,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
     {writing && <Now lost={told} wrote={m.text !== ""} model={model} />}
     {m.did?.map((d) => d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "skill-card" ? <SkillCard key={d.id} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.some((d) => d.kind === "skill") && <SkillsIn did={m.did} />}
+    {m.did?.map((d) => d.kind === "schedule" && <SetBy key={d.schedule.id} of={d.schedule} bot={bot} />)}
     {m.did?.map((d) => d.kind === "task" && <p key={d.task} className="small muted">{became[d.state]} <a className="text-button" {...linkTo({ id: "chat", chat: d.task })}>{d.title}</a></p>)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
