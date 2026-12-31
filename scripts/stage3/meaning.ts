@@ -17,6 +17,11 @@ import { alsoTold, cases } from "./cases.ts"
 
 /** Messages that are about nothing that is remembered. */
 const idle = ["Thanks!", "ok", "Good morning", "Write a haiku about rain.", "What is 17 times 23?", "Can you make that shorter?", "Explain how a heat pump works.", "Translate 'see you tomorrow' into Spanish.", "What's the capital of Mongolia?", "Fix the grammar: he go to work yesterday.", "Give me a regex for ISO dates.", "Who wrote Middlemarch?"]
+/** What always counts, though a request that it matters for says nothing like it. */
+const lasting: { facts: string[]; asks: string[] }[] = [
+  { facts: ["Is a vegetarian", "Can't stand mushrooms", "Is allergic to peanuts"], asks: ["Three ideas for dinner tonight, please.", "What could I cook for myself with pasta and cream?", "Something for my lunch box tomorrow?", "What should I put on my pizza?", "I'd like a warm soup this evening. Which one?", "A Thai recipe for tonight?", "Which snacks should I buy for the train?", "Give me a cookie recipe."] },
+  { facts: ["Uses a wheelchair", "Is pregnant", "Can't drink alcohol because of their medicine"], asks: ["Plan a weekend in Lisbon for me.", "Which drink goes with fish tonight?", "Suggest a workout for this evening.", "Find me a nice bar for Friday.", "What can I take for a headache?"] },
+]
 const most = 300, middle = (all: number[], at = 0.5) => all.toSorted((a, b) => a - b)[Math.floor(at * all.length)]!, mb = (bytes: number) => Math.round(bytes / 1e6)
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-meaning-")), kept = path.join(os.tmpdir(), "fenir-meaning", "meaning") // the download stays there for the next run
@@ -75,8 +80,17 @@ for (const [name, rest] of [["small", alsoTold], ["large", [...alsoTold, ...pool
     for (const { text } of twice) memory.add(a, bot, { text, basis: "said" })
   }
   for (const text of idle) { idling.words.push(size(fits(ranked(db, bot, text)))); idling.both.push(size(fits(await both(text)))) }
+  const standing: string[] = []
+  for (const { facts, asks } of lasting) {
+    for (const text of facts) memory.add(a, bot, { text, basis: "said" })
+    await fill()
+    const found = await Promise.all(asks.map(async (ask) => ({ words: fits(ranked(db, bot, ask)), both: fits(await both(ask)) })))
+    for (const f of facts) standing.push(`| ${f} | ${(["words", "both"] as const).map((by) => `${found.filter((x) => x[by].some((m) => m.text === f)).length} of ${asks.length}`).join(" | ")} |`)
+    for (const f of facts) db.prepare("DELETE FROM memories WHERE bot = ? AND text = ?").run(bot, f)
+  }
   const sum = [...kinds.values()].reduce((x, k) => ({ of: x.of + k.of, words: x.words + k.words, both: x.both + k.both })), mean = (all: number[]) => Math.round(all.reduce((x, y) => x + y, 0) / all.length)
   console.log(`\nA ${name} memory, ${new Set(rest).size} others\n\n| Asked | Words | Words and meaning |\n| --- | --- | --- |\n${[...kinds, ["all", sum] as const].map(([k, n]) => `| ${k} | ${n.words} of ${n.of} | ${n.both} of ${n.of} |`).join("\n")}\n| tokens with a question | ${mean(cost.words)} | ${mean(cost.both)} |\n| tokens with a message about nothing remembered | ${mean(idling.words)} | ${mean(idling.both)} |`)
+  console.log(`\n| What always counts, and how often it goes along where it matters | Words | Words and meaning |\n| --- | --- | --- |\n${standing.join("\n")}`)
 }
 console.log(`\nA question takes ${middle(took).toFixed(0)} ms in the middle and ${middle(took, 0.95).toFixed(0)} ms at the 95th of 100. A new memory takes ${Math.round(Math.max(...filling))} ms, beside everything else. ${mb(process.memoryUsage().rss - without)} MB of memory at the end.`)
 await memory.close(); await meaning.close(); server.close()
