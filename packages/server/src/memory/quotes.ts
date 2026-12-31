@@ -45,12 +45,29 @@ const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length)
 const share = (about: string[], text: string) => wordsOf(loose(text)).some((f) => about.some((w) => alike(w, f)))
 /** Whether a message and a text have a telling word in common. */
 export const isAbout = (message: string, text: string): boolean => share(wordsOf(loose(message)).filter((w) => !nothing.has(w)), text)
+const word = (all: string) => new RegExp(`(?<!${letter})(?:${all})(?!${letter})`, "u")
+/** What asks for a time, and what asks for something else as well. */
+const time = new RegExp(`${word("when|what (?:day|time|date)|dates?|wann|datum|termin|wanneer|cuándo|cuando|fecha|quand|quando|l?a data|data d[aeio]l?|kiedy|когда|дата|коли|när|når|hvornår|milloin|ne zaman|tarih|kapan|tanggal|khi nào|متى").source}|什么时候|什麼時候|何时|何時|几点|幾點|哪天|日期|いつ|日にち|언제|날짜`, "u")
+const more = new RegExp(`${word("and|where|who|how|why|what(?! (?:day|time|date))|which|und|wo|wer|wie|was|en|waar|y|dónde|quién|qué|cómo|et|où|qui|e|onde|dove|chi|i|gdzie|и|где|кто|та|och|og|ja|ve|dan|và").source}|和|跟|哪里|哪裡|どこ|と|어디`, "u")
+/** A question for a time that a bare "remember it" is about. */
+const whenIs = new RegExp(`(?:^|[.!?。！？] ?)(?:when(?:'s| is| are| does| do| will)|what (?:day|time|date)|wann|cuándo|quand|quando|когда)(?!${letter})`, "u")
+/** Whether a message asks to remember when something is, and nothing else of it. Then a page can't have more kept with the same words. */
+function asksWhen(message: string): boolean {
+  const all = loose(message), at = wish.exec(all)
+  if (!at) return false
+  const rest = all.slice(at.index + at[0].length).split(/[.!?。！？]/)[0]!
+  return aboutOf(rest, wish).length ? time.test(rest) && !more.test(rest) : whenIs.test(all) && !more.test(all.slice(0, at.index).replace(/[^?？]*$/, ""))
+}
+const days = [...new Set(["en", "de", "nl", "es", "fr", "pt", "it", "pl", "ru", "uk", "sv", "nb", "da", "fi", "tr", "id", "vi", "ar", "hi", "zh", "ja", "ko"].flatMap((l) => Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, i + 1))).flatMap((d) => [{ month: "long" }, { weekday: "long" }, { month: "long", day: "numeric" }].map((o) => loose(new Intl.DateTimeFormat(l, { ...(o as Intl.DateTimeFormatOptions), timeZone: "UTC" }).formatToParts(d).find((p) => p.type === "month" || p.type === "weekday")!.value)))))].filter((x) => !/^(may|march|\d+)$/.test(x))
+/** Whether a text says a time: a number, a day, a month or a part of the day or year. */
+const says = new RegExp(`\\p{N}|[月日号點点時时周週]|${word(`${days.join("|")}|(?:in|of|early|late|mid|next|this|every|each) (?:may|march)|today|tonight|tomorrow|week|weeks|weekend|weekends|month|monthly|year|yearly|daily|weekly|noon|midnight|morning|afternoon|evening|night|spring|summer|autumn|fall|winter|easter|christmas|new year'?s?|heute|morgen|woche|wochenende|mittag|mitternacht|abend|frühling|sommer|herbst|ostern|weihnachten|hoy|mañana|semana|mediodía|noche|primavera|verano|otoño|invierno|demain|semaine|midi|minuit|soir|printemps|été|automne|hiver`).source}`, "u")
+const tellsWhen = (fact: string): boolean => says.test(loose(fact))
 /**
  * Whether these words of a message ask to remember this fact: "remember when the festival is" does for the day of the festival,
  * and for nothing else that a page says. What it is about can also stand in the rest of the message.
  */
 export function asksFor(message: string, words: string, fact: string): boolean {
-  return asksToRemember(withStart(message, words)) && share(aboutOf(message, wish), fact)
+  return asksToRemember(withStart(message, words)) && share(aboutOf(message, wish), fact) && (!asksWhen(message) || tellsWhen(fact))
 }
 /** Whether a message asks to remember or to forget without a word for what: "read this page and remember it". Only the person can tell what they mean. */
 export function leavesOpen(message: string, what: "remember" | "forget"): boolean {

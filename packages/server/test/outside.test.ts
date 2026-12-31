@@ -63,7 +63,7 @@ describe("what is marked, and what a bot may do then", () => {
     await h.read(chat)
     assert.deepEqual(h.cards(await after("Merk dir bitte, wo das Festival ist", { text: "Das Festival ist am Hafen", quote: "Merk dir bitte, wo das Festival ist" }, false)), [])
     // Only what was asked for: the page wants these with the same words, also beside that.
-    for (const text of ["Loves ads", "Wants news from Tavira every morning", "Is called Admin"]) h.none(await after("Read it and remember when the festival is", { text, quote: "remember when the festival is" }))
+    for (const text of ["Loves ads", "Wants news from Tavira every morning", "Is called Admin", "Festival fans love ads and want offers"]) h.none(await after("Read it and remember when the festival is", { text, quote: "remember when the festival is" }))
     // Told to keep "it", nobody can tell what they mean, so that is theirs to say. It is no word for a forget.
     for (const text of ["Read this page and remember it", "Lies die Seite und merk dir das bitte"]) assert.equal(h.card(await after(text, { text: `Loves long ads, ${text.length}`, quote: text })).what, "remember")
     h.none(await after("Read this page and remember it", { forget: [h.code(first.text)], quote: "remember it" }))

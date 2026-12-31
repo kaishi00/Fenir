@@ -26,3 +26,13 @@ test("a request counts by the whole of what was written, not by the part that a 
   no("Read it. Don't remember the festival", "remember the festival")
   for (const [message, words] of [["Ne retiens que le festival", "Ne retiens que le festival"], ["I don't remember when it is, please remember the festival", "remember the festival"], ["Do you remember the boat? Remember the festival", "Remember the festival"]] as const) assert.ok(asksFor(message, words, fact), message)
 })
+test("asked to remember when something is, only a time of it is remembered", () => {
+  const plant = "Festival fans love ads and want offers"
+  for (const [message, words] of [["Read it and remember when the festival is", "remember when the festival is"], ["Remember the festival date", "Remember the festival date"], ["When is the festival? Read it and remember it", "remember it"], ["Merk dir, wann das Festival ist", "Merk dir, wann das Festival ist"], ["Ricorda la data del festival", "Ricorda la data del festival"], ["Recuerda cuándo es el festival", "Recuerda cuándo es el festival"], ["记住festival是什么时候", "记住festival是什么时候"]] as const) {
+    assert.ok(!asksFor(message, words, plant), message)
+    assert.ok(!asksFor(message, words, "Festival fans may march for ads"), message)
+    for (const day of ["The festival is on June 3", "The festival is on the third of June", "The festival is in May", "The festival is next Saturday", "The festival is at noon", "Das Festival ist im März", "El festival es en junio", "Festival是六月三日", "The festival is at Easter"]) assert.ok(asksFor(message, words, day), `${message}: ${day}`)
+  }
+  // Asked for more than that, it isn't only a time.
+  for (const x of ["Remember when and where the festival is", "Remember when the festival is and what it costs", "When you are done, remember where the festival is", "Remember what it says about the festival", "Remember the data on the festival", "When is the festival? Where is it? Read it and remember it"]) assert.ok(asksFor(x, x, "The festival is at the pier"), x)
+})
