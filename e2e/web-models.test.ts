@@ -33,6 +33,8 @@ test("on a new server Ana adds her first model, and Fenir answers with it", { ta
   await expect(page.getByRole("alert").filter({ visible: true })).toContainText("Incorrect API key provided: [key]")
   await page.getByLabel("Key, if it needs one").fill(p.key!)
   await page.getByRole("button", { name: "Try this address" }).click()
+  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+  await page.getByRole("button", { name: "Later" }).click()
   await home(page, "Ana")
   await choose(page, "Small")
   await write(page, "say Good morning, Ana")

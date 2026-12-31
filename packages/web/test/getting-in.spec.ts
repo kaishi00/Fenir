@@ -32,6 +32,11 @@ test("a new server is set up with its code, and then its owner is in", { tag: "@
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
   await page.waitForTimeout(100)
   await button(page, "Later").click()
+
+  // Neither goes anywhere before one could read who gets the words.
+  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeFocused()
+  await expect(page.getByText(/^Parallel gets what a bot searches for/)).toBeVisible()
+  await button(page, "Turn it on").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   await expect(page.getByRole("link", { name: /^Invite someone/ })).toBeVisible()
 })

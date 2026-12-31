@@ -28,7 +28,15 @@
 .recap .icon { display: inline-block; vertical-align: -3px; margin-left: 4px; transition: transform 200ms ease; }
 .recap [aria-expanded="true"] .icon { transform: rotate(180deg); }
 .recap-in { display: grid; gap: 12px; padding: 14px 16px; margin-top: 12px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { .recap .icon { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .recap .icon, .looked .icon { transition: none; } }
+.looked { width: 100%; }
+.looked .icon { display: inline-block; vertical-align: -3px; margin-left: 4px; transition: transform 200ms ease; }
+.looked [aria-expanded="true"] .icon { transform: rotate(180deg); }
+.looked .recap-in { margin-top: 6px; max-width: 62ch; }
+.looked section, .looked ul { display: grid; gap: 6px; }
+.looked h3 { font: inherit; }
+.looked .sent { white-space: pre-line; }
+.looked a { color: var(--turn-text); text-decoration: underline; text-underline-offset: 3px; }
 .takes-over { text-align: center; text-wrap: balance; }
 .takes-over:empty { display: none; }
 .earlier { justify-self: center; }
@@ -192,6 +200,7 @@
 .about header { display: flex; align-items: center; gap: 14px; }
 .about h3 { font: 600 1.25rem/1.3 "Red Hat Display Variable", sans-serif; }
 .about section { display: grid; gap: 8px; }
+.about .turn { display: flex; }
 .about .rows a { padding: 7px 14px; }
 .about .last { display: none; }
 .name { display: flex; gap: 8px; }

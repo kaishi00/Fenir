@@ -462,7 +462,7 @@ CREATE TRIGGER bots_skills BEFORE DELETE ON bots BEGIN
 END;
 ` },
   // What an answer asked of the web, saved before it is asked. `text`: what was sent of a search, null once that was forgotten, or the name of a
-  // page. `done`: whether there was an answer. `long`: that, as long as it is kept.
+  // page. `done`: 1 once there was an answer, 2 if there is none. `long`: that, as long as it is kept.
   { name: "web", sql: `
 CREATE TABLE web (
   nr INTEGER PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('search', 'page')),

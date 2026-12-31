@@ -100,17 +100,14 @@ export const behaviors: Record<string, Behavior> = {
   "web.search": {
     promise: "A bot can search the web, and the person sees what it searched for and which pages it read.",
     joined: true,
-    open: "A test with the real app is missing, since the app doesn't show it yet.",
   },
   "web.read": {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
     joined: true,
-    open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
   },
   "web.outside": {
     promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question, and so is a line for About you or a bot's personality.",
     joined: true,
-    open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",

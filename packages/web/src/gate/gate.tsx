@@ -1,6 +1,6 @@
 // Getting in: a new server, signing in, an invitation, and a new password. The logo rests while
 // you type and thinks while Fenir checks. On a new server its strokes light up as you go.
-import { object, text } from "@fenir/protocol"
+import { object, parseWeb, text } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
@@ -29,6 +29,8 @@ type Screen =
   | { at: "yourself" }
   /** Set up and signed in, and nothing answers yet. */
   | { at: "first"; me: Me }
+  /** The last step: whether bots may search the web. */
+  | { at: "web"; me: Me }
 
 async function lookAt(code: string): Promise<Invited> {
   const x = object(await ask("POST", "/v1/join/look", { code }), "invitation")
@@ -119,7 +121,8 @@ export function Gate({ now }: { now: Getting }) {
           : screen.at === "join" ? <Join {...shared} invited={screen.invited} />
           : screen.at === "dead" ? <Dead show={show} now={now} />
           : screen.at === "new" ? <NewServer {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} />
-          : screen.at === "first" ? <First {...shared} onDone={() => goIn(screen.me)} />
+          : screen.at === "first" ? <First {...shared} onDone={() => show({ at: "web", me: screen.me })} />
+          : screen.at === "web" ? <Web {...shared} me={screen.me} onDone={() => goIn(screen.me)} />
           : <Yourself {...shared} code={setUp.code} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
     </div>
@@ -234,7 +237,7 @@ function Dead({ show, now }: Pick<Shared, "show"> & { now: Getting }) {
   </>
 }
 
-const Step = ({ n }: { n: number }) => <span className="small muted">Step {n} of 3</span>
+const Step = ({ n }: { n: number }) => <span className="small muted">Step {n} of 4</span>
 
 function NewServer({ busy, problem, show, code, onCode }: Shared & { code: string; onCode: (code: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
@@ -276,7 +279,26 @@ function First({ onDone }: Shared & { onDone: () => void }) {
   return <div className="first-model">
     <Title>What should answer?</Title>
     <p className="muted">Fenir needs a model. Add the first one now, or later in the settings.</p>
-    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; if (typeof a !== "string" && a.pending) setWaits(`${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go in already.`); else onDone() }} />}
-    <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? "Go in" : "Later"}</button><Step n={3} /></div>
+    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; if (typeof a !== "string" && a.pending) setWaits(`${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.`); else onDone() }} />}
+    <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? "Go on" : "Later"}</button><Step n={3} /></div>
   </div>
+}
+
+/** Who gets the words has to be there to read before it can be turned on. */
+function Web({ busy, problem, check, me, onDone }: Shared & { me: Me; onDone: () => void }) {
+  const [note, setNote] = useState<string>(), [refused, setRefused] = useState("")
+  useEffect(() => {
+    let over = false, again: ReturnType<typeof setTimeout>
+    const load = () => ask("GET", "/v1/web").then((x) => { if (!over) setNote(parseWeb(x).note) }, (e) => { if (over) return; if (e instanceof Refused && e.status < 500 && e.status !== 429) setRefused(e.message); else again = setTimeout(load, 3000) })
+    waiting.on = true // as in the step before
+    void load()
+    return () => { over = true; waiting.on = false; clearTimeout(again) }
+  }, [])
+  return <form onSubmit={submit(() => { if (note) void check("Trying one search", async () => { await ask("PUT", "/v1/web", { on: true }); return me }) })}>
+    <Title>May bots search the web?</Title>
+    <p className="muted">They then find what is new, and show you under each answer what was sent and read. This counts for everyone here, and you can change it in the settings.</p>
+    <p className="muted" role="status">{note ?? (refused ? "It can be turned on later, in the settings." : "Loading who gets the words")}</p>
+    <Problem>{problem || refused}</Problem>
+    <Submit busy={busy ?? (note || refused ? undefined : "Turn it on")} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>Later</button>}<Step n={4} /></>}>Turn it on</Submit>
+  </form>
 }
