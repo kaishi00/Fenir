@@ -40,9 +40,9 @@ export function showAgain(db: Db, ...dids: string[]): void {
     touch(db, m.chat as string)
   }
 }
-/** The same for a task that has another name now, or is gone: what its bot did, and what came of it. */
+/** The same for a task that has another name now, or is gone: what its bot did, what it asked about it, and what came of it. */
 function showTask(db: Db, task: string): void {
-  showAgain(db, task)
+  showAgain(db, task, ...db.prepare("SELECT id FROM approvals WHERE of = 'resume' AND value = ?").all(task).map((r) => r.id as string))
   for (const m of db.prepare("SELECT id, chat FROM messages WHERE sender = 'fenir' AND card ->> 'task' = ?").all(task)) {
     db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
     touch(db, m.chat as string)
