@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
+import { saidIn } from "@fenir/engine"
 import { parseFile, parseFiles, parseMadeText, type Did, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { build } from "../src/made/build.ts"
@@ -146,7 +147,7 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     assert.deepEqual((await h.get(id)).made!.versions.map((v) => v.id), [id, two.made[0]!.file])
   })
 
-  test("deleting one takes only the turn that made it, also while the answer goes on", async (t) => {
+  test("deleting one takes only what was written for it, also while the answer goes on", async (t) => {
     const h = await home(t), chat = await h.chat(), of = (name: string) => ({ name: "make_file", input: { name, content: `Words of ${name}` } })
     h.a.ai.next.push(of("a.md"), of("b.md"))
     await h.a.send(h.ana, chat, "Make both")
@@ -160,16 +161,36 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
 
     // The person deletes it as soon as they see it.
     const { ask } = h.a.ai
-    let asked = 0
+    let asked = 0, stops = false
     t.mock.method(h.a.ai, "ask", async (r: Parameters<typeof ask>[0]) => {
-      if (++asked === 2) await h.a.ok(h.ana, "DELETE", `/v1/files/${(await h.list())[0]!.id}`)
-      return ask(r)
+      const nr = ++asked
+      if (nr === 2) await h.a.ok(h.ana, "DELETE", `/v1/files/${(await h.list())[0]!.id}`)
+      if (nr === 2 && stops) return ask({ ...r, messages: [{ from: "person", text: "hang" }] })
+      const said = await ask(r)
+      if (nr > 1) return said
+      r.write("First the plan.")
+      return { ...said, text: "First the plan." }
     })
     h.a.ai.next.push(of("c.md"))
     await h.a.send(h.ana, chat, "Make another")
-    await h.a.answered(h.ana, chat)
-    assert.ok(asked >= 2)
+    assert.match((await h.a.answered(h.ana, chat)).text, /^First the plan\./)
     assert.equal(left().includes("Words of c.md"), false)
+    // What it said and asked for beside that still goes to the model, and each call has its answer, as every provider wants it.
+    await h.a.send(h.ana, chat, "say Good")
+    await h.a.answered(h.ana, chat)
+    const { messages } = h.a.ai.asked.at(-1)!, turns = messages.flatMap((x) => (x.from === "model" && "kept" in x ? [saidIn(x.kept)] : []))
+    assert.ok(turns.some((x) => x.text === "First the plan." && x.calls[0]!.input.content === "The person deleted this file."))
+    for (const { calls } of turns) for (const c of calls) assert.ok(messages.some((x) => x.from === "tool" && x.call === c.id))
+
+    // The server stops before that answer ends.
+    ;[asked, stops] = [0, true]
+    h.a.ai.next.push(of("d.md"))
+    await h.a.send(h.ana, chat, "And another")
+    await until("it to be deleted", async () => asked === 2 && !(await h.list()).some((f) => f.name === "d.md"))
+    await h.a.stop()
+    await h.a.start()
+    assert.equal((await h.a.answered(h.ana, chat)).state, "interrupted")
+    assert.equal(left().includes("Words of d.md"), false)
   })
 
   test("it goes with its chat, unless the person keeps the files", async (t) => {

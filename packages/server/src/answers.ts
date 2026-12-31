@@ -79,6 +79,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     for (const { id, chat, text } of db.prepare("SELECT id, chat, text FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string }[]) {
       close(db, id, { text, state: "interrupted", problem: cutOff })
       forgetEnded(db, id)
+      forgetMade(db, id)
       if (!tasks.is(db, chat)) note(db, id, "interrupted", now())
       touch(db, chat)
     }
