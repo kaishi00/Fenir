@@ -8,7 +8,7 @@ import { describe, test, type TestContext } from "node:test"
 import { largestFile, parseFile, parseFiles, parseSpaces, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { shares } from "../src/kept/told.ts"
-import { typeOf } from "../src/kept/types.ts"
+import { bare, typeOf } from "../src/kept/types.ts"
 import { zipped } from "../src/zip.ts"
 import { app, model, type Device } from "./app.ts"
 import { provider } from "../../../e2e/provider.ts"
@@ -340,7 +340,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
   const standing = model
   async function gallery(t: TestContext, o: Parameters<typeof home>[1] = {}) {
     const h = await home(t, { more: [{ id: "blind", name: "Blind", sees: false, efforts: [] }, { id: "seeing", name: "Seeing", sees: true, efforts: [] }], ...o })
-    const copy = async (of: string, bytes: Buffer, id: string = randomUUID()) => { const r = await h.a.call(h.ana, "POST", "/v1/files", { id, name: "copy", size: bytes.length, smallOf: of }); return r.status === 200 ? h.put(id, 0, bytes) : r }
+    const copy = async (of: string, bytes: Buffer, id: string = randomUUID()) => { const r = await h.a.call(h.ana, "POST", "/v1/files", { id, name: "copy", size: bytes.length, smallOf: of }); let last = r; for (let at = 0; last.status === 200 && at < bytes.length; at += 2 ** 20) last = await h.put(id, at, bytes.subarray(at, at + 2 ** 20)); return last }
     /** The picture and its copy, as an app sends them. */
     async function picture(name: string, bytes: Buffer = heic, small = jpeg(1600, 1200)): Promise<string> {
       const { id } = await h.begin(name, bytes.length)
@@ -416,9 +416,9 @@ describe("a picture", { tags: ["file.read"] }, () => {
     t.after(() => p.close())
     const h = await gallery(t), small = jpeg(800, 600), data = small.toString("base64"), id = await h.picture("a.png", Buffer.from("89504e470d0a1a0a00", "hex"), small)
     for (const [style, address, is] of [["openai", p.address, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${data}` } }], ["anthropic", p.address.replace(/\/v1$/, ""), { type: "image", source: { type: "base64", media_type: "image/jpeg", data } }]] as const) {
-      const account = randomUUID(), chat = await h.open(), ref = { account, model: "small" }
+      const account = randomUUID(), chat = await h.open(), ref = { account, model: "large" } // which says nothing about the picture
       await h.a.ok(h.ana, "POST", "/v1/accounts", { id: account, kind: "address", provider: style, name: style, address })
-      const sees = async () => (await h.a.ok(h.ana, "GET", "/v1/models")).models.find((m: any) => m.ref.account === account && m.ref.model === "small")?.sees
+      const sees = async () => (await h.a.ok(h.ana, "GET", "/v1/models")).models.find((m: any) => m.ref.account === account && m.ref.model === "large")?.sees
       await until("its models", async () => await sees() !== undefined)
       assert.equal(await sees(), null)
       await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: ref })
@@ -446,12 +446,22 @@ describe("a picture", { tags: ["file.read"] }, () => {
   })
   test("a copy that is none is refused, and the picture says so", async (t) => {
     const h = await gallery(t), begin = async () => { const { id } = await h.begin("a.heic", heic.length); await h.put(id, 0, heic); return id }
-    for (const bad of [jpeg(1601, 10), heic, Buffer.from("text"), jpeg(10, 10).subarray(0, 25)]) {
+    for (const bad of [jpeg(1601, 10), heic, Buffer.from("text"), jpeg(10, 10).subarray(0, 25), jpeg(10, 10).subarray(0, -2), Buffer.from("a\0 that no kind begins with")]) {
       const id = await begin()
       await h.copy(id, bad)
       await h.over(id)
       assert.match((await h.get(id)).problem!, /couldn't be read/)
     }
+    assert.deepEqual([h.onDisk(), h.a.db(h.ana).prepare("SELECT DISTINCT state FROM files").all().map((f) => f.state)], [[], ["failed"]]) // the copies too, so no start reads them again
+    // A file that is no picture has none, and loses nothing by it.
+    const text = await h.add("a.txt", "Words"), late = randomUUID()
+    assert.match((await h.copy(text, heic)).body.error, /Only a picture/)
+    await h.begin("b.txt", 5, late)
+    await h.copy(late, heic)
+    await until("the copy", () => h.a.db(h.ana).prepare("SELECT state FROM files WHERE small_of = ?").get(late)!.state === "failed")
+    await h.put(late, 0, "Words")
+    await h.over(late)
+    assert.deepEqual([(await h.get(text)).state, (await h.get(late)).state], ["ready", "ready"])
     const id = await begin()
     assert.match((await h.a.call(h.ana, "POST", "/v1/files", { id: randomUUID(), name: "x", size: 3 * 2 ** 20 + 1, smallOf: id })).body.error, /up to 3 MB/)
     assert.equal((await h.copy(randomUUID(), jpeg(1, 1))).status, 404)
@@ -479,8 +489,30 @@ describe("a picture", { tags: ["file.read"] }, () => {
       await h.send(chat, `Round ${i}`, ids)
       await h.a.answered(h.ana, chat)
     }
-    assert.equal(h.sees().length, 36) // the first two messages have those that go
-    assert.equal(h.a.ai.notes.at(-1)!.filter((n) => n.includes("You can't see the pictures")).length, 2)
+    assert.equal(h.sees().length, 44)
+    assert.deepEqual(h.a.ai.notes.at(-1)!.flatMap((n) => /You can't see .*?pictures/.exec(n) ?? []), ["You can't see the pictures", "You can't see the first of the pictures"])
+  })
+  test("large ones stay out before a provider refuses them all, and the newest always goes", async (t) => {
+    const h = await gallery(t), chat = await h.open(), ids: string[] = [], large = jpeg(1600, 1200, "", "x".repeat(2.9 * 2 ** 20))
+    for (let k = 0; k < 6; k++) ids.push(await h.picture(`${k}.jpg`, heic, large))
+    await h.send(chat, "All of them", ids)
+    await h.a.answered(h.ana, chat)
+    assert.equal(h.sees().length, 4) // the fifth is too much, which leaves three, and the sixth fits again
+    // What stays out takes no room.
+    assert.ok((h.a.db(h.ana).prepare("SELECT raw FROM requests ORDER BY rowid DESC LIMIT 1").get()!.raw as number) < 5 * 2560)
+  })
+  test("only the picture itself is in the copy, also if it comes in several goes or something is behind it", () => {
+    const whole = jpeg(8, 8, "", "one\xff\0two"), at = whole.length - 2, note = Buffer.from([0xff, 0xfe, 0, 8, ...Buffer.from("secret")]), next = Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, ...Buffer.from("three"), 0xff, 0xd0, 1])
+    const put = (...parts: Buffer[]) => Buffer.concat([whole.subarray(0, at), ...parts, whole.subarray(at)])
+    assert.deepEqual(bare(Buffer.concat([put(note, next, note), Buffer.from("secret")]))?.bytes, put(next))
+  })
+  test("a file is told by its beginning only once enough of that is there", async (t) => {
+    const h = await gallery(t), { id } = await h.begin("a.heic", heic.length)
+    assert.equal((await h.put(id, 0, heic.subarray(0, 8))).status, 200)
+    await h.put(id, 8, heic.subarray(8))
+    await h.copy(id, jpeg(10, 10))
+    await h.over(id)
+    assert.equal((await h.get(id)).state, "ready")
   })
   test("once an answer to it is forgotten, it goes to no model any more", { tags: ["memory.forget"] }, async (t) => {
     const h = await gallery(t), chat = await h.open(), id = await h.picture("letter.jpg")
@@ -493,6 +525,27 @@ describe("a picture", { tags: ["file.read"] }, () => {
     assert.deepEqual(h.sees(), [])
     assert.match(h.got(), /"letter\.jpg"\. What was here of it was taken out/)
     assert.equal((await h.get(id)).state, "ready")
+  })
+  test("one that a later answer was about goes too, and it all comes back when that is taken back", { tags: ["memory.forget"] }, async (t) => {
+    const h = await gallery(t), chat = await h.open(), other = await h.open(), id = await h.picture("letter.jpg"), cat = await h.picture("cat.jpg")
+    const say = async (chat: string, text: string, files: string[] = []) => { await h.send(chat, text, files); await h.a.answered(h.ana, chat) }
+    await say(chat, "say A letter", [id])
+    await say(chat, "say It is about your appendectomy")
+    h.a.db(h.ana).prepare("UPDATE messages SET text = 'What is it about?' WHERE text LIKE 'say It is about%'").run() // so that only the answer says it
+    // Meanwhile an answer about something else is being written.
+    await h.send(other, "slow A cat that sits on a warm wall and looks at you", [cat])
+    await until("the answer", async () => (await h.a.messages(h.ana, other)).at(-1)!.from === "model")
+    const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Had an appendectomy" })
+    const { forget } = await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    await h.a.answered(h.ana, other)
+    await say(chat, "Hello")
+    assert.deepEqual(h.sees(), [])
+    await say(other, "Hello")
+    assert.equal(h.sees().length, 1)
+    await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/forgets/${forget}/undo`)
+    await say(chat, "Hello again")
+    assert.equal(h.sees().length, 1)
+    assert.match(h.got(), /"letter\.jpg": a picture/)
   })
 })
 

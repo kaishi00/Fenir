@@ -106,6 +106,23 @@ In a box
 
 [header of the pages] Garden Street 5`)
   })
+  test("what a style hides, and links in the notes, which have codes of their own", async () => {
+    const style = (kind: string, id: string, rest: string) => `<w:style w:type="${kind}" w:styleId="${id}">${rest}</w:style>`, vanish = "<w:rPr><w:vanish/></w:rPr>", run = (x: string, rules = "") => `<w:r><w:rPr>${rules}</w:rPr><w:t xml:space="preserve">${x}</w:t></w:r>`, link = (x: string) => `<w:p><w:hyperlink r:id="l">${run(x)}</w:hyperlink></w:p>`
+    const body = `<w:p>${run("Seen")}${run(" by its own style", '<w:rStyle w:val="Under"/>')}${run(" again")}</w:p><w:p><w:pPr><w:pStyle w:val="Note"/></w:pPr>${run("all of it")}${run("But this", '<w:vanish w:val="0"/>')}</w:p>${link("body")}`
+    assert.equal(await text(docx(body, {
+      "word/s.xml": `<w:styles>${style("character", "Gone", vanish)}${style("character", "Under", '<w:basedOn w:val="Gone"/>')}${style("paragraph", "Note", vanish)}</w:styles>`,
+      "word/f.xml": `<w:footnotes><w:footnote w:id="1">${link("note")}</w:footnote></w:footnotes>`, "word/_rels/f.xml.rels": links([{ id: "l", kind: "hyperlink", to: "https://example.org/note", outside: true }]),
+      "word/h.xml": `<w:hdr>${link("top")}</w:hdr>`,
+    }, [{ id: "s", kind: "styles", to: "s.xml" }, { id: "f", kind: "footnotes", to: "f.xml" }, { id: "h", kind: "header", to: "h.xml" }, { id: "l", kind: "hyperlink", to: "https://example.org/body", outside: true }])), `Seen again
+
+But this
+
+[body](https://example.org/body)
+
+[footnote 1] [note](https://example.org/note)
+
+[header of the pages] top`)
+  })
   test("one that unpacks to 10 GB, says that it does, or points to a file or an address: nothing is opened", async (t) => {
     // 16 MB of zeros, 640 times. It says that it is small.
     const some = zlib.deflateRawSync(Buffer.alloc(16 * 2 ** 20), { finishFlush: zlib.constants.Z_FULL_FLUSH }), bomb = Buffer.concat([...Array<Buffer>(640).fill(some), Buffer.from([3, 0])])
@@ -149,7 +166,8 @@ describe("an Excel file", { tags: ["file.read"] }, () => {
       "xl/s.xml": `<sst><si><t>Item</t></si><si><r><t>Pr</t></r><r><t>ice |</t></r><rPh><t>no</t></rPh></si></sst>`,
       "xl/y.xml": `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="[$-407]d\\.\\ mmm\\ yyyy;@"/><numFmt numFmtId="165" formatCode="0.0&quot;days&quot;"/><numFmt numFmtId="166" formatCode="[h]:mm"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="10"/><xf numFmtId="22"/><xf numFmtId="20"/></cellXfs></styleSheet>`,
       "xl/worksheets/a.xml": sheet(`<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>Tea\ngreen</t></is></c><c r="B3"><f>B1+1</f><v>0.30000000000000004</v></c><c r="C3" s="1"><v>46085</v></c><c r="D3" s="2"><v>3</v></c><c r="E3" s="3"><v>1.25</v></c><c r="F3" s="4"><v>0.125</v></c><c r="G3" s="5"><v>46085.604166666664</v></c><c r="H3" s="6"><v>0.5</v></c></row>
-        <row r="4"><c r="B4"><f>SUM(B1:B3)</f></c><c r="C4" t="b"><v>1</v></c><c r="D4" t="e"><v>#DIV/0!</v></c><c r="E4" t="str"><f>A1</f><v>Item</v></c></row><row r="5"/><row r="6"><c r="XFD6"><v>7</v></c></row>`),
+        <row r="4"><c r="B4"><f>SUM(B1:B3)</f></c><c r="C4" t="b"><v>1</v></c><c r="D4" t="e"><v>#DIV/0!</v></c><c r="E4" t="str"><f>A1</f><v>Item</v></c></row><row r="5"/><row r="6"><c r="A6"/><c r="XFC6"><v>7</v></c><c r="XFD6"><v>8</v></c></row>
+        <row r="7"><c r="A7" s="6"><v>1.5</v></c><c r="B7" t="b"><f>A1=1</f><v></v></c><c r="C7" t="s"><f>A1</f></c></row>`),
       "xl/worksheets/b.xml": sheet(`<row><c><v>1</v></c><c><v>2</v></c></row>`),
     }))
     assert.match(got.type!, /spreadsheetml/)
@@ -160,7 +178,8 @@ describe("an Excel file", { tags: ["file.read"] }, () => {
 | 1 | Item | Price \\| |
 | 3 | Tea green | 0.3 | 2026-03-04 | 3 | 30:00:00 | 12.5% | 2026-03-04 14:30 | 12:00 |
 | 4 |  | =SUM(B1:B3) | TRUE | #DIV/0! | Item |
-| 6 | XFD: 7 |
+| 6 | XFC: 7 | XFD: 8 |
+| 7 | 12:00 | =A1=1 | =A1 |
 
 ## Sheet: Old (hidden)
 

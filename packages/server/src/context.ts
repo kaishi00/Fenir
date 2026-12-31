@@ -96,7 +96,7 @@ export const turnsOf = (db: Db, message: string): string[] => db.prepare("SELECT
 type Row = { id: string; sender: Message["from"]; created: number; card: string | null; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
 type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
 /** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. `files`: what went along of its files. `pictures`: those that go with it. */
-type Item = { id: string; said: Said; size: number; pictures?: Shown[]; row?: Row; day?: string | null; given?: string; files?: string; /** Fenir says it, and nobody has to answer it. */ told?: true }
+type Item = { id: string; said: Said; size: number; pictures?: Shown[]; row?: Row; day?: string | null; given?: string; files?: string; /** How many of its pictures don't go with it, the first ones. */ hides?: number; /** Fenir says it, and nobody has to answer it. */ told?: true }
 
 const roomIn = (context: number | null) => (context === null ? Infinity : context - forAnswer(context))
 /** How much of the room a chat's messages take after some were left out. The rest is for what comes, so that each request goes on from the one before for a while. */
@@ -121,11 +121,20 @@ export type For = { bot: Told; task?: TaskTold | undefined; ref: Choice; context
 /** `answering`: the answer that is being written, which it goes on with. `all`: also what was said last, as for a next message. `summary`: what the request begins with, in place of all that it covers. */
 export type With = { answering?: string | undefined; all?: boolean; summary?: Summary | undefined }
 
-/** Providers take only so many in one request. When there are more, some of the oldest go at once, so that the requests after it can begin the same. */
-const mostPictures = 50, goAtOnce = 10
+/** Providers take only so many in one request, and so many bytes: Google 20 MB of all, and pictures get a third larger on their way. When there are more, some of the oldest go at once, so that the requests after it can begin the same. */
+const most = { pictures: 50, bytes: 14 * 2 ** 20 }, left = { pictures: 41, bytes: 10 * 2 ** 20 }
+/** How many are left out, the oldest first. It goes through them as they came, so that it stays the same until there are too many again. */
+function leftOut(all: Shown[]): number {
+  let first = 0, bytes = 0
+  for (const [i, p] of all.entries()) {
+    bytes += p.bytes
+    if (i + 1 - first > most.pictures || bytes > most.bytes) while (first < i && (i + 1 - first > left.pictures || bytes > left.bytes)) bytes -= all[first++]!.bytes
+  }
+  return first
+}
 /** What one takes, about as Anthropic counts it. Others count less. */
 const pictureSize = ({ wide, high }: Shown) => Math.ceil(wide * high / 750)
-const unseen = fromFenir("You can't see the pictures that came with this message. If they matter for your answer, say so.")
+const unseen = (some: boolean) => fromFenir(`You can't see ${some ? "the first of the" : "the"} pictures that came with this message. If they matter for your answer, say so.`)
 /** From the disk only when it is sent. One that was deleted by then is left out. */
 const sent = ({ file }: Shown) => ({ type: "image/jpeg", read: () => fs.promises.readFile(file, "base64").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return undefined; throw e }) })
 
@@ -192,13 +201,19 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: Fo
     }
     const found = givenTo(m.id), files = told(m.id), pictures = seen(m.id), newest = !asks++, codes = newest && !task && !all && tools.length ? askedAbout(db, m.id) : []
     const given = [asks > 2 ? withoutLike(found) : found, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
-    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0) + estimate(files) + (blind && pictures.length ? estimate(unseen) : pictures.reduce((n, p) => n + pictureSize(p), 0)), day: m.day, given, files, pictures }, ...answered(!all && newest)])
+    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0) + estimate(files), day: m.day, given, files, pictures }, ...answered(!all && newest)])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
   }
   if (answers.length) add(answered(!all && !asks))
   if (!whole) whole = groups.at(-1)![0]!.id === db.prepare("SELECT id FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, after)!.id
   const items = groups.reverse().flat()
+  let out = blind ? Infinity : leftOut(items.flatMap((i) => i.pictures ?? []))
+  for (const i of items) if (i.pictures?.length) {
+    i.hides = Math.min(out, i.pictures.length)
+    out -= i.hides
+    i.size += (i.hides ? estimate(unseen(i.hides < i.pictures.length)) : 0) + i.pictures.slice(i.hides).reduce((n, p) => n + pictureSize(p), 0)
+  }
   for (const [i] of newDays(items).slice(1)) items[i]!.size += dateSize // the first is counted with the system prompt, since a request begins with one wherever it begins
   return { items, whole, goesOn }
 }
@@ -267,19 +282,16 @@ const systemSize = (system: string, tools: Tool[]) => dateSize + estimate(system
  * fits, the model gets the newest messages that do, and `since` says from where.
  */
 export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
-  const { bot, ref, tools = [], context = null, blind = false } = to, { summary } = o, room = roomIn(context), system = to.task ? taskSystem(bot.name, to.task, summary?.text, summary ? saidIn(db, chat, -1, summary.upto, room) : []) : systemOf(bot, summary?.text)
+  const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), system = to.task ? taskSystem(bot.name, to.task, summary?.text, summary ? saidIn(db, chat, -1, summary.upto, room) : []) : systemOf(bot, summary?.text)
   const found = read(db, chat, to, room, o), { items, whole, goesOn } = found, { size, raw } = sizes(db, chat, systemSize(system, tools), found, ref, summary)
   const needs = whole ? size(0) : Infinity
   function given(i: number, full?: true): Fit {
     const from = items.slice(i), days = new Map(newDays(from))
-    const all = from.reduce((n, p) => n + (p.pictures?.length ?? 0), 0)
-    let left = all > mostPictures ? Math.ceil((all - mostPictures) / goAtOnce) * goAtOnce : 0 // to leave out, the oldest first
     const messages = from.map(({ said }, at): Said => {
       if (said.from !== "person") return said
-      const { given, files, pictures = [] } = from[at]!, hides = blind || left > 0
-      left -= pictures.length
-      const notes = [...(days.has(at) || given ? [notesOf(days.get(at), given)] : []), ...(files ? [files] : []), ...(pictures.length && hides ? [unseen] : [])]
-      return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(pictures.length && !hides ? { pictures: pictures.map(sent) } : {}) }
+      const { given, files, pictures = [], hides = 0 } = from[at]!, shown = pictures.slice(hides)
+      const notes = [...(days.has(at) || given ? [notesOf(days.get(at), given)] : []), ...(files ? [files] : []), ...(hides ? [unseen(shown.length > 0)] : [])]
+      return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(shown.length ? { pictures: shown.map(sent) } : {}) }
     })
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))
     return { system, messages, tools, estimate: size(i), needs, raw: raw(i), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }

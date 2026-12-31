@@ -118,7 +118,7 @@ const rowOf = (cells: string[], wide = cells.length) => `| ${Array.from({ length
 // ---- Word
 
 type Level = { start: number; as: string; text: string; style: string | undefined }
-type Style = { name: string; on: string | undefined; outline: number | undefined; list: string | undefined; level: number | undefined }
+type Style = { name: string; hidden: boolean | undefined; on: string | undefined; outline: number | undefined; list: string | undefined; level: number | undefined }
 
 function roman(n: number): string {
   let text = ""
@@ -178,10 +178,11 @@ function stylesOf(xml: string): Map<string, Style> {
   let s: Style | undefined
   walk(xml, {
     open(name, tag) {
-      if (name === "style") all.set(said(tag, "styleId") ?? "", s = { name: "", on: undefined, outline: undefined, list: undefined, level: undefined })
+      if (name === "style") all.set(said(tag, "styleId") ?? "", s = { name: "", hidden: undefined, on: undefined, outline: undefined, list: undefined, level: undefined })
       if (!s) return
       const val = said(tag, "val")
-      if (name === "name") s.name = val?.toLowerCase() ?? ""
+      if (name === "vanish") s.hidden = isOn(tag)
+      else if (name === "name") s.name = val?.toLowerCase() ?? ""
       else if (name === "basedOn") s.on = val
       else if (name === "outlineLvl") s.outline = Number(val)
       else if (name === "numId") s.list = val
@@ -197,8 +198,8 @@ type Paragraph = { text: string; run: string; hidden: boolean; rules: boolean; s
 const past = set("moveFrom Fallback pPrChange rPrChange tblPrChange tcPrChange trPrChange sectPrChange sectPr delText delInstrText instrText")
 
 function readWord(parts: Parts, main: string): Read {
-  const uses = parts.from(main), named = (kind: string) => [...uses.values()].filter((u) => u.kind === kind && !u.outside).map((u) => parts.get(u.to) ?? "")
-  const styles = stylesOf(named("styles")[0] ?? ""), numbers = numbersOf(named("numbering")[0] ?? ""), out = writer()
+  const uses = parts.from(main), named = (kind: string) => [...uses.values()].filter((u) => u.kind === kind && !u.outside).map((u) => ({ xml: parts.get(u.to) ?? "", path: u.to }))
+  const styles = stylesOf(named("styles")[0]?.xml ?? ""), numbers = numbersOf(named("numbering")[0]?.xml ?? ""), out = writer()
   /** What a style says, or else the one it is based on. */
   function of<K extends keyof Style>(style: string | undefined, key: K): Style[K] | undefined {
     for (let i = 0, s = styles.get(style ?? ""); s && i < 20; i++, s = styles.get(s.on ?? "")) if (s[key] !== undefined) return s[key]
@@ -211,7 +212,8 @@ function readWord(parts: Parts, main: string): Read {
     return n ? Math.min(Number(n[1]), 6) : name === "title" ? 1 : 0
   }
 
-  function text(xml: string, put: (block: string, item: boolean) => void): void {
+  /** `uses`: what this part names. Each has codes of its own. */
+  function text(xml: string, uses: Map<string, To>, put: (block: string, item: boolean) => void): void {
     const open_: Paragraph[] = [], tables: { rows: string[][]; blocks: string[]; row: string[]; cell: string[]; wide: number }[] = []
     let reads = false, note = ""
     const block = (b: string, item = false) => { const t = tables.at(-1); if (t) { t.cell.push(b); t.blocks.push(b) } else put(b, item) }
@@ -231,7 +233,8 @@ function readWord(parts: Parts, main: string): Read {
           else if (name === "outlineLvl") p.outline = Number(val())
           else if (name === "numId") p.list = val()
           else if (name === "ilvl") p.level = Number(val())
-        } else if (name === "r") { p.run = ""; p.hidden = false }
+        } else if (name === "r") { p.run = ""; p.hidden = of(p.style, "hidden") ?? false }
+        else if (name === "rStyle") p.hidden = of(val(), "hidden") ?? p.hidden
         else if (name === "vanish") p.hidden = isOn(tag)
         else if (name === "t") reads = true
         else if (name === "tab") p.run += "\t"
@@ -272,12 +275,12 @@ function readWord(parts: Parts, main: string): Read {
 
   let before: boolean | undefined
   const put = (block: string, item = false) => { out.put(`${before === undefined ? "" : before && item ? "\n" : "\n\n"}${block}`); before = item }
-  text(parts.get(main)!, put)
-  for (const kind of ["footnotes", "endnotes", "comments"]) for (const xml of named(kind)) text(xml, put)
+  text(parts.get(main)!, uses, put)
+  for (const kind of ["footnotes", "endnotes", "comments"]) for (const { xml, path } of named(kind)) text(xml, parts.from(path), put)
   const around = new Set<string>()
-  for (const kind of ["header", "footer"]) for (const xml of named(kind)) {
+  for (const kind of ["header", "footer"]) for (const { xml, path } of named(kind)) {
     const all: string[] = []
-    text(xml, (b) => all.push(b))
+    text(xml, parts.from(path), (b) => all.push(b))
     if (all.some((b) => /\p{L}/u.test(b))) around.add(`[${kind} of the pages] ${all.join(" ")}`) // not only a page's number
   }
   for (const a of around) put(a)
@@ -306,12 +309,12 @@ function shown(value: string, shape: Shape, from1904: boolean): string {
   if (shape && n >= 0 && n < 2958466) {
     // Excel counts a 29 February 1900 that never was.
     const at = new Date(Date.UTC(1899, 11, 30) + Math.round((n + (from1904 ? 1462 : n < 60 ? 1 : 0)) * 86400) * 1000).toISOString(), day = at.slice(0, 10), time = at.slice(11, 19).replace(/:00$/, "")
-    return shape === "time" && n < 1 ? time : shape === "date" && time === "00:00" ? day : `${day} ${time}`
+    return shape === "time" ? time : shape === "date" && time === "00:00" ? day : `${day} ${time}`
   }
   return String(Number(n.toPrecision(15)))
 }
 const lettersOf = (n: number): string => (n > 26 ? lettersOf(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(65 + (n - 1) % 26)
-/** Empty cells that are written out. After more of them, the next one says which column it is in. */
+/** Empty cells that are written out. After more of them, each says which column it is in. */
 const mostEmpty = 10
 /** A sheet can't have more. */
 const mostColumns = 16_384
@@ -357,10 +360,10 @@ function readExcel(parts: Parts, main: string): Read {
       close(name) {
         if (name === "v" || name === "t" || name === "f") into = undefined
         else if (name === "c") {
-          const text = inCell(kind === "s" ? strings[Number(value)] ?? "" : kind === "b" ? (value === "1" ? "TRUE" : "FALSE") : kind === "n" ? shown(value, shape, from1904) : value) || (formula && inCell(`=${formula}`)) // one that no program has worked out yet
+          const text = inCell(!value.trim() ? "" : kind === "s" ? strings[Number(value)] ?? "" : kind === "b" ? (value === "1" ? "TRUE" : "FALSE") : kind === "n" ? shown(value, shape, from1904) : value) || (formula && inCell(`=${formula}`)) // one that no program has worked out yet
           if (!text) return
           const empty = column - last - 1
-          if (empty > mostEmpty) cells.push(`${lettersOf(column)}: ${text}`)
+          if (empty > mostEmpty || cells.length < last) cells.push(`${lettersOf(column)}: ${text}`)
           else { for (let i = 0; i < empty; i++) cells.push(""); cells.push(text); if (cells.length === column) widest = Math.max(widest, column) }
           last = column
         } else if (name === "row" && cells.length) {
