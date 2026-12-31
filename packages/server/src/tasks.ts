@@ -12,6 +12,7 @@ import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { waitsForFiles } from "./kept/rows.ts"
+import { handOn } from "./kept/told.ts"
 import { usedIn } from "./tokens.ts"
 import { mostPages } from "./web/pages.ts"
 
@@ -253,6 +254,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         const own: Choice | null = choiceOf(from)
         db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
         const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false, day: lastDay(db, o.from) ?? null })
+        if (o.asked) handOn(db, o.from, o.asked, said)
         if (o.next) db.prepare("INSERT INTO together (id, chat, next) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what })
         db.prepare("INSERT INTO tasks (chat, asked, state, most, began, together) VALUES (?, ?, 'queued', ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), most, created, o.next?.together ?? null)
       })
