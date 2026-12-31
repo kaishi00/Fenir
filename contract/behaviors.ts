@@ -267,6 +267,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person pins models, and finds them first on all of their devices, each with the effort they last used with it.",
     joined: true,
   },
+  "models.tasks": {
+    promise: "A person chooses the model for a bot's tasks, apart from its chats. Until they do, or if that model is gone, a task uses the model of the chat it belongs to. A change counts from the next task.",
+    joined: true,
+  },
   "models.shared": {
     promise: "The owner can let others use a model, up to a limit if they set one, and sees how much each person used but nothing of what they said.",
     joined: true,

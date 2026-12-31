@@ -88,6 +88,8 @@ export type Bot = {
   browser: boolean
   /** What it may do with commands. "contained": in a box of its own. "ask": with all that Fenir's owner can, each after a yes. "trusted": the same, without asking. Only the owner's bots can have the last two. */
   commands: (typeof commandLevels)[number]
+  /** What its tasks use. Left out: the model of the chat that each belongs to. */
+  taskModel?: Choice
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
@@ -299,6 +301,7 @@ export function parseBot(x: unknown): Bot {
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
     personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
+    ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}),
   }
 }
 /** Null for one that only a newer server knows. */

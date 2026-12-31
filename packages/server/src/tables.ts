@@ -778,4 +778,6 @@ CREATE TRIGGER follows_made_out AFTER DELETE ON messages BEGIN DELETE FROM follo
 ` },
   // `zone`: where the person was when a message was sent or an answer began, so that its time always reads the same. From here on `written` is also when an answer began, if a clock was set back since what is before it.
   { name: "times", sql: "ALTER TABLE messages ADD COLUMN zone TEXT" },
+  // The model of a bot's tasks and how it is to answer, as JSON. Null: that of the chat each belongs to.
+  { name: "task-model", sql: "ALTER TABLE bots ADD COLUMN task_model TEXT" },
 ]

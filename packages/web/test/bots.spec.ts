@@ -212,3 +212,31 @@ test("nothing in the profile moves up or down while it slides in, so a press the
   await page.waitForTimeout(600) // it has come to a stand by then
   expect(await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])).toHaveLength(1)
 })
+
+test("a bot's tasks get a model of their own, with how much it thinks, and go back to the chat's", { tag: "@models.tasks" }, async ({ page, open: start }) => {
+  const server = await start("own-bots", kiko), sent: unknown[] = []
+  let refused = false
+  await page.route("**/v1/bots/bot-2", async (r) => {
+    if (r.request().method() !== "PATCH") return r.continue()
+    const { taskModel } = r.request().postDataJSON(), { bots } = await (await fetch(`${server.url}/v1/bots`, { headers: await r.request().allHeaders() })).json(), { taskModel: _, ...bot } = bots.find((b: { id: string }) => b.id === "bot-2")
+    sent.push(taskModel)
+    await r.fulfill(refused ? { status: 409, json: { error: "That model isn’t there." } } : { json: { bot: { ...bot, ...(taskModel ? { taskModel } : {}), n: 900 + sent.length } } })
+  })
+  await button(page, "Profile").click()
+  const part = profile(page).locator("section").filter({ has: page.getByRole("heading", { name: "Model for tasks" }) }), picker = page.getByRole("dialog", { name: "Model" }), again = button(page, "Use the chat’s model again")
+  await expect(again).toHaveCount(0)
+  await part.getByRole("button", { name: "Same as the chat, model" }).click()
+  await picker.getByRole("button", { name: /^Another stand-in/ }).first().click()
+  await picker.getByRole("radio", { name: "Low" }).click()
+  await page.keyboard.press("Escape")
+  await expect(part.getByRole("button", { name: "Another stand-in, low effort, model" })).toBeVisible()
+  await expect.poll(() => sent.at(-1)).toEqual({ account: "stand-in", model: "stand-in-2", effort: "low" })
+  refused = true
+  await again.click()
+  await expect(part.getByRole("alert")).toHaveText("That model isn’t there. It stays as it was.")
+  await expect(part.getByRole("button", { name: /^Another stand-in/ })).toBeVisible()
+  refused = false
+  await again.click()
+  await expect(part.getByRole("button", { name: "Same as the chat, model" })).toBeFocused()
+  await expect.poll(() => sent.at(-1)).toBeNull()
+})

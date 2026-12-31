@@ -37,6 +37,12 @@ export const cases: Cases = {
       await others(h, (me, them) => h.same(me.key, "PATCH", `/v1/bots/${them.bot}`, `/v1/bots/${h.madeUp}`, body))
       await closed(h, "PATCH", `/v1/bots/${h.people.ana.bot}`, body)
     }
+    // Nor can anyone have their tasks use a model that isn't theirs to use.
+    for (const [p, account] of [["ben", h.address], ["gia", h.address], ["ana", h.key], ["gia", h.key]] as const) {
+      const { key, bot } = h.people[p], as = (of: string) => h.call(key, "PATCH", `/v1/bots/${bot}`, { taskModel: { account: of, model: "gpt-5.4" } })
+      assert.deepEqual(await as(account), await as(h.madeUp))
+      assert.equal((await as(account)).status, 409)
+    }
     assert.equal(await all(h), before)
   },
   "bot-remove": async (h) => {

@@ -10,13 +10,13 @@ import { useList } from "../settings/lists.ts"
 import { Choice } from "../settings/settings.tsx"
 import { store, useStore } from "../store.ts"
 import { Face, Faces } from "./bot.tsx"
-import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
+import { choose, faceAs, faceIn, modelAs, modelIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
 import { plain } from "./split.ts"
 import { Download } from "./memory.tsx"
 import { ModelMenu } from "./model.tsx"
 import { Slide } from "./slide.tsx"
-import { app, askMine, left, Over, putChat, sessions, take } from "./state.ts"
+import { app, askMine, left, Over, putChat, same, sessions, take } from "./state.ts"
 import { AboutTask, isTask } from "./tasks.tsx"
 import { costs, Fate, hints, LongText, tokensIn } from "./texts.tsx"
 
@@ -29,6 +29,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Texts key={`texts ${bot.id}`} bot={bot} />
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
+    <ForTasks key={`task model ${bot.id}`} bot={bot} />
     <Browses key={`browser ${bot.id}`} bot={bot} />
     <Left key={`left ${chat.id}`} chat={chat} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
@@ -175,6 +176,19 @@ function Default({ bot }: { bot: Bot }) {
     <div className="all-models"><ModelMenu bot={bot} chat={undefined} everywhere onProblem={setProblem} /></div>
     <p className="problem small" role="alert">{problem}</p>
     <p className="small muted">Every chat with {bot.name} uses it, unless you pick another one there.</p>
+  </section>
+}
+/** Its tasks can have another one, such as a cheaper one. */
+function ForTasks({ bot }: { bot: Bot }) {
+  const key = `${bot.id} taskModel` as const, { value, edit, saved } = useEdit(key), models = useStore(app, (a) => a.models), [problem, setProblem] = useState(""), all = useRef<HTMLElement>(null)
+  const model = modelIn((edit?.why ? saved : value) ?? ""), gone = !!model && !!models && !models.loading.length && !models.models.some((m) => same(m.ref, model))
+  return <section ref={all}><h2 className="label">Model for tasks</h2>
+    <div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise="Same as the chat" tunes goes={`for ${bot.name}’s tasks`} side="left" onPick={(c) => { if (c) choose(key, modelAs(c)) }} onProblem={setProblem} /></div>
+    {gone && <p className="small muted">It can’t be used right now, so new tasks use the chat’s model.</p>}
+    {edit?.how === "waits" && <p className="small muted" role="status">Not saved yet. Until the connection is back, it stays as it was.</p>}
+    <p className="problem small" role="alert">{edit?.why ? `${edit.why} It stays as it was.` : problem}</p>
+    <p className="small muted">A cheaper model can do {bot.name}’s tasks for much less, but may miss details in careful work. A change counts from the next task.</p>
+    {model && <div><button type="button" className="text-button" onClick={() => { choose(key, ""); all.current?.querySelector<HTMLElement>(".all-models button")?.focus() }}>Use the chat’s model again</button></div>}
   </section>
 }
 function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {

@@ -61,7 +61,7 @@ const waitsFor: Record<"model" | "stopped-twice", string> = {
   "stopped-twice": "Fenir stopped twice while this was in the same step, so it doesn't try that again by itself. It goes on when you write to it.",
 }
 
-export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}) {
+export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, there: (a: Access, model: Choice) => boolean = () => true) {
   /** Set once there is something that answers. */
   let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
@@ -386,7 +386,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!from) throw new NotFound()
         if (from.kind === "task") throw new Refused("A task can't start another one.")
         if (!chats.modelOf(a, o.from)) throw new Refused("Choose a model first.")
-        const own: Choice | null = choiceOf(from)
+        // What the person chose for this bot's tasks, as long as they can use it, or else what the chat has.
+        const { taskModel } = chats.bot(a, from.bot), own = taskModel && there(a, taskModel) ? taskModel : choiceOf(from)
         db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
         const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
         if (o.next?.repair) repair(db, o.next.together)
