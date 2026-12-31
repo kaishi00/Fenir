@@ -299,7 +299,7 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
   })
 })
 
-test("a bot has a stopped task go on only when the person has just written, and a restart never does", { tags: ["task.steer"] }, async (t) => {
+test("a bot has a stopped task go on only when the person asked for that, and a restart never does", { tags: ["task.steer"] }, async (t) => {
   const g = gate(), a = await app(t, { tools: [noting(g.go).tool], tasks: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
   a.ai.next.push({ name: "start_task", input: { title: "One", goal: "use note 5 x // say One" } })
   await a.send(ana, chat, "Do one")
@@ -319,9 +319,197 @@ test("a bot has a stopped task go on only when the person has just written, and 
   await a.stop(); await a.start()
   assert.equal((await get(a, ana, did.task)).task.state, "stopped")
   a.ai.next.push(tell)
-  await a.send(ana, chat, "Yes, go on with it")
+  await a.send(ana, chat, "Now go on with t-" + did.task.slice(0, 8))
   await is(a, ana, did.task, "done")
   assert.deepEqual((await a.messages(ana, did.task)).flatMap((m) => (m.from === "fenir" && m.card?.kind === "told" ? [m.card.from] : [])), [chat])
+})
+
+describe("a stopped task and its bot in another chat", { tags: ["task.steer"] }, () => {
+  async function stopped(t: TestContext) {
+    const g = gate(), a = await app(t, { tools: [noting(g.go).tool], tasks: true }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern"), from = await a.chat(ana, bot.id), chat = await a.chat(ana, bot.id), task = randomUUID()
+    await a.ok(ana, "POST", "/v1/tasks", { id: task, from, goal: "use note 1 x // say One", title: "Ticket checks" })
+    await until("its step", () => g.waiting === 1)
+    const stop = () => a.ok(ana, "POST", `/v1/tasks/${task}/stop`)
+    await stop()
+    const card = async () => (await a.messages(ana, chat)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).filter((d) => d.kind === "approval").at(-1)
+    return {
+      a, ana, chat, task, stop, card, state: async () => (await get(a, ana, task)).task.state as string,
+      tells: async (said: string) => { a.ai.next.push({ name: "tasks", input: { code: `t-${task.slice(0, 8)}`, do: "tell", text: "say Two" } }); await a.send(ana, chat, said); return (await a.answered(ana, chat)).text },
+      say: async (id: string, answer: string) => (await a.ok(ana, "POST", `/v1/approvals/${id}`, { answer })).approval.answer as string,
+    }
+  }
+
+  test("asked for something else, it can't have it go on, and nobody is asked", async (t) => {
+    const h = await stopped(t)
+    assert.match(await h.tells("Give me the totals of the audit"), /was stopped, and goes on only if the person wants/)
+    assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
+  })
+
+  test("asked for it by its name, it goes on at once", async (t) => {
+    const h = await stopped(t)
+    assert.match(await h.tells("Go on with Ticket checks"), /^It has it/)
+    await is(h.a, h.ana, h.task, "done")
+    assert.equal(await h.card(), undefined)
+  })
+
+  test("one that had ended, was taken up again and then stopped is as stopped as any", async (t) => {
+    const h = await stopped(t)
+    await h.a.send(h.ana, h.task, "say Fine // done")
+    await is(h.a, h.ana, h.task, "done")
+    h.a.ai.next.length = 0
+    await h.a.send(h.ana, h.task, "hang")
+    await until("it to run", async () => (await h.state()) === "running")
+    await h.stop()
+    assert.equal(await h.state(), "done") // it did nothing since
+    assert.match(await h.tells("Give me the totals of the audit"), /was stopped, and goes on only if the person wants/)
+    await h.tells("Go on with Ticket checks")
+    assert.match(await h.tells("Tell it about the audit"), /^It has it/) // it isn't held any more
+  })
+
+  test("what the person asked before they stopped it says nothing", async (t) => {
+    const h = await stopped(t), db = h.a.db(h.ana)
+    db.prepare("UPDATE tasks SET held = held + 60000 WHERE chat = ?").run(h.task)
+    assert.match(await h.tells("Go on with Ticket checks"), /was stopped, and goes on only if the person wants/)
+    assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
+  })
+
+  test("where it isn't clear, the person gets a button, which still works after a restart, once", async (t) => {
+    const h = await stopped(t)
+    assert.match(await h.tells("Continue"), /they have a button for that here now/)
+    const q = (await h.card())!
+    assert.ok(q.kind === "approval")
+    assert.deepEqual([q.of, q.value, q.title, q.command, q.may, q.answer], ["resume", h.task, "“Ticket checks” was stopped. Let it go on?", "say Two", ["once"], "open"])
+    await h.a.stop(); await h.a.start()
+    assert.equal(await h.state(), "stopped")
+    assert.equal(await h.say(q.id, "once"), "once")
+    await is(h.a, h.ana, h.task, "done")
+    await h.say(q.id, "once")
+    assert.equal((await h.a.messages(h.ana, h.task)).filter((m) => m.from === "fenir" && m.card?.kind === "told").length, 1)
+  })
+
+  test("a no, a newer question or a message leaves it stopped", async (t) => {
+    const h = await stopped(t)
+    await h.tells("Continue")
+    const one = (await h.card())!
+    assert.ok(one.kind === "approval")
+    assert.equal(await h.say(one.id, "declined"), "declined")
+    await h.tells("Continue")
+    const two = (await h.card())!
+    assert.ok(two.kind === "approval" && two.id !== one.id && two.answer === "open")
+    await h.a.send(h.ana, h.chat, "say Hello")
+    await h.a.answered(h.ana, h.chat)
+    assert.equal(await h.say(two.id, "once"), "withdrawn")
+    assert.equal(await h.state(), "stopped")
+  })
+
+  test("a button counts for the stop that it was for, and closes when it can't do that any more", async (t) => {
+    const h = await stopped(t), told = async () => (await h.a.messages(h.ana, h.task)).filter((m) => m.from === "fenir" && m.card?.kind === "told").length
+    await h.tells("Continue")
+    const one = (await h.card())!
+    assert.ok(one.kind === "approval")
+    await h.a.send(h.ana, h.task, "hang")
+    await until("it to run", async () => (await h.state()) === "running")
+    await h.stop()
+    assert.equal(await h.say(one.id, "once"), "withdrawn")
+    assert.deepEqual([await h.state(), await told()], ["stopped", 0])
+    await h.tells("Continue")
+    const two = (await h.card())!
+    assert.ok(two.kind === "approval" && two.answer === "open")
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${h.task}`)
+    assert.equal(await h.say(two.id, "once"), "withdrawn")
+  })
+
+  test("what waited in the queue while the person stopped it was written before that, and says nothing", async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai, go = Promise.withResolvers<void>(), db = h.a.db(h.ana)
+    h.a.ai.ask = async (r) => { await go.promise; return ask(r) }
+    await h.a.send(h.ana, h.chat, "say Hello")
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Go on with Ticket checks", how: "queue" })
+    db.prepare("UPDATE tasks SET held = (SELECT max(created) + 1 FROM waiting) WHERE chat = ?").run(h.task)
+    h.a.ai.ask = async (r) => { if (r.messages.some((m) => m.from === "person" && m.text === "Go on with Ticket checks") && r.messages.at(-1)!.from === "person") h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } }); return ask(r) }
+    go.resolve()
+    await until("the last answer", async () => { const all = await h.a.messages(h.ana, h.chat), last = all.at(-1)!; return all.length === 4 && last.from === "model" && last.state !== "writing" })
+    assert.match((await h.a.messages(h.ana, h.chat)).at(-1)!.text, /was stopped, and goes on only if the person wants/)
+    assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
+  })
+
+  for (const how of ["queue", "steer"] as const) test(`a yes that was written before the question was there is none to it, with ${how}`, async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai, go = Promise.withResolvers<void>()
+    let writes = false
+    h.a.ai.ask = async (r) => {
+      const last = r.messages.at(-1)!
+      if (last.from === "person" && last.text === "Yes") h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } })
+      const said = await ask(r)
+      if (!writes) { writes = true; await go.promise } // its words are there, and it hasn't ended
+      return said
+    }
+    await h.a.send(h.ana, h.chat, "say Shall I go on with Ticket checks?")
+    await until("the question to be written", () => writes)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Yes", how })
+    go.resolve()
+    await until("the last answer", async () => { const last = (await h.a.messages(h.ana, h.chat)).at(-1)!; return last.from === "model" && last.state !== "writing" && /was stopped|It has it/.test(last.text) })
+    assert.equal(await h.state(), "stopped")
+  })
+
+  test("one that the person sent and that still comes is read first, and one that stays back holds up nothing", async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai, file = randomUUID()
+    // It comes while the bot already works, and its file isn't there yet.
+    let coming = true
+    h.a.ai.ask = async (r) => { 
+      if (coming) {
+        await h.a.ok(h.ana, "POST", "/v1/files", { id: file, name: "note.txt", size: 9 })
+        await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Leave it", files: [file], how: "steer" })
+      }
+      coming = false
+      return ask(r)
+    }
+    h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } })
+    await h.a.send(h.ana, h.chat, "Go on with Ticket checks")
+    await until("the answer", async () => { const m = (await h.a.messages(h.ana, h.chat))[1]; return m?.from === "model" && /has just written again/.test(m.text) })
+    assert.equal(await h.state(), "stopped")
+    const other = await stopped(t)
+    other.a.db(other.ana).prepare("INSERT INTO waiting (id, chat, text, zone, how, held, created) VALUES (?, ?, 'And this', 'UTC', 'steer', 1, 1)").run(randomUUID(), other.chat)
+    assert.match(await other.tells("Go on with Ticket checks"), /^It has it/)
+  })
+
+  test("a yes to a question from before the stop says nothing", async (t) => {
+    const h = await stopped(t)
+    await h.a.send(h.ana, h.chat, "say Shall I go on with Ticket checks?")
+    await h.a.answered(h.ana, h.chat)
+    h.a.db(h.ana).prepare("UPDATE tasks SET held = (SELECT max(created) FROM messages WHERE chat = ?) WHERE chat = ?").run(h.chat, h.task)
+    await h.tells("Yes")
+    assert.equal(await h.state(), "stopped")
+  })
+
+  test("words that take it back in a message of their own count", async (t) => {
+    const h = await stopped(t), db = h.a.db(h.ana)
+    await h.a.send(h.ana, h.chat, "say Hello")
+    await h.a.answered(h.ana, h.chat)
+    // Both are read by the same answer, as when the first one's was cut off.
+    const add = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, state) SELECT ?, chat, n, created + 1, 'Go on with Ticket checks', 'person', state FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1")
+    db.prepare("UPDATE messages SET created = created - 10 WHERE chat = ? AND sender = 'model'").run(h.chat)
+    add.run(randomUUID(), h.chat)
+    assert.match(await h.tells("Leave it stopped"), /was stopped, and goes on only if the person wants/)
+    assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
+  })
+
+  test("after a no, the same answer doesn't ask again", async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai
+    h.a.ai.ask = async (r) => {
+      const open = await h.card()
+      if (open?.kind === "approval" && open.answer === "open") { await h.say(open.id, "declined"); h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Three" } }) }
+      return ask(r)
+    }
+    assert.match(await h.tells("Continue"), /has just said that it stays stopped/)
+    const last = await h.card()
+    assert.deepEqual([last?.kind === "approval" && last.answer, await h.state()], ["declined", "stopped"])
+  })
+
+  test("a yes to one from after it has it go on", async (t) => {
+    const h = await stopped(t)
+    await h.a.send(h.ana, h.chat, "say Shall I go on with Ticket checks?")
+    await h.a.answered(h.ana, h.chat)
+    assert.match(await h.tells("Yes"), /^It has it/)
+  })
 })
 
 test("the check before the end has a long message whole, and tells the person's words from their bot's", { tags: ["task.steer"] }, async (t) => {

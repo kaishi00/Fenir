@@ -4,6 +4,7 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import fs from "node:fs"
+import type net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -15,11 +16,12 @@ import { CantDo, type Doing } from "./asks.ts"
 import { takeShare } from "./share.ts"
 
 const main = fileURLToPath(import.meta.resolve("@fenir/browser/main"))
+type WayOut = net.Server & { closeAllConnections(): void }
 type One = { browsers: JoinedBrowsers; child: ChildProcess; open: number; used: number; end(): void; gone: Promise<unknown> }
 
 /** `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
-export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; wayOut?: (networks: () => string[]) => ReturnType<typeof openWayOut> }) {
-  const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks) => openWayOut(openHome({ networks })))
+export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; wayOut?: (networks: () => string[]) => WayOut }) {
+  const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks): WayOut => openWayOut(openHome({ networks })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
   /** For the sockets of those that run. A runner that has to end at once doesn't wait for its browsers, which end by themselves. */

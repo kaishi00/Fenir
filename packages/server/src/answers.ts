@@ -193,10 +193,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     fitting(a, ref, contextOf(db, chat, by(a, chat, ref)))
   }
   /** What a person says is in the chat from here on. In a transaction. Gives what to do once that is saved. */
-  function say(db: Db, a: Access, chat: string, { id, text, zone, files = [] }: { id: string; text: string; zone: string; files?: string[] }): () => void {
+  function say(db: Db, a: Access, chat: string, { id, text, zone, written, files = [] }: { id: string; text: string; zone: string; written?: number; files?: string[] }): () => void {
     const ended = ends.late(a, chat), { kind, bot } = chats.get(a, chat), created = nextTime(db, chat)
     // What is in a file wasn't written by the person, or nobody knows.
-    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day, outside) VALUES (?, ?, ?, ?, ?, 'person', ?, ?)").run(id, chat, nextN(db), created, text, dayIn(zone, now()), files.length ? 2 : 0)
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day, outside, written) VALUES (?, ?, ?, ?, ?, 'person', ?, ?, ?)").run(id, chat, nextN(db), created, text, dayIn(zone, now()), files.length ? 2 : 0, written ?? null)
     const attached = kept?.attach(db, a, id, bot, files)
     db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text.trim() ? text : db.prepare("SELECT name FROM message_files WHERE message = ? AND nr = 0").get(id)!.name as string) : "", chat)
     if (kind === "task") tasks.said(db, chat, created)

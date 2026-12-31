@@ -41,9 +41,9 @@ export function showAgain(db: Db, ...dids: string[]): void {
     touch(db, m.chat as string)
   }
 }
-/** The same for a task that has another name now, or is gone: what its bot did, and what came of it. */
+/** The same for a task that has another name now, or is gone: what its bot did, what it asked about it, and what came of it. */
 function showTask(db: Db, task: string): void {
-  showAgain(db, task)
+  showAgain(db, task, ...db.prepare("SELECT id FROM approvals WHERE of = 'resume' AND value = ?").all(task).map((r) => r.id as string))
   for (const m of db.prepare("SELECT id, chat FROM messages WHERE sender = 'fenir' AND card ->> 'task' = ?").all(task)) {
     db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
     touch(db, m.chat as string)
@@ -120,7 +120,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     db.prepare("INSERT INTO chats (id, bot, kind, n, title, created, active) VALUES (?, ?, 'bot-chat', ?, '', ?, ?)").run(randomUUID(), id, nextN(db), now(), now())
   }
   function doing(a: Access, chat: string): Chat["doing"] {
-    for (const [id, l] of live) if (l.space === a.space && l.chat === chat) return open(a).prepare("SELECT 1 FROM approvals WHERE message = ? AND answer IS NULL").get(id) ? "asks" : l.text ? "writing" : "thinking"
+    for (const [id, l] of live) if (l.space === a.space && l.chat === chat) return open(a).prepare("SELECT 1 FROM approvals WHERE message = ? AND answer IS NULL AND of <> 'resume'").get(id) ? "asks" : l.text ? "writing" : "thinking"
     return "nothing"
   }
   /** The last answer in a chat that isn't being written any more, and the last thing that the person can read. Prepared once for all chats of a list. */

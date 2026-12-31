@@ -39,7 +39,7 @@ function parsePicture(x: unknown): Picture {
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => []) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => []) {
   /** `home`: what else is home, as the owner says. */
   const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
   /** By space: what was kept of bots and chats that are gone is removed. */
@@ -51,6 +51,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready">, run
     const runner = commands.ready(a)
     for (const end = Date.now() + startMs; !runnerAsks.connected(runner); await pause(100)) {
       if (signal?.aborted) throw new Refused("This was stopped")
+      const why = commands.preparing(runner)
+      if (why) throw new Refused(`${why} The browser works after that.`)
       if (Date.now() > end) throw new Refused("The computer that browsers run on didn't start")
     }
     return runner

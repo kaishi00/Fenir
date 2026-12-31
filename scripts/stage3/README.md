@@ -38,3 +38,7 @@ for each summary, which takes a few minutes of quiet.
 Whether limits that were said in passing, such as an allergy, are remembered, and whether answers keep to them. The conversations are made up. It judges nothing, so a person reads the answers:
 
     node scripts/stage3/scopes.ts --dir ~/fenir-stage3-data --account Z.ai --model glm-5.4 --talks scripts/stage3/limits/talks.json --tries scripts/stage3/limits/tries.json --most 130000 --out limits.json
+
+[web.ts](web.ts) is about the web and files: 50 questions that need the web, 50 that don't, facts in the middle of a PDF of 300 pages, 15 files that give orders (its test also has 15 pages, since only a test may let a bot open an address at home), and three files to make ([web-cases.ts](web-cases.ts)). It settles what words can settle, and saves the rest with what was searched and read, for a person to judge. Searches really go to Parallel, and everything in them is made up:
+
+    node scripts/stage3/web.ts --dir ~/fenir-stage3-data --account Z.ai --model glm-5.4 --out web-run

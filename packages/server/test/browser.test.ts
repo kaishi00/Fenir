@@ -35,7 +35,7 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   const made = pairing.local(ana, "here", "linux"), runnerDir = path.join(dir, "runner"), browsing = openBrowsing({ dir: runnerDir, wayOut, ...o })
   server.db.prepare("UPDATE runners SET seen = ?").run(Date.now()) // as its sync does
   const asks = openAsks({ address, secret: made.secret!, can: { browser: browsing.doing } })
-  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner } }
+  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, preparing: () => undefined }
   const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"])
   t.after(async () => {
     await asks.close(); await browsing.close()
