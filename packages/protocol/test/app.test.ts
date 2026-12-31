@@ -76,7 +76,7 @@ test("a chat can have any ID", () => {
 
 test("updates from a newer server that this app doesn't know are left out, and it goes on", async () => {
   async function* body() {
-    for (const u of [{ kind: "start" }, { kind: "card", card: 1 }, { kind: "changed", what: "add-ons" }, { kind: "gone", chat: "c" }]) yield new TextEncoder().encode(`id: p\ndata: ${JSON.stringify(u)}\n\n`)
+    for (const u of [{ kind: "start" }, { kind: "card", card: 1 }, { kind: "changed", what: "add-ons" }, { kind: "chat", chat: { kind: "room" } }, { kind: "message", message: { from: "someone" } }, { kind: "gone", chat: "c" }]) yield new TextEncoder().encode(`id: p\ndata: ${JSON.stringify(u)}\n\n`)
   }
   const got = []
   for await (const { update } of readUpdates(body())) got.push(update)

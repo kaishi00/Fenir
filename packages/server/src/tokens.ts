@@ -33,6 +33,9 @@ export function settle(db: Db, id: string, text: string, { state, ended, tokens,
   return count
 }
 
+/** What a chat's requests took, for a limit. What a provider had kept counts a tenth, which is about what it costs. What nobody knows counts as we estimated it. */
+export const usedIn = (db: Db, chat: string): number => Math.round(Number(db.prepare("SELECT total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END) AS n FROM requests WHERE chat = ?").get(chat)!.n))
+
 /** What all of an answer's requests took. The least certain of them says how sure the sum is, and one that nobody knows doesn't make it smaller. What was cached is known only if all of them said so. */
 export function sumOf(db: Db, message: string): Count | undefined {
   const all = db.prepare("SELECT counted, estimate, input, output, cached FROM requests WHERE message = ? AND ended IS NOT NULL AND counted <> 'none'").all(message) as Pick<Row, "counted" | "estimate" | "input" | "output" | "cached">[]
@@ -80,8 +83,8 @@ export function spent(db: Db, since: number, zone: string): Spent[] {
   return [...all.values()]
 }
 
-/** Asks providers for counts that never came, each with its own person's account. It never sends a request again. */
-export function openLookUps(server: Server, chats: Chats, models: Models, o: { now?: () => number; lookUpEveryMs?: number } = {}) {
+/** Asks providers for counts that never came, each with its own person's account. It never sends a request again. `counted`: what to do once one came. */
+export function openLookUps(server: Server, chats: Chats, models: Models, o: { now?: () => number; lookUpEveryMs?: number; counted?: (a: Access) => void } = {}) {
   const { now = Date.now, lookUpEveryMs = 30_000 } = o
   const stop = new AbortController()
   let timer: NodeJS.Timeout | undefined
@@ -110,6 +113,7 @@ export function openLookUps(server: Server, chats: Chats, models: Models, o: { n
       return r.message === null ? 0 : db.prepare("UPDATE messages SET count = ?, n = ? WHERE id = ? AND state <> 'writing'").run(JSON.stringify(sumOf(db, r.message)), nextN(db), r.message).changes
     })
     if (changed) chats.saved(a.space)
+    o.counted?.(a)
   }
 
   async function lookAll(): Promise<void> {

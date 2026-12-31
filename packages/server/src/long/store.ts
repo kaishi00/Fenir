@@ -134,7 +134,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   }
 
   const tool: Tool = {
-    name: "read", outside: true,
+    name: "read", outside: true, work: "too",
     description: "Reads a web page or another long text in pieces. With only `what` you get its beginning and its headings.",
     input: {
       type: "object", required: ["what"],

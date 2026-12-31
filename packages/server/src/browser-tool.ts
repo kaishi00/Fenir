@@ -75,7 +75,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, comma
   }
   const can = (a: Access) => commands.platform(a) === "linux"
   return {
-    name: "browser", outside: true, rounds: 30,
+    name: "browser", outside: true, rounds: 30, work: true,
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or a payment.",
     input: {
       type: "object", required: ["do"],
