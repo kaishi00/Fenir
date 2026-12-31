@@ -21,7 +21,7 @@ function saved(): Page | undefined {
 }
 const page = store<Page | undefined>(undefined)
 /** Goes up with everything that may have changed them. */
-const changes = store(0)
+export const changes = store(0)
 /** Deleted here. A list that was asked for before may still have them. */
 const gone = new Set<string>()
 /** What to look for, also when one comes from somewhere else. */

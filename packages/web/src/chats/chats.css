@@ -247,6 +247,21 @@
 .viewer-top .cut { flex: 1; font-weight: 500; }
 .viewer-in { flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 14px calc(18px + env(safe-area-inset-bottom)); cursor: zoom-out; }
 .viewer-in img { max-width: 100%; max-height: 100%; min-height: 0; width: auto; height: auto; object-fit: contain; border-radius: calc(10px * var(--k)); cursor: default; }
+.made .file { width: 100%; max-width: 440px; flex-wrap: wrap; background: var(--raised); }
+.made { width: 100%; }
+.made .file > div { flex: 1 1 150px; min-width: 0; }
+.made .file > .buttons { flex: none; }
+.made .file .button { background: var(--raised-more); }
+.viewer-top .version { width: auto; max-width: 45%; height: 36px; padding: 0 10px; font: inherit; font-size: 0.875rem; background: var(--raised-more); }
+.paper { flex: 1; min-height: 0; overflow: auto; width: min(100%, 860px); margin: 0 auto; padding: 8px 24px calc(28px + env(safe-area-inset-bottom)); }
+.paper:focus-visible { outline-offset: -3px; }
+.paper[data-kind="table"], .paper[data-kind="page"] { width: min(100%, 1200px); }
+.paper[data-kind="page"] { display: flex; flex-direction: column; gap: 8px; }
+.paper iframe { flex: 1; width: 100%; min-height: 0; border: 0; border-radius: calc(10px * var(--k)); background: #fff; color-scheme: light; }
+.paper pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.paper section + section { margin-top: 28px; }
+.paper h2 { font-size: 1.05rem; margin-bottom: 8px; }
+.paper .right { text-align: right; font-variant-numeric: tabular-nums; }
 .with-it { justify-content: end; }
 .mine-in { display: grid; justify-items: end; gap: 6px; }
 .mine .said { max-width: none; }

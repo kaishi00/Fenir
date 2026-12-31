@@ -57,12 +57,12 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
 
   return {
     name: "reminder",
-    description: "Fenir notifies the person at a set time with a text. You do nothing then. Set one only if they ask. You know the date but not the time: for \"in 20 minutes\" use in_minutes. Ask if the day or time isn't clear. Say the day, time and time zone that come back.",
+    description: "Fenir sends the person a text at a set time, without you. Set one only if they ask. You know the date but not the time: for \"in 20 minutes\" use in_minutes. Ask if the day or time isn't clear. Say the day, time and time zone that come back.",
     input: {
       type: "object", required: ["do"], properties: {
         do: { type: "string", enum: ["set", "change", "cancel", "pause", "resume", "list"] }, code: words("Which one, such as r-1a2b3c4d"),
         text: words("What of, in their language"), at: words("Local time, of the first if it repeats: 2027-01-08T15:00"), in_minutes: { type: "number" },
-        repeat: { type: "object", description: "week with every 2: every other week. days: 1 is Monday. nth, with month and one day: 1 to 4, or -1 for the last. until: last day", properties: { unit: { type: "string", enum: ["minute", "day", "week", "month", "year"] }, every: { type: "integer" }, days: { type: "array", items: { type: "integer" } }, nth: { type: "integer" }, until: { type: "string" } } },
+        repeat: { type: "object", description: "days: 1 is Monday. nth, with month and one day: 1 to 4, or -1 for the last. until: last day", properties: { unit: { type: "string", enum: ["minute", "day", "week", "month", "year"] }, every: { type: "integer" }, days: { type: "array", items: { type: "integer" } }, nth: { type: "integer" }, until: { type: "string" } } },
         zone: words("Only if they name another place: Asia/Tokyo"), missed: { type: "string", enum: ["once", "skip"], description: "If Fenir was off: once it is back, or not at all" },
         quote: words("Their exact words that ask for this"),
       },

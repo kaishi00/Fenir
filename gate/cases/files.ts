@@ -21,6 +21,22 @@ async function none(h: Household, method: string, rest: string, body?: unknown):
 /** Everyone's files, as each sees their own, with what is in them. */
 const all = async (h: Household) => JSON.stringify(await Promise.all(own(h).flatMap((p) => ["/v1/files", `/v1/files/${p.file}/content`].map((at) => h.ok(p.key, "GET", at)))))
 
+/** What a bot wrote for a file that it made, which only its own person sees. */
+async function written(h: Household, rest: string): Promise<void> {
+  const mine = new Map<string, string>(), before = new Set(own(h).map((p) => p.file))
+  for (const p of own(h)) {
+    const chat = randomUUID()
+    await h.ok(p.key, "POST", "/v1/chats", { id: chat, bot: p.bot, model: { account: "stand-in", model: "stand-in" } })
+    await h.ok(p.key, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: `use make_file 1 ${JSON.stringify({ name: "x.html", content: `<p>${p.id}</p>` })}` })
+    await until("the file", async () => { const f = (await h.ok(p.key, "GET", "/v1/files?words=x.html")).files[0]; if (f) mine.set(p.id, f.id); return f && !before.has(f.id) })
+    assert.equal((await h.call(p.key, "GET", `/v1/files/${mine.get(p.id)}${rest}`)).status, 200)
+  }
+  await others(h, (me, them) => h.same(me.key, "GET", `/v1/files/${mine.get(them.id)}${rest}`, `/v1/files/${h.madeUp}${rest}`))
+  await none(h, "GET", `/${mine.get(h.people.ana.id)}${rest}`)
+  for (const p of own(h)) await h.ok(p.key, "DELETE", `/v1/files/${mine.get(p.id)}`)
+  await closed(h, "GET", rest)
+}
+
 export const cases: Cases = {
   "files": async (h) => {
     for (const p of own(h)) for (const rest of ["", "?words=mark"]) assert.deepEqual((await h.ok(p.key, "GET", `/v1/files${rest}`)).files.map((f: any) => f.id), [p.arriving, p.file])
@@ -62,6 +78,8 @@ export const cases: Cases = {
     for (const p of own(h)) await h.ok(p.key, "DELETE", `/v1/files/${mine.get(p.id)}`)
     await closed(h, "GET", "/picture")
   },
+  "file-text": (h) => written(h, "/text"),
+  "file-page": (h) => written(h, "/page"),
   "file-remove": (h) => closed(h, "DELETE"),
   "space": async (h) => {
     const { ana, ben, gia } = h.people, seen = async (key: string) => (await h.ok(key, "GET", "/v1/space")).people.map((p: any) => p.person)

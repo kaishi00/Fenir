@@ -164,6 +164,9 @@ async function linkAppleFolders(name: string, temporary: string, links: string[]
   return fs.existsSync(tools) ? [...links, tools] : links
 }
 
+/** On Windows, what is installed there is open to every account already, and only administrators may change who may use it. */
+const everyones = (p: string) => windows && p.toLowerCase().startsWith(`${process.env.ProgramFiles ?? "C:\\Program Files"}\\`.toLowerCase())
+
 const literal = (p: string) => ({ path: p, literal: true as const })
 
 export async function contain(command: string, shell: Command["shell"], l: Limits): Promise<Contained> {
@@ -213,7 +216,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
       filesystem: {
         denyRead: closed.map(literal),
         // PowerShell can only start in a folder that it can find in the one above, which holds these three alone.
-        allowRead: [work, home, temporary, ...apple, ...(windows ? [path.dirname(work)] : []), helpers, ...(sockets ? [sockets] : []), ...Object.values(trusted), ...(windows ? [] : reopened.filter((p) => fs.existsSync(p))), ...l.readable,
+        allowRead: [work, home, temporary, ...apple, ...(windows ? [path.dirname(work)] : []), ...(everyones(helpers) ? [] : [helpers]), ...(sockets ? [sockets] : []), ...Object.values(trusted), ...(windows ? [] : reopened.filter((p) => fs.existsSync(p))), ...l.readable,
           // On a Mac a program that asks what it prints to is refused otherwise, and Node stops at that.
           ...(mac ? [path.join(fs.realpathSync(path.dirname(l.output)), path.basename(l.output))] : [])].map(literal),
         allowWrite: [work, home, temporary].map(literal),

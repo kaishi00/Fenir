@@ -37,7 +37,7 @@ export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
 const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
-const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
+export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
 export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:outside|from-fenir|from-file)\b)/gi, "(")
@@ -158,10 +158,10 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
 
   const tool: Tool = {
     name: "read", outside: true, work: "too",
-    description: "Reads a web page or another long text in pieces. With only `what` you get its beginning and its headings.",
+    description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
     input: {
       type: "object", required: ["what"],
-      properties: { what: { type: "string", description: "Its code, such as f-1a2b3c4d, the name of a file that they gave you, or the address of a page, exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds the pieces with these words" }, piece: { type: "integer", description: "Gives this one, and those after it that fit" } },
+      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's address exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer" } },
     },
     async run(a, chat, { what, words, piece }, signal) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
