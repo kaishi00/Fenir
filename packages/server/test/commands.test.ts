@@ -85,7 +85,7 @@ test("a runner that closes is sent nothing, and gets the command when it is back
   assert.deepEqual(commands.sync(runner, say([], { closing: true })).run, [])
   assert.equal(commands.connection(runner), "shut-down")
   const view = commands.view(mine, queued)
-  assert.deepEqual([view.state, view.waiting], ["queued", "This starts when the computer is back."])
+  assert.deepEqual([view.state, view.waiting], ["queued", "mac is asleep or away. This starts when it is back."])
   assert.equal(commands.sync(runner, say()).run.length, 1)
   assert.equal(commands.connection(runner), "connected")
 })

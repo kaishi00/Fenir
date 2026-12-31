@@ -36,7 +36,7 @@ export const workTools = (chats: Chats, tasks: Tasks, code?: { beforeEnd(a: Acce
     if (how === "partly" && (typeof left !== "string" || !left.trim() || left.length > 500)) throw new Refused('With partly, say in "left" what is missing, in one line.')
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
     if (how === "done" && tasks.helped(db, chat)) throw new Refused("Your helpers aren't all done, or you haven't read what came of them. Write a message without a tool, and you go on once they are.")
-    const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
+    const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND (state <> 'settled' OR id IN (SELECT command FROM trips WHERE state <> 'done')) LIMIT 1").get(chat)
     if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
     if (tasks.notYet(db, chat)) return { text: "The task isn't over yet. Go through what comes next first, and do what is left of it.", failed: true, waits: true }
     const first = how === "person" ? undefined : await code?.beforeEnd(a, chat, signal)

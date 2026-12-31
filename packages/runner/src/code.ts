@@ -203,6 +203,15 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     return fs.existsSync(note) && fs.existsSync(work) ? JSON.parse(fs.readFileSync(note, "utf8")) : undefined
   }
 
+  /** The files that the person listed. Their folder isn't the bot's to look around in, so only what was named comes, and nothing from outside of it. */
+  const listed = (r: Repository) => (r.folder ? r.files.flatMap((f) => {
+    const top = folderOf(r.folder), from = path.resolve(top, f)
+    if (!from.startsWith(top + path.sep) || !fs.existsSync(from)) return []
+    const real = fs.realpathSync.native(from)
+    return real.startsWith(top + path.sep) && fs.statSync(real).isFile() ? [{ from: real, to: path.relative(top, from).split(path.sep).join("/") }] : []
+  }) : [])
+  const exclude = (copy: string, files: string[]): void => { fs.mkdirSync(path.join(copy, ".git", "info"), { recursive: true }); fs.writeFileSync(path.join(copy, ".git", "info", "exclude"), files.map((f) => `/${f}\n`).join("")) }
+
   /** What two states are together, or the files that both changed in the same places. Only the store knows of it. `when`: its date, if not now. */
   async function together(at: string, a: string, b: string, words: string, how: Signal, when?: string): Promise<{ to: string } | { files: string[] }> {
     if (await inside(at, b, a, how)) return { to: a }
@@ -261,13 +270,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     // Nobody begins from older code without knowing. Its person hears of it, and says whether to.
     if (older !== undefined && newest && w.older !== true) return { older, at: where, last: (await git(["-C", at, "log", "-1", "--format=%s", tip], how)).trim() }
     if (apart) { beside.push({ branch: elsewhere(r), now: apart.now }); first?.from.push({ chat: null, files: apart.files, branch: elsewhere(r) }) }
-    // An own folder isn't the bot's to look around in, so the files come as someone named them.
-    const extra = r.folder ? r.files.flatMap((f) => {
-      const top = folderOf(r.folder), from = path.resolve(top, f)
-      if (!from.startsWith(top + path.sep) || !fs.existsSync(from)) return []
-      const real = fs.realpathSync.native(from)
-      return real.startsWith(top + path.sep) && fs.statSync(real).isFile() ? [{ from: real, to: path.relative(top, from) }] : []
-    }) : []
+    const extra = listed(r)
     await desks.end(space, chat)
     fs.mkdirSync(job, { recursive: true, mode: 0o700 })
     for (const old of fs.readdirSync(job)) if (/^new-/.test(old)) fs.rmSync(path.join(job, old), { recursive: true, force: true })
@@ -283,8 +286,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     await set("user.name", !o.shared && name || "Fenir")
     await set("user.email", !o.shared && email || "fenir@localhost")
     if (to) await git(["-C", fresh, "remote", "add", "origin", withoutSecrets(to)], how)
-    fs.mkdirSync(path.join(fresh, ".git", "info"), { recursive: true })
-    fs.writeFileSync(path.join(fresh, ".git", "info", "exclude"), extra.map((x) => `/${x.to.split(path.sep).join("/")}\n`).join(""))
+    exclude(fresh, extra.map((x) => x.to))
     fs.renameSync(fresh, work)
     // Its files are only written in the box, so nothing that Git does for them happens out here.
     await desks.ask(space, chat, { do: "begin", branch, head, now }, how.signal)
@@ -519,6 +521,140 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     } finally { fs.rmSync(bundle, { force: true }) }
   }
 
+  // A command of a task can run on another computer of its person's. Its Fenir has a store and
+  // a copy too. What passes between the two is a file of commits, in parts, through the server,
+  // which keeps none of it. The one here stays the task's own copy.
+
+  /** What is known here already, so that it isn't sent. */
+  async function known(space: string, r: Repository, chat: unknown, how: Signal): Promise<object> {
+    const at = await store(space, r, how)
+    return { copy: isId(chat) && there(space, chat) !== undefined, known: [...new Set((await git(["-C", at, "for-each-ref", "--format=%(objectname)", "--sort=-committerdate", "--count=200"], how)).split("\n").filter(Boolean))] }
+  }
+  /** Gives a state away, part by part, without what the other one knows. */
+  async function pack(space: string, r: Repository, w: Fields, how: Signal, part: (x: unknown) => Promise<void>): Promise<object> {
+    const at = await store(space, r, how), commit = commitOf(w.commit), there = list(w.known, "known", commitOf), not: string[] = []
+    if (!await has(at, commit, how)) throw new CantDo("That state isn't here anymore")
+    for (const c of there) if (await has(at, c, how)) not.push(c)
+    const name = randomBytes(6).toString("hex"), ref = `refs/out/trip-${name}`, file = path.join(path.dirname(at), `out-${name}`)
+    if (there.includes(commit)) return { sent: false }
+    try {
+      await git(["-C", at, "update-ref", ref, commit], how)
+      // Two states can be the same commit, or one all in the other. Then there is nothing to send.
+      if (not.length && !(await git(["-C", at, "rev-list", "-1", commit, "--not", ...not], how)).trim()) return { sent: false }
+      await git(["-C", at, "bundle", "create", "-q", file, ref, ...(not.length ? ["--not", ...not] : [])], how)
+      if (fs.statSync(file).size > most()) throw new CantDo("It is too large to send")
+      const fd = fs.openSync(file, "r"), some = Buffer.alloc(512 << 10) // the server hands each on over a held connection
+      try { for (let n, from = 0; (n = fs.readSync(fd, some, 0, some.length, null)) > 0; from += n) await part({ from, bytes: some.subarray(0, n).toString("base64") }) } finally { fs.closeSync(fd) }
+      return { sent: true }
+    } finally { fs.rmSync(file, { force: true }); await maybe(git(["-C", at, "update-ref", "-d", ref], { signal: closing.signal })).catch(() => {}) }
+  }
+  /** Gives the listed files away, part by part. */
+  async function give(r: Repository, part: (x: unknown) => Promise<void>): Promise<object> {
+    const all = listed(r), some = Buffer.alloc(512 << 10)
+    for (const [nr, x] of all.entries()) {
+      const fd = fs.openSync(x.from, "r")
+      try { for (let n, from = 0; (n = fs.readSync(fd, some, 0, some.length, null)) > 0 || from === 0; from += n) { await part({ nr, from, bytes: some.subarray(0, n).toString("base64") }); if (!n) break } } finally { fs.closeSync(fd) }
+    }
+    return { files: all.map((x) => x.to) }
+  }
+  /** Where such files wait for a new copy. No command can reach this, and it goes when the task's folder does. */
+  const waits = (space: string, chat: string, nr: unknown) => path.join(jobOf(o.dir, space, chat), `listed-${Number(nr)}`)
+  function given(space: string, chat: string, w: Fields): object {
+    const at = waits(space, chat, w.nr), from = Number(w.from)
+    fs.mkdirSync(path.dirname(at), { recursive: true, mode: 0o700 })
+    if (from === 0) fs.rmSync(at, { force: true })
+    if (from !== (fs.existsSync(at) ? fs.statSync(at).size : 0)) throw new CantDo("What was sent didn't arrive whole")
+    fs.appendFileSync(at, Buffer.from(typeof w.bytes === "string" ? w.bytes : text(undefined, "bytes"), "base64"), { mode: 0o600 })
+    return {}
+  }
+  const comes = (space: string, w: Fields) => { const trip = isId(w.trip) ? w.trip : text(undefined, "trip"); return path.join(o.dir, "code", space, `trip-${trip}`) }
+  /** One part of what comes from the other computer. The first one begins it anew. */
+  async function part(space: string, r: Repository, w: Fields, how: Signal): Promise<object> {
+    await store(space, r, how)
+    const file = comes(space, w), bytes = Buffer.from(text(w.bytes, "bytes"), "base64"), from = Number(w.from)
+    if (from === 0) fs.rmSync(file, { force: true })
+    if (from !== (fs.existsSync(file) ? fs.statSync(file).size : 0) || from + bytes.length > most()) throw new CantDo("What was sent didn't arrive whole")
+    fs.appendFileSync(file, bytes, { mode: 0o600 })
+    return {}
+  }
+  /** All of it is here. Read as what a box gives: with nothing of it run. */
+  async function arrived(space: string, r: Repository, w: Fields, chat: string, how: Signal): Promise<string> {
+    const at = await store(space, r, how), commit = commitOf(w.commit), file = comes(space, w)
+    if (fs.existsSync(file)) try {
+      await alone(at, () => git(["-C", at, "fetch", "-q", "--no-tags", "--no-write-fetch-head", file, `+refs/out/*:refs/in/${chat}/*`], { ...how, reach: ["file"], set: ["transfer.fsckObjects=true"] }))
+    } catch (e) { throw e instanceof Failed ? new CantDo(`Git doesn't take what was sent: ${e.message}`) : e } finally { fs.rmSync(file, { force: true }) }
+    if (!await has(at, commit, how)) throw new CantDo("What was sent didn't arrive whole")
+    return at
+  }
+  /** One state as a file in the box of a copy, which has `known`. */
+  async function handIn(at: string, space: string, chat: string, commit: string, known: string[], how: Signal): Promise<string> {
+    const file = `in-${randomBytes(6).toString("hex")}`, ref = `refs/out/${file}`, bundle = path.join(path.dirname(at), file)
+    try {
+      await git(["-C", at, "update-ref", ref, commit], how)
+      await git(["-C", at, "bundle", "create", "-q", bundle, ref, ...(known.length ? ["--not", ...known] : [])], how)
+      const fd = fs.openSync(bundle, "r"), some = Buffer.alloc(1 << 20)
+      try { for (let n; (n = fs.readSync(fd, some, 0, some.length, null)) > 0;) await desks.ask(space, chat, { do: "add", file, bytes: some.subarray(0, n).toString("base64") }, how.signal) } finally { fs.closeSync(fd) }
+      return file
+    } finally { fs.rmSync(bundle, { force: true }); await maybe(git(["-C", at, "update-ref", "-d", ref], { signal: closing.signal })).catch(() => {}) }
+  }
+  /**
+   * On the other computer: its copy gets exactly this state. What Git ignores stays, such as what a build before left.
+   * `was`: another command of the task runs there, and this is what was there a moment ago. Then only what differs changes, and nothing that it changed since is lost.
+   */
+  async function lay(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
+    const at = await arrived(space, r, w, chat, how), commit = commitOf(w.commit), { job, work, note } = copyOf(space, chat), before = there(space, chat), files = list(w.files ?? [], "files", (f) => text(f, "file"))
+    await git(["-C", at, "update-ref", "--stdin"], { ...how, input: `update refs/tasks/${chat}/head ${commit}\nupdate refs/tasks/${chat}/now ${commit}\n` })
+    if (before && w.was !== undefined) {
+      const was = commitOf(w.was)
+      if (was !== commit) try { await desks.ask(space, chat, { do: "take", was, now: commit, file: await handIn(at, space, chat, commit, [was], how) }, how.signal) } catch (e) {
+        if (e instanceof CantDo && /just now/.test(e.message)) return { late: true }
+        throw e
+      }
+      return { fresh: false }
+    }
+    if (before) {
+      const same = before.head === commit
+      await desks.ask(space, chat, { do: "lay", commit, ...(same ? {} : { file: await handIn(at, space, chat, commit, [before.head], how) }) }, how.signal)
+    } else {
+      await desks.end(space, chat)
+      fs.mkdirSync(job, { recursive: true, mode: 0o700 })
+      for (const old of fs.readdirSync(job)) if (/^new-/.test(old)) fs.rmSync(path.join(job, old), { recursive: true, force: true })
+      fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 })
+      const fresh = path.join(job, `new-${randomBytes(6).toString("hex")}`)
+      await git(["init", "-q", "--template=", "--", fresh], how)
+      await git(["-C", fresh, "fetch", "-q", "--no-tags", "--no-write-fetch-head", at, `+refs/tasks/${chat}/now:refs/fenir/now`], { ...how, reach: ["file"] })
+      for (const [k, v] of [["user.name", "Fenir"], ["user.email", "fenir@localhost"]] as const) await git(["-C", fresh, "config", k, v], how)
+      exclude(fresh, files)
+      fs.renameSync(fresh, work)
+      await desks.ask(space, chat, { do: "lay", commit }, how.signal)
+      for (const [nr, file] of files.entries()) await desks.ask(space, chat, { do: "put", path: file, bytes: fs.readFileSync(waits(space, chat, nr)).toString("base64") }, how.signal)
+    }
+    writeDurable(note, JSON.stringify({ nr: 0, branch: branchOf(w.branch), head: commit }))
+    for (const name of fs.readdirSync(job)) if (/^listed-/.test(name)) fs.rmSync(path.join(job, name), { force: true })
+    return { fresh: !before }
+  }
+  /** Here again: what a command changed there since `start` comes into the task's copy, beside what was done in it meanwhile. */
+  async function bringBack(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
+    const at = await arrived(space, r, w, chat, how), start = commitOf(w.start), now = commitOf(w.commit)
+    if (!there(space, chat)) throw new CantDo("The task's copy was cleared meanwhile")
+    const same = async (a: string, b: string) => (await git(["-C", at, "rev-parse", `${a}^{tree}`], how)).trim() === (await git(["-C", at, "rev-parse", `${b}^{tree}`], how)).trim()
+    // As two that began from there, whatever was committed since.
+    const since = async (c: string) => (await git(["-C", at, "commit-tree", `${c}^{tree}`, "-p", start, "-m", "Since then"], { ...how, set: nobody })).trim()
+    if (await same(start, now)) return { files: [], more: 0 }
+    for (let tries = 0; ; tries++) {
+      const mine = (await save(space, r, chat, how))!.now
+      const tree = (await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", await since(mine), await since(now)], how).catch((e) => {
+        if (e instanceof Failed && e.code === 1) throw new CantDo("The same places were changed here meanwhile")
+        throw e
+      })).trim().split("\n")[0]!
+      const to = (await git(["-C", at, "commit-tree", tree, "-p", mine, "-m", "From the other computer"], { ...how, set: nobody })).trim()
+      if (await same(mine, to)) return { files: [], more: 0 }
+      try { return await desks.ask(space, chat, { do: "take", was: mine, now: to, file: await handIn(at, space, chat, to, [mine], how) }, how.signal) as object } catch (e) {
+        if (!(e instanceof CantDo) || tries >= 4) throw e // it was changed just then, so once more
+      }
+    }
+  }
+
   const clear = (space: string, chat: string) => alone(`${space}/${chat}`, async () => {
     await desks.end(space, chat)
     const folder = jobOf(o.dir, space, chat)
@@ -539,7 +675,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     return {}
   }
 
-  const doing: Doing = async (space, what, { signal, part }) => {
+  const doing: Doing = async (space, what, { signal, part: hand }) => {
     const w = object(what, "what"), how = { signal: AbortSignal.any([signal, closing.signal]) }
     running++
     home = list(w.home ?? [], "home", (n) => text(n, "network"))
@@ -548,18 +684,25 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       if (w.do === "tidy") return await tidy(space, list(w.repositories, "repositories", (x) => { const r = object(x, "repository"); return { id: isId(r.id) ? r.id : text(undefined, "id"), chats: list(r.chats, "chats", (c) => text(c, "chat")) } }), how)
       if (w.do === "look") return await look(w, how)
       const r0 = object(w.repository, "repository"), r: Repository = { id: isId(r0.id) ? r0.id : text(undefined, "id"), base: branchOf(r0.base), files: list(r0.files ?? [], "files", (f) => text(f, "file")), ...(r0.folder ? { folder: text(r0.folder, "folder") } : { address: text(r0.address, "address") }) }
-      if (w.do === "patch") return await patch(space, r, w, how, part)
+      if (w.do === "patch") return await patch(space, r, w, how, hand)
       if (w.do === "where") { const to = await pushesTo(r, how); return { to: to ? withoutSecrets(to) : null } }
       if (w.do === "bring") return await bring(space, r, w, how)
       if (w.do === "push") return await push(space, r, w, how)
       if (w.do === "pull") return await pull(space, r, w, how)
       if (w.do === "merge") return await merge(space, r, w, how)
+      if (w.do === "known") return await known(space, r, w.chat, how)
+      if (w.do === "pack") return await pack(space, r, w, how, hand)
+      if (w.do === "part") return await part(space, r, w, how)
+      if (w.do === "give") return await give(r, hand)
       const chat = isId(w.chat) ? w.chat : text(undefined, "chat")
       switch (w.do) {
         case "make": return await alone(`${space}/${chat}`, () => make(space, r, chat, w, how))
         case "save": return await save(space, r, chat, how) ?? null
         case "changes": return await changes(space, r, chat, how)
         case "update": return await update(space, r, chat, w, how)
+        case "given": return given(space, chat, w)
+        case "lay": return await alone(`${space}/${chat}/trip`, () => lay(space, r, chat, w, how))
+        case "take": return await alone(`${space}/${chat}/trip`, () => bringBack(space, r, chat, w, how))
         case "compare": return await compare(space, r, chat, w, how)
         case "file": {
           const x = object(w.file, "file")

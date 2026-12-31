@@ -67,7 +67,9 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** Removes what is left on that computer of what was deleted. If it can't be told now, the next look does it. */
   function tidy(a: Access): void {
     const db = chats.open(a), all = list(a).map((r) => ({ id: r.id, chats: db.prepare("SELECT chat FROM copies WHERE repository = ?").all(r.id).map((c) => c.chat) }))
-    const doing = (tidying.get(a.space) ?? Promise.resolve()).then(() => ask(a, { do: "tidy", repositories: all })).catch(() => {})
+    // On their other computers too, those that are there now.
+    const others = server.db.prepare("SELECT id FROM runners WHERE person = ? AND kind = 'remote' AND fingerprint IS NOT NULL").all(a.person).map((r) => r.id as string).filter((r) => runnerAsks.connected(r))
+    const doing = (tidying.get(a.space) ?? Promise.resolve()).then(() => Promise.allSettled([ask(a, { do: "tidy", repositories: all }), ...others.map((r) => runnerAsks.ask(a, r, "code", { do: "tidy", repositories: all }, { signal: closing.signal }))])).catch(() => {})
     tidying.set(a.space, doing)
   }
 
@@ -329,6 +331,8 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     save,
     /** Where a push from here would go now. The folder that it is from can have been changed since it was added, so that is saved anew. */
     async where(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> { const { r } = mine(a, chat), { to } = object(await ask(a, { do: "where", ...about(r) }, { signal }), "where"), now = to === null ? null : text(to, "to"); if (now !== r.remote) { chats.open(a).prepare("UPDATE repositories SET remote = ? WHERE id = ?").run(now, r.id); o.changed(a.person) } return now ?? undefined },
+    /** For what passes between this copy and one on another computer. */
+    here(a: Access, chat: string) { const { r } = mine(a, chat); return { r, ask: (what: object, how: Parameters<typeof ask>[2] = {}) => ask(a, { ...about(r), chat, ...what }, how) } },
     /** The newest state of its branch, and what those that belong together with it did, for the bot to merge. `behind`: how many commits it doesn't have of each. */
     async update(a: Access, chat: string, signal: AbortSignal): Promise<{ behind: number; older?: string; apart?: { branch: string; behind: number; files: string[] }; also: { chat: string; branch: string; open: boolean; behind: number }[] }> {
       const { db, r } = mine(a, chat), all = reachable(db, chat), x = object(await ask(a, { do: "update", ...about(r), chat, also: all.map(({ chat, branch }) => ({ chat, branch })) }, { signal }), "update")

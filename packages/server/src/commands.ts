@@ -23,7 +23,8 @@ export type Connection = "connected" | "disconnected" | "shut-down"
 /** Of a command from a chat: `shown` in its `output`, still `coming`, `saved` for the tool `read`, or `lost`, which is for good. */
 export type Whole = "shown" | "coming" | "saved" | "lost"
 /** `code`: what the tool `read` knows the whole output by, once it is saved. */
-export type View = { id: string; state: State; outcome?: Outcome; output?: Output; whole?: Whole; code?: string; connection: Connection; waiting?: string; stopping?: true }
+/** `trip`: of a command for which files go to another computer and come back. It isn't over before they are here. `on`: that computer's name. */
+export type View = { trip?: { state: "going" | "there" | "back" | "done"; note: string }; on?: string; id: string; state: State; outcome?: Outcome; output?: Output; whole?: Whole; code?: string; connection: Connection; waiting?: string; stopping?: true }
 
 /** What a chat's command says of its place in there. `id`: made by whoever asks, so that the same one never starts a second. `part`: the call in the answer `message` that it came from, if one asked for it. */
 export type Asked = { id: string; message?: string; part?: number }
@@ -51,7 +52,7 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
   return "send" // it never started. The runner starts an ID only once
 }
 
-type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null; away: Away | null }
+type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; held: number; whole: Whole | null; away: Away | null }
 
 /** `save`: keeps a long text for the tool `read`. `far`: why a command may not begin on another machine any more. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
 export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
@@ -142,8 +143,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       }
     },
 
-    /** Without a runner, on the server's own computer. `chat`: the one that asked for it. It keeps the whole output, and the command goes with it. */
-    queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">, chat?: string, asked?: Asked): string {
+    /** Without a runner, on the server's own computer. `chat`: the one that asked for it. It keeps the whole output, and the command goes with it. `start`: the state of the task's files that has to be there first (code/trips.ts). */
+    queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">, chat?: string, asked?: Asked, start?: string): string {
       const s = server.space(a)
       if (asked && find(s, asked.id)) return asked.id // it was asked for before
       if (chat !== undefined && !s.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) throw new NotFound()
@@ -156,6 +157,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       want(runner) // first, so that a command isn't saved if this fails and the person tries again
       s.prepare("INSERT INTO commands (id, runner, person, created, command, chat, forgot, message, part) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(command.id, runner, a.person, now(), JSON.stringify(command), chat ?? null, chat === undefined ? null : forgotIn(s, chat), asked?.message ?? null, asked?.part ?? null)
+      if (start !== undefined) {
+        s.prepare("UPDATE commands SET held = 1 WHERE id = ?").run(command.id)
+        s.prepare("INSERT INTO trips (command, chat, runner, start) VALUES (?, ?, ?, ?)").run(command.id, chat!, runner, start)
+      }
       wake(runner)
       return command.id
     },
@@ -165,8 +170,12 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const s = server.space(a)
       const row = find(s, id)
       if (!row || (chat !== undefined && row.chat !== chat)) throw new NotFound()
-      if (row.state === "settled") return
-      if (row.state === "queued") { transaction(s, () => settle(s, id, { kind: "stopped", by: "person" })); return changed(a.space, [id]) }
+      if (row.state === "settled") {
+        // It is over, and nobody waits any more for what it changed on a computer that may be away.
+        if (s.prepare("UPDATE trips SET state = 'done', note = trim(note || char(10) || 'This was stopped before what it changed in files came back. It is still on that computer.', char(10)) WHERE command = ? AND state = 'back'").run(id).changes) changed(a.space, [id])
+        return
+      }
+      if (row.state === "queued") { transaction(s, () => { settle(s, id, { kind: "stopped", by: "person" }); s.prepare("UPDATE trips SET state = 'done' WHERE command = ?").run(id) }); return changed(a.space, [id]) }
       transaction(s, () => { s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id); if (row.away) showAgain(s, id) })
       if (row.away) changed(a.space, [id])
       want(row.runner)
@@ -197,21 +206,37 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const whole = row.whole === "saved" && !s.prepare("SELECT 1 FROM long WHERE id = ? AND whole = 1").get(id) ? "lost" : row.whole // it was forgotten since
       const c = connection(row.runner)
       const started = row.state !== "queued" && row.state !== "settled", away = row.state === "running" ? row.away : null, machine = away ? (JSON.parse(row.command) as Command).machine?.name : undefined
+      const { kind, name } = db.prepare("SELECT kind, name FROM runners WHERE id = ?").get(row.runner) as { kind: string; name: string }, trip = s.prepare("SELECT state, note FROM trips WHERE command = ?").get(id) as View["trip"]
       return {
-        id, state: row.state, connection: c,
+        id, state: row.state, connection: c, ...(kind === "remote" ? { on: name } : {}), ...(trip ? { trip } : {}),
         ...(row.outcome ? { outcome: JSON.parse(row.outcome) } : {}),
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
         ...(whole ? { whole } : {}), ...(row.chat === null ? {} : { code: codeOf(id) }),
         ...(away && row.stop ? { stopping: true as const } : {}),
         ...(machine !== undefined && c === "connected" ? { waiting: away === "left" ? `${machine} couldn't end it yet. Fenir goes on trying.` : `${machine} is out of reach. ${row.stop ? "It is stopped there as soon as it is back." : away === "before" ? "It begins there as soon as it is back." : "It goes on there, and Fenir gets the result when it is back."}` } : row.state === "settled" || c === "connected" ? {}
-          : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? "The computer is out of reach. This may still be running." : kindOf(row.runner) === "household" ? says() ?? "This starts in a moment." : "This starts when the computer is back." }),
+          : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? `${kind === "remote" ? name : "The computer"} is out of reach. This may still be running.` : kind === "household" ? says() ?? "This starts in a moment." : `${kind === "remote" ? name : "The computer"} is asleep or away. This starts when it is back.` }),
       }
     },
 
     /** What each person but the owner may take of Fenir's own computer. */
     portion: () => portionOf(server),
-    /** Why this may not run there for this person, before anyone is asked about it. */
-    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">): string | undefined => refusal(server, a.person, c, true),
+    /** Its files are there, so it may be sent. `note`: what the bot hears of that. */
+    release(a: Access, id: string, note: string): void {
+      const s = server.space(a)
+      transaction(s, () => { if (s.prepare("UPDATE trips SET state = 'there', note = ? WHERE command = ? AND state = 'going'").run(note, id).changes) s.prepare("UPDATE commands SET held = 0 WHERE id = ?").run(id) })
+      changed(a.space, [id])
+      wake(find(s, id)!.runner)
+    },
+    /** One that was never sent can't be. */
+    refuse(a: Access, id: string, why: string): void {
+      const s = server.space(a)
+      transaction(s, () => { if (find(s, id)?.state === "queued") settle(s, id, { kind: "refused", why }) })
+      changed(a.space, [id])
+    },
+    /** Whoever waits for it looks again. */
+    tell(a: Access, id: string): void { transaction(server.space(a), () => showAgain(server.space(a), id)); changed(a.space, [id]) },
+    /** Why this may not run there for this person, before anyone is asked about it. `shared`: there is Fenir's own computer. */
+    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, shared = true): string | undefined => refusal(server, a.person, c, shared),
     /** These were deleted, so whoever waits for one is told at once. */
     gone(ids: string[]): void { for (const id of ids) for (const f of [...watching.get(id) ?? []]) f() },
     /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
@@ -231,7 +256,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       }
     },
     /** Those that a chat asked for and that haven't ended, the last one first. What a schedule of its bot runs isn't its own. */
-    open: (a: Access, chat: string): string[] => server.space(a).prepare("SELECT id FROM commands WHERE chat = ?1 AND command ->> 'job' = ?1 AND state <> 'settled' ORDER BY created DESC, rowid DESC").all({ 1: chat }).map((r) => r.id as string),
+    open: (a: Access, chat: string): string[] => server.space(a).prepare("SELECT id FROM commands WHERE chat = ?1 AND command ->> 'job' = ?1 AND (state <> 'settled' OR id IN (SELECT command FROM trips WHERE state <> 'done')) ORDER BY created DESC, rowid DESC").all({ 1: chat }).map((r) => r.id as string),
 
     /** One answer, without waiting. Everything it says is saved before it returns. */
     sync(runner: string, r: SyncRequest): SyncResponse {
@@ -258,6 +283,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
             const set = (state: State) => { if (state !== row.state) { s.prepare("UPDATE commands SET state = ? WHERE id = ?").run(state, row.id); if (state === "running") { showAgain(s, row.id); news.push(row.id) } } }, end = (...x: Parameters<typeof settle>) => { settle(...x); news.push(row.id) }
             switch (decide(row.state, record, report?.state)) {
               case "send":
+                if (row.held && !row.stop) break // its files aren't there yet
                 if (row.stop && !report) end(s, row.id, { kind: "stopped", by: "person" }) // it never got there
                 else if (row.stop) answer.stop.push(row.id)
                 else if (!r.closing) {

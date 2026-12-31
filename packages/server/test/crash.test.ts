@@ -168,7 +168,7 @@ describe("disconnects and shutdowns", { concurrency: 4 }, () => {
     const view = await r.view(id)
     assert.deepEqual([view.state, view.outcome, view.connection], ["settled", { kind: "unknown", why: "shutdown" }, "shut-down"])
     const later = await r.queue(tally(r.tally))
-    assert.equal((await r.view(later)).waiting, "This starts when the computer is back.")
+    assert.equal((await r.view(later)).waiting, "vm is asleep or away. This starts when it is back.")
     await r.startRunner()
     await r.state(later, "settled")
     assert.equal(count(r), 1, "only the one that never started ran")

@@ -190,13 +190,15 @@ const does: Record<string, (x: Asked) => unknown> = {
     await git(["clean", "-q", "-f", "-d"])
     return {}
   },
-  /** What was changed on another computer, if this is still as it `was`. Only files change, nothing is committed. */
+  /** What was changed on another computer, if those files are still as they `was`. Others may change meanwhile, as under a command that runs. Only files change, nothing is committed. */
   async take(x) {
     await fetched(x.file)
     const { now } = await does.save!({ file: `${x.file}.now`, known: [x.was], words: "What wasn't committed yet" }) as { now: string }
     fs.rmSync(path.join(temporary, `${x.file}.now`), { force: true })
-    if ((await git(["rev-parse", `${now}^{tree}`])) !== (await git(["rev-parse", `${x.was}^{tree}`]))) throw new No("It was changed just now.")
     const all = (await git(["diff", "--name-status", "--no-renames", "-z", String(x.was), String(x.now)])).split("\0"), files: string[] = [], come: string[] = []
+    const meanwhile = (await git(["diff", "--name-only", "--no-renames", "-z", String(x.was), now])).split("\0").filter(Boolean)
+    // A folder there can be a file here by now, so what lies in one counts too.
+    for (let i = 0; i + 1 < all.length; i += 2) if (meanwhile.some((f) => f === all[i + 1] || f.startsWith(`${all[i + 1]}/`) || all[i + 1]!.startsWith(`${f}/`))) throw new No("It was changed just now.")
     for (let i = 0; i + 1 < all.length; i += 2) {
       files.push(all[i + 1]!)
       if (all[i] === "D") fs.rmSync(path.join(work, all[i + 1]!), { force: true })

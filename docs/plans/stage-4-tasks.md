@@ -13,7 +13,7 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | 3. Coding in a repository | After 2 | Built, see below |
 | 4. Screens | After 1 | Built, see below. Commands and code have theirs with their own parts |
 | 5. SSH | After 2 | [Section 5](#5-other-machines-over-ssh) |
-| 6. Mac and Windows as extra computers, optional | After 3 | |
+| 6. Mac and Windows as extra computers, optional | After 3 | [Section 6](#6-other-computers-of-ones-own) |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
 
 **Not here:** tasks that wait for each other, tell each other what they found or start helpers, and work handed to another bot. They have [a plan of their own](https://claude.ai/artifact/MN1MDmkF4YuaAv3L64WckH), which Eric approved the same day. Reminders and schedules too. Leave no stubs.
@@ -238,3 +238,44 @@ Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. T
 - [x] From a real PC to a real Mac, by `scripts/stage4/other-machine.ts`: ten minutes long, with the connection cut twice and Fenir started again meanwhile.
 - [x] That Mac started anew while a command ran: it ran once, and its end is unknown.
 - [ ] With a real NAS.
+
+## 6. Other computers of one's own
+
+A Mac or a PC that someone in the household pairs, for work that Fenir's own computer can't do, such as building an iPhone app. Fenir is complete without one.
+
+| Where | What |
+| --- | --- |
+| `packages/server/src/computers.ts` | Whose computers there are, the code with a name, and removing one |
+| `packages/server/src/code/trips.ts` | A task's work goes there before the command, and what changed comes back after it |
+| `packages/server/src/command-tool.ts` | Finds the computer by the name that a bot gives, in the same place as a machine over SSH |
+| `packages/runner/src/code.ts` | Lays the work down there and packs what changed, in parts of 512 KB |
+| `packages/web/src/settings/computers.tsx` | Adding one with a name and a code, whether it is there, and removing it |
+
+### Rules
+
+- **Everyone can pair their own,** and only their own bots use it. Nobody else hears of it, and a member's or guest's bots stay in the box there too.
+- **The bot's setting counts there as it does here.** With "Ask first" it asks with the computer's name. "Always" ends when the computer is removed.
+- **A name is one computer's.** Two computers or machines of one person never have the same.
+- **A command for a computer that is away waits** and says so. It starts once, when that computer is back.
+- **A task's work goes along by Git:** its commits and what isn't committed yet. What Git ignores stays where it is, and the bot is told.
+- **Files that the owner listed for a repository go there too,** such as `.env` (Eric, 2027-01-01). They come from the owner's folder when a task's first command begins there, as they do for its copy here, and only to that person's own computers. What is changed in them stays there. They pass through the server, which keeps none of it.
+- **What changed there comes back into the task's copy.** A place that changed here meanwhile isn't overwritten. The bot is told which, and that version stays there.
+- **Several commands of a task can run there at once,** such as an app and the tests that try it. They share their files there. What the others changed comes here before a new one begins, and only files that differ change under them.
+- **A trip goes on after a restart of Fenir** from the step it had reached. The command itself is started once, as everywhere.
+- **Fenir there reaches the server only over https.** The page asks for that address if it was opened without encryption.
+
+### Left open
+
+- It works only while its window is open there. Starting by itself belongs to the installer, stage 5.
+- The repository's set-up command doesn't run there by itself. The bot is told to.
+- If that computer restarts while a command runs, how it ended is unknown.
+- On Windows a task's commands can read the files of the same person's other tasks there, and can't change them. Another person's stay closed.
+
+### Tests
+
+- [x] Work goes there, a command changes it, and it comes back, also with a change here meanwhile and with Fenir started again. `packages/server/test/computers.test.ts`
+- [x] Away, back, and removed. The same file.
+- [x] Nobody reaches or hears of another's. `gate/cases/runners.ts`
+- [x] Adding one on the page. `packages/web/test/machines.spec.ts`
+- [x] With a real Mac and a real PC, by `scripts/stage4/other-computer.ts`.
+

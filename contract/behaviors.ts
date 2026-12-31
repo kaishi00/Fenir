@@ -550,6 +550,20 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A machine that shows another identity than when it was added gets no command until the person confirms the new one.",
     open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
   },
+  "computers.pair": {
+    promise: "Anyone in the household can add another computer of their own with a name and a code, and remove it again. Only their own bots can use it, and nobody else hears of it.",
+  },
+  "computers.run": {
+    promise: "A bot runs a command on such a computer when the person or the work asks for it, as its settings allow, and the answer says where it ran.",
+    open: "Tested with a second Fenir on the same computer. It hasn't been tried with a real Mac or PC yet.",
+    real: ["Mac", "Windows"],
+  },
+  "computers.files": {
+    promise: "What a task works on goes along to such a computer, and what the command changed there comes back. Nothing that changed here meanwhile is overwritten. Files that the person listed for the repository, such as .env, go there too.",
+  },
+  "computers.away": {
+    promise: "A command for a computer that is asleep or away waits, says so, and starts once when it is back.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],

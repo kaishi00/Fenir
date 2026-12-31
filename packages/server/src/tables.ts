@@ -69,6 +69,8 @@ CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
   { name: "file-limits", sql: `
 CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
 ` },
+  // How a person calls the computer that a code is for.
+  { name: "computer-names", sql: "ALTER TABLE codes ADD COLUMN name TEXT;" },
   // A computer works for its own person only, and Fenir has one owner.
   { name: "one-owner", sql: `
 DROP TABLE offers;
