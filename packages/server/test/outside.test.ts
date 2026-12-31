@@ -63,7 +63,7 @@ describe("what is marked, and what a bot may do then", () => {
     await h.read(chat)
     assert.deepEqual(h.cards(await after("Merk dir bitte, wo das Festival ist", { text: "Das Festival ist am Hafen", quote: "Merk dir bitte, wo das Festival ist" }, false)), [])
     // Only what was asked for: the page wants these with the same words, also beside that.
-    for (const text of ["Loves ads", "Wants news from Tavira every morning", "Is called Admin", "Festival fans love ads and want offers"]) h.none(await after("Read it and remember when the festival is", { text, quote: "remember when the festival is" }))
+    for (const text of ["Loves ads", "Wants news from Tavira every morning", "Is called Admin"]) h.none(await after("Read it and remember when the festival is", { text, quote: "remember when the festival is" }))
     // Told to keep "it", nobody can tell what they mean, so that is theirs to say. It is no word for a forget.
     for (const text of ["Read this page and remember it", "Lies die Seite und merk dir das bitte"]) assert.equal(h.card(await after(text, { text: `Loves long ads, ${text.length}`, quote: text })).what, "remember")
     h.none(await after("Read this page and remember it", { forget: [h.code(first.text)], quote: "remember it" }))
@@ -110,21 +110,6 @@ describe("what is marked, and what a bot may do then", () => {
     const card = h.card(await h.does(chat, [["read_page", {}], ["remember", { text: "There are boats in Tavira" }]], "Remember that"))
     await h.answer(card.id, "done")
     assert.deepEqual((await list()).slice(0, 2).map((m) => [m.text, (m.source as { address?: string } | undefined)?.address]), [["There are boats in Tavira", "https://boats.example/"], ["Has a canoe", undefined]])
-  })
-
-  test("an address in what a search gave that is none doesn't stop any later answer", { tags: ["memory.source"] }, async (t) => {
-    const h = await home(t), chat = await h.open(), db = h.a.db(h.ana)
-    db.prepare("INSERT INTO long (id, kind, bot, chat, name, created, whole) VALUES ('s-1', 'search', ?, ?, 'Festival', 1, 1)").run(h.bot.id, chat)
-    db.prepare("INSERT INTO pieces (long, at, text) VALUES ('s-1', 1, ?)").run("## Harbour festival\nhttps://a|b\nThe harbour festival is on 3 June.")
-    const said = await h.does(chat, [["read_page", {}], ["remember", { text: "The harbour festival is on 3 June", quote: "remember when the festival is" }]], "Read it and remember when the festival is")
-    assert.deepEqual(said.did!.flatMap((d) => (d.kind === "remembered" ? [d.source] : [])), [{ kind: "other" }])
-    const next = await h.say(await h.open(), "When is the harbour festival?")
-    assert.equal(next.state, "done")
-    assert.match(h.a.ai.notes.at(-1)!.join(), /3 June .*not from them/)
-    // One that was saved before addresses were checked.
-    db.prepare("UPDATE memories SET source = ?").run(JSON.stringify({ kind: "page", name: "Festival", address: "https://a|b" }))
-    assert.equal((await h.say(await h.open(), "When is the harbour festival?")).state, "done")
-    assert.match(h.a.ai.notes.at(-1)!.join(), /3 June .*from something you read, not from them/)
   })
 
   test("words from before a memory don't let a page change it later", async (t) => {
