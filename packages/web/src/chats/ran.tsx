@@ -1,0 +1,54 @@
+// The commands that a bot ran for an answer: what, how it went, and what it printed. One that still runs can be stopped.
+import type { Did } from "@fenir/protocol"
+import { useState } from "react"
+import { Icon } from "../icon.tsx"
+import { NoAnswer } from "../server.ts"
+import { Code } from "./rich/code.tsx"
+import { Slide } from "./slide.tsx"
+import { askMine, Over } from "./state.ts"
+
+type Command = Extract<Did, { kind: "command" }>
+/** This many show at once. What runs always does. */
+const atOnce = 3
+const over = (c: Command): boolean => c.state !== "waiting" && c.state !== "running"
+const says = (c: Command): string => ({
+  waiting: "Waits to run", running: "Running", ended: c.code === 0 ? "Ran" : `Ended with error ${c.code}`, stopped: "Stopped", refused: "Didn’t run", unknown: "Nobody knows how it ended",
+})[c.state]
+
+export function Ran({ chat, all }: { chat: string; all: Command[] }) {
+  const [more, setMore] = useState(false), hidden = more ? [] : all.slice(0, -atOnce).filter(over)
+  return <div className="rans">
+    {hidden.length > 0 && <button type="button" className="text-button small" onClick={() => setMore(true)}>Show {hidden.length === 1 ? "one more command" : `${hidden.length} more commands`}</button>}
+    {all.filter((c) => !hidden.includes(c)).map((c) => <One key={c.id} of={c} chat={chat} />)}
+  </div>
+}
+
+function One({ of: c, chat }: { of: Command; chat: string }) {
+  const [open, setOpen] = useState(false), [asked, setAsked] = useState(false), [problem, setProblem] = useState(""), first = (c.text ?? "").trim().split("\n")[0]!
+  async function stop(): Promise<void> {
+    if (asked) return
+    setAsked(true)
+    setProblem("")
+    try { await askMine("POST", `/v1/chats/${chat}/commands/${c.id}/stop`, {}) } catch (e) {
+      setAsked(false)
+      if (!(e instanceof Over)) setProblem(e instanceof NoAnswer ? `${e.message} The command goes on.` : (e as Error).message)
+    }
+  }
+  return <div className="drop ran" data-open={open || undefined}>
+    <div className="ran-top"><button type="button" className="pick" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="down" size={16} /><span className="words">{says(c)}</span><code className="at">{c.text === null ? "Forgotten" : first}</code></button>
+      {!over(c) && <button type="button" className="text-button" aria-disabled={asked} aria-label={`Stop ${first}`} onClick={() => void stop()}>{asked ? "Stopping" : "Stop"}</button>}</div>
+    {c.why && <p className="small muted">{c.why}</p>}
+    <p className="problem small" role="alert">{problem}</p>
+    <Slide open={open}>{() => <div className="ran-more">
+      {c.text !== null && <Code kind="Command" text={c.text} open />}
+      <p className="small muted">{c.boxed ? `In a box. It could change only this chat’s folder, and reach ${c.sites.length ? c.sites.join(", ") : "no site"}.` : "With all that your own account on that computer can do."}</p>
+      {c.output && c.output.bytes > 0 ? <Code kind="What it printed" text={printed(c.output, c.lost)} open={false} /> : over(c) && c.state !== "refused" && (c.lost || c.state !== "unknown") && <p className="small muted">{c.lost ? "What it printed isn’t kept anymore." : "It printed nothing."}</p>}
+    </div>}</Slide>
+  </div>
+}
+
+/** Of a long one there is only the beginning and the end here. The bot can read the rest, unless it was lost. */
+function printed({ head, tail, bytes }: NonNullable<Command["output"]>, lost?: true): string {
+  const left = bytes - new TextEncoder().encode(head + tail).length
+  return left > 0 ? `${head}\n… ${left.toLocaleString("en-US")} more bytes, ${lost ? "which weren’t kept" : "which the bot can read"} …\n${tail}` : head + tail
+}

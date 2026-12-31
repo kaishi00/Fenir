@@ -366,3 +366,18 @@
   .page-frame[data-near] { min-height: 44vh; }
 }
 @media (forced-colors: active) { .screen { border: 2px solid ButtonBorder; } .screen[data-turn="person"] { border-color: Highlight; } }
+
+/* The commands of an answer, and the one that is asked about. */
+.rans { display: grid; justify-items: start; gap: 2px; width: 100%; min-width: 0; }
+.ran { width: 100%; min-width: 0; }
+.ran-top { display: flex; align-items: center; gap: 12px; }
+.ran .pick { flex: 0 1 auto; min-width: 0; width: auto; gap: 8px; margin-left: -10px; }
+.ran .pick .icon { rotate: -90deg; transition: rotate 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.ran[data-open] .pick .icon { rotate: 0deg; }
+.ran .pick .words { flex: none; color: var(--ink); font-weight: 400; }
+.ran .at { min-width: 0; font-weight: 400; font-size: 0.8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ran-more { display: grid; gap: 8px; padding: 4px 0 12px; }
+.ran-more .code:last-child pre { max-height: 20rem; }
+.suggested .code { background: var(--bg); }
+.suggested .code pre { max-height: 40vh; white-space: pre-wrap; overflow-wrap: anywhere; }
+.allowed code { font-size: 0.875rem; }

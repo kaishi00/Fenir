@@ -199,10 +199,16 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   db.prepare("UPDATE commands SET whole = 'lost' WHERE whole = 'coming' AND chat IN (SELECT id FROM chats WHERE bot = ?)").run(bot)
 
   db.prepare("INSERT INTO schedule_forgets (schedule, forget) SELECT value, ? FROM json_each(?)").run(id, JSON.stringify(reminded))
+  // And the command itself. One that waits to be sent, or could be sent again, stays until it has ended.
+  const ran = could<Said>(db, "SELECT c.id, c.command ->> 'command' AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.state = 'settled' AND c.command ->> 'command' IS NOT NULL AND h.bot = ?", "c.command", facts, bot), names = about(db, facts, ran.map((c) => c.text)), had = ran.filter((_, i) => names[i])
+  for (const c of had) db.prepare("UPDATE commands SET command = json_set(command, '$.command', NULL) WHERE id = ?").run(c.id)
+  // And what was asked about it, once it was answered.
+  const questions = could<Said>(db, "SELECT x.id, coalesce(x.later ->> 'command', x.value) AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE x.answer IS NOT NULL AND h.bot = ?", "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
+  for (const q of settled) db.prepare("UPDATE approvals SET value = '', later = NULL WHERE id = ?").run(q.id)
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
-  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...webGoes.map((w) => w.message)) // apps have the text of these
+  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...webGoes.map((w) => w.message), ...printed.filter((_, i) => prints[i]).map((p) => p.id), ...had.map((c) => c.id), ...settled.map((q) => q.id)) // apps have the text of these
   return { id, facts, memories, suggestions, elsewhere, asked: o.asked }
 }
 

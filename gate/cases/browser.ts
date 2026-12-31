@@ -43,6 +43,11 @@ export const cases: Cases = {
     await others(h, (me, them) => h.same(me.key, "GET", `/v1/bots/${them.bot}/allowed`, `/v1/bots/${h.madeUp}/allowed`))
     for (const p of Object.values(h.people)) assert.deepEqual((await h.ok(p.key, "GET", `/v1/bots/${p.bot}/allowed`)).allowed.map((x: any) => x.value), ["ls"])
     await closed(h, "GET", `/v1/bots/${h.people.ana.bot}/allowed`)
+    // Only the bots of the owner can have more than a box for their commands.
+    for (const p of [h.people.ben, h.people.gia]) {
+      for (const commands of ["ask", "trusted"]) assert.equal((await h.call(p.key, "PATCH", `/v1/bots/${p.bot}`, { commands })).status, 409)
+      assert.deepEqual((await h.ok(p.key, "GET", `/v1/bots/${p.bot}/allowed`)).commands, ["off", "contained"])
+    }
   },
   "bot-allowed-remove": async (h) => {
     const body = { of: "command", value: "ls" }

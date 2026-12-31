@@ -635,4 +635,22 @@ CREATE INDEX links_long ON links (long);
 UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
 DROP TABLE asked;
 ` },
+  // What a bot may do with commands, null as long as nobody chose: 'off', 'contained', 'ask' or 'trusted'.
+  // Where a chat's command came from: `part` is the call in the answer `message`.
+  // `later`: what is done after a yes, as JSON, and `part`: the call that asked. A question that has them can still be answered after a restart.
+  { name: "runs", sql: `
+ALTER TABLE bots ADD COLUMN commands TEXT CHECK (commands IN ('off', 'contained', 'ask', 'trusted'));
+ALTER TABLE commands ADD COLUMN message TEXT REFERENCES messages ON DELETE SET NULL;
+ALTER TABLE commands ADD COLUMN part INTEGER;
+CREATE INDEX commands_message ON commands (message) WHERE message IS NOT NULL;
+ALTER TABLE approvals RENAME TO approvals_before;
+DROP INDEX approvals_message;
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, of TEXT NOT NULL, value TEXT NOT NULL, title TEXT NOT NULL,
+  may TEXT NOT NULL, answer TEXT CHECK (answer IN ('once', 'chat', 'always', 'happened', 'again', 'declined', 'withdrawn')), at INTEGER, part INTEGER, later TEXT
+) STRICT;
+INSERT INTO approvals SELECT *, NULL, NULL FROM approvals_before;
+DROP TABLE approvals_before;
+CREATE INDEX approvals_message ON approvals (message);
+` },
 ]

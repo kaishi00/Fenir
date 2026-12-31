@@ -2,7 +2,8 @@
 // the tool that asked. No model is asked again for it. What the person sees is
 // saved as it is, with an ID, and an answer counts for that ID alone. Words in
 // the chat are never a yes: whatever the person writes meanwhile takes the
-// question back. Whoever carries it out checks for itself what was allowed.
+// question back. Whoever carries it out checks for itself what was allowed. One that says
+// what is done after a yes stays open when the server stops, and can be answered later.
 import { randomUUID } from "node:crypto"
 import type { Did } from "@fenir/protocol"
 import { addDid, nextN, showAgain, touch, type Chats } from "./chats.ts"
@@ -10,23 +11,38 @@ import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 
 type Shown = Extract<Did, { kind: "approval" }>
-/** `value`: exactly what it is for, never a pattern. `title`: what the person reads. `may`: which kinds of yes there are, besides no. */
-export type Question = { of: Shown["of"]; value: string; title: string; may: Shown["may"] }
-export type Said = "once" | "chat" | "always" | "declined" | "withdrawn"
-type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; title: string; may: string; answer: Said | null }
+/** `value`: exactly what it is for, never a pattern. Several sites have a space between them, and each is allowed by itself. `title`: what the person reads. `may`: which kinds of yes there are, besides no. */
+export type Question = { of: Shown["of"]; value: string; title: string; may: Shown["may"]; later?: Later }
+/** `part`: the call in the answer that asked. `what`: all that is needed to do it without that answer. `command`: what the person is shown of it. */
+export type Later = { part: number; what: object; command: string }
+export type Said = Shown["may"][number] | "declined" | "withdrawn"
+/** Why everything ends when the server does. What waits for the person then isn't taken back. */
+export const closing = new Error("The server stops")
+export type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; title: string; may: string; answer: Said | null; part: number | null; later: string | null }
 
 const rows = "SELECT x.*, m.chat, c.bot FROM approvals x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat"
 
 export function openApprovals(chats: Chats, now: () => number = Date.now) {
   /** By space and ID. One that is open and isn't here waited when the server stopped. */
-  const waiting = new Map<string, { chat: string; end: (said: Said) => void }>()
+  const waiting = new Map<string, { end: (said: Said) => void }>()
   const key = (a: Access, id: string) => `${a.space}/${id}`
   const find = (db: Db, id: string) => db.prepare(`${rows} WHERE x.id = ?`).get(id) as Row | undefined
-  const shown = (a: Access, r: Row): Shown => ({ kind: "approval", id: r.id, of: r.of, value: r.value, title: r.title, may: JSON.parse(r.may) as Shown["may"], answer: r.answer ?? (waiting.has(key(a, r.id)) ? "open" : "withdrawn") })
+  /** By kind: does what was asked, once the answer that asked is gone. In the transaction that saves what the person said. What it gives is done after that. */
+  const late = new Map<Shown["of"], (a: Access, db: Db, r: Row, said: Said) => () => void>()
+  const isOpen = (a: Access, r: Row) => r.answer === null && (r.later !== null || waiting.has(key(a, r.id)))
+  const shown = (a: Access, r: Row): Shown => ({
+    kind: "approval", id: r.id, of: r.of, value: r.value, title: r.title, may: JSON.parse(r.may) as Shown["may"],
+    ...(r.later !== null && r.of !== "command" ? { command: (JSON.parse(r.later) as Later).command } : {}), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
+  })
+  const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
   /** Looked up each time, so that taking it back counts at once. */
   function allowed(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
+    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v))
+    return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
+  }
+  function one(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
     const row = chats.open(a).prepare(`SELECT g.chat FROM allowed g JOIN chats c ON c.bot = g.bot WHERE c.id = ?1 AND g.of = ?2 AND g.value = ?3 AND (g.chat = ?1 OR g.chat IS NULL) ORDER BY g.chat IS NULL DESC LIMIT 1`).get(chat, of, value)
     return row && (row.chat === null ? "always" : "chat")
   }
@@ -36,42 +52,48 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   /** The first answer counts, whoever gives it. */
   function settle(a: Access, id: string, said: Said): void {
     const db = chats.open(a), w = waiting.get(key(a, id))
-    if (!w) return
-    transaction(db, () => {
+    let after: (() => void) | undefined
+    const had = transaction(db, () => {
       const r = find(db, id)
-      if (r?.answer !== null) return
+      if (r?.answer !== null || !isOpen(a, r)) return false
       db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
       if (said === "chat" || said === "always") {
-        db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, r.value, r.title, now())
+        for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
         news(db, r.bot)
       }
       unread(db, r.message, false, now())
       showAgain(db, id)
+      if (!w) after = late.get(r.of)?.(a, db, r, said)
+      return true
     })
+    if (!had) return
     waiting.delete(key(a, id))
     chats.saved(a.space)
-    w.end(said)
+    w?.end(said)
+    after?.()
     // Nobody has to say the same again in the bot's other chats.
     if (said !== "always") return
     const it = find(db, id)!
-    for (const at of [...waiting.keys()]) if (at.startsWith(`${a.space}/`)) {
-      const other = find(db, at.slice(a.space.length + 1))
-      if (other && other.bot === it.bot && other.of === it.of && other.value === it.value) settle(a, other.id, "always")
-    }
+    for (const other of open(db)) if (other.bot === it.bot && other.of === it.of && allowed(a, other.chat, other.of, other.value) === "always") settle(a, other.id, "always")
   }
+
+  const open = (db: Db) => db.prepare(`${rows} WHERE x.answer IS NULL`).all() as Row[]
 
   return {
     allowed,
+    /** What does it when the answer that asked is gone. */
+    late: (of: Shown["of"], f: (a: Access, db: Db, r: Row, said: Said) => () => void): void => { late.set(of, f) },
     /** Waits for the person, without an end unless `mostMs` says so. `waits` hears when that begins, and when it is over. */
     async ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, o: { mostMs?: number; waits?: (on: boolean) => void } = {}): Promise<Said> {
       const before = allowed(a, chat, q.of, q.value)
       if (before) return before
       signal.throwIfAborted()
-      const db = chats.open(a), id = randomUUID(), said = Promise.withResolvers<Said>(), back = () => settle(a, id, "withdrawn")
-      waiting.set(key(a, id), { chat, end: said.resolve })
+      const db = chats.open(a), id = randomUUID(), said = Promise.withResolvers<Said>()
+      const back = () => { if (signal.reason === closing && q.later) { waiting.delete(key(a, id)); said.reject(closing) } else settle(a, id, "withdrawn") }
+      waiting.set(key(a, id), { end: said.resolve })
       try {
         transaction(db, () => {
-          db.prepare("INSERT INTO approvals (id, message, of, value, title, may) VALUES (?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.title, JSON.stringify(q.may))
+          db.prepare("INSERT INTO approvals (id, message, of, value, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.title, JSON.stringify(q.may), q.later?.part ?? null, q.later ? JSON.stringify(q.later) : null)
           addDid(db, message, { kind: "approval", id })
           touch(db, chat)
           unread(db, message, true, now())
@@ -96,8 +118,14 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     },
     /** The person wrote something in this chat, or it is gone. */
     withdraw(a: Access, chat: string): void {
-      for (const [at, w] of [...waiting]) if (w.chat === chat && at.startsWith(`${a.space}/`)) settle(a, at.slice(a.space.length + 1), "withdrawn")
+      for (const r of open(chats.open(a))) if (r.chat === chat) settle(a, r.id, "withdrawn")
     },
+    /** The same, only for what an answer had asked that is gone. Before the message is saved, so that whoever reads that knows. */
+    withdrawLate(a: Access, chat: string): void {
+      for (const r of open(chats.open(a))) if (r.chat === chat && !waiting.has(key(a, r.id))) settle(a, r.id, "withdrawn")
+    },
+    /** What they said last of something, if they did. */
+    said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,
     /** What a bot may do without asking. `chat`: only in some of its chats. */
     always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean }[] => {
       chats.bot(a, bot)

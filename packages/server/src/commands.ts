@@ -11,6 +11,7 @@ import { refusal } from "./limits.ts"
 import { codeOf, type Long } from "./long/store.ts"
 import { forgotIn } from "./memory/readable.ts"
 import { householdWanted } from "./pairing.ts"
+import { showAgain } from "./chats.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
 export type State = "queued" | "sent" | "received" | "running" | "settled"
@@ -21,6 +22,9 @@ export type Connection = "connected" | "disconnected" | "shut-down"
 export type Whole = "shown" | "coming" | "saved" | "lost"
 /** `code`: what the tool `read` knows the whole output by, once it is saved. */
 export type View = { id: string; state: State; outcome?: Outcome; output?: Output; whole?: Whole; code?: string; connection: Connection; waiting?: string }
+
+/** What a chat's command says of its place in there. `id`: made by whoever asks, so that the same one never starts a second. `part`: the call in the answer `message` that it came from. */
+export type Asked = { id: string; message: string; part: number }
 
 export class Refused extends Error {}
 
@@ -40,8 +44,8 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null }
 
-/** `save`: keeps a long text for the tool `read`. */
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[] } = {}) {
+/** `save`: keeps a long text for the tool `read`. `changed`: something is different about a command that a chat shows. */
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; changed?: (space: string) => void } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -55,10 +59,20 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   /** What becomes of the whole of an output that came just now. */
   const wholeOf = (space: Db, row: Row, output?: Output): Whole | null =>
     row.chat === null || !output ? null : forgotIn(space, row.chat) !== row.forgot ? "lost" : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : "coming"
-  const become = (space: Db, id: string, whole: Whole) => space.prepare("UPDATE commands SET whole = ? WHERE id = ?").run(whole, id)
-  const settle = (space: Db, id: string, outcome: Outcome, output?: Output) =>
+  const become = (space: Db, id: string, whole: Whole) => { space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id) }
+  /** By a command's ID: who waits for it to change. */
+  const watching = new Map<string, Set<() => void>>()
+  /** After it is saved. What the chat shows was marked in the same transaction, see `settle`. */
+  function changed(space: string, ids: string[]): void {
+    if (!ids.length) return
+    for (const id of ids) for (const f of [...watching.get(id) ?? []]) f()
+    o.changed?.(space)
+  }
+  const settle = (space: Db, id: string, outcome: Outcome, output?: Output) => {
     space.prepare("UPDATE commands SET state = 'settled', outcome = ?, output = ? WHERE id = ? AND state <> 'settled'")
       .run(JSON.stringify(outcome), output ? JSON.stringify(output) : null, id)
+    showAgain(space, id)
+  }
 
   function connection(runner: string): Connection {
     const r = db.prepare("SELECT seen, closed FROM runners WHERE id = ? AND fingerprint IS NOT NULL").get(runner)
@@ -99,18 +113,19 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     },
 
     /** Without a runner, on the server's own computer. `chat`: the one that asked for it. It keeps the whole output, and the command goes with it. */
-    queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">, chat?: string): string {
+    queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">, chat?: string, asked?: Asked): string {
       const s = server.space(a)
+      if (asked && find(s, asked.id)) return asked.id // it was asked for before
       if (chat !== undefined && !s.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) throw new NotFound()
       // Named, it is only the owner's to know about.
       if (runner === undefined ? isOff(runner = place(a)) : isOff(runner) && db.prepare("SELECT 1 FROM runners WHERE id = ? AND person = ?").get(runner, a.person)) throw new Refused(withoutLocal)
       server.runnerAccess(runner, a.space)
       const why = refusal(server, a.person, c)
       if (why) throw new Refused(why)
-      const command: Command = { ...c, id: randomUUID(), space: a.space }
+      const command: Command = { ...c, id: asked?.id ?? randomUUID(), space: a.space }
       want(runner) // first, so that a command isn't saved if this fails and the person tries again
-      s.prepare("INSERT INTO commands (id, runner, person, created, command, chat, forgot) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(command.id, runner, a.person, now(), JSON.stringify(command), chat ?? null, chat === undefined ? null : forgotIn(s, chat))
+      s.prepare("INSERT INTO commands (id, runner, person, created, command, chat, forgot, message, part) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(command.id, runner, a.person, now(), JSON.stringify(command), chat ?? null, chat === undefined ? null : forgotIn(s, chat), asked?.message ?? null, asked?.part ?? null)
       wake(runner)
       return command.id
     },
@@ -120,7 +135,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const row = find(s, id)
       if (!row) throw new NotFound()
       if (row.state === "settled") return
-      if (row.state === "queued") return void settle(s, id, { kind: "stopped", by: "person" })
+      if (row.state === "queued") { transaction(s, () => settle(s, id, { kind: "stopped", by: "person" })); return changed(a.space, [id]) }
       s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id)
       want(row.runner)
       wake(row.runner)
@@ -142,6 +157,27 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       }
     },
 
+    /** Why this may not run there for this person, before anyone is asked about it. */
+    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined => refusal(server, a.person, c),
+    /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
+    async wait(a: Access, id: string, enough: (v: View) => boolean, ms: number, ends: AbortSignal[]): Promise<View> {
+      const over = AbortSignal.any([...ends, AbortSignal.timeout(Math.max(0, Math.round(ms)))])
+      for (;;) {
+        const news = Promise.withResolvers<void>(), all = watching.get(id) ?? new Set(), done = () => news.resolve()
+        const v = this.view(a, id)
+        if (over.aborted || enough(v)) return v
+        watching.set(id, all.add(done))
+        over.addEventListener("abort", done, { once: true })
+        try { await news.promise } finally {
+          over.removeEventListener("abort", done)
+          all.delete(done)
+          if (!all.size) watching.delete(id)
+        }
+      }
+    },
+    /** Those of a chat that haven't ended, the last one first. */
+    open: (a: Access, chat: string): string[] => server.space(a).prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' ORDER BY created DESC, rowid DESC").all(chat).map((r) => r.id as string),
+
     /** One answer, without waiting. Everything it says is saved before it returns. */
     sync(runner: string, r: SyncRequest): SyncResponse {
       if (r.closing && r.reports.some((x) => x.state === "running")) throw new Refused("A runner that is closing can't have a command running")
@@ -149,10 +185,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (!before) throw new NotFound()
       const record: Seen = before.record === null || (before.record === r.record.id && r.record.changes >= Number(before.changes)) ? "same" : "replaced"
       const answer: SyncResponse = { run: [], stop: [], settled: [], send: [], notFound: [] }
-      const reports = new Map(r.reports.map((x) => [x.id, x]))
+      const reports = new Map(r.reports.map((x) => [x.id, x])), other = new Map<string, string[]>()
 
       for (const space of server.runnerSpaces(runner)) {
-        const s = server.space(server.runnerAccess(runner, space))
+        const s = server.space(server.runnerAccess(runner, space)), news: string[] = []
+        other.set(space, news)
         transaction(s, () => {
           const rows = new Map((s.prepare("SELECT * FROM commands WHERE runner = ? AND state <> 'settled' ORDER BY created, rowid").all(runner) as Row[]).map((x) => [x.id, x]))
           for (const x of r.reports) {
@@ -163,15 +200,15 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
           for (const row of rows.values()) {
             const report = reports.get(row.id)
             reports.delete(row.id)
-            const set = (state: State) => s.prepare("UPDATE commands SET state = ? WHERE id = ?").run(state, row.id)
+            const set = (state: State) => { if (state !== row.state) { s.prepare("UPDATE commands SET state = ? WHERE id = ?").run(state, row.id); if (state === "running") { showAgain(s, row.id); news.push(row.id) } } }, end = (...x: Parameters<typeof settle>) => { settle(...x); news.push(row.id) }
             switch (decide(row.state, record, report?.state)) {
               case "send":
-                if (row.stop && !report) settle(s, row.id, { kind: "stopped", by: "person" }) // it never got there
+                if (row.stop && !report) end(s, row.id, { kind: "stopped", by: "person" }) // it never got there
                 else if (row.stop) answer.stop.push(row.id)
                 else if (!r.closing) {
                   // Asked again, since what its person may do can have changed while it waited. One that may have been sent is left to the runner.
                   const c = JSON.parse(row.command) as Command, why = row.state === "queued" && !report ? refusal(server, row.person, c) : undefined
-                  if (why) { settle(s, row.id, { kind: "refused", why }); break }
+                  if (why) { end(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
                   answer.run.push(before.kind === "household" ? { ...c, home: o.home?.() ?? [] } : c)
                 } else if (report) set("received")
@@ -182,14 +219,14 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   if (row.stop) answer.stop.push(row.id)
                 } else {
                   const whole = wholeOf(s, row, report!.output)
-                  settle(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it
+                  end(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it
                   s.prepare("UPDATE commands SET whole = ? WHERE id = ?").run(whole, row.id)
                   answer.settled.push(row.id)
                   if (whole === "coming") answer.send.push(row.id)
                 }
                 break
               case "unknown":
-                settle(s, row.id, { kind: "unknown", why: "record-lost" })
+                end(s, row.id, { kind: "unknown", why: "record-lost" })
                 if (report) (report.state === "settled" ? answer.settled : answer.stop).push(row.id)
                 break
               case "wait":
@@ -207,6 +244,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
         .run(r.record.id, r.record.changes, now(), r.closing ? 1 : 0, runner)
       // One that is closing leaves it there, if something came that it no longer takes.
       if (!r.closing && kindOf(runner) === "household") fs.rmSync(wanted, { force: true })
+      for (const [space, ids] of other) changed(space, ids)
       return answer
     },
 
@@ -228,6 +266,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       let one = saving.get(id)
       if (!one) saving.set(id, one = save().then(() => {}).finally(() => saving.delete(id)))
       await one
+      changed(space, [id])
     },
 
     /** After a start: something may have been left with the household's runner, which isn't running then. */
@@ -265,12 +304,15 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     removeRunner(runner: string): void {
       if (kindOf(runner) !== "remote") throw new Refused("Fenir's own computer can't be removed")
       for (const space of server.runnerSpaces(runner)) {
-        const s = server.space(server.runnerAccess(runner, space))
+        const s = server.space(server.runnerAccess(runner, space)), news: string[] = []
         transaction(s, () => {
-          for (const { id, state } of s.prepare("SELECT id, state FROM commands WHERE runner = ? AND state <> 'settled'").all(runner) as Row[])
+          for (const { id, state } of s.prepare("SELECT id, state FROM commands WHERE runner = ? AND state <> 'settled'").all(runner) as Row[]) {
+            news.push(id)
             settle(s, id, state === "queued" ? { kind: "refused", why: "The computer was removed before this started" } : { kind: "unknown", why: "computer-removed" })
+          }
           s.prepare("UPDATE commands SET whole = 'lost' WHERE runner = ? AND whole = 'coming'").run(runner)
         })
+        changed(space, news)
       }
       db.prepare("UPDATE runners SET fingerprint = NULL WHERE id = ?").run(runner)
       wake(runner)

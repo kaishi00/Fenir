@@ -125,6 +125,16 @@ export const cases: Cases = {
     assert.equal((await last()).state, "writing")
     assert.equal((await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/stop`, { message: id })).message.state, "stopped")
   },
+  "chat-command-stop": async (h) => {
+    const { ana } = h.people
+    await others(h, async (me, them) => {
+      await h.same(me.key, "POST", `/v1/chats/${them.chat}/commands/${them.running}/stop`, `/v1/chats/${h.madeUp}/commands/${h.madeUp}/stop`, {})
+      // Theirs through a chat of one's own.
+      await h.same(me.key, "POST", `/v1/chats/${me.chat}/commands/${them.running}/stop`, `/v1/chats/${me.chat}/commands/${h.madeUp}/stop`, {})
+      assert.deepEqual((await h.sync(them, [...h.open.get(them.name)!, { id: h.madeUp, space: "nowhere", state: "running" }])).stop, [])
+    })
+    await closed(h, "POST", `/commands/${ana.running}/stop`, {})
+  },
   "chat-again": async (h) => {
     const { ana } = h.people
     await h.ok(ana.key, "PATCH", `/v1/chats/${ana.chat}`, { model: { account: "stand-in", model: "stand-in" } })
