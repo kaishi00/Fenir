@@ -59,6 +59,7 @@ jobs:
               *) tar -C made --owner=0 --group=0 -cJf "files/$name.tar.xz" "$name" ;;
             esac
           done
+          node scripts/release/list.ts "$VERSION" "$GITHUB_SHA" files
           ls -l files
       - uses: actions/upload-artifact@v7
         with:
@@ -88,11 +89,10 @@ jobs:
       - name: Install and remove it (Linux and Mac)
         if: runner.os != 'Windows'
         run: |
-          tar -xf fenir-*-${{ matrix.system }}.tar.xz
-          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-          sudo sh fenir-*-${{ matrix.system }}/scripts/setup/server.sh
+          PATH=/usr/bin:/bin:/usr/sbin:/sbin FENIR_FROM="file://$PWD" sh < install.sh
+          fenir status
           curl -fsS http://127.0.0.1:8420/ | grep '<title>'
-          sudo sh /opt/fenir/scripts/setup/remove.sh --data
+          fenir remove --data <<<yes
       - name: Install and remove it (Windows)
         if: runner.os == 'Windows'
         shell: powershell
@@ -130,8 +130,7 @@ jobs:
           path: files
       - env:
           FENIR_RELEASE_KEY: ${{ secrets.FENIR_RELEASE_KEY }}
-          VERSION: ${{ inputs.version }}
-        run: node scripts/release/sign.ts "$VERSION" "$GITHUB_SHA" files
+        run: node scripts/release/sign.ts files
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}

@@ -112,7 +112,8 @@ checks. To contain commands, a computer is set up once with
 What people download is made by `scripts/release/bundle.ts`: one folder for each
 system with everything in it, Node too. The Release workflow makes all of them,
 installs each on a bare computer and leaves a signed draft on GitHub, which a
-person publishes. A new version of Node goes in `scripts/release/node.json` with
+person publishes. `install.sh` there gets and installs the one for a Linux or Mac
+computer, and `scripts/setup/fenir.sh` is the command `fenir`. A new version of Node goes in `scripts/release/node.json` with
 its sums from nodejs.org. `scripts/release/setup-keys.mjs`, run by Eric on their own
 computer, makes the keys that releases are signed with.
 

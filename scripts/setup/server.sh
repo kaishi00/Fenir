@@ -76,6 +76,9 @@ fi
 "$app.new/node" -e 'require("node:net").connect(8420, "127.0.0.1").on("connect", () => process.exit(1)).on("error", () => process.exit(0))' || fail "Another program already answers at $at. End it, then run this again."
 rm -rf "$app"
 mv "$app.new" "$app"
+chmod 755 "$app/scripts/setup/fenir.sh"
+command=/usr/local/bin/fenir
+if [ -L "$command" ] || [ ! -e "$command" ]; then mkdir -p /usr/local/bin; ln -sfn "$app/scripts/setup/fenir.sh" "$command"; else echo "$command is something else already, so it was left alone." >&2; fi
 
 # The runner's secret, new each time. It goes from one account to the other without being in a file or a command line that others can read.
 # hand_over <account> <folder in its home> <whose commands> <more that the runner has to know>
