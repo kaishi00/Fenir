@@ -23,6 +23,9 @@ route("browser-turn", "PUT", "/v1/chats/:chat/browser/turn", async (c) => {
 /** What the person does, in order. `done`: false once one didn't count, because the bot has the browser or the page didn't take it. What came after that isn't done. */
 route("browser-input", "POST", "/v1/chats/:chat/browser/input", async (c) => {
   const { a, chat } = mine(c)
-  for (const input of parseBrowserInputs(object(c.body, "body").inputs)) if (!await c.browser.input(a, chat, input)) return { done: false }
+  for (const input of parseBrowserInputs(object(c.body, "body").inputs)) {
+    // They went away or signed out meanwhile. The app doesn't count on the rest either.
+    if (c.gone.aborted || !await c.browser.input(a, chat, input)) return { done: false }
+  }
   return { done: true }
 })

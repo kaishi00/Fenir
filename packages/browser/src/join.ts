@@ -19,7 +19,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
   function end(): void {
     if (ended) return
     ended = true
-    for (const c of calls.values()) c.answer.reject(new NoBrowser(lost))
+    for (const c of calls.values()) c.answer.reject(new Error(lost)) // it was on its way, so nobody knows how far it came
     calls.clear()
     to.destroy()
     over.resolve()
@@ -58,7 +58,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
       try { return await ask<Done>({ do: "act", bot, chat, act }, signal) } catch (e) {
         // It was on its way when the process ended, so nobody saw whether it was done.
         if (ended && act.do !== "read" && act.do !== "find") return { done: "unknown", why: "The browser ended during this, and it isn't known whether it took effect. Look at the page before you go on, and don't just repeat it." }
-        throw e
+        throw ended && !(e instanceof NoBrowser) ? new NoBrowser(lost) : e
       }
     },
     takeOver: (bot: string, chat: string) => ask<null>({ do: "takeOver", bot, chat }).then(() => {}),

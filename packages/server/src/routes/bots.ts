@@ -60,7 +60,7 @@ route("suggestion", "POST", "/v1/suggestions/:id", (c) => {
 
 /** The person's answer to what a bot asked before it did it. It counts once. */
 route("approval", "POST", "/v1/approvals/:approval", (c) => ({ approval: c.approvals.answer(account(c), c.params.approval!, oneOf(object(c.body, "body").answer, "answer", ["once", "chat", "always", "declined"])) }))
-/** What a bot may always do, until it is taken back. `browser`: whether this person's bots can have one here. */
+/** What a bot may do without asking, until it is taken back. `browser`: whether this person's bots can have one here. */
 route("bot-allowed", "GET", "/v1/bots/:bot/allowed", (c) => { const a = account(c); return { allowed: c.approvals.always(a, c.params.bot!), browser: c.commands.platform(a) === "linux" } })
 route("bot-allowed-remove", "DELETE", "/v1/bots/:bot/allowed", (c) => {
   const b = object(c.body, "body")

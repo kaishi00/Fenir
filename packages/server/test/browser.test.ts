@@ -28,14 +28,15 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   // Stands in for the way to the internet: every site is the one of this test.
-  const wayOut = () => http.createServer((q, r) => { const u = new URL(q.url!); q.pipe(http.request({ port: out.port, host: "127.0.0.1", path: u.pathname, method: q.method!, headers: q.headers }, (x) => { r.writeHead(x.statusCode!, x.headers); x.pipe(r) }).on("error", () => r.destroy())) })
+  let networks: () => string[] = () => []
+  const wayOut = (home: () => string[]) => { networks = home; return http.createServer((q, r) => { const u = new URL(q.url!); q.pipe(http.request({ port: out.port, host: "127.0.0.1", path: u.pathname, method: q.method!, headers: q.headers }, (x) => { r.writeHead(x.statusCode!, x.headers); x.pipe(r) }).on("error", () => r.destroy())) }) }
   const pairing = openPairing(server), chats = openChats(server), address = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
   const ana = server.addPerson("Ana", "owner"), ben = server.addPerson("Ben", "member")
   const made = pairing.local(ana, "here", "linux"), runnerDir = path.join(dir, "runner"), browsing = openBrowsing({ dir: runnerDir, wayOut, ...o })
   server.db.prepare("UPDATE runners SET seen = ?").run(Date.now()) // as its sync does
   const asks = openAsks({ address, secret: made.secret!, can: { browser: browsing.doing } })
   const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner } }
-  const browser = openBrowser(chats, commands, runnerAsks)
+  const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"])
   t.after(async () => {
     await asks.close(); await browsing.close()
     const closed = once(web, "close")
@@ -47,15 +48,16 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
     const a = server.access(person, server.personalSpace(person)), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { a, bot, chat: chats.make(a, randomUUID(), bot).id }
   }
-  return { server, chats, browser, browsing, asks, out, ana: of(ana), ben: of(ben), profiles: path.join(runnerDir, "browsers", server.personalSpace(ana), "browser") }
+  return { networks: () => networks(), server, chats, browser, browsing, asks, out, ana: of(ana), ben: of(ben), profiles: path.join(runnerDir, "browsers", server.personalSpace(ana), "browser") }
 }
 const shop = (q: IncomingMessage, r: ServerResponse) => { r.end(q.url === "/" ? `<title>Shop</title><label>Name <input id=n></label><a href="/bought">Buy ☕</a>` : "<h1>Thanks</h1>") }
 
 describe("a person's browser, asked for by the server", real, () => {
   test("a bot acts, the person watches, takes over and gives it back", { tags: ["browser.use", "browser.takeover"] }, async (t) => {
-    const { browser: b, ana: { a, chat }, out } = await home(t, shop)
+    const { browser: b, chats, networks, ana: { a, bot, chat }, out } = await home(t, shop)
     const first = await b.act(a, chat, { do: "open", address: "http://shop.test/" }), page = first.page!.number
     assert.match(first.page!.text, /Buy ☕/)
+    assert.deepEqual([networks(), chats.browsed(a, bot)], [["198.51.100.0/24"], true])
     const seen: Picture[] = [], stop = new AbortController(), watching = b.watch(a, chat, (p) => { seen.push(p) }, stop.signal)
     await until("a picture", () => seen.some((p) => p.jpeg && p.width === 1280))
     assert.equal(await b.input(a, chat, { do: "text", text: "x" }), false, "it is the bot's turn")

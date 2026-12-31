@@ -37,6 +37,25 @@ test("one takes the browser over, does something on the page in order, and gives
   expect(s.acts.at(-1)).toBe("bot")
 })
 
+test("a paste arrives as it is, before the browser goes back, and a picture that stays the same holds nothing up", { tag: "@browser.takeover" }, async ({ page, open }) => {
+  const s = await watched(page, open), long = `one\ntwo ${"é".repeat(5000)}`, seen: number[] = []
+  page.on("request", (r) => { if (r.url().endsWith("/browser/seen")) seen.push(r.postDataJSON().n) })
+  for (const n of [2, 3]) s.show({ picture: { ...s.picture, n } })
+  await expect.poll(() => seen.filter((n) => n > 1)).toEqual([2, 3])
+  await button(page, "Take over").click()
+  await expect(s.panel.getByText("You have the browser.")).toBeVisible()
+  let go = () => {}
+  const held = new Promise<void>((r) => { go = r })
+  await page.route("**/browser/input", async (r) => { await held; await r.continue() })
+  await page.getByLabel("Type into Kiki’s page").evaluate((e: HTMLTextAreaElement, text) => { e.value = text; e.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" })) }, long)
+  await button(page, "Give it back").click()
+  await expect(button(page, "Giving it back")).toBeVisible()
+  go()
+  await expect.poll(() => s.acts.at(-1)).toBe("bot")
+  const typed = s.acts.slice(1, -1) as { do: string; text: string }[]
+  expect([typed.every((a) => a.do === "text" && a.text.length <= 5000), typed.map((a) => a.text).join("")]).toEqual([true, long])
+})
+
 test("a page's own question is answered, and a connection that breaks comes back by itself", { tag: "@browser.takeover" }, async ({ page, open }) => {
   const s = await watched(page, open)
   s.show({ picture: { ...s.picture, n: 2, turn: "person", asks: "Really pay?" } })
@@ -44,6 +63,10 @@ test("a page's own question is answered, and a connection that breaks comes back
   await expect(asks).toContainText("Really pay?")
   await asks.getByRole("button", { name: "Cancel" }).click()
   await expect.poll(() => s.acts).toEqual([{ do: "answer", yes: false }])
+  s.show({ picture: { ...s.picture, n: 3, turn: "person", asks: "Your name?", words: "Ana" } })
+  await asks.getByLabel("Your answer").fill("Bea")
+  await page.keyboard.press("Enter")
+  await expect.poll(() => s.acts.at(-1)).toEqual({ do: "answer", yes: true, text: "Bea" })
   s.down = true
   await expect(s.panel.getByText("Connecting again")).toBeVisible()
   s.down = false

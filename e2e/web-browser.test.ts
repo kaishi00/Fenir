@@ -6,7 +6,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { test, type TestContext } from "node:test"
-import { parseBots, parseModels } from "@fenir/protocol"
+import { parseBots, parseMessages, parseModels } from "@fenir/protocol"
 import { openAsks } from "../packages/runner/src/asks.ts"
 import { openBrowsing } from "../packages/runner/src/browsers.ts"
 import { runLoop } from "../packages/runner/src/loop.ts"
@@ -61,7 +61,6 @@ async function press(page: Page, at: { x: number; y: number }): Promise<void> {
 for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watches a bot's browser, signs in there herself, gives it back and says what it may do`, { ...linux, tags: ["browser.use", "browser.box", "browser.takeover", "browser.secrets", "browser.ask"] }, async (t) => {
   const { client, bot, seen, p, enter } = await start(t, shop), ana = await enter(kind), its = `${bot.name}’s browser`
   const use = async (input: object) => { await write(ana, `use browser ${JSON.stringify(input)}`) }
-  const number = async () => { const m = await client.answered(bot.chat); return Number(/page (\d+)/i.exec(m.text)![1]) }
 
   // It has none until it is turned on in its profile.
   await expect(ana.getByRole("button", { name: its })).toHaveCount(0)
@@ -94,7 +93,9 @@ for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watch
   // What it does where Ana is signed in waits for her.
   await use({ do: "read" })
   await expect(answers(ana)).toHaveCount(2)
-  const page = await number(), link = /Buy coffee" \[(\w+)\]/.exec((await client.answered(bot.chat)).text)!
+  let read = ""
+  await expect.poll(async () => read = parseMessages(await client.ok("GET", `/v1/chats/${bot.chat}/messages`)).at(-1)!.text).toMatch(/Buy coffee/)
+  const page = Number(/page (\d+)/i.exec(read)![1]), link = /Buy coffee" \[(\w+)\]/.exec(read)!
   await use({ do: "click", ref: link[1], page })
   const card = ana.getByRole("group", { name: `${bot.name} asks first` })
   await expect(card).toBeVisible()

@@ -39,12 +39,17 @@ export type Input =
   | { do: "back" }
   | { do: "tab"; tab: number }
   | { do: "answer"; yes: boolean; text?: string }
-/** `jpeg` is missing when only the rest changed. `asks`: the page waits for an answer to this. */
-export type Picture = { jpeg?: Buffer; width: number; height: number; address: string; title: string; tab: number; tabs: number; turn: "bot" | "person"; asks?: string }
+/** `jpeg` is missing when only the rest changed. `asks`: the page waits for an answer to this. `words`: in words, and it suggests these. */
+export type Picture = { jpeg?: Buffer; width: number; height: number; address: string; title: string; tab: number; tabs: number; turn: "bot" | "person"; asks?: string; words?: string }
 
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
-/** `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document. */
-type Tab = { page: Page; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string }
+/**
+ * `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document.
+ * `signs`: the person did something in it, or the bot filled in a password, so where that leads counts as signed in. That can still be
+ * on its way when the browser is given back, so it holds until the bot goes on there. `password`: the page number at which the bot
+ * filled one in. What it does on that page may be what sends it.
+ */
+type Tab = { page: Page; cdp: CDPSession | undefined; dialog: Dialog | undefined; wants: string | undefined; at: string; signs: boolean; password: number | undefined }
 type Chat = {
   id: string; tabs: Tab[]; at: number; page: number; turn: "bot" | "person"
   /** Goes up at every takeover, so that whatever waited knows of it, also if the browser was given back since. */
@@ -57,8 +62,6 @@ type Chat = {
   notes: string[]
   /** Something was typed into the field that has the cursor. */
   touched: boolean
-  /** The person did something, so where that leads counts as signed in. It can still be on its way when they give the browser back, so this holds until the bot itself goes somewhere. */
-  signs: boolean
   /** Its tabs are those of the browser that runs now. */
   open: Promise<void> | undefined; opening: boolean
   /** The page as the bot last read it, to tell it later only what changed. */
@@ -109,6 +112,12 @@ function unless<T>(signal: AbortSignal | undefined, run: Promise<T>): Promise<T>
   return Promise.race([run, stopped.promise]).finally(() => signal.removeEventListener("abort", stop))
 }
 class Stopped extends Error {}
+class Silent extends Error {}
+/** What is only looked up in a page, before anything is done there. */
+function soon<T>(run: Promise<T>, signal: AbortSignal): Promise<T> {
+  const done = new AbortController()
+  return Promise.race([unless(signal, run), pause(actMs, undefined, { signal: done.signal }).then(() => { throw new Silent() })]).finally(() => done.abort())
+}
 
 /** Never what Playwright says, since that quotes the page. `done`: whether it could have happened. */
 function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: string } {
@@ -136,7 +145,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), last: undefined, casting: undefined, notes: [], touched: false, signs: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || (c.turn === "person" && Date.now() - b.used < awayMs))
@@ -161,19 +170,19 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
 
   // Tabs
 
-  async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string): Promise<void> {
+  async function adopt(b: Browser, c: Chat, page: Page, inFront = true, wants?: string, from?: Tab): Promise<void> {
     if (c.gone) { await page.close().catch(() => {}); return }
     if (c.tabs.some((t) => t.page === page)) return
     if (c.tabs.length >= mostTabs) { c.notes.push(`A page wanted to open another tab, but ${mostTabs} are open already.`); await page.close().catch(() => {}); return }
-    const tab: Tab = { page, cdp: undefined, dialog: undefined, wants, at: screen(page.url()) }
+    const tab: Tab = { page, cdp: undefined, dialog: undefined, wants, at: screen(page.url()), signs: from?.signs ?? false, password: undefined }
     c.tabs.push(tab)
-    page.on("popup", (p) => void adopt(b, c, p))
+    page.on("popup", (p) => void adopt(b, c, p, true, undefined, tab))
     // When the whole browser ends, its tabs close first. Those are opened again, so this waits to see which it is.
     page.on("close", () => { setTimeout(() => lose(b, c, tab), 50) })
     page.on("framenavigated", (f) => {
       if (f !== page.mainFrame() || !b.context) return
       tab.wants = undefined
-      if (c.signs) b.sites.add(page.url())
+      if (tab.signs) b.sites.add(page.url())
       const at = screen(page.url())
       if (at !== tab.at && front(c) === tab) next(b, c)
       else keep(b, c)
@@ -370,10 +379,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (a.do === "open") {
       if (a.tab === "new" && c.tabs.length >= mostTabs) return no(`${mostTabs} tabs are open already. Close one first.`)
       if (a.tab === "new" || !front(c)) await adopt(b, c, await context.newPage())
-      const page = front(c)?.page
-      if (!page) return no("No page is open.")
+      const tab = front(c)
+      if (!tab) return no("No page is open.")
+      const { page } = tab
       if (signal.aborted) return no("This was stopped.")
-      c.signs = false
+      tab.signs = false
+      tab.password = undefined
       try { await settle(page, () => page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }), signal) } catch (e) {
         // So that it doesn't come later, into whatever the person does then.
         if (signal.aborted) await front(c)?.cdp?.send("Page.stopLoading").catch(() => {})
@@ -397,11 +408,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (a.do === "click" || a.do === "type" || a.do === "choose" || a.do === "key") {
         // The model made it up. Waiting for it to turn up helps nobody.
         if ("ref" in a && !await page.locator(`aria-ref=${a.ref}`).count()) return no("There is nothing called that on this page.")
-        const field = "ref" in a ? await page.locator(`aria-ref=${a.ref}`).elementHandle(options) : undefined, frame = field ? await field.ownerFrame() : await focused(page)
+        const field = "ref" in a ? await soon(page.locator(`aria-ref=${a.ref}`).elementHandle(options), signal) : undefined, frame = await soon(field ? field.ownerFrame() : focused(page), signal)
+        const password = a.do === "type" && !!field && await soon(field.evaluate((e) => (e as HTMLInputElement).type === "password"), signal)
+        void field?.dispose().catch(() => {})
         const site = b.sites.asks(page.url(), a.may) ?? (frame ? b.sites.asks(frame.url(), a.may) : undefined)
         if (site) return { ...no(`This was not done. The browser is signed in to ${site}, and acting there needs the person's yes.`), site }
-        c.signs = false
-        if (a.do === "type" && field && await field.getAttribute("type") === "password") { b.sites.add(page.url()); if (frame) b.sites.add(frame.url()) }
+        if (password) { b.sites.add(page.url()); if (frame) b.sites.add(frame.url()); tab.password = c.page }
+        tab.signs = tab.password === c.page
       }
       if (signal.aborted) return no("This was stopped.")
       await settle(page, async () => {
@@ -420,13 +433,18 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
       }, signal)
       return yes
-    } catch (e) { return wentWrong(e, acted) }
+    } catch (e) {
+      if (e instanceof Silent) return no("The page doesn't answer.")
+      if (e instanceof Stopped) return no("This was stopped.")
+      return wentWrong(e, acted)
+    }
   }
 
   /** The frame that gets what is typed. */
   async function focused(page: Page): Promise<Frame> {
     for (let frame: Frame = page.mainFrame(); ;) {
-      const inner = await (await frame.evaluateHandle(() => document.activeElement)).asElement()?.contentFrame()
+      const at = await frame.evaluateHandle(() => document.activeElement), inner = await at.asElement()?.contentFrame()
+      void at.dispose().catch(() => {})
       if (!inner) return frame
       frame = inner
     }
@@ -449,7 +467,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const back = await handedBack(c, signal)
       if (c.gone) return { ...first, why: "This chat is gone." }
       if (!back) return { ...first, waits: true, why: `${first.why} They still have it.` }
-      return { ...first, why: `${first.why} They have given it back, and the page may be another one now. Decide again from what it shows.`, ...await look() }
+      return { ...first, why: `${first.why} They have given it back, and the page may be another one now. Decide again from what it shows.`, ...await looked() }
     }
     const look = async (how?: Parameters<typeof see>[2]): Promise<{ page?: Seen }> => {
       if (!has(b, c)) return {}
@@ -457,6 +475,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (page) return { page }
       return c.turn === "person" && await handedBack(c, signal) ? look() : {}
     }
+    /** How it went is said also when there is nothing to look at anymore. */
+    const looked = (how?: Parameters<typeof see>[2]) => look(how).catch((e) => { if (e instanceof NoBrowser) return {}; throw e })
     const notDone = { done: "no" as const, why: `This was not done. ${taken}` }
 
     const mine = c.queue.then(async (): Promise<Done> => {
@@ -492,8 +512,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       // Outside of what a takeover waits for.
       if (c.taken !== before) return afterPerson(result as { done: Done["done"]; why: string })
       if (signal?.aborted) return result
-      // How it went is said also when there is nothing to look at anymore.
-      return { ...result, ...await look({ after: true }).catch((e) => { if (e instanceof NoBrowser) return {}; throw e }) }
+      return { ...result, ...await looked({ after: true }) }
     })
     c.queue = mine.catch(() => {})
     try { return await mine } catch (e) {
@@ -541,7 +560,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       for (const t of c.tabs) { const d = t.dialog; t.dialog = undefined; await d?.dismiss().catch(() => {}) }
       await quiet(b, c, Promise.all(c.under.keys()), () => c.under.values())
       await remember(b, c)
-      if (c.signs && front(c)) b.sites.add(front(c)!.page.url())
+      for (const t of c.tabs) if (t.signs) b.sites.add(t.page.url())
       c.turn = "bot"
       next(b, c)
       c.back.resolve()
@@ -589,13 +608,16 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const tab = front(c)
       if (!tab) return false
       const { page } = tab
-      if (i.do === "text" || i.do === "key" || i.do === "down") { c.signs = true; b.sites.add(page.url()) }
+      if (i.do === "text" || i.do === "key" || i.do === "down") { tab.signs = true; b.sites.add(page.url()) }
+      /** A sign-in can be in a frame, which has a site of its own. */
+      const typing = async (type: () => Promise<unknown>) => { b.sites.add((await focused(page)).url()); await type() }
       if (i.do === "text" || (i.do === "key" && /^[a-zA-Z0-9]$/.test(i.key))) {
         const text = i.do === "text" ? i.text : i.key
         c.typed += text
         c.touched = true
         secretsOf(bot).now(chat, c.typed) // before the page has it
-        return under(c, page, text.length <= 100 ? page.keyboard.type(text) : page.keyboard.insertText(text))
+        // Typed, a line's end would be Enter, which sends some forms.
+        return under(c, page, typing(() => text.length <= 100 && !/[\r\n]/.test(text) ? page.keyboard.type(text) : page.keyboard.insertText(text)))
       }
       if (i.do === "key") {
         const { touched } = c
@@ -603,7 +625,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         else await remember(b, c)
         // Any other can change what is in the field, and it is looked at again then.
         c.touched = touched && !/Enter|Tab|Escape/.test(i.key)
-        return under(c, page, page.keyboard.press(i.key))
+        return under(c, page, typing(() => page.keyboard.press(i.key)))
       }
       if (i.do !== "move" && i.do !== "wheel" && i.do !== "up") await remember(b, c)
       if (i.do === "tab") {
@@ -644,7 +666,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           if (front(c) !== tab) { w.late = true; continue }
           // Never one of another tab: a tap would land somewhere else.
           const last = c.last?.page === tab?.page ? c.last : undefined
-          const p: Picture = { width: last?.width ?? 1280, height: last?.height ?? 800, ...(jpeg && last ? { jpeg: last.jpeg } : {}), address: tab?.page.url() ?? "", title, tab: c.at + 1, tabs: c.tabs.length, turn: c.turn, ...(tab?.dialog ? { asks: tab.dialog.message().slice(0, 1000) } : {}) }
+          const p: Picture = { width: last?.width ?? 1280, height: last?.height ?? 800, ...(jpeg && last ? { jpeg: last.jpeg } : {}), address: tab?.page.url() ?? "", title, tab: c.at + 1, tabs: c.tabs.length, turn: c.turn, ...(tab?.dialog ? { asks: tab.dialog.message().slice(0, 1000), ...(tab.dialog.type() === "prompt" ? { words: tab.dialog.defaultValue().slice(0, 1000) } : {}) } : {}) }
           try { await w.send(p) } catch { c.watchers.delete(w) }
           jpeg = true
         } while (w.late && c.watchers.has(w))

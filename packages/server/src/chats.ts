@@ -147,6 +147,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return this.bot(a, bot)
     },
     /** Whether it used a browser once. */
+    /** Whether there is a message with this ID. */
+    has: (a: Access, message: string): boolean => open(a).prepare("SELECT 1 FROM messages WHERE id = ?").get(message) !== undefined,
     browsed: (a: Access, bot: string): boolean => findBot(open(a), bot).browsed === 1,
     /** With all that is its own. Gives the chats there were, whose answers have to be ended. */
     mayRemoveBot(a: Access, bot: string, name: string): void { mayDelete(open(a), bot, name) },

@@ -18,7 +18,7 @@ export async function turn(chat: string, to: "bot" | "person"): Promise<void> {
 }
 
 export function useWatching(chat: string) {
-  const [now, set] = useState<Watching>({ lost: false }), [again, setAgain] = useState(0), [doing] = useState(() => ({ view: "", queue: [] as BrowserInput[], going: false }))
+  const [now, set] = useState<Watching>({ lost: false }), [again, setAgain] = useState(0), [doing] = useState(() => ({ view: "", queue: [] as BrowserInput[], going: undefined as Promise<void> | undefined, drawn: "", lost: false }))
   useEffect(() => {
     let from: EventSource | undefined
     const open = () => {
@@ -27,14 +27,17 @@ export function useWatching(chat: string) {
       e.onmessage = ({ data }) => {
         const v = parseBrowserView(JSON.parse(data as string))
         if ("problem" in v) { shut(); set((w) => ({ ...w, problem: v.problem })); return }
-        if ("view" in v) { doing.view = v.view; set((w) => ({ ...w, lost: false })); return }
+        if ("view" in v) { doing.view = v.view; doing.drawn = ""; doing.lost = false; set((w) => ({ ...w, lost: false })); return }
         const p = v.picture
         mine(chat, p.turn === "person")
         // One without a page has no picture either, and what stood there is of another one.
         set(({ problem: _, picture: old, asked, ...w }) => ({ ...w, ...(asked && asked !== p.turn ? { asked } : {}), lost: false, picture: { ...p, ...(p.jpeg || !p.tabs || old?.tab !== p.tab || !old.jpeg ? {} : { jpeg: old.jpeg }) } }))
-        if (!p.jpeg) seen(p.n)
+        // The same again isn't drawn again, so nothing else would say it.
+        if (!p.jpeg || p.jpeg === doing.drawn) seen(p.n)
+        else doing.drawn = p.jpeg
+        doing.lost = false
       }
-      e.onerror = () => { if (e.readyState === EventSource.CLOSED) { shut(); set((w) => ({ ...w, problem: "Fenir didn’t answer." })) } else set((w) => ({ ...w, lost: true })) }
+      e.onerror = () => { if (e.readyState === EventSource.CLOSED) { shut(); set((w) => ({ ...w, problem: "Fenir didn’t answer." })) } else { doing.lost = true; set((w) => ({ ...w, lost: true })) } }
     }
     const shut = () => { from?.close(); from = undefined }
     // Nobody pays for pictures that nobody sees.
@@ -50,9 +53,8 @@ export function useWatching(chat: string) {
   const trouble = (e: unknown, words: string) => { if (!(e instanceof Over)) set((w) => ({ ...w, trouble: e instanceof NoAnswer ? words : (e as Error).message })) }
 
   /** In order, one request after the other. What piles up meanwhile goes together, and only the last place of a pointer counts. */
-  async function flush(): Promise<void> {
-    if (doing.going) return
-    doing.going = true
+  const flush = (): Promise<void> => doing.going ??= sending().finally(() => { doing.going = undefined })
+  async function sending(): Promise<void> {
     try {
       while (doing.queue.length) {
         const inputs = doing.queue.splice(0, 100), { done } = await askMine("POST", `${at(chat)}/input`, { inputs }) as { done: boolean }
@@ -62,9 +64,10 @@ export function useWatching(chat: string) {
     } catch (e) {
       doing.queue = [] // never into a page that may be another one by then
       trouble(e, "It isn’t known whether that arrived. Look at the page before you go on.")
-    } finally { doing.going = false }
+    }
   }
   function act(i: BrowserInput): void {
+    if (doing.lost) return // what is on the screen is old, and says so
     const { queue } = doing, last = queue.at(-1)
     if (i.do === "move" && last?.do === "move") queue.pop()
     if (i.do === "wheel" && last?.do === "wheel") queue[queue.length - 1] = { ...i, by: Math.max(-10_000, Math.min(10_000, last.by + i.by)) }
@@ -74,6 +77,7 @@ export function useWatching(chat: string) {
   }
   async function take(to: "bot" | "person"): Promise<void> {
     set(({ trouble: _, ...w }) => ({ ...w, asked: to }))
+    await doing.going // or the last letters would come after it
     try { await turn(chat, to) } catch (e) {
       set(({ asked: _, ...w }) => w)
       trouble(e, to === "person" ? "There’s no connection to Fenir. The browser may be yours or not." : "There’s no connection to Fenir. It isn’t known whether you gave it back.")

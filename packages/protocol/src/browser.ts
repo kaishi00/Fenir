@@ -11,8 +11,8 @@ export type BrowserInput =
   | { do: "back" }
   | { do: "tab"; tab: number }
   | { do: "answer"; yes: boolean; text?: string }
-/** `n`: said back once it is drawn, so that a slow connection gets the newest and not all in between. `jpeg`: in base64, missing if only the rest changed. `asks`: the page waits for an answer to this. */
-export type BrowserPicture = { n: number; jpeg?: string; width: number; height: number; address: string; title: string; tab: number; tabs: number; turn: "bot" | "person"; asks?: string }
+/** `n`: said back once it is drawn, so that a slow connection gets the newest and not all in between. `jpeg`: in base64, missing if only the rest changed. `asks`: the page waits for an answer to this. `words`: in words, and it suggests these. */
+export type BrowserPicture = { n: number; jpeg?: string; width: number; height: number; address: string; title: string; tab: number; tabs: number; turn: "bot" | "person"; asks?: string; words?: string }
 /** `view`: which one it is, for `seen`. `problem`: why there is nothing to see. That is the end of it. */
 export type BrowserView = { view: string } | { picture: BrowserPicture } | { problem: string }
 
@@ -42,6 +42,6 @@ export function parseBrowserView(x: unknown): BrowserView {
   const p = object(v.picture, "picture")
   return { picture: {
     n: integer(p.n, "n"), ...(p.jpeg === undefined ? {} : { jpeg: text(p.jpeg, "jpeg") }), width: integer(p.width, "width", 1), height: integer(p.height, "height", 1), address: text(p.address, "address"), title: text(p.title, "title"),
-    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }),
+    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }), ...(p.words === undefined ? {} : { words: text(p.words, "words") }),
   } }
 }

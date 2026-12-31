@@ -26,11 +26,13 @@ function parsePicture(x: unknown): Picture {
   if (jpeg && !(jpeg[0] === 0xff && jpeg[1] === 0xd8)) throw new Error("Not a valid message: jpeg")
   return {
     ...(jpeg ? { jpeg } : {}), width: integer(p.width, "width", 1, 10_000), height: integer(p.height, "height", 1, 10_000), address: text(p.address, "address").slice(0, 2000), title: text(p.title, "title").slice(0, 300),
-    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }),
+    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }), ...(p.words === undefined ? {} : { words: text(p.words, "words") }),
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => []) {
+  /** `home`: what else is home, as the owner says. */
+  const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
   /** By space: what was kept of bots and chats that are gone is removed. */
   const tidied = new Map<string, Promise<void>>()
   /** The spaces whose browser was used since the server started. */
@@ -45,17 +47,23 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready">, run
     return runner
   }
   const botOf = (a: Access, chat: string) => chats.get(a, chat).bot
+  /** It can have a profile from now on, whoever used it, and that goes when the bot is deleted. */
+  function uses(a: Access, chat: string): string {
+    const bot = botOf(a, chat)
+    chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
+    return bot
+  }
   async function ask(a: Access, what: object, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
     const runner = await reach(a, how.signal)
     used.add(a.space)
     await tidy(a, runner)
-    return runnerAsks.ask(a, runner, "browser", what, how)
+    return send(a, runner, what, how)
   }
 
   /** Removes what was kept of bots and chats that were deleted while that computer couldn't be told. */
   function tidy(a: Access, runner: string): Promise<void> {
     const doing = tidied.getOrInsertComputed(a.space, async () => {
-      const to = (what: object) => runnerAsks.ask(a, runner, "browser", what, { most: 1 << 22 }), db = chats.open(a)
+      const to = (what: object) => send(a, runner, what, { most: 1 << 22 }), db = chats.open(a)
       const kept = list(await to({ do: "kept" }), "kept", (x) => { const k = object(x, "bot"); return { bot: text(k.bot, "bot"), chats: list(k.chats, "chats", (c) => text(c, "chat")) } })
       for (const { bot, chats: its } of kept) {
         if (!db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) { await to({ do: "dropBot", bot }); continue }
@@ -75,9 +83,9 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready">, run
 
   return {
     /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. */
-    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal): Promise<Done> => parseDone(await ask(a, { do: "act", bot: botOf(a, chat), chat, act }, { signal, most: mostText })),
+    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, most: mostText })),
     /** The person has it from now on, and nothing of the bot's goes on. */
-    takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: botOf(a, chat), chat }) },
+    takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,

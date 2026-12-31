@@ -1,6 +1,7 @@
 // Does at once what the server asks for, and answers. The server can't reach
 // this computer, so the connection is opened from here and held.
 import { askAliveMs, parseAskLine, type AskAnswer } from "@fenir/protocol"
+import { setTimeout as pause } from "node:timers/promises"
 import { checkAddress } from "./loop.ts"
 
 /** This can't be done here, and nothing happened. Its message is for people. */
@@ -78,10 +79,7 @@ export function openAsks(o: { address: string; secret: string; can: Record<strin
       await connection().catch(() => {})
       // The sync says in the log when the server can't be reached.
       failures = Date.now() - begun > 10_000 ? 0 : failures + 1
-      const wait = Promise.withResolvers<void>(), timer = setTimeout(wait.resolve, Math.min(250 * 2 ** failures, 30_000))
-      closing.signal.addEventListener("abort", () => wait.resolve(), { once: true })
-      await wait.promise
-      clearTimeout(timer)
+      await pause(Math.min(250 * 2 ** failures, 30_000), undefined, { signal: closing.signal }).catch(() => {})
     }
   })()
 

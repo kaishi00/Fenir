@@ -137,7 +137,10 @@ describe("a bot on a site where its browser is signed in", { tags: ["browser.ask
     assert.deepEqual({ ...q, id: "" }, { kind: "approval", id: "", of: "site", value: "bank.test", title: `${bot.name} wants to click and type on bank.test, where its browser is signed in.`, may: ["chat", "always"], answer: "open" })
     assert.deepEqual([a.ai.asked.length, acts.length, waits()], [1, 1, 1])
     assert.equal((await say(q.id, "once")).approval.answer, "open", "that kind of yes wasn't offered")
+    const n = async () => (await a.bots(ana)).find((b) => b.id === bot.id)!.n, before = await n()
     assert.equal((await say(q.id, "chat")).approval.answer, "chat")
+    assert.ok(await n() > before, "every app hears that there is something new about the bot")
+    assert.deepEqual((await a.ok(ana, "GET", `/v1/bots/${bot.id}/allowed`)).allowed.map((x: { value: string; chat: boolean }) => [x.value, x.chat]), [["bank.test", true]])
     await a.answered(ana, chat)
     assert.deepEqual([result(), acts.map((x) => x.may), (await say(q.id, "declined")).approval.answer], [page.text, [[], ["bank.test"]], "chat"])
     await click()
@@ -148,6 +151,32 @@ describe("a bot on a site where its browser is signed in", { tags: ["browser.ask
     await a.answered(ana, other)
     assert.match(result(), /said no/)
     assert.equal((await card(other))!.answer, "declined")
+  })
+
+  test("the message that it came from, sent again, leaves the question open", async (t) => {
+    const { a, ana, chat, card, asked, say } = await signedIn(t), q = await asked(), m = (await a.messages(ana, chat)).findLast((x) => x.from === "person")!
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: m.id, text: m.text })
+    assert.equal((await card())!.answer, "open")
+    await say(q.id, "declined")
+    await a.answered(ana, chat)
+  })
+
+  test("a yes doesn't outlast the switch", async (t) => {
+    const { a, ana, bot, chat, acts, asked, say, result } = await signedIn(t), q = await asked()
+    await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { browser: false })
+    await say(q.id, "chat")
+    await a.answered(ana, chat)
+    assert.equal(acts.length, 1)
+    assert.match(result(), /may not use a browser/)
+  })
+
+  test("what was allowed for one page is asked again if it is taken back while the next question waits", async (t) => {
+    const { a, ana } = await setup(t), allowed = new Set<string>(), sent: (string[] | undefined)[] = [], questions: string[] = []
+    const asks = async (_: unknown, __: unknown, ___: unknown, q: { value: string }) => { questions.push(q.value); if (questions.length === 2) allowed.delete("a.test"); allowed.add(q.value); return "chat" as const }
+    const chats = { open: () => ({ prepare: () => ({ get: () => ({ browser: 1, id: "m" }) }) }), bot: () => ({ name: "Nova" }), get: () => ({ bot: "b" }) } as never
+    const tool = browserTool(chats, { act: async (_, __, act) => { sent.push(act.may); const site = ["a.test", "b.test"].find((s) => !act.may!.includes(s)); return site ? { done: "no", site } : { done: "yes", page } } }, { platform: () => "linux" }, { ask: asks as never, allowed: (_, __, ___, value) => allowed.has(value) ? "chat" : undefined })
+    await tool.run(a.server.access(ana.person, ana.space), "c", { do: "click", ref: "e1", page: 3 }, new AbortController().signal)
+    assert.deepEqual([questions, sent], [["a.test", "b.test", "a.test"], [[], ["a.test"], ["b.test"], ["a.test", "b.test"]]])
   })
 
   test("always counts everywhere, until it is taken back", async (t) => {

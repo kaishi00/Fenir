@@ -10,10 +10,16 @@ async function closed(h: Household, method: string, at: string, body?: unknown):
 /** Another's chat reads as one that doesn't exist, and their computer hears nothing of it. */
 const theirs = (method: string, end: string, ...bodies: unknown[]) => async (h: Household): Promise<void> => {
   await others(h, async (me, them) => {
-    const heard = await h.listen(them)
+    // Their browsers run on Fenir's own computer, where the owner has a runner and everyone else shares another.
+    const heard = await h.listen({ secret: them === h.people.ana ? h.localSecret : h.sharedSecret })
     try {
       for (const body of bodies) for (const chat of [them.chat, them.botChat]) await h.same(me.key, method, `/v1/chats/${chat}/browser${end}`, `/v1/chats/${h.madeUp}/browser${end}`, body)
       assert.deepEqual(heard.heard(), [])
+      // It would have been heard here.
+      const own = h.call(them.key, "PUT", `/v1/chats/${them.chat}/browser/turn`, { turn: "person" })
+      assert.equal((await heard.asked())[0].space, them.space)
+      heard.cut()
+      assert.equal((await own).status, 502)
     } finally { heard.cut() }
   })
   for (const body of bodies) await closed(h, method, `/v1/chats/${h.people.ana.chat}/browser${end}`, body)

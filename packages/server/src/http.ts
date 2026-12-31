@@ -131,7 +131,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
-  const browser = openBrowser(chats, commands, runnerAsks), approvals = openApprovals(chats, o.now), views = openViews(browser, o)
+  const browser = openBrowser(chats, commands, runnerAsks, onWeb.home), approvals = openApprovals(chats, o.now), views = openViews(browser, o)
   const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands, approvals)], tools: Tool[] = o.tools?.(own, long) ?? own
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {

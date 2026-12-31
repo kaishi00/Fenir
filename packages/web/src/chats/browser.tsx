@@ -24,8 +24,7 @@ export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
     <div className="screen" data-turn={yours ? "person" : "bot"} data-lost={lost || undefined}>
       {p?.jpeg ? <Page of={p} mine={mine} act={act} seen={seen} input={page} name={bot.name} />
         : <p className="muted">{!p ? "Opening" : p.tabs ? "The page is on its way" : mine ? "Type an address above to open a page." : `No page is open. ${bot.name} opens one when it needs it, or you take over and open one yourself.`}</p>}
-      {p?.asks !== undefined && mine && <div className="page-asks" role="group" aria-label="The page asks"><p>{p.asks || "The page wants to know whether to go on."}</p>
-        <div className="buttons"><button type="button" className="button" onClick={() => act({ do: "answer", yes: false })}>Cancel</button><button type="button" className="button first" onClick={() => act({ do: "answer", yes: true })}>OK</button></div></div>}
+      {p?.asks !== undefined && mine && <Asks key={p.asks} what={p.asks} words={p.words} act={act} />}
     </div>
     <div className="whose-turn" ref={bar}>
       <p role="status">{lost ? <b>Connecting again</b> : yours ? <><b>You have the browser.</b> <span className="muted">{bot.name} waits, and never sees what you type.</span></> : <><b>{bot.name} has the browser.</b> <span className="muted">Take over to sign in, or to do something yourself.</span></>}</p>
@@ -34,6 +33,14 @@ export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
     <p className="problem small" role="alert">{trouble}</p>
     {mine && !!p.tabs && <p className="small muted">{onPhone() ? "Two fingers make the page larger." : "Tab goes into the page. Shift Escape leaves it."}</p>}
   </div>
+}
+
+/** A question of the page's own, which nothing goes on without. */
+function Asks({ what, words, act }: { what: string; words: string | undefined; act: (i: BrowserInput) => void }) {
+  const [text, setText] = useState(words ?? "")
+  return <form className="page-asks" role="group" aria-label="The page asks" onSubmit={(e) => { e.preventDefault(); act({ do: "answer", yes: true, ...(words === undefined ? {} : { text }) }) }}><p>{what || "The page wants to know whether to go on."}</p>
+    {words !== undefined && <input className="input" aria-label="Your answer" autoComplete="off" autoFocus maxLength={10_000} value={text} onChange={(e) => setText(e.target.value)} />}
+    <div className="buttons"><button type="button" className="button" onClick={() => act({ do: "answer", yes: false })}>Cancel</button><button type="submit" className="button first">OK</button></div></form>
 }
 
 function Address({ of: p, mine, act }: { of: BrowserPicture | undefined; mine: boolean; act: (i: BrowserInput) => void }) {
@@ -142,9 +149,11 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
   const tapped = () => { if (!hand.current.down) return; hand.current.down = false; input.current?.focus({ preventScroll: true }) }
 
   const clear = (e: HTMLTextAreaElement) => { e.value = blank; e.setSelectionRange(1, 1) }
-  const written = (e: HTMLTextAreaElement) => {
+  const written = (e: HTMLTextAreaElement, pasted = false) => {
     const text = e.value.replaceAll(blank, "")
-    if (text) text.split("\n").forEach((line, i) => { if (i) act({ do: "key", key: "Enter" }); if (line) act({ do: "text", text: line }) })
+    // As one, since each Enter could send the page's form. In parts that one request has room for.
+    if (text && pasted) for (const part of text.match(/[^]{1,4000}/gu)!) act({ do: "text", text: part })
+    else if (text) text.split("\n").forEach((line, i) => { if (i) act({ do: "key", key: "Enter" }); if (line) act({ do: "text", text: line }) })
     else if (!e.value) act({ do: "key", key: "Backspace" })
     clear(e)
   }
@@ -161,13 +170,13 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
     <img ref={image} alt={`${name}’s page${p.title ? `: ${p.title}` : ""}`} draggable={false} width={p.width} height={p.height} src={`data:image/jpeg;base64,${p.jpeg}`} onLoad={() => seen(p.n)} onError={() => seen(p.n)} style={{ transform: `translate(${near.x}px,${near.y}px) scale(${near.by})` }} />
     {pressed && <i className="pressed" key={pressed.n} ref={ring} style={{ left: pressed.x, top: pressed.y }} />}
     {mine && <textarea ref={(e) => { input.current = e; if (e && !e.value) clear(e) }} className="typing" aria-label={`Type into ${name}’s page`} autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} onKeyDown={key}
-      onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) written(e.currentTarget) }} onCompositionEnd={(e) => written(e.currentTarget)} />}
+      onInput={(e) => { if (!(e.nativeEvent as InputEvent).isComposing) written(e.currentTarget, /^insertFrom/.test((e.nativeEvent as InputEvent).inputType)) }} onCompositionEnd={(e) => written(e.currentTarget)} />}
   </div>
 }
 
 /** Above the message box, for whoever closed the panel and still has the browser: the bot waits for it. */
 export function Taken({ chat, bot }: { chat: string; bot: Bot }) {
-  const has = useStore(taken, (t) => t.includes(chat)), shows = useStore(panels, (p) => p.open && p.shows === "browser"), [saying, setSaying] = useState(false), [problem, setProblem] = useState("")
+  const has = useStore(taken, (t) => t.includes(chat)), shows = useStore(panels, (p) => p.open && p.shows === "browser") && bot.browser, [saying, setSaying] = useState(false), [problem, setProblem] = useState("")
   if (!has || shows) return null
   async function back() {
     if (saying) return

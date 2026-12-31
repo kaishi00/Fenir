@@ -257,6 +257,24 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     await until("the yes", () => p.web.seen.includes("/paid"))
     end.abort()
   })
+
+  test("a page that asks for words gets them, and pasted lines don't send a form", async (t) => {
+    const p = await person(t, { "/": `<body style="margin:0"><form action="/sent"><input id=n autofocus></form><textarea id=l style="position:fixed;top:200px;left:0;width:300px;height:100px"></textarea><button style="position:fixed;top:400px;left:0;width:300px;height:100px" onclick="fetch('/named/'+prompt('Your name?','Ana')+'/'+l.value.split('\\n').length)">Name</button>` }), b = p.browsers
+    const seen: Picture[] = [], end = new AbortController(), press = async (y: number) => { await b.input("nova", "c1", { do: "down", x: 100, y }); void b.input("nova", "c1", { do: "up", x: 100, y }) }
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await b.takeOver("nova", "c1")
+    await press(10)
+    assert.equal(await b.input("nova", "c1", { do: "text", text: "one\ntwo" }), true)
+    await press(250)
+    assert.equal(await b.input("nova", "c1", { do: "text", text: "one\ntwo" }), true)
+    await press(450)
+    await until("the question", () => seen.at(-1)?.words === "Ana")
+    await b.input("nova", "c1", { do: "answer", yes: true, text: "Bea" })
+    await until("the name", () => p.web.seen.includes("/named/Bea/2"))
+    assert.ok(!p.web.seen.some((x) => x.startsWith("/sent")))
+    end.abort()
+  })
 })
 
 test("a bot that is deleted while it does something leaves that unknown, and no profile", { ...real, tags: ["browser.use"] }, async (t) => {
@@ -408,5 +426,31 @@ describe("a site where the browser is signed in", { ...real, tags: ["browser.ask
     const g = await b.act("vega", "c2", { do: "open", address: "http://third.test/", page: f.page!.number }).then(() => b.act("vega", "c2", { do: "read" }))
     assert.equal((await b.act("vega", "c2", { do: "click", ref: ref(g.page!.text, /Pay/), page: g.page!.number })).site, "other.test")
     assert.ok(!p.web.seen.includes("/paid"))
+  })
+
+  test("a password that the bot sends counts for the site it leads to, and what comes after that doesn't", async (t) => {
+    const p = await person(t, (q, r) => {
+      if (q.url!.startsWith("/in")) return void r.writeHead(302, { location: "http://other.test/" }).end()
+      r.end(q.headers.host === "site.test" ? `<form action="/in"><input type="PASSWORD" aria-label=Secret><label><input type=checkbox>Stay</label><button>Enter</button></form>` : `<button onclick="fetch('/paid')">Pay</button><a href="http://third.test/">Leave</a>`)
+    }), b = p.browsers, may = ["site.test", "other.test"]
+    let d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const { number: page, text } = d.page!
+    assert.equal((await b.act("nova", "c1", { do: "type", ref: ref(text, /Secret/), text: "s3cret", page })).done, "yes")
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(text, /checkbox/), page, may })).done, "yes")
+    d = await b.act("nova", "c1", { do: "click", ref: ref(text, /Enter/), page, may })
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Pay/), page: d.page!.number })).site, "other.test")
+    d = await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Leave/), page: d.page!.number, may })
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Pay/), page: d.page!.number })).done, "yes")
+  })
+
+  test("what a person types into a frame counts for the frame's site", async (t) => {
+    const p = await person(t, (q, r) => { r.end(q.headers.host === "site.test" ? `<iframe src="http://other.test/" style="position:fixed;inset:0;width:100%;height:100%"></iframe>` : `<input style="position:fixed;inset:0;width:100%"><button>Pay</button>`) }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.takeOver("nova", "c1")
+    for (const what of ["down", "up"] as const) await b.input("nova", "c1", { do: what, x: 200, y: 200 })
+    await b.input("nova", "c1", { do: "text", text: "ana" })
+    await b.handBack("nova", "c1")
+    const d = await b.act("nova", "c1", { do: "open", address: "http://other.test/", page: (await b.act("nova", "c1", { do: "read" })).page!.number })
+    assert.equal((await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Pay/), page: d.page!.number })).site, "other.test")
   })
 })

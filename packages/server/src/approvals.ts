@@ -5,7 +5,7 @@
 // question back. Whoever carries it out checks for itself what was allowed.
 import { randomUUID } from "node:crypto"
 import type { Did } from "@fenir/protocol"
-import { addDid, showAgain, touch, type Chats } from "./chats.ts"
+import { addDid, nextN, showAgain, touch, type Chats } from "./chats.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 
@@ -31,6 +31,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     return row && (row.chat === null ? "always" : "chat")
   }
 
+  /** What it may do is part of what the apps show of a bot. */
+  const news = (db: Db, bot: string) => { db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) }
   /** The first answer counts, whoever gives it. */
   function settle(a: Access, id: string, said: Said): void {
     const db = chats.open(a), w = waiting.get(key(a, id))
@@ -39,7 +41,10 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
       const r = find(db, id)
       if (r?.answer !== null) return
       db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
-      if (said === "chat" || said === "always") db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, r.value, r.title, now())
+      if (said === "chat" || said === "always") {
+        db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, r.value, r.title, now())
+        news(db, r.bot)
+      }
       unread(db, r.message, false, now())
       showAgain(db, id)
     })
@@ -86,15 +91,17 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     withdraw(a: Access, chat: string): void {
       for (const [at, w] of [...waiting]) if (w.chat === chat && at.startsWith(`${a.space}/`)) settle(a, at.slice(a.space.length + 1), "withdrawn")
     },
-    /** What a bot may always do. */
-    always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string }[] => {
+    /** What a bot may do without asking. `chat`: only in some of its chats. */
+    always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean }[] => {
       chats.bot(a, bot)
-      return chats.open(a).prepare("SELECT of, value, title FROM allowed WHERE bot = ? AND chat IS NULL ORDER BY of, value").all(bot).map((r) => ({ ...r })) as never
+      return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat FROM allowed WHERE bot = ? GROUP BY of, value ORDER BY of, value").all(bot).map((r) => ({ ...r, chat: r.chat === 1 })) as never
     },
     /** Also where it was said for one chat only. */
     takeBack(a: Access, bot: string, of: string, value: string): void {
       chats.bot(a, bot)
-      chats.open(a).prepare("DELETE FROM allowed WHERE bot = ? AND of = ? AND value = ?").run(bot, of, value)
+      const db = chats.open(a)
+      transaction(db, () => { if (db.prepare("DELETE FROM allowed WHERE bot = ? AND of = ? AND value = ?").run(bot, of, value).changes) news(db, bot) })
+      chats.saved(a.space)
     },
   }
 }
