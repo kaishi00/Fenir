@@ -115,6 +115,7 @@ jobs:
       - run: npm install --global pnpm@12.31.0
       - run: pnpm install --frozen-lockfile
       - shell: pwsh
+        timeout-minutes: 20 # before the job's own, so that its log says where it stood
         run: scripts/stage4/windows-owner.ps1
 
   # The web app in a real browser, on a computer's and a phone's size. The answers are recorded ones.
