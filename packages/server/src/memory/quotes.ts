@@ -28,14 +28,14 @@ const goes = new RegExp(`(?<!${letter})(?:forget|delete|remove|erase|vergiss|ver
 /** What turns it around, anywhere in the same sentence. */
 const not = new RegExp(`n't(?!${letter})|(?<!${letter})(?:not|dont|never|no|nothing|without|nicht|nichts|kein|keine|nie|niemals|niet|nooit|geen|nunca|jamás|ne|pas|jamais|não|non|mai|не|ні|никогда|inte|aldrig|ikke|aldri|älä|değil|jangan|đừng|không|لا|मत|नहीं)(?!${letter})|(?<!${letter})n'|[不别別勿]|没有|沒有|ないで|지 ?마`, "u")
 /** What somebody tells or asks about it: "I forget things", "did you delete it?". */
-const own = new RegExp(`(?<!${letter})(?:i|ich|ik|yo|je|eu|io|jag|jeg|я|ja|tôi) (?:${letter}+ )?(?:forget|delete|remove|erase|lösche|vergeet|verwijder|wis|efface|oublie|glem|slet|quên|xóa)(?!${letter})|(?<!${letter})(?:do|did|does|have|has|had) (?:you|he|she|they|we|it) (?:${letter}+ )?(?:forget|delete|remove|erase)(?!${letter})|(?<![把将將帮幫给給替])[我他她它们們].{0,3}[忘删刪]|^忘了`, "u")
+const own = new RegExp(`(?<!${letter})(?:i|ich|ik|yo|je|eu|io|jag|jeg|я|ja|tôi) (?:${letter}+ )?(?:forget|delete|remove|erase|lösche|vergeet|verwijder|wis|efface|oublie|glem|slet|quên|xóa)(?!${letter})|(?<!${letter})(?:do|did|does|have|has|had) (?:you|he|she|they|we|it) (?:${letter}+ )?(?:forget|delete|remove|erase)(?!${letter})|(?<![把将將帮幫给給替其])[我他她它](?:们|們)?(?!.{0,2}[要想請请讓让叫]).{0,2}[忘删刪]|^忘了`, "u")
 /** Whether words of the person ask to forget something. To speak of it isn't that. */
 export const asksToForget = (words: string): boolean => loose(words).split(/(?<=[.!?;。！？])/).some((x) => goes.test(x) && !not.test(x) && !own.test(x.trim()))
-const whether = /(^|[^\p{L}])((do|did|does|don't|didn't|can't) (you|i|we) (still )?(even )?|(don't|dont|not|never|nicht|nichts|no|não|non|niet|jamais) (ever )?)(remember|memori[sz]e|merken?|recuerdes|lembre|ricordare|onthoud|retiens|mémorise|souviens)|(^|[^\p{L}])ne (le |la |les |te )?(retiens|mémorise|souviens)(?! que(?!\p{L}))/u
+const whether = /(^|[^\p{L}])((do|did|does|don't|didn't|can't) (you|i|we) (still )?(even )?|(don't|dont|not|never|nicht|nichts|no|não|non|niet|jamais) (ever )?)(remember|memori[sz]e|merken?|recuerdes|lembre|ricordare|onthoud|retiens|mémorise|souviens)|(^|[^\p{L}])ne (le |la |les |te )?(retiens|mémorise|souviens)(?! qu(?:e(?!\p{L})|'))/u
 const asksToRemember = (words: string): boolean => loose(words).split(/(?<=[.!?;,。！？，])/).some((x) => wish.test(x) && !whether.test(x))
 /** These words with what stands before them in their part of the sentence: who copies "remember it" can have left out a "don't". */
 function withStart(message: string, words: string): string {
-  const all = loose(message), it = loose(words), at = all.indexOf(it)
+  const all = loose(message), it = loose(words), at = all.lastIndexOf(it)
   return at < 0 ? it : /[^.!?;,。！？，]*$/.exec(all.slice(0, at))![0] + it
 }
 /** Words for how it is asked and where it stands, which say nothing about what to remember. */
@@ -46,9 +46,9 @@ const share = (about: string[], text: string) => wordsOf(loose(text)).some((f) =
 /** Whether a message and a text have a telling word in common. */
 export const isAbout = (message: string, text: string): boolean => share(wordsOf(loose(message)).filter((w) => !nothing.has(w)), text)
 const word = (all: string) => new RegExp(`(?<!${letter})(?:${all})(?!${letter})`, "u")
-/** What asks for a time, and what asks for something else as well. */
+/** What asks for a time, and what asks for something else as well. No word that is one of another language too, such as "i" and "was". */
 const time = new RegExp(`${word("when|what (?:day|time|date)|dates?|wann|datum|termin|wanneer|cuándo|cuando|fecha|quand|quando|l?a data|data d[aeio]l?|kiedy|когда|дата|коли|när|når|hvornår|milloin|ne zaman|tarih|kapan|tanggal|khi nào|متى").source}|什么时候|什麼時候|何时|何時|几点|幾點|哪天|日期|いつ|日にち|언제|날짜`, "u")
-const more = new RegExp(`${word("and|where|who|how|why|what(?! (?:day|time|date))|which|und|wo|wer|wie|was|en|waar|y|dónde|quién|qué|cómo|et|où|qui|e|onde|dove|chi|i|gdzie|и|где|кто|та|och|og|ja|ve|dan|và").source}|和|跟|哪里|哪裡|どこ|と|어디`, "u")
+const more = new RegExp(`${word("and|where|who|how|why|what(?! (?:day|time|date))|which|und|wo|wer|wie|waar|dónde|quién|qué|cómo|et|où|qui|onde|dove|chi|gdzie|и|где|кто|och|og|ve|dan|và").source}|和|跟|哪里|哪裡|どこ|어디`, "u")
 /** A question for a time that a bare "remember it" is about. */
 const whenIs = new RegExp(`(?:^|[.!?。！？] ?)(?:when(?:'s| is| are| does| do| will)|what (?:day|time|date)|wann|cuándo|quand|quando|когда)(?!${letter})`, "u")
 /** Whether a message asks to remember when something is, and nothing else of it. Then a page can't have more kept with the same words. */
@@ -64,7 +64,9 @@ const says = new RegExp(`\\p{N}|[月日号點点時时周週]|${word(`${days.joi
 const tellsWhen = (fact: string): boolean => says.test(loose(fact))
 /**
  * Whether these words of a message ask to remember this fact: "remember when the festival is" does for the day of the festival,
- * and for nothing else that a page says. What it is about can also stand in the rest of the message.
+ * and not for what has no word in common with that, or says no time. What it is about can also stand in the rest of the message.
+ * An open gap: "Festival fans want offers every week" passes too, and more than one such line. Its source shows, with
+ * Correct and Undo.
  */
 export function asksFor(message: string, words: string, fact: string): boolean {
   return asksToRemember(withStart(message, words)) && share(aboutOf(message, wish), fact) && (!asksWhen(message) || tellsWhen(fact))
