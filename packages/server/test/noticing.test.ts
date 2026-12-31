@@ -87,10 +87,9 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
   test("another chat with that bot has it read at once, and nothing there waits for that", async (t) => {
     const go = Promise.withResolvers<string>(), { a, ana, bot, chat } = await setup(t, { notices: () => go.promise })
     await say(a, ana, chat, ...five)
-    const next = await open(a, ana, bot), from = performance.now()
+    const next = await open(a, ana, bot)
     await until("the question", () => a.ai.noticed.length)
-    await say(a, ana, next, "say What color is my kayak?")
-    assert.ok(performance.now() - from < 2000)
+    await say(a, ana, next, "say What color is my kayak?") // the reading goes on until `go`, so an answer that waited for it would never come
     assert.match(a.ai.notes.at(-1)!.join(), /my green kayak/, "until it was read it is found among the old messages")
     go.resolve(kayak())
     await until("the memory", async () => (await remembered(a, ana, bot)).length)

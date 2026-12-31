@@ -87,9 +87,7 @@ describe("a long chat", { tags: ["chat.long"] }, () => {
     const go = Promise.withResolvers<string>(), { a, ana, chat, ready } = await setup(t, { reads: () => go.promise })
     await talk(a, ana, chat, 1, 8, 1000)
     await until("the question", () => a.ai.read.length)
-    const from = performance.now()
-    await talk(a, ana, chat, 9, 9, 100)
-    assert.ok(performance.now() - from < 2000)
+    await talk(a, ana, chat, 9, 9, 100) // the summary isn't there until `go`, so an answer that waited for it would never come
     go.resolve(summary())
     await ready()
     const { upto } = waiting(a.db(ana), chat)!
