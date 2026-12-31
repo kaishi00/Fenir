@@ -6,8 +6,10 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import type { Command, Outcome, Output, Report, SyncRequest, SyncResponse } from "@fenir/protocol"
+import type { Command, Gap, Outcome, Output, Report, SyncRequest, SyncResponse } from "@fenir/protocol"
 import { refusal } from "./limits.ts"
+import { codeOf, type Long } from "./long/store.ts"
+import { forgotIn } from "./memory/readable.ts"
 import { householdWanted } from "./pairing.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
@@ -15,7 +17,10 @@ export type State = "queued" | "sent" | "received" | "running" | "settled"
 export type Seen = "same" | "replaced"
 export type Decision = "send" | "wait" | "take" | "unknown"
 export type Connection = "connected" | "disconnected" | "shut-down"
-export type View = { id: string; state: State; outcome?: Outcome; output?: Output; connection: Connection; waiting?: string }
+/** Of a command from a chat: `shown` in its `output`, still `coming`, `saved` for the tool `read`, or `lost`, which is for good. */
+export type Whole = "shown" | "coming" | "saved" | "lost"
+/** `code`: what the tool `read` knows the whole output by, once it is saved. */
+export type View = { id: string; state: State; outcome?: Outcome; output?: Output; whole?: Whole; code?: string; connection: Connection; waiting?: string }
 
 export class Refused extends Error {}
 
@@ -33,9 +38,10 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
   return "send" // it never started. The runner starts an ID only once
 }
 
-type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null }
+type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null }
 
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; home?: () => string[] } = {}) {
+/** `save`: keeps a long text for the tool `read`. */
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[] } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -45,6 +51,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
 
   const wake = (runner: string) => waiting.get(runner)?.()
   const find = (space: Db, id: string) => space.prepare("SELECT * FROM commands WHERE id = ?").get(id) as Row | undefined
+  const saving = new Map<string, Promise<void>>()
+  /** What becomes of the whole of an output that came just now. */
+  const wholeOf = (space: Db, row: Row, output?: Output): Whole | null =>
+    row.chat === null || !output ? null : forgotIn(space, row.chat) !== row.forgot ? "lost" : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : "coming"
+  const become = (space: Db, id: string, whole: Whole) => space.prepare("UPDATE commands SET whole = ? WHERE id = ?").run(whole, id)
   const settle = (space: Db, id: string, outcome: Outcome, output?: Output) =>
     space.prepare("UPDATE commands SET state = 'settled', outcome = ?, output = ? WHERE id = ? AND state <> 'settled'")
       .run(JSON.stringify(outcome), output ? JSON.stringify(output) : null, id)
@@ -87,9 +98,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       return runner
     },
 
-    /** Without a runner, on the server's own computer. */
-    queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">): string {
+    /** Without a runner, on the server's own computer. `chat`: the one that asked for it. It keeps the whole output, and the command goes with it. */
+    queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">, chat?: string): string {
       const s = server.space(a)
+      if (chat !== undefined && !s.prepare("SELECT 1 FROM chats WHERE id = ?").get(chat)) throw new NotFound()
       // Named, it is only the owner's to know about.
       if (runner === undefined ? isOff(runner = place(a)) : isOff(runner) && db.prepare("SELECT 1 FROM runners WHERE id = ? AND person = ?").get(runner, a.person)) throw new Refused(withoutLocal)
       server.runnerAccess(runner, a.space)
@@ -97,8 +109,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (why) throw new Refused(why)
       const command: Command = { ...c, id: randomUUID(), space: a.space }
       want(runner) // first, so that a command isn't saved if this fails and the person tries again
-      s.prepare("INSERT INTO commands (id, runner, person, created, command) VALUES (?, ?, ?, ?, ?)")
-        .run(command.id, runner, a.person, now(), JSON.stringify(command))
+      s.prepare("INSERT INTO commands (id, runner, person, created, command, chat, forgot) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(command.id, runner, a.person, now(), JSON.stringify(command), chat ?? null, chat === undefined ? null : forgotIn(s, chat))
       wake(runner)
       return command.id
     },
@@ -115,14 +127,16 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     },
 
     view(a: Access, id: string): View {
-      const row = find(server.space(a), id)
+      const s = server.space(a), row = find(s, id)
       if (!row) throw new NotFound()
+      const whole = row.whole === "saved" && !s.prepare("SELECT 1 FROM long WHERE id = ? AND whole = 1").get(id) ? "lost" : row.whole // it was forgotten since
       const c = connection(row.runner)
       const started = row.state !== "queued" && row.state !== "settled"
       return {
         id, state: row.state, connection: c,
         ...(row.outcome ? { outcome: JSON.parse(row.outcome) } : {}),
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
+        ...(whole ? { whole } : {}), ...(row.chat === null ? {} : { code: codeOf(id) }),
         ...(row.state === "settled" || c === "connected" ? {}
           : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? "The computer is out of reach. This may still be running." : kindOf(row.runner) === "household" ? "This starts in a moment." : "This starts when the computer is back." }),
       }
@@ -134,7 +148,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const before = db.prepare("SELECT record, changes, kind FROM runners WHERE id = ?").get(runner)
       if (!before) throw new NotFound()
       const record: Seen = before.record === null || (before.record === r.record.id && r.record.changes >= Number(before.changes)) ? "same" : "replaced"
-      const answer: SyncResponse = { run: [], stop: [], settled: [], notFound: [] }
+      const answer: SyncResponse = { run: [], stop: [], settled: [], send: [], notFound: [] }
       const reports = new Map(r.reports.map((x) => [x.id, x]))
 
       for (const space of server.runnerSpaces(runner)) {
@@ -167,8 +181,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   if (row.state !== "running") set("running")
                   if (row.stop) answer.stop.push(row.id)
                 } else {
-                  settle(s, row.id, report!.outcome!, report!.output)
+                  const whole = wholeOf(s, row, report!.output)
+                  settle(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it
+                  s.prepare("UPDATE commands SET whole = ? WHERE id = ?").run(whole, row.id)
                   answer.settled.push(row.id)
+                  if (whole === "coming") answer.send.push(row.id)
                 }
                 break
               case "unknown":
@@ -177,8 +194,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 break
               case "wait":
                 if (report) (report.state === "settled" ? answer.settled : answer.stop).push(row.id)
+                if (report?.state === "settled" && row.whole === "coming") answer.send.push(row.id)
             }
           }
+          // The old record is gone, and with it what it still had.
+          if (record === "replaced") s.prepare("UPDATE commands SET whole = 'lost' WHERE runner = ? AND whole = 'coming' AND id NOT IN (SELECT value FROM json_each(?))").run(runner, JSON.stringify(answer.send))
         })
       }
       answer.notFound.push(...reports.keys())
@@ -190,10 +210,30 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       return answer
     },
 
+    /** The whole output of a command, from the runner that ran it. Sent again, it changes nothing. `gap`: what of it is missing. */
+    async keep(runner: string, space: string, id: string, text: string, gap?: Gap): Promise<void> {
+      const s = server.space(server.runnerAccess(runner, space)), row = find(s, id)
+      if (row?.runner !== runner || row.state !== "settled") throw new NotFound()
+      if (row.whole !== "coming") return
+      const save = async () => {
+        const { chat, person, command, forgot } = row, bot = s.prepare("SELECT bot FROM chats WHERE id = ?").get(chat)!.bot as string
+        if (s.prepare("SELECT 1 FROM long WHERE id = ? AND whole = 1").get(id)) return become(s, id, "saved") // the server stopped just before it said so
+        if (forgotIn(s, chat!) !== forgot) return become(s, id, "lost") // what was forgotten could be in it
+        try { await o.save!(server.access(person, space), { kind: "output", id, bot, chat: chat!, name: (JSON.parse(command) as Command).command, texts: [{ text }], ...(gap ? { gap } : {}) }) } catch (e) {
+          if (e instanceof Refused) return become(s, id, "lost")
+          throw e
+        }
+        become(s, id, "saved")
+      }
+      let one = saving.get(id)
+      if (!one) saving.set(id, one = save().then(() => {}).finally(() => saving.delete(id)))
+      await one
+    },
+
     /** After a start: something may have been left with the household's runner, which isn't running then. */
     lookAgain(): void {
       const own = db.prepare("SELECT id FROM runners WHERE kind = 'household' AND fingerprint IS NOT NULL").get()?.id as string | undefined
-      if (own && server.runnerSpaces(own).some((space) => server.space(server.runnerAccess(own, space)).prepare("SELECT 1 FROM commands WHERE runner = ? AND state <> 'settled'").get(own))) want(own)
+      if (own && server.runnerSpaces(own).some((space) => server.space(server.runnerAccess(own, space)).prepare("SELECT 1 FROM commands WHERE runner = ? AND (state <> 'settled' OR whole = 'coming')").get(own))) want(own)
     },
 
     /** `sync`, held until there is something to say. A newer request from the same runner ends it. */
@@ -229,6 +269,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
         transaction(s, () => {
           for (const { id, state } of s.prepare("SELECT id, state FROM commands WHERE runner = ? AND state <> 'settled'").all(runner) as Row[])
             settle(s, id, state === "queued" ? { kind: "refused", why: "The computer was removed before this started" } : { kind: "unknown", why: "computer-removed" })
+          s.prepare("UPDATE commands SET whole = 'lost' WHERE runner = ? AND whole = 'coming'").run(runner)
         })
       }
       db.prepare("UPDATE runners SET fingerprint = NULL WHERE id = ?").run(runner)

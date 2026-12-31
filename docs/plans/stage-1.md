@@ -108,7 +108,7 @@ Tests can pause the holder at two points, `after-claim` (before the command star
 
 If `end.json` can't be saved, for example on a full disk, the holder stays and tries again every 10 seconds, so the result isn't lost.
 
-A result carries the first 1,000 and last 1,200 characters. The whole output stays in `output.log`.
+A result carries all of an output up to 8,000 bytes, and of a longer one the first 1,000 and last 1,200 characters. The whole output stays in `output.log` until the server has confirmed the result. Of a command that a chat asked for, the runner first sends it, at most the first 2 and the last 8 MB.
 
 **Tests,** each with a command that adds a line to a tally file:
 

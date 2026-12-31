@@ -5,7 +5,7 @@
 //   changes.json                how often it changed; none yet if it isn't there
 //   <command id>/order.json     received
 //   <command id>/claim.json     about to start; made once, so it starts once
-//   <command id>/output.log     everything it printed
+//   <command id>/output.log     everything it printed, until that is confirmed
 //   <command id>/end.json       how it ended
 //   <command id>/confirmed.json the server has saved how it ended
 import { randomBytes, randomUUID } from "node:crypto"
@@ -138,7 +138,11 @@ export function openRecords(dir: string): Records {
     },
     open: () => fs.readdirSync(dir).filter((name) => isId(name) && has(name, "order.json") && !has(name, "confirmed.json")),
     confirm(ids) {
-      for (const id of ids) if (has(id, "end.json")) writeDurable(path.join(folder(id), "confirmed.json"), "{}", { exclusive: true })
+      for (const id of ids) if (has(id, "end.json")) {
+        writeDurable(path.join(folder(id), "confirmed.json"), "{}", { exclusive: true })
+        // The server has what it wants of it. Something that the command left running can still have it open.
+        try { fs.rmSync(path.join(folder(id), "output.log"), { force: true }) } catch { /* then it stays */ }
+      }
     },
   }
 }

@@ -303,6 +303,26 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     await pause(500)
     assert.equal(quick.length, then)
   })
+
+  test("whoever looks again never gets a picture from before, when the page may have been another one", async (t) => {
+    const p = await person(t, { "/": "<body style='background:red'>", "/other": "<body style='background:blue'>" }), b = p.browsers, end = new AbortController()
+    const first: Picture[] = [], again: Picture[] = []
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", (x) => void first.push(x), end.signal)
+    await until("a picture", () => first.some((x) => x.jpeg))
+    end.abort()
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/other", page: page!.number })
+    const later = new AbortController(), old = first.findLast((x) => x.jpeg)!.jpeg!
+    await b.watch("nova", "c1", (x) => void again.push(x), later.signal)
+    await until("a new picture", () => again.some((x) => x.jpeg))
+    later.abort()
+    assert.ok(again.every((x) => !x.jpeg?.equals(old)))
+    // A page on which nothing moves is pictured again too.
+    const last = new AbortController(), still: Picture[] = []
+    await b.watch("nova", "c1", (x) => void still.push(x), last.signal)
+    await until("a picture of the same", () => still.some((x) => x.jpeg))
+    last.abort()
+  })
 })
 
 describe("starting and stopping", real, () => {
