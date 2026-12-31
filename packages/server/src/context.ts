@@ -121,8 +121,8 @@ export type For = { bot: Told; task?: TaskTold | undefined; ref: Choice; context
 /** `answering`: the answer that is being written, which it goes on with. `all`: also what was said last, as for a next message. `summary`: what the request begins with, in place of all that it covers. */
 export type With = { answering?: string | undefined; all?: boolean; summary?: Summary | undefined }
 
-/** Providers take only so many in one request, and so many bytes: Google 20 MB of all, and pictures get a third larger on their way. When there are more, some of the oldest go at once, so that the requests after it can begin the same. */
-const most = { pictures: 50, bytes: 14 * 2 ** 20 }, left = { pictures: 41, bytes: 10 * 2 ** 20 }
+/** Providers take only so many in one request, and so many bytes: Google 20 MB of all, and pictures get a third larger on their way. The rest is for the text. When there are more, some of the oldest go at once, so that the requests after it can begin the same. */
+const most = { pictures: 50, bytes: 12 * 2 ** 20 }, left = { pictures: 41, bytes: 9 * 2 ** 20 }
 /** How many are left out, the oldest first. It goes through them as they came, so that it stays the same until there are too many again. */
 function leftOut(all: Shown[]): number {
   let first = 0, bytes = 0

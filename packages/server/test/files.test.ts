@@ -502,6 +502,23 @@ describe("a picture", { tags: ["file.read"] }, () => {
     const whole = jpeg(8, 8, "", "one\xff\0two"), at = whole.length - 2, note = Buffer.from([0xff, 0xfe, 0, 8, ...Buffer.from("secret")]), next = Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, ...Buffer.from("three"), 0xff, 0xd0, 1])
     const put = (...parts: Buffer[]) => Buffer.concat([whole.subarray(0, at), ...parts, whole.subarray(at)])
     assert.deepEqual(bare(Buffer.concat([put(note, next, note), Buffer.from("secret")]))?.bytes, put(next))
+    const part = (mark: number, body: string) => Buffer.concat([Buffer.from([0xff, mark, 0, body.length + 2]), Buffer.from(body, "latin1")]), front = (...parts: Buffer[]) => Buffer.concat([whole.subarray(0, 2), ...parts, whole.subarray(2)]), icc = part(0xe2, "ICC_PROFILE\0\x01\x01colors")
+    assert.deepEqual(bare(front(part(0xe0, "JFIF\0\x01\x01\0\0\x01\0\x01\x01\x01small"), part(0xe0, "JFXX\0small"), part(0xe2, "MPF\0another"), icc, part(0xee, "Adobe and more than colors")))?.bytes, front(icc))
+  })
+  test("a copy goes with its picture if that never comes whole, or is none", async (t) => {
+    const h = await gallery(t), copies = () => h.a.db(h.ana).prepare("SELECT count(*) AS n FROM files WHERE small_of IS NOT NULL").get()!.n
+    const { id } = await h.begin("a.heic", heic.length), { id: words } = await h.begin("a.txt", 5)
+    await h.send(await h.open(), "Look", [id])
+    await h.copy(id, jpeg(10, 10)); await h.copy(words, jpeg(10, 10))
+    await until("the copies", () => h.a.db(h.ana).prepare("SELECT 1 FROM files WHERE small_of IS NOT NULL AND state <> 'ready'").get() === undefined)
+    assert.equal(copies(), 2)
+    await h.put(words, 0, "Words")
+    await h.over(words)
+    assert.equal(copies(), 1)
+    h.forward(day + minute)
+    await h.over(id)
+    assert.equal(copies(), 0)
+    await until("the disk", () => !h.onDisk().some((n) => h.a.db(h.ana).prepare("SELECT 1 FROM files WHERE disk = ?").get(n.replace(/\.text$/, "")) === undefined))
   })
   test("a file is told by its beginning only once enough of that is there", async (t) => {
     const h = await gallery(t), { id } = await h.begin("a.heic", heic.length)
@@ -543,6 +560,19 @@ describe("a picture", { tags: ["file.read"] }, () => {
     await say(chat, "Hello again")
     assert.equal(h.sees().length, 1)
     assert.match(h.got(), /"letter\.jpg": a picture/)
+  })
+  test("a forget reaches it in the bot's other chats, and also if the server stops while its answer is written", { tags: ["memory.forget"] }, async (t) => {
+    const h = await gallery(t), chat = await h.open(), other = await h.open(), id = await h.picture("letter.jpg"), cat = await h.picture("cat.jpg")
+    const say = async (chat: string, text: string, files: string[] = []) => { await h.send(chat, text, files); await h.a.answered(h.ana, chat) }
+    await say(other, "Keep this", [id])
+    await say(chat, "say It is about your appendectomy", [id])
+    const third = await h.open()
+    await h.send(third, "slow no count A cat that sits on a warm wall and looks at you", [cat])
+    await until("the answer", async () => (await h.a.messages(h.ana, third)).at(-1)!.from === "model")
+    const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Had an appendectomy" })
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    await h.restart()
+    for (const c of [other, third]) { await say(c, "Hello"); assert.deepEqual(h.sees(), []) } // of an answer that broke off, nobody can say any more what it was about
   })
 })
 

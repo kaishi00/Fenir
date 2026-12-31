@@ -109,6 +109,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     if (!f || (disk !== undefined && f.disk !== disk)) return
     db.prepare("UPDATE files SET state = 'failed', problem = ? WHERE id = ?").run(problem, id)
     wipe(a, [f.disk])
+    dropCopies(a, id)
     changed(a, id)
     if (f.small_of !== null) failWith(a, f.small_of)
   }
@@ -127,6 +128,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       working.set(a.space, work(a, id).finally(() => { working.delete(a.space); next() }))
     }
   }
+  /** Those of a file that isn't a picture, or won't come to anything. */
+  const dropCopies = (a: Access, id: string): void => wipe(a, chats.open(a).prepare("DELETE FROM files WHERE small_of = ? RETURNING disk").all(id).map((r) => r.disk as string))
   const noCopy = "This picture couldn't be read. Add it again."
   /** A picture whose copy is none fails with it. What isn't known to be a picture stays: its own bytes say what it is. */
   function failWith(a: Access, id: string): void {
@@ -162,7 +165,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const { texts, type = looks } = await readInto(textAt(a, f.disk), readers[looks]!, bytes, {}, signal, reading)
         if (type === "application/zip") throw new Refused(works)
         if (!texts) throw new Refused("There is no text in this file.")
-        if (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ? AND disk = ?").run(type, id, f.disk).changes) changed(a, id)
+        if (db.prepare("UPDATE files SET state = 'ready', type = ? WHERE id = ? AND disk = ?").run(type, id, f.disk).changes) { dropCopies(a, id); changed(a, id) }
       }
       const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
       for (let to; f && (to = without.get(id));) {
