@@ -50,7 +50,7 @@ test("what a server sealed reaches the phone, and only the phone can open it", a
   assert.equal(JSON.parse(phone.open(sealed)).preview, "Tea is ready")
   assert.throws(() => subscriber("https://x").open(sealed))
   assert.ok(!JSON.stringify(h).includes("Tea"))
-  assert.deepEqual(h.payload.aps, { alert: { title: "Fenir", body: "There is something new." }, sound: "default", "mutable-content": 1 })
+  assert.deepEqual(h.payload.aps, { alert: { title: "Fenir", "loc-key": "There is something new." }, sound: "default", "mutable-content": 1 })
   assert.deepEqual([h.headers["apns-topic"], h.headers["apns-push-type"], h.headers["apns-priority"]], ["com.example.fenir", "alert", "10"])
   assert.match(String(h.headers["apns-collapse-id"]), /^[\w-]{32}$/)
   assert.ok(Math.abs(Number(h.headers["apns-expiration"]) * 1000 - until) < 3000)

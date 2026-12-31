@@ -12,8 +12,9 @@ import { deliveries, later, notice, openTargets, outdated, over, share, stands, 
 
 /** What one device is told. `id`: the same however often it is sent. `preview`: null if the device hides it. A test has no chat. */
 /** `at`: when the answer was made, so that a device can tell which of two is newer, and whether it was read. */
+/** `why`: what happened, which a device says in its person's language. "question": the answer waits for theirs. `preview` can be the server's English. */
 /** `slot`: whose place it takes on a device, if not that of its chat. */
-export type Told = { id: string; chat: string | null; slot: string | null; at: number | null; bot: string; why: policy.Why | "test"; preview: string | null }
+export type Told = { id: string; chat: string | null; slot: string | null; at: number | null; bot: string; why: policy.Why | "question" | "test"; preview: string | null }
 /** What only some devices can use. `asks`: a question they can answer there. `gone`: notices that are no news any more. */
 export type More = { asks: Asks | null; gone: string[] }
 /** "handed-over": the service has it, which says nothing about the device. "gone": the address is no more. "again": in so many milliseconds. */
@@ -68,7 +69,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     if (!t || !signedIn(a.person, t)) return over(db, d)
     const words = n.why !== "needs-you" ? n.text : n.problem ?? n.text // what came of a task has no problem
     const takesBack = transportOf(t)?.takeBack !== undefined, gone = takesBack ? outdated(db).filter((x) => x.device === t.id).slice(0, mostGone).map((x) => x.notice) : []
-    const told: Told = { id: n.id, chat: n.chat, slot: n.slot, at: n.at, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }
+    const told: Told = { id: n.id, chat: n.chat, slot: n.slot, at: n.at, bot: n.bot, why: n.why === "needs-you" && n.asks ? "question" : n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }
     const result = await send(t, (x, signal) => x.send(t, told, n.created + policy.lastsMs, signal, takesBack ? { asks: t.preview ? n.asks : null, gone } : undefined))
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)

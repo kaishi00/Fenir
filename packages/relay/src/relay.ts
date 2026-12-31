@@ -9,8 +9,8 @@ import { isKey, isSigned, isToken, openPass, sealPass } from "./pass.ts"
 const applesMost = 4096
 export const mostBytes = 2880
 const longestTtl = 24 * 3600
-/** Only what every phone can know already. The phone puts the real words in its place. */
-const outside = { alert: { title: "Fenir", body: "There is something new." }, sound: "default", "mutable-content": 1 }
+/** Only what every phone can know already. The phone puts the real words in its place. Until then iOS looks this one up in the app, in the person's language. An app that doesn't have it shows the key, so that is English. */
+const outside = { alert: { title: "Fenir", "loc-key": "There is something new." }, sound: "default", "mutable-content": 1 }
 
 /** `own`: 32 bytes that never change, or every phone needs a new address. `origin`: where servers and phones reach it. `behindProxy`: whether something in front names who asks. */
 export type Options = { own: Buffer; origin: string; apple: Pick<Apple, "send">; behindProxy?: boolean; now?: () => number; perPhone?: number; perAsker?: number; say?: (line: string) => void }

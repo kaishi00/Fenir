@@ -18,7 +18,7 @@ The [plan](https://claude.ai/artifact/CnTahPJLxRH617Y6tMKL3A) says what people s
 
 - **It saves nothing.** The pass is the token and the key, sealed with the relay's own key. A pass that it can't open is a `404`, so after a lost relay key the server drops the address and the app asks for a new one.
 - A request has to be signed by the key in the pass, for this relay's origin and not run out. So a pass alone is worth nothing.
-- To Apple: `mutable-content`, a fixed text without anything of the household, the sealed bytes in base64, `apns-collapse-id` from `Topic`, `apns-expiration` from `TTL`, production only. All of it has to fit in 4,096 bytes, else `413`.
+- To Apple: `mutable-content`, a fixed text without anything of the household, by its key (`loc-key`) so that the phone can translate it, the sealed bytes in base64, `apns-collapse-id` from `Topic`, `apns-expiration` from `TTL`, production only. All of it has to fit in 4,096 bytes, else `413`.
 - `Urgency: very-low` marks a silent update (I2). It goes as `background` with priority 5.
 - Apple's `410`, and `400` with `BadDeviceToken`, are `410`. `429` and `5xx` are passed on with `Retry-After`. A connection that broke, and trouble with the publisher's own key, are `503`, so that no phone loses its address or a notification over them.
 - One provider token for all, renewed every 40 minutes, and one connection that is kept.
@@ -40,6 +40,8 @@ The [plan](https://claude.ai/artifact/CnTahPJLxRH617Y6tMKL3A) says what people s
 - A phone's address goes with its session, as a browser's does.
 
 - [x] Joined: the real server, the real relay and the stand-in for Apple. An answer arrives, is read on another device, and is taken back.
+- **In the person's language.** What reaches a phone says what happened, in `why`, and the phone writes that in its person's language, with previews on and off. A question that waits is `question`, so it never reads like an answer that failed. The relay's own text is a `loc-key`, which iOS looks up in the app. A `preview` can still be a sentence of the server's in English, so the phone's label always stands above it.
+
 - [x] A question's whole command arrives and "once" runs exactly that, once, also when it is answered twice or late. One that is too long, or on a device that hides previews, brings no `asks`.
 - [x] No word of a hidden preview or of a command in what the relay sees.
 - [x] Gate: nobody's phone is told another person's. A person's approval can't be answered by someone else who has its ID. What was on its way after signing out and in as someone else is the phone's part (I3).

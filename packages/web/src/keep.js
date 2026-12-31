@@ -64,7 +64,7 @@ async function show(e) {
   if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
   const { chat, at } = told, again = ids.includes(told.id), tag = told.slot ?? chat ?? "test" // a reminder keeps a place of its own beside what else its chat has
   if (chat && (at <= (read[chat] ?? 0) || at < (shown[tag] ?? 0))) return // it was read by now, or a newer one overtook it
-  const key = crypto.randomUUID(), plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : told.why === "reminder" ? "Reminder" : "There’s no whole answer. Open the chat to go on."
+  const key = crypto.randomUUID(), plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : told.why === "reminder" ? "Reminder" : told.why === "question" ? "A question waits for you. Open the chat to answer it." : "There’s no whole answer. Open the chat to go on."
   await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { device: mine, chat, at, plain, key }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
   await shelf("readwrite", (s) => {
     if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [tag]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")

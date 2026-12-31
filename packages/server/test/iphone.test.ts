@@ -84,11 +84,12 @@ describe("an iPhone", { tags: ["notify.iphone"] }, () => {
     await a.send(ana, chat, "use try 1 {}")
     await until("both", () => p.got().length === 1 && shy.got().length === 1)
     const { asks: q, id, why, preview } = p.got()[0]!
-    assert.deepEqual([why, preview], ["needs-you", asks.title])
+    assert.deepEqual([why, preview], ["question", asks.title])
     assert.deepEqual(q, { id: q.id, of: "command", title: asks.title, what: asks.value, sites: null, may: asks.may })
     like("question", p.got()[0]!)
     const hidden = shy.got()[0]!
-    assert.deepEqual([hidden.preview, "asks" in hidden, JSON.stringify(hidden).includes("rm -r")], [null, false, false])
+    assert.deepEqual([hidden.why, hidden.preview, "asks" in hidden, JSON.stringify(hidden).includes("rm -r")], ["question", null, false, false])
+    like("hidden question", hidden)
     assert.equal((await answer(a, ana, q.id, "once")).status, 200)
     assert.equal((await answer(a, computer, q.id, "declined")).body.approval.answer, "once")
     await a.answered(ana, chat)
@@ -101,7 +102,7 @@ describe("an iPhone", { tags: ["notify.iphone"] }, () => {
       const { a, ana, phone, chat } = await setting(t, { question }), p = await phone(ana)
       await a.send(ana, chat, "use try 1 {}")
       await until("the notification", () => p.got().length === 1)
-      assert.deepEqual([p.got()[0]!.why, "asks" in p.got()[0]!], ["needs-you", false])
+      assert.deepEqual([p.got()[0]!.why, "asks" in p.got()[0]!], ["question", false])
     }
   })
 
