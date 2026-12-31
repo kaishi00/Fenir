@@ -115,7 +115,7 @@ export async function household(t: TestContext) {
   const who = new Map<string, string>()
   async function call(as: string | undefined, method: string, at: string, body?: unknown, signal?: AbortSignal): Promise<Reply> { // bytes go as they are
     const res = await fetch(base + at, {
-      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: body instanceof Buffer ? body.toString("utf8") : JSON.stringify(body) }),
+      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: body instanceof Buffer ? new Uint8Array(body) : JSON.stringify(body) }),
     })
     const text = await res.text()
     // A pairing code stands for the person it was made for.

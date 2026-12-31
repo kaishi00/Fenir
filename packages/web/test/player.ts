@@ -8,6 +8,7 @@ import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { apply, type AppState, type BrowserView, type Update } from "@fenir/protocol"
 import { play as shows, type Recording, type Step } from "../../../contract/recording.ts"
+import { painted } from "../../../e2e/paint.ts"
 import { files } from "../../server/src/files.ts"
 
 const root = path.join(import.meta.dirname, "..", "..", "..")
@@ -99,7 +100,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     const [, chat, before] = /^\/v1\/chats\/([^/]+)\/messages(?:\?before=(.+))?$/.exec(where) ?? []
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
     const one = /^\/v1\/chats\/([^/]+)$/.exec(where)?.[1]
-    if (one) return { chat: now().chats[one], memories: (steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === `GET ${where}`)?.answer as { memories?: number } | undefined)?.memories ?? 0 }
+    if (one) { const said = steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === `GET ${where}`)?.answer as { memories?: number; files?: unknown[] } | undefined; return { chat: now().chats[one], memories: said?.memories ?? 0, files: said?.files ?? [] } }
     if (/^\/v1\/chats(\?|$)/.test(where)) {
       const from = where.split("before=")[1], chats = Object.values(now().chats)
       const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
@@ -132,6 +133,8 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/schedules") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where && s.ask.method === "GET")?.answer ?? { schedules: [], zone: { own: null, here: null } }
     if (where === "/v1/reader") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { model: null }
     if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], people: [] } }
+    if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [] }
+    if (where === "/v1/files") return steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === "GET /v1/files")?.answer ?? { files: [], next: null }
     if (where === "/v1/models") return (steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/models") ?? all.find((s) => what(s) === "GET /v1/models") ?? (recording("first-chat").steps.filter(isAsked).find((s) => what(s) === "GET /v1/models")!)).answer
     return undefined
   }
@@ -229,9 +232,10 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (p.down) return res.destroy()
     const url = new URL(req.url!, "http://fenir")
     if (url.pathname === "/v1/updates" && signedIn) { p.asked.push("GET /v1/updates"); return listen(res, url.searchParams.get("after")) }
+    if (signedIn && /^\/v1\/files\/[^/]+\/picture$/.test(url.pathname)) { p.asked.push(`GET ${url.pathname}`); return res.writeHead(200, { "content-type": "image/png" }).end(painted(1200, 900)) }
     const its = /^\/v1\/chats\/[^/]+\/browser(?:\/(\w+))?$/.exec(url.pathname)
     if (its) return browser(res, req.method!, its[1], text ? JSON.parse(text) : undefined)
-    const { status, answer: body, wait } = answer(req.method!, req.url!, text ? JSON.parse(text) : undefined)
+    const { status, answer: body, wait } = answer(req.method!, req.url!, text && url.pathname.endsWith("/bytes") ? undefined : text ? JSON.parse(text) : undefined)
     if (p.lost.some((l) => new RegExp(`^${l}$`).test(`${req.method} ${req.url}`))) return res.writeHead(status, { "content-length": 9 }).write("{", () => res.destroy()) // cut short, or the browser asks again itself
     res.writeHead(status, { "content-type": "application/json", ...(wait ? { "retry-after": String(wait) } : {}) }).end(JSON.stringify(body))
   })
@@ -245,7 +249,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
       const s = more()
       if (!s) return false
       told++
-      for (const { update } of s.updates) if (!["start", "start-over", "far-behind"].includes(update.kind) && !(update.kind === "changed" && update.what !== "models")) say(update)
+      for (const { update } of s.updates) if (!["start", "start-over", "far-behind"].includes(update.kind) && !(update.kind === "changed" && update.what !== "models" && update.what !== "files")) say(update)
       return true
     },
     tell(...updates) { for (const u of updates) { extra.push(u); if (last) last.state = apply(last.state, u); say(u) } },

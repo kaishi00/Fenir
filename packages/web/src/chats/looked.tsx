@@ -13,7 +13,9 @@ export function lookedUp({ searches: { length: s }, pages: { length: p } }: Web)
   return [s && `Searched ${times(s)}`, read].filter(Boolean).join(", ")
 }
 /** Where an address leads. Undefined if it isn't a page on the web, and then it can't be tapped. */
-export const siteOf = (address: string): string | undefined => { const url = URL.canParse(address) ? new URL(address) : undefined; return url && /^https?:$/.test(url.protocol) ? url.host : undefined }
+export const siteOf = (address: string): string | undefined => {
+  try { const url = new URL(address); return /^https?:$/.test(url.protocol) ? url.host : undefined } catch { return undefined }
+}
 
 export function Looked({ of: d }: { of: Web }) {
   const [open, setOpen] = useState(false), id = useId(), said = lookedUp(d)

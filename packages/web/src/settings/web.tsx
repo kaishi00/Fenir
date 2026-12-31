@@ -111,12 +111,14 @@ function Limits({ of: w, owner: o }: { of: Web; owner: Owner }) {
 }
 function Limit({ now, onDone, onClose }: { now: number | null; onDone: (words: string) => void; onClose: () => void }) {
   const [n, setN] = useState(now === null ? "" : String(now)), input = useRef<HTMLInputElement>(null), limit = /^\s*\d+\s*$/.test(n) && Number.isSafeInteger(Number(n)) ? Number(n) : undefined
-  const { busy, problem, setProblem, send } = useSend(() => change({ limit }), () => onDone("The limit is saved."))
-  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (limit) return send(e); e.preventDefault(); setProblem("Type a whole number, from 1 on."); input.current?.focus() }}>
+  // One at a time, so that saving and taking away can't cross.
+  const [taking, setTaking] = useState(false), to = useRef<number | null>(null), { busy, problem, setProblem, send } = useSend(() => change({ limit: to.current }), () => onDone(to.current === null ? "There’s no limit now." : "The limit is saved."))
+  const go = (limit: number | null, e?: React.FormEvent) => { if (busy) return e?.preventDefault(); to.current = limit; setTaking(limit === null); send(e) }
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (limit) return go(limit, e); e.preventDefault(); setProblem("Type a whole number, from 1 on."); input.current?.focus() }}>
     <Field label="Searches a day for each person" ref={input} value={n} onChange={setN} inputMode="numeric" autoComplete="off" placeholder="50" />
     <p className="problem" role="alert">{problem}</p>
-    <Submit busy={busy ? "Saving" : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>Cancel</button>}>Save the limit</Submit>
-    {now !== null && !busy && <Do quiet body={{ limit: null }} busy="Taking it away" onDone={() => onDone("There’s no limit now.")}>No limit</Do>}
+    <Submit busy={busy ? (taking ? "Taking it away" : "Saving") : undefined} beside={!busy && <button type="button" className="text-button" onClick={onClose}>Cancel</button>}>Save the limit</Submit>
+    {now !== null && !busy && <div className="buttons"><button type="button" className="text-button" onClick={() => go(null)}>No limit</button></div>}
   </form>
 }
 

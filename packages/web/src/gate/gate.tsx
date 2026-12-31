@@ -299,6 +299,6 @@ function Web({ busy, problem, check, me, onDone }: Shared & { me: Me; onDone: ()
     <p className="muted">They then find what is new, and show you under each answer what was sent and read. This counts for everyone here, and you can change it in the settings.</p>
     <p className="muted" role="status">{note ?? (refused ? "It can be turned on later, in the settings." : "Loading who gets the words")}</p>
     <Problem>{problem || refused}</Problem>
-    <Submit busy={busy ?? (note || refused ? undefined : "Turn it on")} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>Later</button>}<Step n={4} /></>}>Turn it on</Submit>
+    {refused ? <div className="submit"><button type="button" className="button first" onClick={onDone}>Go on</button><Step n={4} /></div> : <Submit busy={busy ?? (note ? undefined : "Turn it on")} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>Later</button>}<Step n={4} /></>}>Turn it on</Submit>}
   </form>
 }

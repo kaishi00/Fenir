@@ -11,13 +11,13 @@ export const stallsAfter = 10 * 60_000
 /** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture has none. */
 const pending = "(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))"
 
-type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null }
+type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null; wide: number | null; high: number | null }
 /** The files of a message, as its chat shows them. */
 export const filesWith = (db: Db, now: () => number) => {
-  const all = db.prepare(`SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, x.went, x.whole
-    FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat LEFT JOIN files f ON f.id = x.file WHERE x.message = ? ORDER BY x.nr`)
+  const all = db.prepare(`SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, x.went, x.whole, s.wide, s.high
+    FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat LEFT JOIN files f ON f.id = x.file LEFT JOIN files s ON s.small_of = f.id AND s.state = 'ready' WHERE x.message = ? ORDER BY x.nr`)
   return (message: string): AddedFile[] => (all.all(message) as Row[]).map((f): AddedFile => (f.file === null ? { id: null, name: f.name, state: "gone" } : {
-    id: f.file, name: f.name, type: f.type, size: f.size, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), ...(f.went === null ? {} : { part: { tokens: f.went, of: f.whole! } }),
+    id: f.file, name: f.name, type: f.type, size: f.size, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), ...(f.went === null ? {} : { part: { tokens: f.went, of: f.whole! } }), ...(f.wide === null ? {} : { wide: f.wide, high: f.high! }),
   }))
 }
 export const stateOf = (f: Pick<Row, "state" | "last">, now: number) => (f.state === "arriving" && f.last < now - stallsAfter ? "stalled" as const : f.state)

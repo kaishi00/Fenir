@@ -129,8 +129,8 @@ export type Message = { id: string; chat: string; n: number; created: number; te
 const fileStates = ["arriving", "stalled", "reading", "ready", "failed"] as const
 /** `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
 export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[] }
-/** A file as its message shows it. "gone": it was deleted, and only its name is left. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
-export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number } } | { id: null; name: string; state: "gone" }
+/** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
+export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number }; wide?: number; high?: number } | { id: null; name: string; state: "gone" }
 /** How many files fit into a message, how large each can be, and how much of it goes in one piece at most, in bytes. */
 export const mostFiles = 10, largestFile = 25 * 2 ** 20, largestPiece = 2 ** 20
 /** For models, the app makes a copy of a picture: a JPEG with at most so many pixels a side, and at most so many bytes. It is sent as a file of its own, with the ID of the picture as `smallOf`. The picture is ready once both are there. */
@@ -336,7 +336,7 @@ function parseAdded(x: unknown): AddedFile {
   const f = object(x, "file")
   if (f.id === null) return { id: null, name: text(f.name, "name"), state: "gone" }
   const part = f.part === undefined ? undefined : object(f.part, "part")
-  return { id: id(f.id), ...about(f), ...(part ? { part: { tokens: integer(part.tokens, "tokens"), of: integer(part.of, "of") } } : {}) }
+  return { id: id(f.id), ...about(f), ...(part ? { part: { tokens: integer(part.tokens, "tokens"), of: integer(part.of, "of") } } : {}), ...(f.wide === undefined ? {} : { wide: integer(f.wide, "wide"), high: integer(f.high, "high") }) }
 }
 
 export function parseMessage(x: unknown): Message {
