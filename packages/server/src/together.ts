@@ -8,8 +8,6 @@ import { idleMost } from "./loops.ts"
 import { fingerprint, type Db } from "./storage.ts"
 import { usedIn } from "./tokens.ts"
 
-/** That many open tasks for one thing. */
-const mostTogether = 8
 /** "start": it begins after the other. "question": it asked the other something. "helper": the other works for it. */
 export type Wait = { chat: string; of: string; kind: "start" | "question" | "helper"; anyway?: boolean; message?: string }
 export type Waited = { chat: string; kind: Wait["kind"]; anyway: number; message: string | null }
@@ -66,19 +64,17 @@ export const ready = (db: Db) => db.prepare(`SELECT t.chat, EXISTS (${isMissing}
 
 type GroupRow = { id: string; chat: string; told: number | null; most: number; idle: number; gone: number }
 export const groupRow = (db: Db, group: string) => db.prepare("SELECT id, chat, told, most, idle, gone FROM together WHERE id = ?").get(group) as GroupRow | undefined
+/** Whether all that may be used is. `most`: 0 for as much as it needs. */
+export const isUsedUp = (used: number, most: number | null): boolean => !!most && used >= most
 const membersOf = (db: Db, group: string) => db.prepare("SELECT chat FROM tasks WHERE together = ? ORDER BY nr").all(group).map((t) => t.chat as string)
 export function groupOf(db: Db, g: GroupRow): Group {
   const tasks = membersOf(db, g.id)
-  return { id: g.id, from: g.chat, tasks, most: g.most, used: tasks.reduce((n, t) => n + usedIn(db, t), g.gone) }
+  return { id: g.id, from: g.chat, tasks, most: g.most || null, used: tasks.reduce((n, t) => n + usedIn(db, t), g.gone) }
 }
 /** The group of a task, if that has used all that it may use together. That also holds for one that goes on after its bot was told. */
 export function atLimit(db: Db, chat: string): GroupRow | undefined {
   const g = db.prepare("SELECT g.id, g.chat, g.told, g.most, g.idle, g.gone FROM together g JOIN tasks t ON t.together = g.id WHERE t.chat = ?").get(chat) as GroupRow | undefined
-  return g && groupOf(db, g).used >= g.most ? g : undefined
-}
-/** Throws if there is no room for one more. */
-export function roomIn(db: Db, group: string): void {
-  if (Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE together = ? AND state IN ('queued', 'running', 'waiting')").get(group)!.n) >= mostTogether) throw new Refused(`There are ${mostTogether} open tasks for this already, which is the most at once. Start more when these have ended.`)
+  return g?.most && isUsedUp(groupOf(db, g).used, g.most) ? g : undefined
 }
 /** The bot goes on with a group in an answer that Fenir began, as often as that brings something new. If the group was at rest, it isn't any more. */
 export function repair(db: Db, group: string): void {

@@ -113,7 +113,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
       const said = (id: string) => [chats[id]!.title, ...(messages[id] ?? []).map((m) => m.text)].join(" ").toLowerCase()
       const some = Object.values(chats).filter((c) => c.kind === "task" && (!q.get("bot") || c.bot === q.get("bot")) && said(c.id).includes(words)).sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1))
       const i = q.get("before") ? some.findIndex((c) => c.id === q.get("before")) + 1 : 0, page = some.slice(i, i + most)
-      return { tasks: page, next: i + most < some.length ? page.at(-1)!.id : null, atOnce: (steps.slice(0, until0()).filter(isAsked).findLast((s) => what(s) === "PUT /v1/tasks/at-once")?.answer as { n: number } | undefined)?.n ?? 4 }
+      return { tasks: page, next: i + most < some.length ? page.at(-1)!.id : null, atOnce: (steps.slice(0, until0()).filter(isAsked).findLast((s) => what(s) === "PUT /v1/tasks/at-once")?.answer as { n: number } | undefined)?.n ?? 8, budget: { one: 2_000_000, together: 4_000_000 } }
     }
     if (chat) {
       const list = now().messages[chat] ?? [], end = before ? list.findIndex((m) => m.id === before) : list.length, page = list.slice(Math.max(0, end - most), end)

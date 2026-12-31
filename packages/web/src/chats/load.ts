@@ -107,34 +107,39 @@ export function moreChats(): Promise<void> {
     if (app.get().next === next) putChats(parseChats(x), parseNext(x), false)
   }, true)
 }
-/** Of each bot whose tasks were loaded: what to ask for to get older ones, and how many of all of the person's run at once. */
-export const taskPages = store<Record<string, { next: string | null; atOnce: number; below: number }>>({})
+/** Of each bot whose tasks were loaded: what to ask for to get older ones, and what holds for all of the person's. */
+export const taskPages = store<Record<string, { next: string | null; limits: Limits; below: number }>>({})
+/** `atOnce`: how many run at once. The tokens for `one` task, and for those that belong `together`. null: as many as they need. */
+export type Limits = { atOnce: number; one: number | null; together: number | null }
+function limitsIn(x: Record<string, unknown>): Limits {
+  const b = object(x.budget, "budget"), tokens = (v: unknown) => (typeof v === "number" ? v : null)
+  return { atOnce: typeof x.atOnce === "number" ? x.atOnce : 8, one: tokens(b.one), together: tokens(b.together) }
+}
 function taskPage(bot: string, before?: string): Promise<void> {
   return once(`tasks ${bot}`, async () => {
     if (before !== undefined && !taskPages.get()[bot]) return // all of it is loaded anew, so an older try has nothing to go on from
-    if (!Object.keys(taskPages.get()).length) atOnceOld = false
+    if (!Object.keys(taskPages.get()).length) limitsOld = false
     const known = new Set(Object.keys(app.get().data.chats)), below = before === undefined ? Infinity : taskPages.get()[bot]!.below
     const x = object(await askMine("GET", `/v1/tasks?bot=${bot}${before === undefined ? "" : `&before=${before}`}`), "answer"), some = list(x.tasks, "tasks", parseChat), next = parseNext(x)
     putTasks(bot, some, next, below, known)
-    taskPages.set({ ...taskPages.get(), [bot]: { next, atOnce: typeof x.atOnce === "number" ? x.atOnce : 4, below: some.at(-1)?.active ?? 0 } })
-    if (atOnceOld) void atOnce() // it changed while this was on its way
+    taskPages.set({ ...taskPages.get(), [bot]: { next, limits: limitsIn(x), below: some.at(-1)?.active ?? 0 } })
+    if (limitsOld) void limits() // it changed while this was on its way
   }, true)
 }
 /** It was changed on another device. */
-const atOnce = () => { atOnceOld = true; return once("at once", async () => {
+const limits = () => { limitsOld = true; return once("limits", async () => {
   // What changes while it is on its way asks again, or it would be missed.
-  while (atOnceOld) {
+  while (limitsOld) {
     const [bot] = Object.keys(taskPages.get())
     if (!bot) return
-    atOnceOld = false
+    limitsOld = false
     try {
-      const { atOnce: n } = object(await askMine("GET", `/v1/tasks?bot=${bot}`), "answer")
-      if (typeof n === "number") allAtOnce(n)
-    } catch (e) { atOnceOld = true; throw e }
+      limitAll(limitsIn(object(await askMine("GET", `/v1/tasks?bot=${bot}`), "answer")))
+    } catch (e) { limitsOld = true; throw e }
   }
 }, true) }
-let atOnceOld = false
-export const allAtOnce = (n: number): void => taskPages.set(Object.fromEntries(Object.entries(taskPages.get()).map(([b, p]) => [b, { ...p, atOnce: n }])))
+let limitsOld = false
+export const limitAll = (to: Partial<Limits>): void => taskPages.set(Object.fromEntries(Object.entries(taskPages.get()).map(([b, p]) => [b, { ...p, limits: { ...p.limits, ...to } }])))
 export const tasks = (bot: string): Promise<void> => taskPage(bot)
 export const moreTasks = (bot: string): Promise<void> => { const next = taskPages.get()[bot]?.next; return next ? taskPage(bot, next) : Promise.resolve() }
 /** `again`: what is here may be wrong. */
@@ -166,7 +171,7 @@ export async function bring(): Promise<void> {
 onUpdate((u) => {
   if (u.kind === "changed" && u.what === "models") modelsOld = true
   if (u.kind === "changed" && u.what === "me") void look()
-  if (u.kind === "changed" && u.what === "tasks") void atOnce()
+  if (u.kind === "changed" && u.what === "tasks") void limits()
   if (u.kind === "pins") putPins(u.pins)
   if (u.kind === "start-over" || u.kind === "far-behind") taskPages.set({})
   if (u.kind !== "message" && u.kind !== "bot" && u.kind !== "chat" && u.kind !== "pins") void bring()

@@ -696,6 +696,8 @@ ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
 ` },
+  // Whether a person stopped it, also where that left it as it was before they had it go on.
+  { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
   // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
   // `given` of `file_bots`: 0 while a file only waits with a message for that bot, which can't read it yet.
   { name: "waiting", sql: `
@@ -711,6 +713,12 @@ CREATE TABLE waiting_files (
 CREATE INDEX waiting_files_file ON waiting_files (file);
 ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
 ` },
+  // `one`: tokens that a task on its own gets, and `together` those for one thing. 0, here and in every `most`: as many as they need. In a group only the group's count.
+  { name: "task-budgets", sql: `
+ALTER TABLE tasks_at_once ADD COLUMN one INTEGER NOT NULL DEFAULT 2000000;
+ALTER TABLE tasks_at_once ADD COLUMN together INTEGER NOT NULL DEFAULT 4000000;
+UPDATE tasks SET most = 0 WHERE together IS NOT NULL AND most = 2000000;
+` },
   // Whether what a bot does still brings something new, see loops.ts. `same`: of what it asked for, and `gave`: of what came of it, both only to compare.
   // `came`: 0 something new, 1 nothing new, 2 it didn't run, 3 nobody knows. `tasks.came`: how it had come out when its bot last heard of it.
   // `idle`: how many rounds of a group in a row brought nothing new. `counted`: the last message there was when one was counted, by its row.
@@ -723,6 +731,4 @@ ALTER TABLE together RENAME COLUMN repairs TO idle;
 UPDATE together SET idle = 0;
 ALTER TABLE together ADD COLUMN counted INTEGER;
 ` },
-  // Whether a person stopped it, also where that left it as it was before they had it go on.
-  { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
 ]

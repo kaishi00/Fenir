@@ -2492,7 +2492,11 @@
      }
     ],
     "next": null,
-    "atOnce": 1
+    "atOnce": 1,
+    "budget": {
+     "one": 2000000,
+     "together": 4000000
+    }
    }
   },
   {
@@ -3332,7 +3336,11 @@
      }
     ],
     "next": null,
-    "atOnce": 1
+    "atOnce": 1,
+    "budget": {
+     "one": 2000000,
+     "together": 4000000
+    }
    }
   },
   {

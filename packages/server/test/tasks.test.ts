@@ -114,7 +114,8 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.equal((await a.ok(ana, "GET", "/v1/tasks")).atOnce, 1)
     await g.next(3)
     for (const x of all) assert.equal((await is(x, "done")).task.last, "Done")
-    for (const bad of [0, 17, 1.5, "2"]) assert.equal((await a.call(ana, "PUT", "/v1/tasks/at-once", { n: bad })).status, 400)
+    await n(200)
+    for (const bad of [0, 1001, 1.5, "2"]) assert.equal((await a.call(ana, "PUT", "/v1/tasks/at-once", { n: bad })).status, 400)
   })
   test("the one that ended last comes first, whenever it began", { tags: ["task.find"] }, async (t) => {
     const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), long = await start("use note 1 x // say Long")
@@ -158,15 +159,15 @@ describe("a task", { tags: ["task.run"] }, () => {
     await is(one, "done")
     assert.ok(!(await ids()).includes(one))
   })
-  test("four run at once, and the next begins when one ends", async (t) => {
+  test("eight run at once, and the next begins when one ends", async (t) => {
     const g = gate(), { start, get, is, calls } = await setup(t, { go: g.go }), all: string[] = []
-    for (let i = 0; i < 6; i++) all.push(await start(`use note 1 task${i} // say Done`))
-    await until("four", () => calls.length === 4)
-    assert.deepEqual(await Promise.all(all.map(async (x) => (await get(x)).task.state)), ["running", "running", "running", "running", "queued", "queued"])
+    for (let i = 0; i < 10; i++) all.push(await start(`use note 1 task${i} // say Done`))
+    await until("eight", () => calls.length === 8)
+    assert.deepEqual(await Promise.all(all.map(async (x) => (await get(x)).task.state)), [...Array(8).fill("running"), "queued", "queued"])
     await g.next()
-    await until("the fifth", () => calls.length === 5)
-    assert.equal(calls[4], "task4")
-    await g.next(5)
+    await until("the ninth", () => calls.length === 9)
+    assert.equal(calls[8], "task8")
+    await g.next(9)
     for (const x of all) await is(x, "done")
   })
 
@@ -336,9 +337,9 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     await is(task, "done")
     assert.deepEqual((await reports()).map((r) => r.slice(1)), [["done", "Going on"]])
     // One whose turn hasn't come yet stops too.
-    const more = await Promise.all(Array.from({ length: 5 }, () => start("use note 1 x // say Done"))), last = (await Promise.all(more.map(get))).find((c) => c.task.state === "queued")!
+    const more = await Promise.all(Array.from({ length: 9 }, () => start("use note 1 x // say Done"))), last = (await Promise.all(more.map(get))).find((c) => c.task.state === "queued")!
     await a.ok(ana, "POST", `/v1/tasks/${last.id}/stop`)
-    await g.next(4)
+    await g.next(8)
     for (const x of more) if (x !== last.id) await is(x, "done")
     assert.equal((await get(last.id)).task.state, "stopped")
   })
