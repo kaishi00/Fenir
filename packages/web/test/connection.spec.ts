@@ -207,21 +207,37 @@ test("what was said before is there too when one's own message was faster", { ta
   await expect(button(page, "Earlier messages")).toHaveCount(0)
 })
 
+/** As if an app that doesn't know files yet had saved what is on this device. */
+const leaveOut = (page: import("@playwright/test").Page) => page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => {
+  const t = r.result.transaction("saved", "readwrite"), s = t.objectStore("saved"), head = s.get("head"), all = s.get("chat chat-2")
+  head.onsuccess = () => { delete head.result.by; s.put(head.result, "head") }
+  all.onsuccess = () => s.put(all.result.map(({ files: _, did: __, ...m }: any) => m), "chat chat-2")
+  t.oncomplete = () => { r.result.close(); done() }
+} }))
 for (const [of, after, role, name] of [["files", "POST /v1/chats/chat-2/messages", "link", "garden.txt"], ["made-files", "GET /v1/files/file-2/text", "button", "Open Garden plan.docx"]] as const) test(`what an older version of the app left out of its saved copy comes back by itself: ${of}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
   const server = await open(of, { signedIn: true, after, path: "/chat/chat-2" }), its = chat(page).getByRole(role, { name })
   await expect(its.first()).toBeVisible()
   await isSaved(page)
   await page.waitForTimeout(1500) // it saves once a second
-  await page.evaluate(() => new Promise<void>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => {
-    const t = r.result.transaction("saved", "readwrite"), s = t.objectStore("saved"), head = s.get("head"), all = s.get("chat chat-2")
-    head.onsuccess = () => { delete head.result.by; s.put(head.result, "head") }
-    all.onsuccess = () => s.put(all.result.map(({ files: _, did: __, ...m }: any) => m), "chat chat-2")
-    t.oncomplete = () => { r.result.close(); done() }
-  } }))
+  await leaveOut(page)
   server.slowMs = 1000
   await page.reload({ waitUntil: "commit" })
   await expect(answers(page).first()).toBeVisible({ timeout: 900 }) // the copy is still what shows first
   await expect(its).toHaveCount(0)
+  await expect(its.first()).toBeVisible()
+})
+test("what an older version left out also comes back in a chat that is opened only later", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  const server = await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }), its = chat(page).getByRole("link", { name: "garden.txt" })
+  await expect(its.first()).toBeVisible()
+  await isSaved(page)
+  await page.waitForTimeout(1500)
+  await page.goto(`${server.url}/settings/account`)
+  await page.waitForTimeout(2500) // what this page still had to save itself
+  await leaveOut(page)
+  await page.reload()
+  await expect.poll(() => page.evaluate(() => new Promise((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const head = r.result.transaction("saved").objectStore("saved").get("head"); head.onsuccess = () => { r.result.close(); done(typeof head.result.by) } } }))).toBe("string") // this version has saved it
+  await page.goto(`${server.url}/chat/chat-2`)
+  await expect(answers(page).first()).toBeVisible()
   await expect(its.first()).toBeVisible()
 })
 
@@ -272,6 +288,20 @@ test.describe("with the app kept on the device", () => {
     await page.reload()
     await expect(page.getByText("There’s a newer version.")).toBeVisible()
     await page.evaluate(() => { (window as any).old = true })
+    await button(page, "Use the new version").click()
+    await expect.poll(() => page.evaluate(() => (window as any).old === true).catch(() => true)).toBe(false)
+  })
+  test("a newer version that already came opens without waiting for another", async ({ page, open }) => {
+    const server = await open("first-chat", { ...inChat, path: "/settings/account" })
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.reload()
+    await expect(page.getByText("This is the newest version.")).toBeVisible()
+    await page.getByRole("heading", { name: "This app" }).click() // someone is busy here, so it doesn't move by itself
+    await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await page.waitForFunction(() => (window as any).came)
+    await expect(page.getByText("There’s a newer version.")).toBeVisible()
     await button(page, "Use the new version").click()
     await expect.poll(() => page.evaluate(() => (window as any).old === true).catch(() => true)).toBe(false)
   })

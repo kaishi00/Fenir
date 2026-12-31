@@ -74,6 +74,7 @@ export async function open(person: string, still: () => boolean, late: () => voi
     for (const c of Object.values(chats)) if (typeof c.active !== "number" || !Object.hasOwn(bots, c.bot)) throw new Error("not whole")
     const data = { bots, chats, messages, reload, old, gone, goneBots }, ours = by === saves.version
     app.set({ ...nothing, ...head, ...(ours ? {} : { listed: false }), models: head.models && parseModels(head.models), person, data: ours ? data : another(data), unsent: onTheirWay(unsent), uploads })
+    if (!ours) for (const c of Object.keys(messages)) dirty.add(c) // so that a chat that isn't opened today is still loaded again after this version saved the copy
   } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent), uploads }) }
 }
 /** Nothing of this person stays on the device. */

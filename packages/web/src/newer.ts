@@ -11,6 +11,7 @@ const load = () => { if (is && !unkept.get() && !app.get().unsent.some((u) => u.
 
 /** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. */
 export async function getNew(): Promise<void> {
+  if (is) return location.reload() // it is here already
   const all = navigator.serviceWorker, came = new Promise((go) => { all?.addEventListener("controllerchange", go, { once: true }); setTimeout(go, 20_000) })
   const r = await all?.getRegistration().catch(() => undefined)
   if (r && await r.update().then(() => true, () => false)) await came

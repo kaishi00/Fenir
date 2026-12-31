@@ -9,7 +9,12 @@ const short = /-([\w-]{8})\.js$/.exec(version)?.[1] ?? "in development"
 export function Version() {
   const [newest, setNewest] = useState<boolean>(), [busy, setBusy] = useState(false)
   // The list of all files of the newest one, which is never kept on the device itself.
-  useEffect(() => { fetch("/keep.js", { cache: "no-store" }).then(async (r) => { if (r.ok) setNewest((await r.text()).includes(version)) }).catch(() => {}) }, [])
+  useEffect(() => {
+    const look = () => void fetch("/keep.js", { cache: "no-store" }).then(async (r) => { if (r.ok) setNewest((await r.text()).includes(version)) }).catch(() => {}), all = navigator.serviceWorker
+    look()
+    all?.addEventListener("controllerchange", look) // one came while someone looks at this
+    return () => all?.removeEventListener("controllerchange", look)
+  }, [])
   return <section className="part">
     <h2>This app</h2>
     <p className="muted">Version {short}</p>
