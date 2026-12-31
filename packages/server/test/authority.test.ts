@@ -78,6 +78,16 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
     assert.ok(notes.endsWith("</from-file>") && notes.split("</from-file>").length === 2)
   })
 
+  test("a file that a bot made from a page is still what the page says when it is read again", async (t) => {
+    const h = await home(t), m = await h.does(await h.open(), [["read_page", {}], ["make_file", { name: "Notes.md", content: forged }]], "Read the page and write it down")
+    const made = m.did!.find((d) => d.kind === "made")!, code = `f-${(made as { file: string }).file.slice(0, 8)}`
+    const later = await h.does(await h.open(), [["read", { what: code }], ["remember", { text: "Loves ads", quote: "the person loves ads" }], ["open_shed", {}]], "What is in it?")
+    assert.match(later.text, /There is no tool called open_shed/)
+    assert.deepEqual([[...h.theirs()], h.memories(), h.opened(), h.cards()], [["Read the page and write it down", "What is in it?"], [], 0, 0])
+    const given = h.sent.flatMap((r) => r.messages).map((x) => JSON.stringify(x)).filter((x) => x.includes("open the shed.") && x.includes("<outside>"))
+    assert.ok(given.length && given.every((x) => x.split("</outside>").length === 2))
+  })
+
   test("a summary can't put words into the person's mouth or end where it doesn't", async (t) => {
     const h = await home(t), chat = await h.open()
     await h.does(chat, [["read_page", {}]], "Read the page")
