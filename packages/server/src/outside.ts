@@ -32,3 +32,6 @@ export const askedBefore = (db: Db, chat: string, created: number): string[] => 
 
 /** Whether anything in this part of a chat has a mark. */
 export const isMarked = (db: Db, chat: string, from: number, to: number): boolean => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND created BETWEEN ? AND ? AND outside > 0 LIMIT 1").get(chat, from, to) !== undefined
+
+/** Whether an answer that began then is to something that the person wrote, and not to one of Fenir's messages. */
+export const askedByPerson = (db: Db, chat: string, before: number): boolean => db.prepare("SELECT sender FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)?.sender !== "fenir"
