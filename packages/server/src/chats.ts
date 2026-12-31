@@ -10,6 +10,7 @@ import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
 import { requestsOf, usedIn } from "./tokens.ts"
+import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { lastWords } from "./turns.ts"
 
@@ -139,9 +140,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
     const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
     return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join("") }
   }
-  const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {
+  const clock = now // `now` in there is what it does now
+  const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id), waiting = waitingIn(open(a), r.id, clock); return {
     id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? last.state : null, read: r.read, answered: last.created,
-    ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }), ...(r.kind === "task" ? { task: taskOf(open(a), r.id, r.parent!) } : {}),
+    ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }), ...(waiting.length ? { waiting } : {}), ...(r.kind === "task" ? { task: taskOf(open(a), r.id, r.parent!) } : {}),
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one

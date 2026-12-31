@@ -42,7 +42,7 @@ export const settings = (page: Page) => page.getByRole("link", { name: /Settings
 export const box = (page: Page) => page.getByLabel("Message", { exact: true })
 export async function write(page: Page, text: string): Promise<void> {
   await box(page).fill(text)
-  await button(page, "Send").click()
+  await page.getByRole("button", { name: /^Send(:|$)/ }).click() // while a bot works it also says what it does
 }
 /** The chat on the screen, and one message in it, by its words. */
 export const chat = (page: Page) => page.getByRole("region", { name: "Chat" })

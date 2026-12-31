@@ -83,7 +83,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   /** The messages that show it are sent to apps again. In a transaction. */
   function showAgain(db: Db, file: string): string[] {
-    const all = db.prepare("SELECT id, chat FROM messages WHERE id IN (SELECT message FROM message_files WHERE file = ?1 UNION SELECT made FROM files WHERE id = ?1)").all({ 1: file }) as { id: string; chat: string }[], in_ = [...new Set(all.map((m) => m.chat))]
+    const all = db.prepare("SELECT id, chat FROM messages WHERE id IN (SELECT message FROM message_files WHERE file = ?1 UNION SELECT made FROM files WHERE id = ?1)").all({ 1: file }) as { id: string; chat: string }[]
+    const wait = db.prepare("SELECT w.chat FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file = ? AND w.text IS NOT NULL").all(file).map((w) => w.chat as string), in_ = [...new Set([...all.map((m) => m.chat), ...wait])]
     for (const m of all) db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id)
     for (const c of in_) touch(db, c)
     return in_
@@ -122,10 +123,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   chats.showsDid("made", (a, id) => madeNow(chats.open(a), id))
   // Before the messages of a chat or a bot go, since they say which files it had. `keep`: the person keeps the files.
-  chats.onRemove((db, a, { chat, bot }, keep) => remove(db, a, keep ? [] : (chat !== undefined
+  // What only waited to go in is nobody's file after that, and goes with the others that were never sent, unless it is kept.
+  chats.onRemove((db, a, { chat, bot }, keep) => { if (keep) db.prepare("UPDATE files SET sent = 1 WHERE id IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting JOIN chats c ON c.id = w.chat WHERE w.text IS NOT NULL AND (c.id = ?1 OR c.bot = ?2))").run({ 1: chat ?? null, 2: bot ?? null }); return remove(db, a, keep ? [] : (chat !== undefined
     ? db.prepare(onlyThere).all({ 1: chat })
     // A file goes with all its versions, so it stays if another bot has any of them.
-    : db.prepare("SELECT x.file AS id FROM file_bots x JOIN files f ON f.id = x.file WHERE x.bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots o JOIN files v ON v.id = o.file WHERE o.bot <> ?1 AND (v.id = f.id OR v.first = f.first))").all({ 1: bot! })).map((r) => r.id as string)))
+    : db.prepare("SELECT x.file AS id FROM file_bots x JOIN files f ON f.id = x.file WHERE x.bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots o JOIN files v ON v.id = o.file WHERE o.bot <> ?1 AND (v.id = f.id OR v.first = f.first))").all({ 1: bot! })).map((r) => r.id as string)) })
 
   /** Whether it is still the one that work began on. An app may delete a file and begin another with its ID. */
   const still = (db: Db, f: Row) => any(db, f.id)?.disk === f.disk
@@ -234,7 +236,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (f.last < now() - day) fail(a, f.id, "Not all of it arrived. Add the file again.")
       else if (!stalled.has(`${a.space}/${f.id}`)) { stalled.add(`${a.space}/${f.id}`); changed(a, f.id) }
     }
-    const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND created < ?").all(now() - day).map((r) => r.id as string)
+    const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND created < ? AND id NOT IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file IS NOT NULL AND w.text IS NOT NULL)").all(now() - day).map((r) => r.id as string)
     if (old.length) transaction(db, () => remove(db, a, old))()
   }
   /** Those who were here. `chats.open` would make the first bot of anyone else. */
@@ -391,15 +393,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a)
       transaction(db, () => remove(db, a, [get(db, id).id]))()
     },
-    /** Adds them to a message that was just saved, and gives them to its bot. In the caller's transaction. Gives what to do once that is saved. */
-    attach(db: Db, a: Access, message: string, bot: string, ids: string[]): () => void {
+    /** Adds them to a message that was just saved, and gives them to its bot. In the caller's transaction. Gives what to do once that is saved. `waits`: the message isn't in its chat yet, and its files are read meanwhile. */
+    attach(db: Db, a: Access, message: string, bot: string, ids: string[], waits = false): () => void {
       if (ids.length > mostFiles) throw new Refused(`A message can have up to ${mostFiles} files.`)
       for (const [nr, id] of ids.entries()) {
         const f = get(db, id)
         if (f.state === "failed") throw new Refused(`"${f.name}" can't be sent. ${f.problem}`)
-        db.prepare("INSERT INTO message_files (message, nr, file, name) VALUES (?, ?, ?, ?)").run(message, nr, id, f.name)
+        if (waits) db.prepare("INSERT INTO waiting_files (waiting, nr, file, name) SELECT nr, ?, ?, ? FROM waiting WHERE id = ?").run(nr, id, f.name, message)
+        else db.prepare("INSERT INTO message_files (message, nr, file, name) VALUES (?, ?, ?, ?)").run(message, nr, id, f.name)
         db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?) ON CONFLICT DO NOTHING").run(id, bot)
-        db.prepare("UPDATE files SET sent = 1 WHERE id = ?").run(id)
+        if (!waits) db.prepare("UPDATE files SET sent = 1 WHERE id = ?").run(id)
       }
       return () => { for (const id of ids) if (find(db, id)?.state === "ready") read(a, id); if (ids.length) tell(a.person) }
     },

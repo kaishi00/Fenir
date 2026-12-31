@@ -153,6 +153,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   }, asksOf(chats, models, tools), o)
   const kept: Kept = openKept(server, chats, long, { now: o.now, look: (a, chat) => answers.look(a, chat), changed: (person) => updates.tell("files", person), sweepEveryMs: o.sweepEveryMs })
   const answers: Answers = openAnswers(chats, models, updates, reader, tasks, o.now, tools, memory, kept)
+  answers.use({ late: (a, chat) => approvals.withdrawLate(a, chat), now: (a, chat) => approvals.withdraw(a, chat) })
   const pins = openPins(server, updates.say)
   const app = o.web === undefined ? undefined : files(o.web)
 

@@ -669,4 +669,17 @@ CREATE INDEX approvals_message ON approvals (message);
   { name: "gone-jobs", sql: `CREATE TABLE gone_jobs (job TEXT NOT NULL, runner TEXT NOT NULL, PRIMARY KEY (job, runner)) STRICT, WITHOUT ROWID;` },
   // How many tasks run at once, one row, if the person said so.
   { name: "tasks-at-once", sql: "CREATE TABLE tasks_at_once (n INTEGER NOT NULL) STRICT;" },
+  // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
+  { name: "waiting", sql: `
+CREATE TABLE waiting (
+  nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
+  text TEXT, zone TEXT NOT NULL, how TEXT NOT NULL CHECK (how IN ('steer', 'queue')), held INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX waiting_chat ON waiting (chat);
+CREATE TABLE waiting_files (
+  waiting INTEGER NOT NULL REFERENCES waiting ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (waiting, nr)
+) STRICT;
+CREATE INDEX waiting_files_file ON waiting_files (file);
+` },
 ]

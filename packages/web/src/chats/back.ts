@@ -13,10 +13,15 @@ export function bringBack(id: string): boolean {
   putInto(chat, u.files?.map((f) => f.id) ?? [])
   // Without it, a session that it would have started isn't there at all.
   if (u.make && !app.get().unsent.some((x) => x.chat === u.chat)) return toNew(u.make.bot, giveBack(chat, u.text), chat)
-  giveBack(chat, u.text)
-  const box = document.querySelector<HTMLTextAreaElement>("#message")
-  if (box) { box.value = draft(chat); box.dispatchEvent(new Event("input", { bubbles: true })); box.focus() }
+  intoBox(u.chat, u.text)
   return true
+}
+/** Before what was written there since. */
+export function intoBox(chat: string, text: string): void {
+  const at = pathOf({ id: "chat", chat })
+  giveBack(at, text)
+  const box = location.pathname === at ? document.querySelector<HTMLTextAreaElement>("#message") : null
+  if (box) { box.value = draft(at); box.dispatchEvent(new Event("input", { bubbles: true })); box.focus() }
 }
 /** Puts these words into a new session's box, with the files of the box that they were in, and goes there. */
 export function toNew(bot: string | undefined, text: string, from: string): true {
