@@ -401,6 +401,7 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     await is(task, "waiting")
     await a.send(ana, task, "limit")
     await until("it to say so", async () => (await reports()).length === 2)
+    assert.equal((await reports())[1]![1], "waiting")
     assert.equal(a.ai.asked.length, 2)
   })
 

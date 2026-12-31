@@ -22,9 +22,11 @@ test("a task whose answer was cut off says how it goes on, and offers nothing th
   const held = new Promise<void>((r) => (go = r))
   await page.route((u) => u.pathname === "/v1/chats/chat-3", async (r) => { await held; await r.fallback() })
   await page.getByRole("link", { name: "Open the task" }).first().click()
-  await expect(page.getByText("There’s no answer.").last()).toBeVisible()
-  await expect(button(page, "Ask again")).toHaveCount(0)
-  go()
+  try {
+    await expect(page.getByText("There’s no answer.").last()).toBeVisible()
+    await expect(button(page, "Ask again")).toHaveCount(0)
+    await expect(page.getByText("Your message is saved.")).toHaveCount(0)
+  } finally { go() }
   await expect(page.getByText("Write to it to go on.")).toHaveCount(1)
   await expect(button(page, "Ask again")).toHaveCount(0)
 })
