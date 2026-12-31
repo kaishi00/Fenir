@@ -84,6 +84,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     return { card: { ...card, ...(c ? { done: c.done as number | null } : { schedule: null }) } }
   })
 
+  const tidy = (job: Job | null): Job | null => job && { ...job, title: job.title.trim(), act: job.act?.trim() || null }
   /** What a person or a bot sets, checked, with the moment it comes. */
   function check(db: Db, p: Planned, last: string | null = null): { values: Planned; next: number } {
     const words = wordsOf(p.words, p.job), { zone, at, repeat, missed, job } = p
@@ -92,7 +93,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     try { new Intl.DateTimeFormat("en", { timeZone: by }) } catch { throw new Refused("There is no such time zone. Name one like Europe/Lisbon.") }
     const next = nextAfter({ at, zone: by, repeat }, now(), last)
     if (next === undefined) throw new Refused(`That time has passed. It is ${momentInWords(now(), by)} now.`)
-    return { values: { words, at, zone: repeat && repeat.unit !== "minute" ? zone : by, repeat, missed, job: job && { ...job, title: job.title.trim(), act: job.act?.trim() || null } }, next } // what happens once keeps its moment, wherever the person is by then, and what is counted in minutes its distance
+    return { values: { words, at, zone: repeat && repeat.unit !== "minute" ? zone : by, repeat, missed, job: tidy(job) }, next } // what happens once keeps its moment, wherever the person is by then, and what is counted in minutes its distance
   }
   /** In the caller's transaction. What was still to come of it is only what `at` says from here on, and a notice that nobody got yet goes. */
   function put(db: Db, id: string, v: Planned, state: Schedule["state"], at: { next: number | null; last: string | null; again?: number | null }, was: Was | null): void {
@@ -110,7 +111,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     const before = valuesOf(r), v = { ...before, ...c }
     if ((v.job === null) !== (before.job === null)) throw new Refused("A reminder can't become a scheduled task, or the other way round. Set another one.")
     if (r.state === "canceled" || r.state === "declined") throw new Refused("This reminder was canceled.")
-    if (v.at === before.at && v.zone === before.zone && JSON.stringify(v.repeat) === JSON.stringify(before.repeat)) return { values: { ...before, words: wordsOf(v.words, v.job), missed: v.missed, job: v.job }, state: r.state, next: r.next, last: r.last, again: r.again }
+    if (v.at === before.at && v.zone === before.zone && JSON.stringify(v.repeat) === JSON.stringify(before.repeat)) return { values: { ...before, words: wordsOf(v.words, v.job), missed: v.missed, job: tidy(v.job) }, state: r.state, next: r.next, last: r.last, again: r.again }
     // One that comes at another time now can come again on a day on which it came already.
     const { values, next } = check(db, v), state = r.state === "over" ? "on" : r.state
     return { values, state, next: state === "on" ? next : null, last: null, again: null }

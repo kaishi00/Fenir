@@ -647,7 +647,8 @@ describe("setting a scheduled task", { tags: ["schedule.run", "remind.consent"] 
     await run(id)
     await until("the bot to act", async () => (await a.messages(ana, home)).at(-1)!.text === "Prepare the colonoscopy")
     const { job, bot } = (await one(id)).schedule, told = async () => { await a.send(ana, home, "say Hello"); await a.answered(ana, home); return JSON.stringify(a.ai.asked.at(-1)!.messages) }
-    await a.ok(ana, "PATCH", `/v1/schedules/${id}`, { job: { ...job, act: "say Good morning" } })
+    await a.ok(ana, "PATCH", `/v1/schedules/${id}`, { job: { ...job, title: " Morning report ", act: " say Good morning " } })
+    assert.deepEqual((await one(id)).schedule.job, { ...job, title: "Morning report", act: "say Good morning" })
     assert.match(await told(), /colonoscopy/)
     const { memory } = await a.ok(ana, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text: "Colonoscopy" })
     await a.ok(ana, "DELETE", `/v1/bots/${bot}/memory/${memory.id}`)
