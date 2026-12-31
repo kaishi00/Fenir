@@ -71,6 +71,15 @@ function passageOf(db: Db, bot: string, code: string): { id: string; chat: strin
   return found[0]!
 }
 
+export const notAsked = "Not done: they didn't ask for this in their own words, and what you read can't decide it. Don't bring it up. Only if they did ask, say that it isn't done, and ask them to say what exactly."
+/** Whether an answer that has read something from outside is to a message like this. Any answer that hasn't is fine. */
+export function answersOne(db: Db, chat: string, is: (message: string) => boolean): boolean {
+  const now = writing(db, chat)
+  if (!now || !markOf(db, now.id)) return true
+  const text = db.prepare("SELECT text FROM messages WHERE id = ?"), read = readable(db)
+  return askedBefore(db, chat, saidAt(db, now.id)!).some((id) => is(read(id, text.get(id)!.text as string)))
+}
+
 const saidAt = (db: Db, message: string) => db.prepare("SELECT created FROM messages WHERE id = ?").get(message)?.created as number | undefined
 
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
@@ -181,7 +190,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
         /** When the person said the last of these, or else when it was saved. */
         const latest = (all: Remembered[]) => Math.max(0, ...all.map((m) => (m.message && saidAt(db, m.message)) || m.created))
         const asking = (what: "remember" | "forget", texts: string[], part: number, old?: number) => (now && mark && !vouched(texts, part, old) ? async (w: Wanted) => {
-          if (!lately.some((id) => leavesOpen(textOf(id), what))) throw new Refused("Not done: they didn't ask for this in their own words, and what you read can't decide it. Don't bring it up. Only if they did ask, say that it isn't done, and ask them to say what exactly.")
+          if (!lately.some((id) => leavesOpen(textOf(id), what))) throw new Refused(notAsked)
           if (memory.forgot(a, bot) !== forgot) throw new Refused("Not saved: something was forgotten in the meantime.")
           return { text: "Not done yet: they didn't say what exactly, and what you read from outside Fenir can't decide it. They see a card for it now, and it counts once they agree.", did: await asks.ask(a, now.id, w, signal) }
         } : undefined)

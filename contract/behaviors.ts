@@ -91,7 +91,7 @@ export const behaviors: Record<string, Behavior> = {
     open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
   },
   "web.outside": {
-    promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question.",
+    promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question, and so is a line for About you or a bot's personality.",
     joined: true,
     open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },

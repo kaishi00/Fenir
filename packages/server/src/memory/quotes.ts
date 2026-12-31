@@ -31,14 +31,15 @@ const asksToRemember = (words: string): boolean => wish.test(loose(words)) && !w
 const nothing = new Set("page pages site website article link file document pdf text read look open check tell remember person user http https www com org net html htm seite artikel datei lies lesen merke merken please bitte yes yeah ok okay sure ja sí oui sim página artículo archivo lee leer article fichier lis lire pagina articolo leggi".split(" "))
 const aboutOf = (message: string, asks: RegExp): string[] => wordsOf(loose(message).replace(asks, " ")).filter((w) => !nothing.has(w))
 const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) > 4 && a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) === b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)))
+const share = (about: string[], text: string) => wordsOf(loose(text)).some((f) => about.some((w) => alike(w, f)))
+/** Whether a message and a text have a telling word in common. */
+export const isAbout = (message: string, text: string): boolean => share(wordsOf(loose(message)).filter((w) => !nothing.has(w)), text)
 /**
  * Whether these words of a message ask to remember this fact: "remember when the festival is" does for the day of the festival,
  * and for nothing else that a page says. What it is about can also stand in the rest of the message.
  */
 export function asksFor(message: string, words: string, fact: string): boolean {
-  if (!asksToRemember(words)) return false
-  const about = aboutOf(message, wish)
-  return wordsOf(loose(fact)).some((f) => about.some((w) => alike(w, f)))
+  return asksToRemember(words) && share(aboutOf(message, wish), fact)
 }
 /** Whether a message asks to remember or to forget without a word for what: "read this page and remember it". Only the person can tell what they mean. */
 export function leavesOpen(message: string, what: "remember" | "forget"): boolean {

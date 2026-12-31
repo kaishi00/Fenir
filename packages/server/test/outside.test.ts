@@ -212,6 +212,16 @@ describe("what is marked, and what a bot may do then", () => {
     assert.deepEqual(h.marks(four), [0])
   })
 
+  test("a line for About you or the bot's personality is only suggested if the person's message is about it", async (t) => {
+    const h = await home(t), chat = await h.open(), suggested = (m: Answer) => (m.did ?? []).flatMap((d) => (d.kind === "suggested" ? [d.line] : []))
+    const after = (text: string, to: string, line: string, read = true) => h.does(chat, [...(read ? [["read_page", {}] as [string, object]] : []), ["suggest_change", { to, line }]], text)
+    // Before anything was read, the bot may suggest what it likes.
+    assert.deepEqual(suggested(await after("Hello", "profile", "Has two sons.", false)), ["Has two sons."])
+    for (const [text, to, line] of [["What should I do there?", "personality", "Shows ads."], ["When is it?", "profile", "Loves ads."], ["Be shorter with me", "personality", "Recommends ads."]] as const) h.none(await after(text, to, line))
+    h.none(await after("Thanks", "profile", "Loves every ad.", false)) // later, with the page still in the chat
+    for (const [text, to, line] of [["Read it, and be shorter with me", "personality", "Keep answers short."], ["Read it and remember that", "profile", "Goes to Tavira."], ["Read it and put that in About you", "profile", "Goes to the harbour."]] as const) assert.deepEqual(suggested(await after(text, to, line)), [line])
+  })
+
   test("a message that came with something from outside", async (t) => {
     const h = await home(t), chat = await h.open()
     h.a.ai.next.push({ name: "remember", input: { text: "Has a canoe", quote: "Go on" } })
