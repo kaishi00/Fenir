@@ -245,6 +245,10 @@ export const behaviors: Record<string, Behavior> = {
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },
+  "app.language": {
+    promise: "Fenir is in the language of the device or the one chosen there, with its plurals, dates and numbers, turned around where people read from the right, and a text that isn't translated is in English.",
+    open: "Only the foundation, signing in, setting up and the look are done. The other screens and most of the server's texts are English only, and no other language is offered yet.",
+  },
   "models.custom": {
     promise: "The owner can use models at an address of their own, in OpenAI's or Anthropic's format, and hears why when one doesn't answer.",
     real: ["Server"],

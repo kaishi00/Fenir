@@ -4,8 +4,16 @@
 const name = "__NAME__", files = "__FILES__"
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(name).then((c) => c.addAll(files.map((f) => new Request(f, { cache: f.startsWith("/assets/") ? "default" : "reload" })))).then(() => self.skipWaiting()))
+  e.waitUntil(caches.open(name).then((c) => c.addAll(files.map((f) => new Request(f, { cache: f.startsWith("/assets/") ? "default" : "reload" }))).then(() => words(c))).then(() => self.skipWaiting()))
 })
+/** The language that was kept so far, as it is in this version. A version comes without it rather than not at all. */
+async function words(c) {
+  const spoken = new Set()
+  for (const n of await caches.keys()) for (const { url } of await (await caches.open(n)).keys()) if (new URL(url).pathname.startsWith("/words/")) spoken.add(new URL(url).pathname)
+  await Promise.all([...spoken].map((f) => fetch(new Request(f, { cache: "reload" })).then((got) => isWords({ pathname: f }, got) && c.put(f, got)).catch(() => {})))
+}
+/** The server answers with the page itself for a file it doesn't have. */
+const isWords = (url, got) => got.ok && url.pathname.startsWith("/words/") && got.headers.get("content-type")?.startsWith("application/json")
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((all) => Promise.all(all.filter((n) => n !== name).map((n) => caches.delete(n)))).then(() => self.clients.claim()))
 })
@@ -13,8 +21,8 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return
   e.respondWith(caches.match(e.request.mode === "navigate" ? "/index.html" : url.pathname).then((have) => have ?? fetch(e.request).then((got) => {
-    // What draws formulas and diagrams comes with the first of them, and stays too.
-    if (got.ok && url.pathname.startsWith("/assets/")) { const copy = got.clone(); e.waitUntil(caches.open(name).then((c) => c.put(url.pathname, copy)).catch(() => {})) }
+    // What draws formulas and diagrams comes with the first of them, and stays too. So does a language.
+    if (got.ok && (url.pathname.startsWith("/assets/") || isWords(url, got))) { const copy = got.clone(); e.waitUntil(caches.open(name).then((c) => c.put(url.pathname, copy)).catch(() => {})) }
     return got
   })))
 })

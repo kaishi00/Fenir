@@ -6,8 +6,8 @@
 .all-models .one .level { display: none; }
 .picker > div { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin: -4px -4px 0; padding: 4px 4px 0; overflow: hidden auto; scrollbar-width: none; }
 .find { position: relative; flex: none; }
-.find .icon { position: absolute; z-index: 2; left: 12px; top: 12px; color: var(--muted); }
-.menu .find .input { position: static; height: 42px; margin: 0; padding-left: 40px; background: var(--bg); }
+.find .icon { position: absolute; z-index: 2; inset-inline-start: 12px; top: 12px; color: var(--muted); }
+.menu .find .input { position: static; height: 42px; margin: 0; padding-inline-start: 40px; background: var(--bg); }
 .chosen { flex: none; padding: 10px 12px 12px; border-radius: calc(10px * var(--k)); background: var(--raised); }
 .who-answers { display: flex; align-items: center; gap: 10px; }
 .who-answers > span { flex: 1; display: grid; line-height: 1.35; }
@@ -21,10 +21,10 @@
 
 .one { position: relative; display: flex; align-items: center; border-radius: calc(9px * var(--k)); isolation: isolate; transition: background-color 0.14s; content-visibility: auto; contain-intrinsic-size: auto 36px; }
 .one:hover, .menu .one[data-chosen]::before { background: var(--menu-pick); }
-.menu .one .pick { flex: 1; padding-right: 4px; background: none; }
+.menu .one .pick { flex: 1; padding-inline-end: 4px; background: none; }
 .one .words, .drop .words { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .at { flex: 0 1000 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.875rem; font-weight: 400; opacity: 0.75; }
-.end-of { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 0.875rem; font-weight: 400; white-space: nowrap; }
+.end-of { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; font-size: 0.875rem; font-weight: 400; white-space: nowrap; }
 .drop .end-of { opacity: 0.75; font-variant-numeric: tabular-nums; }
 .pin { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: calc(9px * var(--k)); color: var(--muted); transition: color 0.14s, opacity 0.14s, scale 0.14s; }
 .pin:hover { color: var(--ink); }
@@ -40,7 +40,7 @@
 .menu .drop > .pick:hover { background: var(--menu-pick); }
 .drop > .pick .icon { rotate: -90deg; transition: rotate 0.24s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .drop[data-open] > .pick .icon { rotate: 0deg; }
-.picker .slide { padding-left: 15px; }
+.picker .slide { padding-inline-start: 15px; }
 .drop:not([data-open]) > .slide { height: 0; overflow: hidden; }
 .slide:has(> .drop) .drop > .pick { top: 42px; z-index: 1; min-height: 38px; }
 
@@ -65,7 +65,7 @@
 .knob { flex: none; width: 38px; height: 22px; padding: 3px; border-radius: 11px; background: var(--edge); transition: background-color 0.2s; }
 .knob::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); transition: transform 0.24s cubic-bezier(0.25, 1.25, 0.4, 1), background-color 0.2s; }
 .fast[aria-checked="true"] .knob { background: var(--work); }
-.fast[aria-checked="true"] .knob::before { transform: translateX(16px); background: var(--on-work); }
+.fast[aria-checked="true"] .knob::before { transform: translateX(calc(16px * var(--way))); background: var(--on-work); }
 .level { flex: none; display: flex; align-items: end; gap: 2px; height: 13px; }
 .level i { width: 3px; border-radius: 2px 0; background: var(--edge); transition: background-color 0.2s; }
 .one:hover .level i, .one[data-chosen] .level i { background: color-mix(in oklab, var(--muted) 45%, transparent); }

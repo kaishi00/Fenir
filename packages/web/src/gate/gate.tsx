@@ -13,6 +13,7 @@ import { ask, Refused } from "../server.ts"
 import { Field, Password, shortest, Submit } from "./fields.tsx"
 import { useWait } from "./wait.ts"
 import { lift } from "./fly.ts"
+import { rich, say } from "../words.ts"
 import { Adder } from "../settings/adder.tsx"
 
 /** What a code is for, as the server says it. */
@@ -126,7 +127,7 @@ export function Gate({ now }: { now: Getting }) {
           : <Yourself {...shared} code={setUp.code} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
     </div>
-    <p className="gate-foot" role="status">{waits || lost ? <><b>No connection to Fenir.</b> This goes on when it’s back.</> : ""}</p>
+    <p className="gate-foot" role="status">{waits || lost ? rich("<b>No connection to Fenir.</b> This goes on when it’s back.", { b: (x: ReactNode) => <b>{x}</b> }) : ""}</p>
   </main>
 }
 
@@ -145,11 +146,11 @@ const submit = (f: () => void) => (e: FormEvent) => { e.preventDefault(); f() }
 
 function Who({ show, ended }: Shared & { ended: boolean }) {
   return <>
-    <Title>Who’s here?</Title>
-    {ended && <p className="muted">This device was signed out. Your chats are safe in Fenir.</p>}
+    <Title>{say("Who’s here?")}</Title>
+    {ended && <p className="muted">{say("This device was signed out. Your chats are safe in Fenir.")}</p>}
     <ul className="who">
       {names().map((n) => <li key={n}><button className="pick" onClick={() => show({ at: "password", name: n })}><span className="person large" data-letter={[...n][0]} /><b>{n}</b></button></li>)}
-      <li><button className="pick" onClick={() => show({ at: "password", name: undefined })}><span className="person large"><Icon name="plus" /></span>Someone else</button></li>
+      <li><button className="pick" onClick={() => show({ at: "password", name: undefined })}><span className="person large"><Icon name="plus" /></span>{say("Someone else")}</button></li>
     </ul>
   </>
 }
@@ -161,23 +162,23 @@ function SignIn({ busy, problem, check, show, name: known }: Shared & { name: st
     if (wait) return
     if (!name.trim()) return nameInput.current?.focus()
     if (!password) return passwordInput.current?.focus()
-    const no = await check("Checking", () => come("/v1/sign-in", { name: name.trim(), password }))
+    const no = await check(say("Checking"), () => come("/v1/sign-in", { name: name.trim(), password }))
     setWait(no?.wait ?? 0)
     if (no) passwordInput.current?.select()
   }
   return <form onSubmit={submit(send)}>
     <div className="heading">
-      {known === undefined ? <Title>Sign in</Title> : <><span className="person large" data-letter={[...known][0]} /><Title>{known}</Title></>}
-      {names().length > 0 && <button type="button" className="text-button" onClick={() => show({ at: "who" }, { back: true })}>{known === undefined ? "Back" : "Not you?"}</button>}
+      {known === undefined ? <Title>{say("Sign in")}</Title> : <><span className="person large" data-letter={[...known][0]} /><Title>{known}</Title></>}
+      {names().length > 0 && <button type="button" className="text-button" onClick={() => show({ at: "who" }, { back: true })}>{known === undefined ? say("Back") : say("Not you?")}</button>}
     </div>
-    {known === undefined ? <Field label="Name" ref={nameInput} value={name} onChange={setName} autoComplete="username" autoCapitalize="words" spellCheck={false} /> : <Whose name={known} />}
-    <Password label="Password" ref={passwordInput} value={password} onChange={setPassword} />
+    {known === undefined ? <Field label={say("Name")} ref={nameInput} value={name} onChange={setName} autoComplete="username" autoCapitalize="words" spellCheck={false} /> : <Whose name={known} />}
+    <Password label={say("Password")} ref={passwordInput} value={password} onChange={setPassword} />
     <Problem>{over ? "" : problem}</Problem>
-    <Submit busy={busy} wait={wait} beside={<button type="button" className="text-button" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>Forgot your password?</button>}>Sign in</Submit>
+    <Submit busy={busy} wait={wait} beside={<button type="button" className="text-button" aria-expanded={forgot} onClick={() => setForgot(!forgot)}>{say("Forgot your password?")}</button>}>{say("Sign in")}</Submit>
     {forgot && <div className="forgot">
-      <p className="muted">It can only be reset on the server itself. Whoever looks after it runs this there, and gives you what it prints. That works once, for one hour.</p>
-      <code tabIndex={0}>pnpm fenir-server reset-password {(known && wordFor(known)) ?? "your-name"}</code>
-      <button type="button" className="text-button" onClick={() => show({ at: "code" })}>I have a code</button>
+      <p className="muted">{say("It can only be reset on the server itself. Whoever looks after it runs this there, and gives you what it prints. That works once, for one hour.")}</p>
+      <code tabIndex={0} dir="ltr">pnpm fenir-server reset-password {(known && wordFor(known)) ?? say("your-name")}</code>
+      <button type="button" className="text-button" onClick={() => show({ at: "code" })}>{say("I have a code")}</button>
     </div>}
   </form>
 }
@@ -187,22 +188,22 @@ function Code({ busy, problem, check, show }: Shared) {
   async function send() {
     const given = code.trim().replace(/^.*#/, "") // the server prints the end of a link
     if (!given) return input.current?.focus()
-    if (await check("Checking", async () => {
-      const invited = await lookAt(given).catch((e) => { throw e instanceof Refused && e.status === 403 ? new Refused(403, "That code doesn’t work. A code works once, within an hour.") : e })
+    if (await check(say("Checking"), async () => {
+      const invited = await lookAt(given).catch((e) => { throw e instanceof Refused && e.status === 403 ? new Refused(403, say("That code doesn’t work. A code works once, within an hour.")) : e })
       show({ at: "join", invited })
     })) input.current?.select()
   }
   return <form onSubmit={submit(send)}>
-    <Title>Your code</Title>
-    <p className="muted">The one the server printed for you.</p>
-    <Field label="Code" ref={input} value={code} onChange={setCode} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
+    <Title>{say("Your code")}</Title>
+    <p className="muted">{say("The one the server printed for you.")}</p>
+    <Field label={say("Code")} ref={input} value={code} onChange={setCode} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
     <Problem>{problem}</Problem>
-    <Submit busy={busy} beside={<button type="button" className="text-button" onClick={() => show({ at: "password", name: undefined }, { back: true })}>Back to signing in</button>}>Continue</Submit>
+    <Submit busy={busy} beside={<button type="button" className="text-button" onClick={() => show({ at: "password", name: undefined }, { back: true })}>{say("Back to signing in")}</button>}>{say("Continue")}</Submit>
   </form>
 }
 
 /** Says what is still missing in a password that someone chooses. */
-const tooShort = (password: string) => (password.length >= shortest ? "" : password ? "Make it a little longer. A short sentence is easy to remember." : "Choose a password first.")
+const tooShort = (password: string) => (password.length >= shortest ? "" : password ? say("Make it a little longer. A short sentence is easy to remember.") : say("Choose a password first."))
 
 function Join({ busy, problem, check, show, invited: { code, name, by } }: Shared & { invited: Invited }) {
   const [password, setPassword] = useState(""), [missing, setMissing] = useState(""), input = useRef<HTMLInputElement>(null), here = me()
@@ -210,20 +211,20 @@ function Join({ busy, problem, check, show, invited: { code, name, by } }: Share
     const no = tooShort(password)
     setMissing(no)
     if (no) return input.current?.focus()
-    const refused = await check(by ? "Joining" : "Saving", async () => {
+    const refused = await check(by ? say("Joining") : say("Saving"), async () => {
       if (here && here.name !== name) await signOut()
       return come("/v1/join", { code, password })
     })
     if (refused?.status === 403) show({ at: "dead" }) // it was used or taken back meanwhile
   }
   return <form onSubmit={submit(send)}>
-    <Title>{by ? `${by} invited you, ${name}` : `A new password, ${name}`}</Title>
-    <p className="muted">{by ? `Fenir is the assistant for this household. You get bots and chats of your own, and in Fenir nobody else can open them, not even ${by}.` : "Your other devices are signed out when you save it. Your chats stay as they are."}</p>
-    {here && here.name !== name && <p className="muted">{here.name} is signed in here now, and is signed out when you go on.</p>}
+    <Title>{by ? say("{by} invited you, {name}", { by, name }) : say("A new password, {name}", { name })}</Title>
+    <p className="muted">{by ? say("Fenir is the assistant for this household. You get bots and chats of your own, and in Fenir nobody else can open them, not even {by}.", { by }) : say("Your other devices are signed out when you save it. Your chats stay as they are.")}</p>
+    {here && here.name !== name && <p className="muted">{say("{name} is signed in here now, and is signed out when you go on.", { name: here.name })}</p>}
     <Whose name={name} />
-    <Password label={by ? "Choose a password" : "New password"} ref={input} value={password} onChange={setPassword} fresh />
+    <Password label={by ? say("Choose a password") : say("New password")} ref={input} value={password} onChange={setPassword} fresh />
     <Problem>{missing || problem}</Problem>
-    <Submit busy={busy}>{by ? "Join" : "Save and sign in"}</Submit>
+    <Submit busy={busy}>{by ? say("Join") : say("Save and sign in")}</Submit>
   </form>
 }
 
@@ -231,22 +232,22 @@ function Dead({ show, now }: Pick<Shared, "show"> & { now: Getting }) {
   const here = me()
   const leave = () => { history.replaceState(null, "", "/"); if (here) location.reload(); else show(first(now), { back: true }) }
   return <>
-    <Title>This link doesn’t work</Title>
-    <p className="muted">A link works once, and only for a while. Ask whoever sent it for a new one.</p>
-    <div className="submit"><button className="button" onClick={leave}>{here ? "Open Fenir" : now.at === "out" && !now.setUp ? "Set up Fenir" : "Sign in instead"}</button></div>
+    <Title>{say("This link doesn’t work")}</Title>
+    <p className="muted">{say("A link works once, and only for a while. Ask whoever sent it for a new one.")}</p>
+    <div className="submit"><button className="button" onClick={leave}>{here ? say("Open Fenir") : now.at === "out" && !now.setUp ? say("Set up Fenir") : say("Sign in instead")}</button></div>
   </>
 }
 
-const Step = ({ n }: { n: number }) => <span className="small muted">Step {n} of 4</span>
+const Step = ({ n }: { n: number }) => <span className="small muted">{say("Step {n, number} of {all, number}", { n, all: 4 })}</span>
 
 function NewServer({ busy, problem, show, code, onCode }: Shared & { code: string; onCode: (code: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   return <form onSubmit={submit(() => (code.trim() ? show({ at: "yourself" }) : input.current?.focus()))}>
-    <Title>This Fenir is new</Title>
-    <p className="muted">The server shows a code in its window. Type it here, so only someone at the server can take it over.</p>
-    <Field label="Set-up code" ref={input} value={code} onChange={onCode} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
+    <Title>{say("This Fenir is new")}</Title>
+    <p className="muted">{say("The server shows a code in its window. Type it here, so only someone at the server can take it over.")}</p>
+    <Field label={say("Set-up code")} ref={input} value={code} onChange={onCode} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
     <Problem>{problem}</Problem>
-    <Submit busy={busy} beside={<Step n={1} />}>Continue</Submit>
+    <Submit busy={busy} beside={<Step n={1} />}>{say("Continue")}</Submit>
   </form>
 }
 
@@ -257,18 +258,18 @@ function Yourself({ busy, problem, check, show, code, name, onName }: Shared & {
     const no = tooShort(password)
     setMissing(no)
     if (no) return input.current?.focus()
-    const refused = await check("Checking", async () => show({ at: "first", me: await come("/v1/set-up", { code: code.trim(), name: name.trim(), password }) }))
+    const refused = await check(say("Checking"), async () => show({ at: "first", me: await come("/v1/set-up", { code: code.trim(), name: name.trim(), password }) }))
     if (refused?.status !== 403) return
     show({ at: "new" }, { back: true, problem: refused.message }) // it was the code
     void look() // or someone else set it up meanwhile
   }
   return <form onSubmit={submit(send)}>
-    <Title>Who are you?</Title>
-    <p className="muted">You look after this Fenir: you add its models and invite people.</p>
-    <Field label="Name" ref={nameInput} value={name} onChange={onName} autoComplete="username" autoCapitalize="words" spellCheck={false} maxLength={100} />
-    <Password label="Choose a password" ref={input} value={password} onChange={setPassword} fresh />
+    <Title>{say("Who are you?")}</Title>
+    <p className="muted">{say("You look after this Fenir: you add its models and invite people.")}</p>
+    <Field label={say("Name")} ref={nameInput} value={name} onChange={onName} autoComplete="username" autoCapitalize="words" spellCheck={false} maxLength={100} />
+    <Password label={say("Choose a password")} ref={input} value={password} onChange={setPassword} fresh />
     <Problem>{missing || problem}</Problem>
-    <Submit busy={busy} beside={<Step n={2} />}>Continue</Submit>
+    <Submit busy={busy} beside={<Step n={2} />}>{say("Continue")}</Submit>
   </form>
 }
 
@@ -277,10 +278,10 @@ function First({ onDone }: Shared & { onDone: () => void }) {
   // Coming back from another page mustn't end this step (me.ts).
   useEffect(() => { waiting.on = true; here.current = true; return () => { waiting.on = false; here.current = false } }, [])
   return <div className="first-model">
-    <Title>What should answer?</Title>
-    <p className="muted">Fenir needs a model. Add the first one now, or later in the settings.</p>
-    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; if (typeof a !== "string" && a.pending) setWaits(`${a.name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.`); else onDone() }} />}
-    <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? "Go on" : "Later"}</button><Step n={3} /></div>
+    <Title>{say("What should answer?")}</Title>
+    <p className="muted">{say("Fenir needs a model. Add the first one now, or later in the settings.")}</p>
+    {waits ? <p role="status">{waits}</p> : <Adder owner plans={{ chatgpt: "free", claude: "off" }} onAdded={(a) => { if (!here.current) return; if (typeof a !== "string" && a.pending) setWaits(say("{name} can’t be reached right now. Your key is saved, and Fenir keeps trying it. You can go on already.", { name: a.name })); else onDone() }} />}
+    <div className="submit"><button type="button" className={waits ? "button first" : "button"} onClick={onDone}>{waits ? say("Go on") : say("Later")}</button><Step n={3} /></div>
   </div>
 }
 
@@ -294,11 +295,11 @@ function Web({ busy, problem, check, me, onDone }: Shared & { me: Me; onDone: ()
     void load()
     return () => { over = true; waiting.on = false; clearTimeout(again) }
   }, [])
-  return <form onSubmit={submit(() => { if (note) void check("Trying one search", async () => { await ask("PUT", "/v1/web", { on: true }); return me }) })}>
-    <Title>May bots search the web?</Title>
-    <p className="muted">They then find what is new, and show you under each answer what was sent and read. This counts for everyone here, and you can change it in the settings.</p>
-    <p className="muted" role="status">{note ?? (refused ? "It can be turned on later, in the settings." : "Loading who gets the words")}</p>
+  return <form onSubmit={submit(() => { if (note) void check(say("Trying one search"), async () => { await ask("PUT", "/v1/web", { on: true }); return me }) })}>
+    <Title>{say("May bots search the web?")}</Title>
+    <p className="muted">{say("They then find what is new, and show you under each answer what was sent and read. This counts for everyone here, and you can change it in the settings.")}</p>
+    <p className="muted" role="status">{note ?? (refused ? say("It can be turned on later, in the settings.") : say("Loading who gets the words"))}</p>
     <Problem>{problem || refused}</Problem>
-    {refused ? <div className="submit"><button type="button" className="button first" onClick={onDone}>Go on</button><Step n={4} /></div> : <Submit busy={busy ?? (note ? undefined : "Turn it on")} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>Later</button>}<Step n={4} /></>}>Turn it on</Submit>}
+    {refused ? <div className="submit"><button type="button" className="button first" onClick={onDone}>{say("Go on")}</button><Step n={4} /></div> : <Submit busy={busy ?? (note ? undefined : say("Turn it on"))} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>{say("Later")}</button>}<Step n={4} /></>}>{say("Turn it on")}</Submit>}
   </form>
 }
