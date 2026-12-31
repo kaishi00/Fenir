@@ -1456,7 +1456,7 @@
     "path": "/v1/chats/chat-2/messages",
     "body": {
      "id": "message-3",
-     "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in the middle of May\",\"quote\":\"nothing of theirs\"} // say Shall I keep that?"
+     "text": "Remember that"
     }
    },
    "status": 200,
@@ -1466,7 +1466,7 @@
      "chat": "chat-2",
      "n": 24,
      "created": 1767604920000,
-     "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in the middle of May\",\"quote\":\"nothing of theirs\"} // say Shall I keep that?",
+     "text": "Remember that",
      "from": "person"
     }
    }
@@ -1482,7 +1482,7 @@
        "chat": "chat-2",
        "n": 24,
        "created": 1767604920000,
-       "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in the middle of May\",\"quote\":\"nothing of theirs\"} // say Shall I keep that?",
+       "text": "Remember that",
        "from": "person"
       }
      }
@@ -1767,7 +1767,7 @@
       "chat": "chat-2",
       "n": 24,
       "created": 1767604920000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in the middle of May\",\"quote\":\"nothing of theirs\"} // say Shall I keep that?",
+      "text": "Remember that",
       "from": "person"
      },
      {
@@ -1918,6 +1918,11 @@
       "created": 1767605040000,
       "about": null,
       "applies": null,
+      "source": {
+       "kind": "page",
+       "name": "When to sow beans",
+       "address": "https://beans.example/sow"
+      },
       "history": []
      }
     ],
@@ -1930,7 +1935,7 @@
     "path": "/v1/chats/chat-2/messages",
     "body": {
      "id": "message-5",
-     "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in June\",\"quote\":\"nothing of theirs\",\"replaces\":[\"m-1a2b3c4d\"]} // say Shall I change it?"
+     "text": "Please remember this"
     }
    },
    "status": 200,
@@ -1940,7 +1945,7 @@
      "chat": "chat-2",
      "n": 35,
      "created": 1767605160000,
-     "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in June\",\"quote\":\"nothing of theirs\",\"replaces\":[\"m-1a2b3c4d\"]} // say Shall I change it?",
+     "text": "Please remember this",
      "from": "person"
     }
    }
@@ -1956,7 +1961,7 @@
        "chat": "chat-2",
        "n": 35,
        "created": 1767605160000,
-       "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in June\",\"quote\":\"nothing of theirs\",\"replaces\":[\"m-1a2b3c4d\"]} // say Shall I change it?",
+       "text": "Please remember this",
        "from": "person"
       }
      }
@@ -2245,7 +2250,7 @@
       "chat": "chat-2",
       "n": 24,
       "created": 1767604920000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in the middle of May\",\"quote\":\"nothing of theirs\"} // say Shall I keep that?",
+      "text": "Remember that",
       "from": "person"
      },
      {
@@ -2287,7 +2292,7 @@
       "chat": "chat-2",
       "n": 35,
       "created": 1767605160000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in June\",\"quote\":\"nothing of theirs\",\"replaces\":[\"m-1a2b3c4d\"]} // say Shall I change it?",
+      "text": "Please remember this",
       "from": "person"
      },
      {
@@ -2427,7 +2432,7 @@
     "path": "/v1/chats/chat-2/messages",
     "body": {
      "id": "message-7",
-     "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"forget\":[\"m-1a2b3c4d\"],\"quote\":\"nothing of theirs\"} // say Shall I forget it?"
+     "text": "Please forget that"
     }
    },
    "status": 200,
@@ -2437,7 +2442,7 @@
      "chat": "chat-2",
      "n": 46,
      "created": 1767605340000,
-     "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"forget\":[\"m-1a2b3c4d\"],\"quote\":\"nothing of theirs\"} // say Shall I forget it?",
+     "text": "Please forget that",
      "from": "person"
     }
    }
@@ -2453,7 +2458,7 @@
        "chat": "chat-2",
        "n": 46,
        "created": 1767605340000,
-       "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"forget\":[\"m-1a2b3c4d\"],\"quote\":\"nothing of theirs\"} // say Shall I forget it?",
+       "text": "Please forget that",
        "from": "person"
       }
      }
@@ -2742,7 +2747,7 @@
       "chat": "chat-2",
       "n": 24,
       "created": 1767604920000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in the middle of May\",\"quote\":\"nothing of theirs\"} // say Shall I keep that?",
+      "text": "Remember that",
       "from": "person"
      },
      {
@@ -2784,7 +2789,7 @@
       "chat": "chat-2",
       "n": 35,
       "created": 1767605160000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in June\",\"quote\":\"nothing of theirs\",\"replaces\":[\"m-1a2b3c4d\"]} // say Shall I change it?",
+      "text": "Please remember this",
       "from": "person"
      },
      {
@@ -2828,7 +2833,7 @@
       "chat": "chat-2",
       "n": 46,
       "created": 1767605340000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"forget\":[\"m-1a2b3c4d\"],\"quote\":\"nothing of theirs\"} // say Shall I forget it?",
+      "text": "Please forget that",
       "from": "person"
      },
      {
@@ -3152,7 +3157,7 @@
       "chat": "chat-2",
       "n": 24,
       "created": 1767604920000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in the middle of May\",\"quote\":\"nothing of theirs\"} // say Shall I keep that?",
+      "text": "Remember that",
       "from": "person"
      },
      {
@@ -3186,7 +3191,7 @@
       "chat": "chat-2",
       "n": 35,
       "created": 1767605160000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"text\":\"Sows beans in June\",\"quote\":\"nothing of theirs\",\"replaces\":[\"m-1a2b3c4d\"]} // say Shall I change it?",
+      "text": "Please remember this",
       "from": "person"
      },
      {
@@ -3220,7 +3225,7 @@
       "chat": "chat-2",
       "n": 46,
       "created": 1767605340000,
-      "text": "use search_memory 1 {\"words\":\"beans\"} // use remember 1 {\"forget\":[\"m-1a2b3c4d\"],\"quote\":\"nothing of theirs\"} // say Shall I forget it?",
+      "text": "Please forget that",
       "from": "person"
      },
      {

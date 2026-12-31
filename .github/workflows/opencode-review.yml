@@ -23,13 +23,14 @@ jobs:
   # the review when the PR's change is the same as one a review already ran
   # on (a clean merge of main, a reopen), and gives a PR that only touches
   # docs and config files (Markdown, text, JSON, YAML, TOML; not .github/,
-  # opencode.json, or manifests that declare code or dependencies) to GLM-5.3-Flash
-  # alone. A manual run, or adding run-review to a fork's PR, always reviews.
-  # GLM-5.3-Flash (GATE_REVIEWER, falling back to Step 5 when GLM
+  # opencode.json, or manifests that declare code or dependencies) to the first
+  # reviewer alone. A manual run, or adding run-review to a fork's PR, always reviews.
+  # Sonnet 5.6 at low effort (GATE_REVIEWER, falling back to GPT-6.2 Sol at
+  # low effort, GLM-5.3-Flash and Step 5, in that order, when the one before
   # can't review) reviews first, in the review job; the other
   # reviewers run in second-review only when its verdict isn't
   # REQUEST_CHANGES, so they argue a PR isn't ready rather than repeat the
-  # blockers GLM already found.
+  # blockers the first one already found.
   plan:
     name: plan
     # The reviewer is an agent holding the review secrets, and a PR's title,
@@ -77,11 +78,13 @@ jobs:
                {"name": "DeepSeek V4.1 Flash", "model": "go-custom/deepseek-v4.1-flash", "key": "OPENCODE_GO_API_KEY"},
                {"name": "DeepSeek V4.1 Flash", "model": "commandcode/deepseek/deepseek-v4.1-flash", "key": "COMMANDCODE_API_KEY"},
                {"name": "Beam", "model": "go-custom/beam-contributor", "key": "OPENCODE_GO_API_KEY"}]},
-             {"reviewer": "GLM-5.3-Flash", "chain": [
+             {"reviewer": "Sonnet 5.6, then 6.2 Sol or GLM", "chain": [
+               {"name": "Sonnet 5.6", "model": "anthropic/claude-sonnet-5-6", "key": "ANTHROPIC_API_KEY"},
+               {"name": "GPT-6.2 Sol", "model": "openai/gpt-6.2-sol", "key": "OPENAI_API_KEY"},
                {"name": "GLM-5.3-Flash", "model": "zai-custom/glm-5.3-flash", "key": "ZAI_API_KEY"},
                {"name": "Step 5", "model": "stepfun/step-5", "key": "STEPFUN_API_KEY"}]}]
-          DOCS_REVIEWER: GLM-5.3-Flash
-          GATE_REVIEWER: GLM-5.3-Flash
+          DOCS_REVIEWER: Sonnet 5.6, then 6.2 Sol or GLM
+          GATE_REVIEWER: Sonnet 5.6, then 6.2 Sol or GLM
           CHANGE_ID_PY: |
             import collections, hashlib, sys
             out, md, index = [], False, ""
@@ -533,7 +536,7 @@ jobs:
       # review: that review counts, rather than a second copy.
       - name: Run opencode review
         id: run
-        timeout-minutes: 75
+        timeout-minutes: 95
         shell: bash
         run: bash -c "$REVIEW_CHAIN_SH"
         env:
@@ -544,10 +547,12 @@ jobs:
           EARLIER_PATH: ${{ steps.earlier.outputs.path }}
           REVIEW_MINUTES: "20"
           # The only hosts a key goes to: the providers in opencode.json.
-          PROVIDER_HOSTS: "opencode.ai api.commandcode.ai api.stepfun.ai api.z.ai"
-          CHAIN_MINUTES: "70"
+          PROVIDER_HOSTS: "api.anthropic.com api.openai.com opencode.ai api.commandcode.ai api.stepfun.ai api.z.ai"
+          CHAIN_MINUTES: "90"
           REVIEW_MEMORY: "10G"
           REPO_OWNER: ${{ github.repository_owner }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
           COMMANDCODE_API_KEY: ${{ secrets.COMMANDCODE_API_KEY }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
@@ -563,15 +568,25 @@ jobs:
             # the provider answered. Command Code refuses a request with no
             # session ID from 2026-12-23 (400 session_id_required), so the
             # test request names its own; opencode's requests carry its
-            # session's X-Session-Id, which Command Code accepts too.
+            # session's X-Session-Id, which Command Code accepts too. The
+            # request goes to the API opencode will use for the provider, by
+            # its npm package in opencode.json: Anthropic's and OpenAI's own,
+            # or the OpenAI-compatible one.
             probe() {
-              local code body
+              local code body path='chat/completions' auth="Authorization: Bearer $2"
               body=$(jq -nc --arg m "$3" '{model: $m, max_tokens: 16, messages: [{role: "user", content: "Reply with OK."}]}')
+              case "$4" in
+                @ai-sdk/anthropic) path=messages; auth="x-api-key: $2" ;;
+                @ai-sdk/openai)
+                  path=responses
+                  body=$(jq -nc --arg m "$3" '{model: $m, max_output_tokens: 16, store: false, input: "Reply with OK."}') ;;
+              esac
               code=$(curl -sS -o "$RUNNER_TEMP/probe.json" -w '%{http_code}' --max-time 90 \
-                -H "Authorization: Bearer $2" -H 'Content-Type: application/json' \
+                -H "$auth" -H 'Content-Type: application/json' \
+                -H 'anthropic-version: 2023-06-01' \
                 -H "x-opencode-session: fenir-review-${GITHUB_RUN_ID:-0}" \
                 -H "CommandCode-Session-Id: fenir-review-${GITHUB_RUN_ID:-0}-probe-$i" \
-                -d "$body" "$1/chat/completions" 2>/dev/null) || code=000
+                -d "$body" "$1/$path" 2>/dev/null) || code=000
               case "$code" in 2??) return 0 ;; esac
               echo "HTTP $code $(head -c 300 "$RUNNER_TEMP/probe.json" 2>/dev/null | tr '\n' ' ')"
               return 1
@@ -579,7 +594,7 @@ jobs:
             # Only the attempt's own key reaches opencode, under the variable
             # its provider reads in opencode.json.
             declare -A keys
-            for k in OPENCODE_GO_API_KEY COMMANDCODE_API_KEY ZAI_API_KEY STEPFUN_API_KEY; do
+            for k in ANTHROPIC_API_KEY OPENAI_API_KEY OPENCODE_GO_API_KEY COMMANDCODE_API_KEY ZAI_API_KEY STEPFUN_API_KEY; do
               keys[$k]=${!k:-}
               unset "$k"
             done
@@ -671,6 +686,7 @@ jobs:
               provider=${model%%/*}
               base=$(jq -r --arg p "$provider" '.provider[$p].options.baseURL // empty' "$config")
               var=$(jq -r --arg p "$provider" '.provider[$p].options.apiKey // "" | capture("^[{]env:(?<v>[A-Za-z0-9_]+)[}]$").v // empty' "$config" 2>/dev/null)
+              npm=$(jq -r --arg p "$provider" '.provider[$p].npm // empty' "$config")
               if [ -z "$base" ] || [ -z "$var" ]; then
                 say "Skipped $what: opencode.json has no $provider provider with an {env:...} key."; continue
               fi
@@ -679,7 +695,7 @@ jobs:
               if [ -z "$host" ] || [[ " $PROVIDER_HOSTS " != *" $host "* ]]; then
                 say "Skipped $what: $base isn't on a provider host the workflow approves ($PROVIDER_HOSTS)."; continue
               fi
-              if ! answer=$(probe "$base" "$value" "${model#*/}"); then
+              if ! answer=$(probe "$base" "$value" "${model#*/}" "$npm"); then
                 say "Skipped $what: the test request got $answer"; continue
               fi
               left=$((deadline - SECONDS))
@@ -731,7 +747,7 @@ jobs:
                   say "$what was killed again after $ran seconds, out of memory: trying the next one."
                 fi
               elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-                if answer=$(probe "$base" "$value" "${model#*/}"); then
+                if answer=$(probe "$base" "$value" "${model#*/}" "$npm"); then
                   slow+="$name"$'\n'
                   say "$what ran past $REVIEW_MINUTES minutes: trying the next model."
                 else

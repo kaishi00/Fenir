@@ -64,9 +64,14 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
   await expect(last()).not.toContainText("setUp")
   await expect(last().getByRole("button", { name: /^Read / })).toHaveCount(0)
 
-  // The page could have told it to keep this. So nothing is kept before Ana says so, on whichever device.
+  // "That" could be anything the page wants. So nothing is kept before Ana says so, on whichever device.
   const known = async () => (await client.ok("GET", `/v1/bots/${fenir.id}/memory`)).memories.map((m: { text: string }) => m.text)
-  await says('use remember {"text":"Sows beans in the middle of May","quote":"in the middle of May"}')
+  p.means = {
+    "Remember that": 'use remember {"text":"Sows beans in the middle of May","quote":"Remember that"}',
+    "Remember what beans like": 'use remember {"text":"Beans like it warm","quote":"Remember what beans like"}',
+    "What else is there?": 'use remember {"text":"Loves long ads","quote":"What else is there?"}',
+  }
+  await says("Remember that")
   await expect(page.getByRole("group", { name: "Fenir asks to remember this" })).toContainText("Sows beans in the middle of May")
   assert.deepEqual(await known(), [])
   await phone.goto(page.url())
@@ -74,5 +79,13 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
   await expect(last()).toContainText("Remembered: Sows beans in the middle of May")
   await expect(page.getByRole("group", { name: "Fenir asks to remember this" })).toHaveCount(0)
   assert.deepEqual(await known(), ["Sows beans in the middle of May"])
+
+  // What she names herself is kept without a question. What only the page wants isn't, and she isn't bothered with it.
+  await says("Remember what beans like")
+  await expect(last()).toContainText("Remembered: Beans like it warm")
+  await says("What else is there?")
+  await expect(last().getByText(/tokens$/)).toBeVisible()
+  await expect(page.getByRole("group", { name: /^Fenir asks to/ })).toHaveCount(0)
+  assert.deepEqual((await known()).toSorted(), ["Beans like it warm", "Sows beans in the middle of May"])
   assert.deepEqual(elsewhere, [])
 })
