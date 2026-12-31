@@ -58,9 +58,9 @@ export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: nu
 /**
  * What the input of requests is made of. `rules`: Fenir's own instructions, and what it adds, such as the date. `bot`: who a bot is and what it is for.
  * `about`: what the person wrote about themselves. `summary`: the older part of a chat in short. `tools`: what each tool is. `results`: what was asked of them and what they gave.
- * `memory`: memories and passages from other chats. `files`: pictures too. `times`: when messages were sent and answered. `chat`: what the person and the model said.
+ * `memory`: memories and passages from other chats. `follows`: what a bot means to come back to. `files`: pictures too. `times`: when messages were sent and answered. `chat`: what the person and the model said.
  */
-export const inputParts = ["rules", "bot", "about", "summary", "tools", "results", "memory", "files", "times", "chat"] as const
+export const inputParts = ["rules", "bot", "about", "summary", "tools", "results", "memory", "follows", "files", "times", "chat"] as const
 export type Part = (typeof inputParts)[number]
 /**
  * More about what the providers counted. `parts`: how the input splits up by our estimate, scaled to the provider's count, and `split`: the input that this is known for.

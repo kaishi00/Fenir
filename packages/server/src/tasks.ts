@@ -9,6 +9,7 @@ import { mayBrowse } from "./browser-tool.ts"
 import { cutOff, fenirSays, nextN, owed, showAgain, titleFor, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { cameTo } from "./context.ts"
+import { followTask } from "./follows/tasks.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
@@ -94,6 +95,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (ended) for (const w of settle(db, chat, state, now())) touch(db, w.chat) // `next` lets them go on
     if (ended) db.prepare("UPDATE chats SET waits = 0 WHERE id = ?").run(chat) // nor for its browser, whoever opens it again
     if (state === "stopped" || state === "failed") holdWaiting(db, chat)
+    followTask(db, chat, doer, now())
     touch(db, chat)
     showAgain(db, chat)
     untold.add(db)

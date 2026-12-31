@@ -778,4 +778,11 @@ CREATE TRIGGER follows_made_out AFTER DELETE ON messages BEGIN DELETE FROM follo
 ` },
   // `zone`: where the person was when a message was sent or an answer began, so that its time always reads the same. From here on `written` is also when an answer began, if a clock was set back since what is before it.
   { name: "times", sql: "ALTER TABLE messages ADD COLUMN zone TEXT" },
+  // A bot that begins to follow up on things does so with what is said from then on. If it notices things too, its chats are read up to there already
+  { name: "follows from now", sql: `
+CREATE TRIGGER bots_follows AFTER UPDATE OF follows ON bots WHEN NEW.follows = 1 AND OLD.follows IS NOT 1 AND NEW.notices = 0 BEGIN
+  UPDATE chats SET noticed = coalesce((SELECT max(created) FROM messages WHERE chat = chats.id), 0) WHERE bot = NEW.id;
+  UPDATE chats SET unheard = noticed WHERE bot = NEW.id;
+END;
+` },
 ]
