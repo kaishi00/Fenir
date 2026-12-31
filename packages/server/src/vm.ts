@@ -1,7 +1,7 @@
 // The small Linux machine inside this Mac or PC, where everyone but the owner has their commands and browsers.
 // It is there only while someone needs it. It has no network: its runner talks to the server and to the internet
 // over one line, the input and output of the program that starts it, and the filter that keeps it out of the home
-// is on this side. The installation says how it is started, in household.json.
+// is on this side. household.json says how it is started, and how it is made when someone first needs it.
 import { spawn, type ChildProcess } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -9,19 +9,42 @@ import path from "node:path"
 import { leadsTo, lineOf, openDoors, openHome, openWayOut } from "@fenir/home"
 import { list, object, text } from "@fenir/protocol"
 import { openCommands } from "./commands.ts"
-import { householdWanted, type Pairing } from "./pairing.ts"
+import { householdMade, householdSays, householdWanted, type Pairing } from "./pairing.ts"
 import type { Server } from "./storage.ts"
 import { openWeb } from "./web/settings.ts"
 
-const lookMs = 500, idleMs = 600_000, longestWaitMs = 60_000, endMs = 10_000
+const lookMs = 500, idleMs = 600_000, longestWaitMs = 60_000, makeAgainMs = 300_000, endMs = 10_000
 
 export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } = {}) {
   const file = path.join(server.dir, "household.json"), wanted = path.join(server.dir, householdWanted), there = fs.existsSync(file)
   let child: ChildProcess | undefined, looking: NodeJS.Timeout | undefined, closed = false, waitMs = 1000, notBefore = 0
   const wayOut = openWayOut(openHome({ networks: openWeb(server).home }))
 
+  const words = (x: unknown) => list(x, "a program", (w) => text(w, "a word")), say = (what: string | undefined) => what === undefined
+    ? server.db.prepare("DELETE FROM settings WHERE name = ?").run(householdSays) : server.db.prepare("INSERT INTO settings (name, value) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET value = ?2").run(householdSays, what)
+
+  /** Makes it, or updates what is in it, if this `version` of the program hasn't yet. False if it did that, or tries to. */
+  function made(how: Record<string, unknown>): boolean {
+    const version = text(how.version, "version"), at = path.join(server.dir, householdMade)
+    if (how.make === undefined || (fs.existsSync(at) && fs.readFileSync(at, "utf8") === version)) return true
+    const [program, ...rest] = words(how.make), p = child = spawn(program!, rest, { windowsHide: true, stdio: ["ignore", "inherit", "inherit"] })
+    say(`Fenir is getting this computer ready for the household${fs.existsSync(at) ? " again, after an update" : ". The first time takes some minutes"}.`)
+    const ended = (code: number | null) => {
+      if (child !== p) return
+      child = undefined
+      if (closed) return
+      if (code === 0) { fs.writeFileSync(at, version); return void say(undefined) }
+      say("This computer couldn't be made ready for the household. Fenir tries again in a few minutes, and its log says why.")
+      notBefore = Date.now() + makeAgainMs
+    }
+    p.on("error", (e) => { console.error(`The household's machine can't be made: ${e.message}`); ended(1) })
+    p.on("exit", ended)
+    return false
+  }
+
   function run(owner: string, host: string, port: number): void {
-    const how = object(JSON.parse(fs.readFileSync(file, "utf8")), "household.json"), words = (x: unknown) => list(x, "a program", (w) => text(w, "a word"))
+    const how = object(JSON.parse(fs.readFileSync(file, "utf8")), "household.json")
+    if (!made(how)) return
     const [program, ...rest] = words(how.start), stop = how.stop === undefined ? undefined : words(how.stop), begun = Date.now()
     const { secret } = pairing.local(owner, os.hostname(), "linux", "household")
     if (!program || !secret) return
@@ -58,12 +81,14 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
     start(owner: string, host: string, port: number): void {
       if (!there || closed || looking) return
       pairing.local(owner, os.hostname(), "linux", "household")
+      say(undefined)
       openCommands(server).lookAgain()
       looking = setInterval(() => { if (!child && Date.now() >= notBefore && fs.existsSync(wanted)) run(owner, host, port) }, lookMs)
       looking.unref()
     },
     close(): void {
       closed = true
+      if (child && !child.stdin) return void child.kill() // it was being made, which the next server begins again
       clearInterval(looking)
       child?.stdin?.end()
       setTimeout(() => child?.kill("SIGKILL"), 1500).unref() // the server waits no longer than 3 seconds, and the machine has to be stopped before that

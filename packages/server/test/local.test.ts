@@ -116,7 +116,7 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     fs.writeFileSync(path.join(at, "settings.json"), JSON.stringify({ readable: tools }))
     // Closed off from the network, as the machine is. The way in and out is what it reads and prints.
     const runner = path.join(import.meta.dirname, "..", "..", "runner", "src", "main.ts"), stopped = path.join(path.dirname(h.dir), "stopped")
-    fs.writeFileSync(path.join(h.dir, "household.json"), JSON.stringify({ start: ["bwrap", "--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", process.execPath, runner, "run", "--line", "--dir", at], stop: ["touch", stopped] }))
+    fs.writeFileSync(path.join(h.dir, "household.json"), JSON.stringify({ version: "1", make: ["sh", "-c", "sleep 2"], start: ["bwrap", "--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", process.execPath, runner, "run", "--line", "--dir", at], stop: ["touch", stopped] }))
     await kill(h.server)
     await h.start()
     const run = async (command: string, hosts: string[] = []) => {
