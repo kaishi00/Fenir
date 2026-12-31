@@ -7,7 +7,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { unfolds } from "../settings/adder.tsx"
 import { useList } from "../settings/lists.ts"
 import { Choice } from "../settings/settings.tsx"
-import { useStore } from "../store.ts"
+import { store, useStore } from "../store.ts"
 import { Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
@@ -29,6 +29,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
     <Browses key={`browser ${bot.id}`} bot={bot} />
+    <Left key={`left ${chat.id}`} chat={chat} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
     <div><a className="button" {...linkTo({ id: "new", bot: bot.id })}><Icon name="plus" size={16} />New session</a></div>
     <Remove key={`remove ${bot.id}`} bot={bot} />
@@ -138,6 +139,33 @@ function Browses({ bot }: { bot: Bot }) {
   {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={`${s.of} ${s.value}`}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : s.value}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${s.value}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === s.value ? "Saving" : "Ask again"}</button></li>)}</ul>
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
+}
+/** By chat, also while its profile is closed. `cleared`: the chat's `n` then, because what came after that can have made new ones. */
+const cleaning = store<Record<string, { now?: true; cleared?: number | undefined; problem?: string }>>({})
+async function clean(chat: string): Promise<void> {
+  const say = (x: ReturnType<typeof cleaning.get>[string]) => cleaning.set({ ...cleaning.get(), [chat]: x })
+  if (cleaning.get()[chat]?.now) return
+  say({ now: true })
+  try { await askMine("DELETE", `/v1/chats/${chat}/commands/files`); say({ cleared: app.get().data.chats[chat]?.n }) } catch (e) {
+    if (e instanceof Over) return say({})
+    const { message } = e as Error
+    say({ problem: `${message}${/[.!?]$/.test(message) ? "" : "."}${e instanceof NoAnswer ? " Whether they are cleared isn’t known. You can clear them again." : ""}` })
+  }
+}
+/** What its commands left on the computer they ran on, which can go without the chat. */
+function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
+  const [has, setHas] = useState(false), [asks, setSure] = useState(false), opener = useRef<HTMLButtonElement>(null), here = chat.n >= 0
+  const it = useStore(cleaning, (all) => all[chat.id]), now = it?.now === true, sure = asks || now
+  useEffect(() => { if (here) askMine("GET", `/v1/chats/${chat.id}`).then((x) => setHas(object(x, "answer").ran === true)).catch(() => {}) }, [chat.id, here, chat.n])
+  const back = () => { setSure(false); requestAnimationFrame(() => opener.current?.focus()) }
+  if (!has) return null
+  return <section><h2 className="label">Files of commands</h2>
+    <p className="small muted" role="status">{it?.cleared === chat.n ? "They are cleared." : `What ${bot.name}’s commands made in this ${isTask(chat) ? "task" : "chat"} is on the computer they ran on.`}</p>
+    {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clean(chat.id).then(back) }} onKeyDown={(e) => { if (e.key === "Escape" && !now) { e.stopPropagation(); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this {isTask(chat) ? "task" : "chat"}’s commands goes, and can’t be brought back. {isTask(chat) ? "The task and what is under Files stay." : "The chat, what is under Files and what its tasks’ commands made stay."}</span></p>
+      <div className="buttons"><button type="button" className="button" onClick={() => { if (!now) back() }}>Keep them</button><button className="button first" aria-disabled={now}>{now ? "Clearing" : "Clear the files"}</button></div></form>
+      : <div><button type="button" className="text-button" ref={opener} onClick={() => { cleaning.set({ ...cleaning.get(), [chat.id]: {} }); setSure(true) }}>Clear the files</button></div>}
+    <p className="problem small" role="alert">{it?.problem}</p>
+  </section>
 }
 type Allowed = { here: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean }[] }
 function Default({ bot }: { bot: Bot }) {

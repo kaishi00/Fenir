@@ -242,6 +242,38 @@ test("a question about sites shows the command that wants them, and one about an
   await expect(card.getByRole("button", { name: /^(It|Run|Leave)/ })).toHaveText(["It worked", "Run it again", "Leave it"])
 })
 
+test("what a chat's commands left can be cleared, and a refusal is said", { tag: "@work.clear" }, async ({ page, open }) => {
+  await switched(page, open)
+  let answers = 0
+  await page.route("**/v1/chats/chat-2", (r) => r.fulfill({ json: { memories: 0, ran: true } }))
+  await page.route("**/v1/chats/chat-2/commands/files", (r) => (answers++ ? r.fulfill({ json: {} }) : r.fulfill({ status: 409, json: { error: "A command of this chat still runs. Stop it first" } })))
+  await button(page, "Profile").click()
+  await button(page, "Clear the files").click()
+  await expect(button(page, "Keep them")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(button(page, "Clear the files")).toBeFocused()
+  expect(answers).toBe(0)
+  for (const said of ["A command of this chat still runs. Stop it first.", "They are cleared."]) {
+    await button(page, "Clear the files").click()
+    await page.getByRole("button", { name: "Clear the files" }).click()
+    await expect(page.getByText(said, { exact: true })).toBeVisible()
+  }
+  // It goes on while the profile is closed, and is shown when that is open again.
+  const hold = Promise.withResolvers<void>()
+  await page.route("**/v1/chats/chat-2/commands/files", async (r) => { answers++; await hold.promise; await r.fulfill({ json: {} }) })
+  const before = answers
+  await button(page, "Clear the files").click()
+  await page.getByRole("button", { name: "Clear the files" }).click()
+  await expect(button(page, "Clearing")).toBeVisible()
+  await page.getByLabel("About this chat").getByTitle("Close").click()
+  await expect(button(page, "Clearing")).toHaveCount(0)
+  await button(page, "Profile").click()
+  await button(page, "Clearing").press("Enter")
+  hold.resolve()
+  await expect(page.getByText("They are cleared.", { exact: true })).toBeVisible()
+  expect(answers - before).toBe(1)
+})
+
 test("what a bot may do with commands is chosen on its page", { tag: "@commands.choose" }, async ({ page, open }) => {
   await switched(page, open)
   await button(page, "Profile").click()

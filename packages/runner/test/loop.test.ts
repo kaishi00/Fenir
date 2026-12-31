@@ -15,9 +15,10 @@ test("contained commands of two people both run, on Windows one after the other"
     id: who, space: `s-${who}`, job: "j1", command: `${windows ? "Start-Sleep" : "sleep"} 2`, shell: windows ? "powershell" : "bash", level: "contained", hosts: [], timeoutMs: 100_000,
   }))
   const ended = new Map<string, unknown>()
-  let together = false
+  let together = false, asked = 0, held = true
   const server = http.createServer(async (req, res) => {
     const { reports } = JSON.parse(Buffer.concat(await req.toArray()).toString()) as SyncRequest
+    asked++
     if (reports.filter((r) => r.state === "running").length > 1) together = true
     for (const r of reports) if (r.state === "settled") ended.set(r.id, r.outcome)
     const busy = reports.filter((r) => r.state === "running").map((r) => r.id)
@@ -27,8 +28,13 @@ test("contained commands of two people both run, on Windows one after the other"
   }).listen(0, "127.0.0.1")
   await once(server, "listening")
   const closing = new AbortController()
-  const loop = runLoop({ address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, secret: "s", records: c.records, closing: closing.signal, log: () => {} })
-  try { await until("both to end", () => ended.size === 2) } finally {
+  const loop = runLoop({ address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, secret: "s", records: c.records, closing: closing.signal, log: () => {}, waits: () => held })
+  try {
+    await until("both to be asked for", () => asked > 2)
+    assert.deepEqual(c.records.all(), []) // held back, as while their folder is emptied
+    held = false
+    await until("both to end", () => ended.size === 2)
+  } finally {
     closing.abort()
     await loop
     server.close()

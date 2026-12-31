@@ -25,8 +25,8 @@ export class Removed extends Error {
   constructor() { super("The server no longer knows this computer. Pair it again.") }
 }
 
-/** `late`: whether a command came after its chat was deleted. */
-export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; late?: (c: Command) => boolean; idleMs?: number; busy?: () => boolean; log(line: string): void }): Promise<void> {
+/** `late`: whether a command came after its chat was deleted. `waits`: whether it can't start yet. */
+export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; late?: (c: Command) => boolean; waits?: (c: Command) => boolean; idleMs?: number; busy?: () => boolean; log(line: string): void }): Promise<void> {
   const { records } = o
   const url = new URL("/v1/runner/sync", checkAddress(o.address))
   const start = randomUUID()
@@ -143,7 +143,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     for (const c of a.run) {
       if (o.closing.aborted) return
       // Not taken yet, so the server lists it again.
-      if (inTheWay(records, c, started).length) later = true
+      if (o.waits?.(c) || inTheWay(records, c, started).length) later = true
       else await begin(c)
     }
     if (later) await wait(1000)
