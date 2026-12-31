@@ -14,6 +14,10 @@ export const dateIn = (ms: number, zone: string): string => Instant.fromEpochMil
 /** As a clock there shows it, without the seconds. */
 export const clockIn = (ms: number, zone: string): string => Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone).toPlainDateTime().toString({ smallestUnit: "minute" })
 
+/** Which moment a day or a time on it is, such as 2027-01-08 or 2027-01-08T15:00. `hour`: the time of a day that has none. */
+export const momentOf = (at: string, zone: string, hour: number): number =>
+  (at.includes("T") ? clock(at) : day(at).toPlainDateTime({ hour })).toZonedDateTime(zone).epochMilliseconds
+
 /** The days on which it comes, from one on. It has no end if there is no `until`. */
 function* days(first: PlainDate, r: Repeat, from: PlainDate): Generator<PlainDate> {
   const since = PlainDate.compare(from, first) > 0 ? from : first
