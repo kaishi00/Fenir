@@ -194,7 +194,7 @@ describe("a bot that asks before each command", () => {
     await h.a.ok(h.ana, "POST", `/v1/tasks/${first}/stop`)
 
     const second = await task('use run 1 {"command":"make"}'), q = await h.open(second)
-    h.a.db(h.ana).prepare("INSERT INTO tasks_at_once VALUES (1)").run()
+    h.a.db(h.ana).prepare("INSERT INTO tasks_at_once (n) VALUES (1)").run()
     const other = await task("hang")
     await until("the other one", async () => (await is(other)).state === "running")
     await h.say(q, "once")

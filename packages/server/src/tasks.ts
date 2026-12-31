@@ -14,18 +14,18 @@ import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
-import { atLimit, beforeIt, begun, groupOf, groupRow, historyOf, ready, repair, roomIn, settle, toTell, waitAgain, waitFor, waitNoMore } from "./together.ts"
+import { atLimit, beforeIt, begun, groupOf, groupRow, historyOf, isUsedUp, ready, repair, settle, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
 import { usedIn } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
 import { mostPages } from "./web/pages.ts"
 
-/** That many of one person's run at once, unless they say otherwise. The others wait for their turn. */
-const usual = 4
-export const mostAtOnce = 16
-/** That many can be open at once, so that a bot that goes wrong can't start them without an end. */
-const mostOpen = 40
-export const mostTokens = 2_000_000
+/**
+ * What holds until a person says otherwise. `n`: so many of theirs run at once, and the others wait for their turn. How many there can be has no end:
+ * one that waits costs nothing. `one`, `together`: the tokens of a task on its own, and of all for one thing. 0: as many as they need.
+ */
+type Limits = { n: number; one: number; together: number }
+const usual: Limits = { n: 8, one: 2_000_000, together: 4_000_000 }
 const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
 const longestAnswer = 8000
@@ -43,18 +43,18 @@ export type Said = { how: "done" | "partly" | "person"; left: string | null }
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
 export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | undefined; asked?: string[]; outside?: boolean; next?: Next | undefined; by?: Step["by"] }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; next?: Next | undefined; by?: Step["by"] }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
 export type Next = { together: string; what: string; repair?: boolean; after?: string[]; anyway?: boolean; hurry?: boolean }
 
+const many = (tokens: number) => (tokens >= 1e6 ? `${(tokens / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} million` : tokens.toLocaleString("en-US"))
 const isOpen = (t: Row) => t.state === "queued" || t.state === "running" || t.state === "waiting"
 /** Also one that had ended, was taken up again and then stopped, which is what it was before. */
 const isHeld = (t: Row) => t.state === "stopped" || t.held > 0 || t.why === "stopped-twice"
 const rowOf = (db: Db, chat: string) => db.prepare("SELECT chat, state, why, was, until, most, began, ended, held FROM tasks WHERE chat = ?").get(chat) as Row | undefined
 const lastDay = (db: Db, chat: string) => db.prepare("SELECT day FROM messages WHERE chat = ? AND day IS NOT NULL ORDER BY created DESC LIMIT 1").get(chat)?.day as string | undefined
 /** What the person is told of one that waits. */
-const waitsFor: Record<"limit" | "model" | "stopped-twice", string> = {
-  limit: "It has used all the tokens it may use. It goes on once it may use more.",
+const waitsFor: Record<"model" | "stopped-twice", string> = {
   model: "Its model can't be used now.",
   "stopped-twice": "Fenir stopped twice while this was in the same step, so it doesn't try that again by itself. It goes on when you write to it.",
 }
@@ -76,7 +76,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     try { const { title, task } = chats.get(a, id); return task && { kind: "task", task: id, title, state: task.state } } catch (e) { if (e instanceof NotFound) return undefined; throw e }
   })
   chats.showsCard("task", (a, card) => { const now = chats.open(a).prepare("SELECT title FROM chats WHERE id = ?").get(card.task); const files = madeIn(chats.open(a), card.task); return { card: { ...card, ...(now ? { title: now.title as string } : { task: null }), ...(files.length ? { files } : {}) } } })
-  chats.showsCard("limit", (a, card) => { const db = chats.open(a), g = groupRow(db, card.group); return { card: { ...card, ...(g && groupOf(db, g).used >= g.most ? { most: g.most } : {}) } } })
+  chats.showsCard("limit", (a, card) => { 
+    const db = chats.open(a), g = groupRow(db, card.group), open = g ? db.prepare("SELECT why FROM tasks WHERE together = ? AND ended IS NULL").all(g.id) : [], used = open.some((t) => t.why === "limit") ? usedInGroup(db, g!) : 0
+    return { card: { ...card, ...(open.length ? { now: g!.most || null } : {}), ...(isUsedUp(used, g?.most ?? 0) ? { most: Math.max(used, g!.most) } : {}) } }
+  })
 
   function as<T>(by: Step["by"], f: () => T): T { const was = doer; doer = by; try { return f() } finally { doer = was } }
   const noted = (db: Db, chat: string, state: Task["state"], why: Task["why"]) => db.prepare("INSERT INTO task_states (chat, at, state, why, by) VALUES (?, ?, ?, ?, ?)").run(chat, now(), state, why, doer)
@@ -100,25 +103,25 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (!quiet && (state === "waiting" || goesOn === null)) note(db, id, state === "done" ? "done" : "failed", now()) // else its bot says something once all of them have ended
   }
   const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
-  function waits(db: Db, chat: string, why: keyof typeof waitsFor, o: { until?: number | null; problem?: string | undefined } = {}): void {
+  function waits(db: Db, chat: string, why: keyof typeof waitsFor | "limit", o: { until?: number | null; problem?: string | undefined } = {}): void {
     put(db, chat, "waiting", why, o.until ?? null)
     // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile, or someone wrote to it.
     // What came after what it said last is told by the rows, since the two chats' times can't be compared once a clock was set back.
     const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, rowid AS row FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? ORDER BY rowid DESC LIMIT 1").get(parent, chat)
     if (why === "model" && last && (JSON.parse(last.card as string) as { why: string }).why === "model"
       && !db.prepare("SELECT 1 FROM messages m WHERE chat = ? AND rowid > ? AND (sender = 'person' OR card ->> 'kind' = 'told' OR EXISTS (SELECT 1 FROM parts WHERE message = m.id)) LIMIT 1").get(chat, last.row!)) return
-    report(db, chat, o.problem ?? waitsFor[why])
+    report(db, chat, o.problem ?? (why === "limit" ? "" : waitsFor[why]))
   }
   /** At a limit, its own or the one of its group. For a group the person is asked once, however many are at it. */
   function hold(db: Db, t: Row): void {
-    const g = usedIn(db, t.chat) < t.most ? atLimit(db, t.chat) : undefined
-    if (!g) return waits(db, t.chat, "limit")
+    const used = usedIn(db, t.chat), g = isUsedUp(used, t.most) ? undefined : atLimit(db, t.chat)
+    if (!g) return waits(db, t.chat, "limit", { problem: `It has used ${many(used)} tokens, and may use ${many(t.most)}. What it did is kept, and it goes on from there once it may use more.` })
     const first = db.prepare("UPDATE together SET asked = 1 WHERE id = ? AND asked = 0").run(g.id).changes > 0
     if (t.why !== "limit") put(db, t.chat, "waiting", "limit") // else every app would get it again each time that `next` looks
     if (!first) return
-    note(db, fenirSays(db, g.chat, { kind: "limit", group: g.id } satisfies Card, { now: now(), text: "The tasks for this have used all the tokens that they may use together. They go on once they may use more." }).id, "failed", now())
+    note(db, fenirSays(db, g.chat, { kind: "limit", group: g.id } satisfies Card, { now: now(), text: `The tasks for this wait. Together they have used ${many(usedInGroup(db, g))} tokens, and may use ${many(g.most)}. What they did is kept, and they go on from there once they may use more.` }).id, "failed", now())
   }
-  const isFull = (db: Db, t: Row) => usedIn(db, t.chat) >= t.most || atLimit(db, t.chat) !== undefined
+  const isFull = (db: Db, t: Row) => isUsedUp(usedIn(db, t.chat), t.most) || atLimit(db, t.chat) !== undefined
   /** What was written to it since what it works on, or since it last went through that. */
   const hasNew = (db: Db, chat: string, began: number) => db.prepare(`SELECT 1 FROM messages WHERE chat = ?1 AND created > max(?2, coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'check'), 0))
     AND (sender = 'person' OR card ->> 'kind' = 'told') LIMIT 1`).get({ 1: chat, 2: began }) !== undefined
@@ -183,7 +186,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}) } satisfies Card, { now: now(), wakes: true, text: next, outside: db.prepare("SELECT 1 FROM messages WHERE id = ? AND outside > 0").get(id) !== undefined })
     }
   }
-  const atOnce = (db: Db): number => Number(db.prepare("SELECT n FROM tasks_at_once").get()?.n ?? usual)
+  const limitsOf = (db: Db): Limits => (db.prepare("SELECT n, one, together FROM tasks_at_once").get() as Limits | undefined) ?? usual
+  function setLimits(db: Db, to: Partial<Limits>): void {
+    const { n, one, together } = { ...limitsOf(db), ...to }
+    db.exec("DELETE FROM tasks_at_once")
+    db.prepare("INSERT INTO tasks_at_once (n, one, together) VALUES (?, ?, ?)").run(n, one, together)
+  }
   /** Lets those begin whose turn it is, and looks again when the next one can go on. */
   function next(a: Access): void {
     if (closed || !answers) return
@@ -193,9 +201,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       tellBots(db)
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND until <= ?").all(now())) put(db, chat as string, "queued")
       // It may use more now, or a provider said later that it had used less.
-      for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND why = 'limit'").all()) { const t = rowOf(db, chat as string)!; if (!isFull(db, t)) put(db, t.chat, "queued"); else if (usedIn(db, t.chat) < t.most) hold(db, t) }
-      const free = atOnce(db) - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
-      for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' AND together IS NOT NULL").all()) if (atLimit(db, chat as string)) hold(db, rowOf(db, chat as string)!)
+      for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND why = 'limit'").all()) { const t = rowOf(db, chat as string)!; if (!isFull(db, t)) put(db, t.chat, "queued"); else if (!isUsedUp(usedIn(db, t.chat), t.most)) hold(db, t) }
+      const free = limitsOf(db).n - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
+      // Each group is counted once, however many of its tasks wait for their turn.
+      const full = db.prepare("SELECT DISTINCT together AS id FROM tasks WHERE state = 'queued' AND together IS NOT NULL").all().map((g) => groupRow(db, g.id as string)!).filter((g) => g.most && isUsedUp(usedInGroup(db, g), g.most)).map((g) => g.id)
+      for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' AND together IN (SELECT value FROM json_each(?))").all(JSON.stringify(full))) hold(db, rowOf(db, chat as string)!)
       // Those that had begun go first, and then the oldest. One whose file is still on its way has its turn once that is there.
       for (const { chat } of db.prepare("SELECT chat FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all().filter((t) => !waitsForFiles(db, t.chat as string, true)).slice(0, Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
     })
@@ -211,8 +221,20 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (until !== null) timers.set(a.space, setTimeout(() => { try { next(a) } catch (e) { if (!closed) console.error(`Tasks couldn't go on: ${(e as Error).name}`) } }, Math.min(longestWait, Math.max(1000, until - now()))).unref())
   }
 
-  function room(db: Db): void {
-    if (Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state IN ('queued', 'running', 'waiting')").get()!.n) >= mostOpen) throw new Refused(`There are ${mostOpen} open tasks already. Stop some of them first.`)
+  /** `own`: the person means this one, and not what holds for all. */
+  function limitOne(db: Db, chat: string, most: number | null, own = true): void {
+    db.prepare("UPDATE tasks SET most = ?, own = ? WHERE chat = ?").run(most ?? 0, Number(own), chat)
+    const t = rowOf(db, chat)!
+    if (t.state === "waiting" && t.why === "limit" && !isFull(db, t)) as("person", () => put(db, chat, "queued"))
+    else touch(db, chat)
+  }
+  function limitAll(db: Db, group: string, most: number | null, own = true): void {
+    // If it is still too little, the person was asked already.
+    const g = groupRow(db, group)!, still = isUsedUp(usedInGroup(db, g), most)
+    db.prepare("UPDATE together SET most = ?1, own = ?2, asked = asked AND ?3 WHERE id = ?4").run(most ?? 0, Number(own), Number(still), group)
+    for (const m of db.prepare("SELECT id FROM messages WHERE chat = ? AND card ->> 'kind' = 'limit' AND card ->> 'group' = ?").all(g.chat, g.id)) db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
+    touch(db, g.chat)
+    for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE together = ? AND state = 'waiting' AND why = 'limit'").all(g.id)) if (!isFull(db, rowOf(db, chat as string)!)) as("person", () => put(db, chat as string, "queued"))
   }
   /** Throws if it isn't a task. */
   function find(a: Access, chat: string): Row {
@@ -340,7 +362,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
 
     /** The same ID again gives the one there is, whatever became of it, and starts nothing. */
     start(a: Access, o: Start): void {
-      const db = chats.open(a), goal = o.goal.trim(), title = titleOf(o.title?.trim() || goal), { most = mostTokens } = o
+      const db = chats.open(a), goal = o.goal.trim(), title = titleOf(o.title?.trim() || goal)
       if (!goal) throw new Refused("Say what the task is to do.")
       if (goal.length > longestGoal) throw new Refused(`What a task is to do can have at most ${longestGoal} characters.`)
       transaction(db, () => {
@@ -351,16 +373,15 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!from) throw new NotFound()
         if (from.kind === "task") throw new Refused("A task can't start another one.")
         if (!chats.modelOf(a, o.from)) throw new Refused("Choose a model first.")
-        room(db)
         const own: Choice | null = choiceOf(from)
         db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
         const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false, day: lastDay(db, o.from) ?? null })
         if (o.next?.repair) repair(db, o.next.together)
-        if (o.next) roomIn(db, o.next.together)
+        const limits = limitsOf(db), most = o.most === undefined ? (o.next ? 0 : limits.one) : o.most ?? 0
         if (o.asked) handOn(db, o.from, o.asked, said)
-        if (o.next) db.prepare("INSERT INTO together (id, chat, next) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what })
+        if (o.next) db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: limits.together })
         const after = [...new Set(o.next?.after ?? [])]
-        db.prepare("INSERT INTO tasks (chat, asked, state, why, most, began, together, hurry) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, created, o.next?.together ?? null, Number(o.next?.hurry ?? false))
+        db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? null, Number(o.next?.hurry ?? false))
         as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
         for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
       })
@@ -395,7 +416,6 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const t = find(a, chat), db = chats.open(a)
       if (!text.trim()) throw new Refused("Say what to pass on.")
       if (!o.yes && isHeld(t)) throw new Refused("It was stopped, and goes on only if the person wants that. Ask them.")
-      if (!isOpen(t)) room(db)
       const together = db.prepare("SELECT together FROM tasks WHERE chat = ?").get(chat)!.together as string | null
       if (!o.asked && together !== null) repair(db, together)
       as("bot", () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created))
@@ -416,19 +436,27 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     /** Fewer than run now stop none of them. */
     allow(a: Access, n: number): void {
       const db = chats.open(a)
-      transaction(db, () => { db.exec("DELETE FROM tasks_at_once"); db.prepare("INSERT INTO tasks_at_once (n) VALUES (?)").run(n) })
+      transaction(db, () => setLimits(db, { n }))
       changed(a.person)
       next(a)
     },
-    limit(a: Access, chat: string, most: number): void {
-      find(a, chat)
+    /** What tasks may use from here on, and those that there are, unless the person gave them another limit themselves. `null`: as much as they need. */
+    budget(a: Access, o: { one?: number | null; together?: number | null }): void {
       const db = chats.open(a)
       transaction(db, () => {
-        db.prepare("UPDATE tasks SET most = ? WHERE chat = ?").run(most, chat)
-        const t = rowOf(db, chat)!
-        if (t.state === "waiting" && t.why === "limit" && !isFull(db, t)) as("person", () => put(db, chat, "queued"))
-        else touch(db, chat)
+        const was = limitsOf(db)
+        if (o.one !== undefined && (o.one ?? 0) !== was.one) for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE own = 0 AND together IS NULL").all()) limitOne(db, chat as string, o.one, false)
+        if (o.together !== undefined && (o.together ?? 0) !== was.together) for (const { id } of db.prepare("SELECT id FROM together WHERE own = 0").all()) limitAll(db, id as string, o.together, false)
+        setLimits(db, { ...(o.one === undefined ? {} : { one: o.one ?? 0 }), ...(o.together === undefined ? {} : { together: o.together ?? 0 }) })
       })
+      changed(a.person)
+      chats.saved(a.space)
+      next(a)
+    },
+    limit(a: Access, chat: string, most: number | null): void {
+      find(a, chat)
+      const db = chats.open(a)
+      transaction(db, () => limitOne(db, chat, most))
       chats.saved(a.space)
       next(a)
     },
@@ -454,21 +482,16 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     },
     history(a: Access, chat: string): ReturnType<typeof historyOf> { find(a, chat); return historyOf(chats.open(a), chat) },
     /** How many tokens those of a group may use together. Those that waited for more go on. */
-    limitTogether(a: Access, group: string, most: number): Group {
+    limitTogether(a: Access, group: string, most: number | null): Group {
       const db = chats.open(a), g = groupRow(db, group)
       if (!g) throw new NotFound()
-      transaction(db, () => {
-        db.prepare("UPDATE together SET most = ?, asked = 0 WHERE id = ?").run(most, group)
-        for (const m of db.prepare("SELECT id FROM messages WHERE chat = ? AND card ->> 'kind' = 'limit' AND card ->> 'group' = ?").all(g.chat, group)) db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
-        touch(db, g.chat)
-        for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE together = ? AND state = 'waiting' AND why = 'limit'").all(group)) if (!isFull(db, rowOf(db, chat as string)!)) as("person", () => put(db, chat as string, "queued"))
-      })
+      transaction(db, () => limitAll(db, group, most))
       chats.saved(a.space)
       next(a)
-      return groupOf(db, { ...g, most })
+      return groupOf(db, groupRow(db, group)!)
     },
     /** A page of them, the one that was used last first. `words`: all of these are in its title or in what was said in it. */
-    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; from?: string | undefined; words?: string | undefined; open?: boolean }): { tasks: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number } {
+    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; from?: string | undefined; words?: string | undefined; open?: boolean }): { tasks: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number; budget: { one: number | null; together: number | null } } {
       const db = chats.open(a), [, active, row] = /^(\d{1,15})_(\d{1,15})$/.exec(o.before ?? "") ?? []
       if (o.before !== undefined && !row) throw new NotFound()
       const words = (o.words ?? "").split(/\s+/).filter(Boolean).slice(0, 10).map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`)
@@ -477,8 +500,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
           AND NOT EXISTS (SELECT 1 FROM json_each(?6) w WHERE c.title NOT LIKE w.value ESCAPE '\\' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = c.id AND text LIKE w.value ESCAPE '\\'))
         ORDER BY c.active DESC, c.rowid DESC LIMIT ?7`)
         .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: o.bot ?? null, 4: o.from ?? null, 5: Number(o.open ?? false), 6: JSON.stringify(words), 7: page + 1 }) as { id: string; active: number; row: number }[]
-      const some = rows.slice(0, page), last = some.at(-1)
-      return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null, atOnce: atOnce(db) }
+      const some = rows.slice(0, page), last = some.at(-1), limits = limitsOf(db)
+      return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null, atOnce: limits.n, budget: { one: limits.one || null, together: limits.together || null } }
     },
 
     /** Goes on with what was open when the server stopped. */
