@@ -31,8 +31,9 @@ export function openAsks(o: { address: string; secret: string; can: Record<strin
   /** One connection, until it ends. */
   async function connection(): Promise<void> {
     const over = new AbortController(), signal = AbortSignal.any([over.signal, closing.signal]), asked = new Map<number, AbortController>()
-    let asks = "", heard = Date.now()
-    const alive = setInterval(() => { if (Date.now() - heard > 3 * (o.aliveMs ?? askAliveMs)) over.abort() }, 1000)
+    let asks = "", heard = Date.now(), late = false
+    // Twice in a row: after this computer stood still, the first look comes before what arrived meanwhile is read.
+    const alive = setInterval(() => { const was = late; late = Date.now() - heard > 3 * (o.aliveMs ?? askAliveMs); if (was && late) over.abort() }, 1000)
 
     async function answer(n: number, space: string, to: string, what: unknown): Promise<void> {
       const stop = new AbortController(), which = { asks, n }, gone = AbortSignal.any([stop.signal, signal])
