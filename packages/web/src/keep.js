@@ -73,7 +73,7 @@ async function speaker(language) {
   return (text, about) => words[about ? `${text} // ${about}` : text] || text
 }
 /** Told apart also where nothing of the chat may show. A new kind gets its own words here. */
-const plainly = (why, say) => why === "test" ? say("Notifications work on this device.") : why === "answered" ? say("New answer") : why === "reminder" ? say("Reminder", "a notification that the person asked for") : say("There’s no whole answer. Open the chat to go on.")
+const plainly = (why, say) => why === "test" ? say("Notifications work on this device.") : why === "answered" ? say("New answer") : why === "reminder" ? say("Reminder", "a notification that the person asked for") : why === "needs-you" ? say("There’s no whole answer. Open the chat to go on.") : say("There is something new.")
 async function show(e) {
   const [mine, preview, ids = [], read = {}, shown = {}, newest = {}, language] = await kept()
   // Nobody here wants any. A subscription that is still there was left behind.
