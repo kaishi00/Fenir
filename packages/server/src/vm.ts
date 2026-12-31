@@ -39,7 +39,7 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
       doors.close()
       // What still runs in there has no line anymore. The next one says what became of it.
       const free = () => { if (child === p) child = undefined }
-      if (stop?.[0]) { const s = spawn(stop[0], stop.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "inherit"] }); s.on("error", free); s.on("exit", free) } else free()
+      if (stop?.[0]) { const s = spawn(stop[0], stop.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "inherit"], detached: closed }); s.on("error", free); s.on("exit", free) } else free()
       if (closed || !fs.existsSync(wanted)) return
       if (Date.now() - begun > longestWaitMs) waitMs = 1000
       console.error(`Commands for the household stopped working. Trying again in ${waitMs / 1000} s`)
@@ -66,6 +66,7 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
       closed = true
       clearInterval(looking)
       child?.stdin?.end()
+      setTimeout(() => child?.kill("SIGKILL"), 1500).unref() // the server waits no longer than 3 seconds, and the machine has to be stopped before that
     },
   }
 }
