@@ -46,8 +46,31 @@ export function together(words: number[], near: number[]): number[] {
 type Unmeant = { nr: number; id: string; text: string }
 /** The newest one that is in use and waits for its numbers. `but`: not these. */
 export const unmeant = (db: Db, but: number[] = []): Unmeant | undefined =>
-  db.prepare("SELECT nr, id, CASE WHEN applies IS NULL THEN text ELSE text || '. ' || applies END AS text FROM memories m WHERE replaced_by IS NULL AND nr NOT IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM meanings WHERE nr = m.nr AND model = ?) ORDER BY nr DESC LIMIT 1").get(JSON.stringify(but), model) as Unmeant | undefined
+  db.prepare("SELECT nr, id, text || coalesce('. ' || applies, '') || coalesce('. ' || nullif(matters, ''), '') AS text FROM memories m WHERE replaced_by IS NULL AND nr NOT IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM meanings WHERE nr = m.nr AND model = ?) ORDER BY nr DESC LIMIT 1").get(JSON.stringify(but), model) as Unmeant | undefined
 /** Unless it was forgotten meanwhile. */
 export function keepMeaning(db: Db, { nr, id }: Unmeant, vector: Float32Array): void {
   db.prepare("INSERT OR REPLACE INTO meanings (nr, model, vector) SELECT nr, ?, ? FROM memories WHERE nr = ? AND id = ?").run(model, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength), nr, id)
+}
+
+/**
+ * How near a message has to be to what a memory limits. The serious ones count from further away, since leaving one out
+ * is worse than one too many. Chosen on one set of requests and checked on others, see docs/stage-3-results.md.
+ */
+const from = { serious: 0.16, other: 0.23 }
+/** The same for a short message together with the one before it, which says more, and more that has nothing to do with this one. */
+const fromBefore = { serious: 0.2, other: 0.27 }
+/** What a message means: all of it, and its last sentence. `before`: with the one before it, if it is too short to say what it is about. */
+export type Meant = { own: Float32Array[]; before?: Float32Array | undefined }
+/**
+ * What limits an answer to a message, though that doesn't mention it. The serious ones first, then the nearest. While
+ * nobody can tell what the message or a serious one is about, that one counts.
+ */
+export function limiting(db: Db, bot: string, meant: Meant | undefined): { nr: number; serious: boolean }[] {
+  const all = db.prepare("SELECT m.nr, m.serious, m.matters <> '' AS says, v.vector FROM memories m LEFT JOIN meanings v ON v.nr = m.nr AND v.model = ? WHERE m.bot = ? AND m.replaced_by IS NULL AND (m.matters <> '' OR m.serious = 1)").all(model, bot)
+  return all.flatMap((r) => {
+    const own = r.vector && new Float32Array(new Uint8Array(r.vector as Uint8Array).buffer), serious = r.serious === 1, kind = serious ? "serious" : "other"
+    if (!own || !r.says || !meant?.own.length) return serious ? [{ nr: r.nr as number, serious, like: 1 }] : []
+    const like = Math.max(...meant.own.map((v) => likeness(v, own))), beside = meant.before ? likeness(meant.before, own) : -1
+    return like >= from[kind] || beside >= fromBefore[kind] ? [{ nr: r.nr as number, serious, like: Math.max(like, beside) }] : []
+  }).sort((a, b) => Number(b.serious) - Number(a.serious) || b.like - a.like).map(({ nr, serious }) => ({ nr, serious }))
 }

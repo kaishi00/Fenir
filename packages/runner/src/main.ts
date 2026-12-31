@@ -9,6 +9,8 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
+import { openAsks } from "./asks.ts"
+import { openBrowsing } from "./browsers.ts"
 import { checkContainment } from "./containment.ts"
 import { checkAddress, runLoop } from "./loop.ts"
 import { openRecords, writeDurable } from "./records.ts"
@@ -53,16 +55,19 @@ if (action === "pair") {
   console.log("Paired")
 } else if (action === "run") {
   if (!fs.existsSync(identityFile)) throw new Error("Pair this computer first")
-  const { address, secret, server } = JSON.parse(fs.readFileSync(identityFile, "utf8"))
+  const { address, secret, server, idleMs, containedOnly } = JSON.parse(fs.readFileSync(identityFile, "utf8"))
   await onlyOne()
   const closing = new AbortController()
-  // Killing the runner instead leaves its commands running, for a restart or an update.
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => closing.abort())
+  // Killing the runner instead leaves its commands running, for a restart or an update. The one on the server's own computer always leaves them.
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { if (server) process.exit(0); closing.abort() })
   process.on("message", (m) => { if (m === "shutdown") closing.abort() }) // Windows has no signal for it
   // Started by the server of this computer, which starts another when it is back.
   if (server) process.on("disconnect", () => process.exit(0))
   console.log("Running")
-  await runLoop({ address, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, local: server !== undefined, log: (line) => console.log(line) })
+  const browsing = openBrowsing({ dir, shared: containedOnly === true }), asks = openAsks({ address, secret, can: { browser: browsing.doing } })
+  await runLoop({ address, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, local: server !== undefined, idleMs, busy: () => asks.busy() || browsing.busy(), log: (line) => console.log(line) })
+  await asks.close()
+  await browsing.close()
   process.exit(0)
 } else if (action === "check") {
   const { ok, missing } = await checkContainment()

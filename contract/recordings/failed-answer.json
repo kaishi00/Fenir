@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -277,7 +279,7 @@
        "problem": "The stand-in failed, as it was asked to.",
        "count": {
         "kind": "unknown",
-        "input": 714
+        "input": 701
        }
       }
      }
@@ -465,7 +467,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 722,
+         "input": 709,
          "output": 5,
          "cached": null
         }
@@ -779,7 +781,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 736,
+         "input": 723,
          "output": 5,
          "cached": null
         }

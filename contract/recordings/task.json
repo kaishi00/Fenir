@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -384,7 +386,7 @@
       "most": 2000000,
       "ended": null,
       "group": null,
-      "used": 501,
+      "used": 507,
       "waits": []
      }
     }
@@ -506,7 +508,7 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 501,
+        "used": 507,
         "ended": null,
         "group": null,
         "waits": []
@@ -560,7 +562,7 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 501,
+        "used": 507,
         "ended": null,
         "group": null,
         "waits": []

@@ -1,6 +1,7 @@
 // Whether Fenir stays quick with years of chats: 5,000 of them, one with 3,000 messages, and an answer that is being written.
 import type { Message } from "@fenir/protocol"
 import { answers, chat, expect, test } from "./app.ts"
+import * as drawn from "./drawn.ts"
 
 const model = { account: "stand-in", model: "stand-in" }, from = 1767600000000
 const says = (i: number) => (i % 3 ? `Answer ${i}, with **some** words and a [link](https://example.com/${i}).` : `## Part ${i}\n\n- one\n- two\n\n\`\`\`ts\nconst x = ${i}\n\`\`\``)
@@ -53,4 +54,22 @@ test("with 3,000 messages and 5,000 chats, no click waits, and an answer draws o
   await expect(chat(page)).toBeVisible()
   const long = await page.evaluate(() => (window as unknown as { long: number[] }).long)
   expect(long.filter((ms) => ms > 50)).toEqual([])
+})
+
+test("an answer full of drawings holds nothing up while it is drawn", { tag: "@chat.drawn" }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "one size is enough")
+  const server = await open("first-chat", { signedIn: true, after: "PATCH /v1/chats/chat-2", path: "/chat/chat-2" })
+  await expect(answers(page)).toHaveCount(1)
+  // The first of each fetches what draws it. That is once in a browser's life.
+  drawn.says(server, drawn.all)
+  await expect(answers(page).last().locator(".diagram img").first()).toBeVisible()
+  await page.waitForTimeout(700)
+  await page.evaluate(() => { const w = window as unknown as { long: number[] }; w.long = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) w.long.push(Math.round(e.duration)) }).observe({ type: "longtask" }) })
+  drawn.says(server, "", "writing", "second")
+  const pieces = drawn.all.match(/[^]{1,40}/g)!
+  let at = 0
+  for (const text of pieces) { server.tell({ kind: "text", chat: "chat-2", message: "second", at, text }); at += text.length; await new Promise((go) => setTimeout(go, 15)) }
+  await expect(answers(page).last()).toContainText("src/water.ts")
+  await page.waitForTimeout(300)
+  expect((await page.evaluate(() => (window as unknown as { long: number[] }).long)).filter((ms) => ms > 50)).toEqual([])
 })

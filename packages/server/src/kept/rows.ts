@@ -1,7 +1,7 @@
 // What the database says about files in messages. Chats, answers and requests
 // all go by this, and none of it touches the files themselves.
 import path from "node:path"
-import type { AddedFile } from "@fenir/protocol"
+import type { AddedFile, Did, Writing } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
 import { emptied } from "./told.ts"
 
@@ -11,13 +11,13 @@ export const stallsAfter = 10 * 60_000
 /** `f`: a file, and `c`: a chat that has it. Its text is there for each bot by itself, and until this one has it, the message waits. A picture has none. */
 const pending = "(f.state IN ('arriving', 'reading') OR (f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long l WHERE l.file = f.id AND l.bot = c.bot AND l.whole = 1)))"
 
-type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null }
+type Row = { file: string | null; name: string; type: string | null; size: number; state: "arriving" | "reading" | "ready" | "failed"; last: number; problem: string | null; went: number | null; whole: number | null; wide: number | null; high: number | null }
 /** The files of a message, as its chat shows them. */
 export const filesWith = (db: Db, now: () => number) => {
-  const all = db.prepare(`SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, x.went, x.whole
-    FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat LEFT JOIN files f ON f.id = x.file WHERE x.message = ? ORDER BY x.nr`)
+  const all = db.prepare(`SELECT f.id AS file, x.name, f.type, f.size, CASE WHEN f.state = 'ready' AND ${pending} THEN 'reading' ELSE f.state END AS state, f.last, f.problem, x.went, x.whole, s.wide, s.high
+    FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat LEFT JOIN files f ON f.id = x.file LEFT JOIN files s ON s.small_of = f.id AND s.state = 'ready' WHERE x.message = ? ORDER BY x.nr`)
   return (message: string): AddedFile[] => (all.all(message) as Row[]).map((f): AddedFile => (f.file === null ? { id: null, name: f.name, state: "gone" } : {
-    id: f.file, name: f.name, type: f.type, size: f.size, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), ...(f.went === null ? {} : { part: { tokens: f.went, of: f.whole! } }),
+    id: f.file, name: f.name, type: f.type, size: f.size, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), ...(f.went === null ? {} : { part: { tokens: f.went, of: f.whole! } }), ...(f.wide === null ? {} : { wide: f.wide, high: f.high! }),
   }))
 }
 export const stateOf = (f: Pick<Row, "state" | "last">, now: number) => (f.state === "arriving" && f.last < now - stallsAfter ? "stalled" as const : f.state)
@@ -45,3 +45,14 @@ export const toldWith = (db: Db) => {
   const all = db.prepare("SELECT told, name, file IS NOT NULL AND EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) AS out FROM message_files x WHERE message = ? AND told IS NOT NULL ORDER BY nr")
   return (message: string): string => all.all(message).map((r) => (r.out ? emptied(r.name as string) : r.told as string)).join("\n")
 }
+
+/** Of `files f`: no newer version of it is there. */
+export const newest = "(f.first IS NULL OR f.rowid = (SELECT max(rowid) FROM files v WHERE v.first = f.first))"
+type Made = Extract<Did, { kind: "made" }>
+/** A file that a bot made, as it is now. */
+export function madeNow(db: Db, id: string): Made {
+  const f = db.prepare(`SELECT name, size, source, ${newest} AS newest FROM files f WHERE id = ?`).get(id)
+  return f ? { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Writing, ...(f.newest ? {} : { newer: true }) } : { kind: "made", file: id, name: null, size: 0, source: "text" }
+}
+/** What a task made, of each file the last version from there. */
+export const madeIn = (db: Db, chat: string | null): Made[] => db.prepare("SELECT max(f.rowid), f.id FROM files f JOIN messages m ON m.id = f.made WHERE m.chat = ? GROUP BY f.first ORDER BY 1").all(chat).map((f) => madeNow(db, f.id as string))

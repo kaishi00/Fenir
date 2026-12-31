@@ -1,17 +1,14 @@
 // Sends what a person writes. It is in the chat at once, and goes out again with the same id until the server
 // has said what became of it, so it is never lost and never there twice.
 import { parseChat, parseMessage, type Choice } from "@fenir/protocol"
+import { attach, goOnWithFiles, inside, known } from "../files/uploads.ts"
+import { newId } from "../ids.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { line } from "./connection.ts"
 import { note } from "./log.ts"
-import type { Unsent } from "./saves.ts"
+import type { Attached, Unsent } from "./saves.ts"
 import { app, askMine, change, putChat, putMessage } from "./state.ts"
 
-export const newId = (): string => {
-  if (crypto.randomUUID) return crypto.randomUUID()
-  const b = crypto.getRandomValues(new Uint8Array(16)), hex = [...b].map((x) => x.toString(16).padStart(2, "0")).join("") // a page without HTTPS has no randomUUID
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`
-}
 const waits = [1000, 2000, 5000, 10_000, 30_000]
 const busy = new Set<string>(), wakes = new Set<() => void>()
 line.on(() => { if (line.get().on) for (const w of [...wakes]) w() })
@@ -46,7 +43,8 @@ async function run(chat: string): Promise<void> {
           putChat(made)
           change((a) => ({ ...a, older: { [chat]: null, ...a.older }, unsent: a.unsent.map(({ make, ...x }) => (x.chat === chat ? x : { ...x, ...(make ? { make } : {}) })) }))
         }
-        const { message } = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) as { message: unknown }
+        if (u.files) await known(u.files) // their bytes can come later
+        const { message } = await askMine("POST", `/v1/chats/${chat}/messages`, { id: u.id, text: u.text, ...(u.files ? { files: u.files.map((f) => f.id) } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) as { message: unknown }
         putMessage(parseMessage(message)) // which also takes it out of the unsent ones
         tries = 0
       } catch (e) {
@@ -59,22 +57,25 @@ async function run(chat: string): Promise<void> {
     }
   } finally { busy.delete(chat) }
 }
-export const goOn = (): void => { for (const c of new Set(app.get().unsent.map((u) => u.chat))) void run(c) }
+export const goOn = (): void => { goOnWithFiles(); for (const c of new Set(app.get().unsent.map((u) => u.chat))) void run(c) }
 
 function put(u: Unsent): void {
   sentAt.set(u.chat, Date.now())
   change((a) => ({ ...a, unsent: [...a.unsent, u] }))
+  if (u.files) attach(u.files)
   void run(u.chat)
 }
-export function send(chat: string, text: string): string {
+const withFiles = (from: string): { files?: Attached[] } => { const files = inside(from); return files.length ? { files } : {} }
+/** `from`: the message box that it was written in, whose files go with it. */
+export function send(chat: string, text: string, from: string): string {
   const id = newId()
-  put({ id, chat, text, created: Date.now(), how: "waiting" })
+  put({ id, chat, text, ...withFiles(from), created: Date.now(), how: "waiting" })
   return id
 }
 /** Starts a session with this message, and gives its chat. */
-export function startWith(bot: string, model: Choice | null, text: string): { chat: string; message: string } {
+export function startWith(bot: string, model: Choice | null, text: string, from: string): { chat: string; message: string } {
   const chat = newId(), message = newId()
-  put({ id: message, chat, text, created: Date.now(), how: "waiting", make: { bot, ...(model ? { model } : {}) } })
+  put({ id: message, chat, text, ...withFiles(from), created: Date.now(), how: "waiting", make: { bot, ...(model ? { model } : {}) } })
   return { chat, message }
 }
 export function tryAgain(id: string): void {

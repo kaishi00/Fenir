@@ -10,7 +10,7 @@ import { Face, Faces, unused } from "./bot.tsx"
 import { letGoOf, type, useEdit, written } from "./edits.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
-import { newId } from "./send.ts"
+import { newId } from "../ids.ts"
 import { app, asMe, Over, putBots } from "./state.ts"
 import { costs, hints, Room, tokensIn } from "./texts.tsx"
 

@@ -9,7 +9,7 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | Part | Starts | State |
 | --- | --- | --- |
 | 1. Tasks on the server | First | Built, see below |
-| 2. Commands with approvals | After the isolation work has its own account for commands and its box on Linux | |
+| 2. Commands with approvals | After the isolation work has its own account for commands and its box on Linux | Built, see below |
 | 3. Coding in a repository | After 2 | |
 | 4. Screens | After 1 | |
 | 5. SSH | After 2 | |
@@ -30,7 +30,7 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 | Card | In | Wakes | Means |
 | --- | --- | --- | --- |
 | `goal` | the task | yes | It begins. The text is what it is to do |
-| `part` | the task | yes | It goes on, in a new answer so that none gets too long |
+| `part` | the task, or a chat | yes | It goes on, in a new answer: so that none gets too long, or because an answer that waited for the person was ended by a restart |
 | `check` | the task | yes | Before it ends, it goes through what was written to it meanwhile |
 | `how` | the task | yes | It ended without saying how it came out, and is asked once |
 | `told` | the task | yes | Its bot passes something on, from the chat in `from` |
@@ -73,9 +73,8 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 
 - **A tool that a task may use** has `work: true`. Bots are offered `start_task` and `tasks` only once there is such a tool, since a task without tools could do nothing that an answer can't. None had it when this was built. Web search, files, skills and commands set it. With `work: "only"`, ordinary chats don't get it.
 - **A new kind of card** needs its words in `fromCard` (`context.ts`) and its type in `packages/protocol/src/app.ts`. An app that doesn't know it shows nothing. `chats.showsCard` looks up what it shows at reading time.
-- **A command that still runs, and an approval that waits,** belong to the task's saved state. `end_task` with `done` has to be refused while there is one.
 - **Web and files work in a task.** `work: true` on a tool gives it to tasks, and lets a bot start them while that tool is there in its chat. `work: "too"` is for one that a task has as well but isn't worth starting for alone, such as `read`. A task may open what the chats that it came from, or that told it something, may open. It gets the codes of the files that came with the messages it was started from. One whose newest message has a file on its way gives up its place until that is there, and goes on without a file that failed.
-- **What a chat may do is checked at each call of a tool,** in one place, and not only by which tools it is offered. Part 2 builds that. Two rules of Eric's come in there: a task that has ended answers a question without changing anything, and work handed to another bot may do only what both bots may do, unless Eric made an exception.
+- **What a chat may do is checked at each call of a tool,** in one place, and not only by which tools it is offered. For commands that is `levelOf` in `command-tool.ts`. Two rules of Eric's come in there with the work on [tasks together](stage-4-together.md): a task that has ended answers a question without changing anything, and work handed to another bot may do only what both bots may do, unless Eric made an exception.
 - **A command's output of up to 8,000 bytes goes to the model unchanged.** A longer one is shortened once, and its first lines say how much is shown, the code to read on with, and whether reading on is needed or what was left out only repeats what is shown. What was too long to keep is named with its line numbers, there and in every search. Both are Eric's points. Part 7 counts how often a model reads on and how long it takes, against the full output, before the wording is settled.
 - **The command tool waits a moment for the whole output.** `commands.queue` takes the chat, and `commands.view` gives the reading code at once and, after the end, `whole`: `shown`, `coming`, `saved` or `lost`. The result itself has only the beginning and the end of a longer output, so the shortened text is made from the saved one. `lost` is for good, and the bot is told so.
 - **What was forgotten:** a report repeats a task's words, and a title can say what the task is about. So a report is made from what models may still read, and a title that names it hides all of the goal. Something new that repeats a task's words has to go through `readable` or `titleFor` too.
@@ -92,3 +91,45 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] One that can't begin leaves its place to the next, and a notification says what a task needs.
 - [x] Nobody in a household can see, start, change or stop another's, and four of one person's don't hold up another's. `gate/cases/tasks.ts`
 - [ ] With real models: whether they start tasks when it helps, and say honestly how one came out. That is part 7.
+
+## 2. Commands with approvals
+
+`packages/server/src/command-tool.ts` is the tool `run`, for chats and tasks alike. It asks through `approvals.ts`, runs through `commands.ts`, and gives a long output shortened by `shorten.ts`.
+
+### What a bot may do
+
+| The setting, for each bot | Asks | Reaches |
+| --- | --- | --- |
+| `off` | | It has no such tool |
+| `contained`, which every bot starts with | Before a site that isn't allowed yet | The folder of its chat, and sites that were allowed |
+| `ask`, only for the owner's | Before every command that isn't always allowed | All that the owner's account on that computer can |
+| `trusted`, only for the owner's | Never | The same |
+
+`levelOf` is the one place that says so. Changing the setting takes back what is still asked, and it is looked up again when a command starts, as is every site that wasn't just asked about. Whatever is saved, nobody but the owner gets more than a box, and not the owner either where the server's own account runs the commands, since they could read everyone's data.
+
+### Rules
+
+- **A yes is for what was shown.** The question and what will run are saved together before anyone sees it (`later`). Changed by one character, it is another command. "Always" is for exactly this command, or for one site, never for a pattern, and can be taken back at the bot.
+- **Nothing written is a yes.** A message to a bot that waits means no, whatever it says. What a page or a file says never counts.
+- **A question has no time limit,** gives a task's place to another meanwhile, and is still there after a restart. Then a yes starts the command, and the bot goes on in a new answer.
+- **A command gets its ID before it is asked about,** and an ID starts one command once.
+- **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It has an hour if the bot doesn't say otherwise, and a week at most. The command goes on when the server stops.
+- **The person can save all that a command printed,** with a link in its card, if it is longer than what the card shows.
+- **What is forgotten** goes from a command that has ended and a question that was answered at once, and from those still open as soon as they are over. What was always allowed and has it in its text is asked about again.
+- **Stopping the answer or the task stops the command** that it waits for. A task can't say that it is done, or partly done, while one of its commands runs.
+- **When nobody knows how one ended,** a contained one could only change its folder, so the bot looks there. Otherwise the person says that it worked, has it run again, or leaves it. Fenir never decides that.
+- **An exit code other than 0 is an answer, not a failed call of the tool.** Waiting for a build and running tests again are ordinary work and never count as going in circles.
+- **What is forgotten** goes from the command, from what it printed and from the question too, once it has ended.
+
+### Left open
+
+- A command that ends after the chat's answer changes what the person sees, but doesn't wake the bot.
+- The folder of a chat that was deleted stays on the computer. That belongs to the isolation work.
+
+### Tests
+
+- [x] A chat runs a command, a yes runs exactly what was shown, and a changed one is asked about again. `packages/server/test/run.test.ts`
+- [x] A page's text, a member and a guest get none through. `packages/server/test/authority.test.ts`, `gate/cases/browser.ts`
+- [x] Long ones, a restart while one runs and while a question waits, and an end that nobody knows.
+- [x] In its box a real command changes nothing outside its folder.
+- [ ] With real models: whether they read on when it is needed. That is part 7.

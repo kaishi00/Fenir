@@ -42,7 +42,7 @@ export function folder(t: TestContext): string {
 /** One person's browsers, and a site they can reach at http://site.test/. */
 export async function person(t: TestContext, pages: Record<string, string> | http.RequestListener, o: Parameters<typeof openBrowsers>[1] & { names?: Record<string, number>; place?: Partial<Place> } = {}) {
   const dir = folder(t), web = await site(t, typeof pages === "function" ? pages : (q, r) => r.end(pages[q.url!.split("?")[0]!] ?? "<h1>Nothing here</h1>"))
-  const f = await filter(t, dir, { "site.test": web.port, "other.test": web.port, ...o.names })
+  const f = await filter(t, dir, { "site.test": web.port, "other.test": web.port, "third.test": web.port, ...o.names })
   const place: Place = { folder: dir, wayOut: f.at, check: async () => undefined, ...o.place }
   const all: Browsers[] = []
   const open = () => { const b = openBrowsers(place, o); all.push(b); return b }

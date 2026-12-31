@@ -202,8 +202,8 @@ test("nothing that is typed is read as a search command, and none of it fails", 
   h.say(a, chat, "Walnuts make my throat swell")
   const odd = ["", " ", "\"", "'", "*", "wal*", "\"walnuts", "walnuts\"", "NEAR(walnuts throat)", "walnuts AND", "NOT", "OR OR", "text:walnuts", "{text}:walnuts", "^walnuts", "-walnuts", "(", ")))", "walnuts; DROP TABLE memories", "%", "_", "\\", "\0", "\ud800", "🌰", "walnuts\0throat", "?1", "a".repeat(100_000), "walnuts ".repeat(12_500), Array.from({ length: 20_000 }, (_, i) => `w${i}`).join(" "), "核".repeat(100_000)]
   for (const text of odd) {
-    const what = JSON.stringify(text.slice(0, 40)), before = performance.now(), found = h.memory.find(a, bot, text, 300)
-    assert.ok(performance.now() - before < 500, what)
+    const what = JSON.stringify(text.slice(0, 40)), before = process.threadCpuUsage(), found = h.memory.find(a, bot, text, 300), { user, system } = process.threadCpuUsage(before)
+    assert.ok(user + system < 5_000_000, what) // a thousand times what it takes, whatever else the computer does
     assert.ok(found.length <= 1, what)
     await h.memory.search(a, bot, text)
   }
@@ -369,15 +369,14 @@ test("what is forgotten while someone is reading leaves the disk once they are d
   const reader = openToRead(h.server.fileOf(a)), onDisk = () => ["", "-wal"].some((end) => fs.readFileSync(h.file(a) + end, "latin1").includes("xylophones"))
   reader.exec("BEGIN")
   reader.prepare("SELECT count(*) FROM memories").get()
-  const before = performance.now()
-  h.memory.forget(a, bot, [m.id])
-  assert.ok(performance.now() - before < 1000, "it waited for the reader")
+  // Whoever waits for the reader here gives up after 5 seconds.
+  const waited = (does: () => void) => { const from = performance.now(); does(); return performance.now() - from > 4900 }
+  assert.ok(!waited(() => h.memory.forget(a, bot, [m.id])), "it waited for the reader")
   assert.deepEqual(h.memory.find(a, bot, "xylophones", 300), [])
   assert.ok(onDisk())
   const chat = randomUUID()
   h.chats.make(a, chat, bot)
-  h.chats.remove(a, chat)
-  assert.ok(performance.now() - before < 1000, "deleting a chat waited for the reader")
+  assert.ok(!waited(() => h.chats.remove(a, chat)), "deleting a chat waited for the reader")
   reader.exec("COMMIT")
   reader.close()
   await until("it to be gone", () => !onDisk())
@@ -417,12 +416,11 @@ test("a search doesn't hold up the server, and its worker comes back after it br
   db.exec("COMMIT")
   await h.memory.search(a, bot, "garden")
   await until("the index", () => !db.prepare("SELECT 1 FROM to_index").get())
-  // What the server's own thread works meanwhile. How long it waits also depends on how busy the computer is.
-  const before = process.threadCpuUsage()
+  const all = process.cpuUsage(), own = process.threadCpuUsage()
   const found = await Promise.all(Array.from({ length: 5 }, () => h.memory.search(a, bot, "garden kitchen thing77 schlüssel")))
-  const { user, system } = process.threadCpuUsage(before), worked = (user + system) / 1000
+  const used = process.cpuUsage(all), here = process.threadCpuUsage(own), share = (here.user + here.system) / (used.user + used.system)
   assert.ok(found.every((f) => f.passages[0]!.text.includes("thing77,")))
-  assert.ok(worked < 100, `${worked} ms`)
+  assert.ok(share < 0.5, `${share} of the work was on the server's own thread`)
   await h.memory.close() // as when it breaks: the next search starts one
   assert.equal((await h.memory.search(a, bot, "thing77")).passages.length, 1)
 })

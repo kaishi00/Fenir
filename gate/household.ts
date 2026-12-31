@@ -16,6 +16,7 @@ import { openBoundary } from "../packages/server/src/memory/boundary.ts"
 import { openMemory } from "../packages/server/src/memory/store.ts"
 import { openPeople } from "../packages/server/src/people.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
+import { openRunnerAsks } from "../packages/server/src/runner-asks.ts"
 import { openProfile } from "../packages/server/src/profile.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { add } from "../packages/server/src/reader/summaries.ts"
@@ -28,6 +29,7 @@ import { standin } from "../packages/server/test/standin.ts"
 import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import { services } from "../packages/server/test/search-services.ts"
 import * as bots from "./cases/bots.ts"
+import * as browser from "./cases/browser.ts"
 import * as chats from "./cases/chats.ts"
 import * as chatgpt from "./cases/chatgpt.ts"
 import * as claude from "./cases/claude.ts"
@@ -60,6 +62,8 @@ export type Person = {
   suggestion: string
   /** A card about something to remember, which they haven't answered either. */
   ask: string
+  /** What it asked before it did it, which they haven't answered. It may always run `ls`. */
+  approval: string
   /** Something that bot remembers. */
   memory: string
   /** A file that is in their session, and one that is still on its way. */
@@ -73,7 +77,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tasks, schedules, files, bots, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, tasks, schedules, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -92,7 +96,8 @@ export async function household(t: TestContext) {
   const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
   /** What each person's devices were told, by the name in their address. */
   const told: Captured[] = [], post = carrier((s) => { told.push({ person: s.to.slice(3), from: "a notification", text: JSON.stringify(s.told) }); return "handed-over" })
-  const searching = await services(t), house = openPeople(server), web = serve(server, { people: house, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt })
+  // The computers here report once and not all the time, so none counts as gone while a slow run lasts.
+  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000,  people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -110,7 +115,7 @@ export async function household(t: TestContext) {
   const who = new Map<string, string>()
   async function call(as: string | undefined, method: string, at: string, body?: unknown, signal?: AbortSignal): Promise<Reply> { // bytes go as they are
     const res = await fetch(base + at, {
-      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: body instanceof Buffer ? body.toString("utf8") : JSON.stringify(body) }),
+      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: body instanceof Buffer ? new Uint8Array(body) : JSON.stringify(body) }),
     })
     const text = await res.text()
     // A pairing code stands for the person it was made for.
@@ -180,7 +185,9 @@ export async function household(t: TestContext) {
     p.done = await run(p, p, p.space, p.name, true)
     p.running = await run(p, p, p.space, p.name, false)
   }
-  const { runner: local } = openPairing(server).local(people.ana.id, mark("ana", "Fenir's own computer"), "linux")
+  const { runner: local, secret: localSecret } = openPairing(server).local(people.ana.id, mark("ana", "Fenir's own computer"), "linux")
+  // The one that works for Ben and Gia there, started by the system, so its secret was handed to it.
+  const sharedSecret = openPairing(server).handOver("household"), { runner: shared } = openPairing(server).local(people.ana.id, "Fenir's own computer", "linux", "household")
   // Ana lets others use ChatGPT plans of their own. She and Ben are signed in to theirs, and Gia
   // isn't. The tokens end far in the future, so nothing asks to renew them.
   await ok(people.ana.key, "PUT", "/v1/chatgpt/others", { on: true })
@@ -208,10 +215,8 @@ export async function household(t: TestContext) {
   await ok(people.ana.key, "POST", "/v1/accounts", { id: family, kind: "address", address: home.address, name: "Family", models: ["small"], key: mark("ana", "shared address's key") })
   await ok(people.ana.key, "PUT", `/v1/accounts/${family}/share`, { on: true, limits: [{ person: people.gia.id, tokens: 1_000_000, days: 30 }] })
   const key = (await ok(people.ben.key, "POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider: "openai", name: mark("ben", "key's name"), key: mark("ben", "key") })).account.id as string
-  // Ana shares one computer with the project she and Ben are in.
+  // A project that Ana and Ben are in.
   const project = server.addProject("Garden", [people.ana.id, people.ben.id])
-  await ok(people.ana.key, "PUT", `/v1/runners/${people.ana.runner}/spaces/${project}`)
-  const shared = await run(people.ben, people.ana, project, "project", true)
 
   /** Each one's place in the updates from before there was anything in them. */
   const places = new Map<string, string>()
@@ -233,7 +238,9 @@ export async function household(t: TestContext) {
     const answer = randomUUID(), card = openAsks(openBoundary(openMemory(server, mine), mine, () => {}), mine)
     mine.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, 0, 1, '', 'model', 'stand-in', 'stand-in', 'done')").run(answer, bot.chat)
     p.ask = (await card.ask(a, answer, { what: "remember", text: mark(p.name, "card") }, new AbortController().signal)).id!
-    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "web", id: answer }]), answer)
+    mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "approval", id: p.approval = randomUUID() }, { kind: "web", id: answer }]), answer)
+    mine.open(a).prepare("INSERT INTO approvals (id, message, of, value, title, may) VALUES (?, ?, 'command', ?, ?, '[\"chat\",\"always\"]')").run(p.approval, answer, `${p.name}.test`, mark(p.name, "question"))
+    mine.open(a).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'command', 'ls', ?, 1)").run(p.bot, mark(p.name, "permission"))
     // It also searched and read a page.
     for (const kind of ["search", "page"]) mine.open(a).prepare("INSERT INTO web (message, kind, text, address, done, at) VALUES (?, ?, ?, ?, 1, 1)").run(answer, kind, mark(p.name, `words of a ${kind}`), kind === "page" ? `https://example.org/${mark(p.name, "address of a page")}` : null)
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })
@@ -283,8 +290,19 @@ export async function household(t: TestContext) {
     assert.deepEqual(none, real)
   }
 
+  /** What a person's computer hears, on the connection that it is asked over. */
+  async function listen(p: { secret: string }) {
+    const stop = new AbortController(), lines: any[] = []
+    const res = await fetch(`${base}/v1/runner/asks`, { signal: stop.signal, headers: { authorization: `Bearer ${p.secret}` } })
+    let rest = ""
+    void (async () => { for await (const text of res.body!.pipeThrough(new TextDecoderStream())) { const all = (rest + text).split("\n"); rest = all.pop()!; lines.push(...all.filter(Boolean).map((l) => JSON.parse(l))) } })().catch(() => {})
+    await until("the connection", () => lines.length > 0)
+    const heard = () => lines.slice(1)
+    return { id: (): string => lines[0].asks, heard, asked: async () => { await until("a question", () => heard().length > 0); return heard() }, cut: () => stop.abort() }
+  }
+
   const h = {
-    web: searching, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, project, shared, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
+    web: searching, runnerAsks, listen, server, house, told, mark, again, ai, canned, home, address, family, key, people, local, localSecret: localSecret!, shared, sharedSecret, project, places, base, markers, logs, call, ok, same, sync, command, madeUp, open,
     /** What every model was sent. */
     asked: () => [...[...canned.read, ...canned.noticed].map((r) => ({ token: undefined, text: JSON.stringify([r.system, r.messages]) })), ...canned.asked.map((r, i) => ({ token: undefined, text: JSON.stringify([r.system, r.messages, canned.notes[i]]) })), ...ai.asks().map((s) => ({ token: s.token, text: JSON.stringify(s.body) }))],
     /** Every space there is, the project first. */

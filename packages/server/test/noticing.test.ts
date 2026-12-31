@@ -62,6 +62,19 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
     assert.deepEqual(asked(a, ana)[0], { state: "done", counted: "final", chat })
   })
 
+  test("health counts like anything else, but not what will have passed or what nobody said", async (t) => {
+    const { a, ana, bot, chat, clock } = await setup(t, { notices: () => noticing({ text: "Allergic to walnuts", quote: "I'm allergic to walnuts", stated: true }) })
+    await say(a, ana, chat, "say I'm allergic to walnuts, so I skipped the cake")
+    clock.ahead = 11 * minute
+    await until("it", async () => (await remembered(a, ana, bot)).length)
+    assert.deepEqual((await remembered(a, ana, bot)).map((m) => [m.text, m.basis]), [["Allergic to walnuts", "said"]])
+    const asked = text(a.ai.noticed[0])
+    assert.doesNotMatch(asked, /only if they asked/)
+    assert.match(asked, /whatever it is about, health included/)
+    assert.match(asked, /a cold/)
+    assert.match(asked, /diagnosis/)
+  })
+
   test("what was due while the server was off is done when it starts", async (t) => {
     const { a, ana, bot, chat, clock } = await setup(t, { notices: kayak })
     await say(a, ana, chat, ...five)
@@ -74,10 +87,9 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
   test("another chat with that bot has it read at once, and nothing there waits for that", async (t) => {
     const go = Promise.withResolvers<string>(), { a, ana, bot, chat } = await setup(t, { notices: () => go.promise })
     await say(a, ana, chat, ...five)
-    const next = await open(a, ana, bot), from = performance.now()
+    const next = await open(a, ana, bot)
     await until("the question", () => a.ai.noticed.length)
-    await say(a, ana, next, "say What color is my kayak?")
-    assert.ok(performance.now() - from < 2000)
+    await say(a, ana, next, "say What color is my kayak?") // the reading goes on until `go`, so an answer that waited for it would never come
     assert.match(a.ai.notes.at(-1)!.join(), /my green kayak/, "until it was read it is found among the old messages")
     go.resolve(kayak())
     await until("the memory", async () => (await remembered(a, ana, bot)).length)
@@ -405,6 +417,8 @@ describe("a summary that is due", { tags: ["memory.notice", "chat.long"] }, () =
     for (let n = 1; n <= 5; n++) await say(a, ana, chat, long(n))
     await until("the summary", () => a.ai.read.length)
     assert.ok(text(a.ai.read[0]).includes('begins with "no count Message 1: I like tea number 1.'))
+    const asks = a.ai.read[0]!.messages.at(-1)!
+    assert.ok(asks.from === "person" && asks.fenir, "it is asked behind what the person wrote, and isn't their word")
   })
 
   test("a message that is read in pieces is noticed in its first piece as well, and no piece has a secret", async (t) => {

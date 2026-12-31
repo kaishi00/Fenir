@@ -49,7 +49,7 @@ test("the app's files are served with the headers that keep other code out", asy
   ] as const) {
     const r = await get(at)
     assert.deepEqual([r.status, r.headers["content-type"], r.text], [200, type, text], at)
-    assert.equal(r.headers["content-security-policy"], "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+    assert.equal(r.headers["content-security-policy"], "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
     assert.equal(r.headers["x-content-type-options"], "nosniff")
     assert.equal(r.headers["referrer-policy"], "no-referrer")
   }
