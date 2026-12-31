@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import type { Bot } from "@fenir/protocol"
+import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { contextOf } from "../src/context.ts"
 import { openPairing } from "../src/pairing.ts"
@@ -54,6 +55,21 @@ test("a provider can tell the requests of one chat from all others, and not whos
   assert.equal(next!.session, first!.session)
   assert.notEqual(other!.session, first!.session)
   for (const id of [one, ana.space, ana.person]) assert.ok(!JSON.stringify(first).includes(id))
+})
+
+test("two people whose chats have the same ID are two to a provider, also with a shared account", { tags: ["household.isolation"] }, async (t) => {
+  const p = await provider(), a = await app(t, { providers: p.providers }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), account = randomUUID(), id = randomUUID()
+  t.after(() => p.close())
+  p.models = [{ id: "gpt-5.4" }]
+  await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "key", provider: "openai", key: "k" })
+  await a.ok(ana, "PUT", `/v1/accounts/${account}/share`, { on: true, limits: [] })
+  for (const d of [ana, ben]) {
+    await a.ok(d, "POST", "/v1/chats", { id, bot: (await a.bots(d))[0]!.id, model: { account, model: "gpt-5.4" } })
+    await a.send(d, id, "say Hi")
+    await a.answered(d, id)
+  }
+  const [hers, his] = p.asked.map((r) => r.body.prompt_cache_key)
+  assert.ok(hers && his && hers !== his)
 })
 
 test("an answer that broke off goes into the next request as far as the person sees it", async (t) => {
