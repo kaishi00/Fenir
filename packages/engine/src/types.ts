@@ -17,7 +17,8 @@ export type Tool = {
 export type Picture = { type: string; read(): Promise<string | undefined> }
 export type Message =
   /** `notes`: what the server adds for the model, which the person didn't write. It says so itself. `pictures`: only for a model that may be able to see. */
-  | { from: "person"; text: string; notes?: string; pictures?: Picture[] }
+  /** `fenir`: all of it is from Fenir, such as what came of a task. Providers know only two sides, so it stands on the person's, and an adapter never says that they wrote it. */
+  | { from: "person"; text: string; notes?: string; pictures?: Picture[]; fenir?: true }
   /** `kept` is Answer.kept, unchanged. */
   | { from: "model"; kept: string }
   /** An answer that broke off, as far as the person can see it. */
