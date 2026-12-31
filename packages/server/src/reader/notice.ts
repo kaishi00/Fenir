@@ -99,7 +99,7 @@ const rules = (lines: string, talks: string) => `- "remember": what the person s
 - Only if needed: "applies" is the situation it holds for, and "about" the day it is about, if that is another one.
 ${mattersRule}
 - "replaces": codes of memories below that can't be true any more because of it, with "change", the person's words in the same message that say it changed. Not for what holds in another situation, or for something done once. If that isn't clear, leave both out.
-- Never remember small talk, one-time questions and tasks, what the assistant or a tool said, how the assistant should talk, passwords, keys or codes, or what is remembered already. Nor what will have passed by then, such as a cold or a bad night, nor how they feel these days when they ask what it could be: symptoms aren't a lasting fact until they say that they have them for good or what they come from. Keep an illness only as they put it, never a diagnosis of yours.
+- Never remember small talk, one-time questions and tasks, what the assistant or a tool said, how the assistant should talk, passwords, keys or codes, or what is remembered already. Nor what will have passed by then: a cold, a bad night, symptoms they wonder about. Keep an illness only as they put it, never a diagnosis of yours.
 - "talk": how the person wants their assistant to talk from now on, if they said so for good and not for one answer. "line" is one short sentence, such as "Keep answers short", and "quote" their words. If it changes a line of how the assistant talks already, "replaces" is that line, word for word. At most 3, and mostly none.
 
 What is remembered already:
