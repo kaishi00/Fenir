@@ -115,10 +115,10 @@ test("a browser that writes no WebP, as Safari, makes one that every other can p
   expect(await inside(other, s.given[0]!.moving)).toMatchObject({ n: 12, ms: 1200, wide: 256 })
 })
 
-test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, open }) => {
+test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, open, browserName }) => {
   await open("own-bots", kiko)
   const s = await start(page)
-  await pick(page, at("video.webm"))
+  await pick(page, at(browserName === "webkit" ? "video.mp4" : "video.webm")) // the Chromium that tests use has no MP4
   await expect(page.getByRole("slider", { name: "Length" })).toHaveValue("10")
   await page.getByRole("slider", { name: "Length" }).fill("2")
   await page.getByRole("slider", { name: "Begins at" }).fill("7")
@@ -126,6 +126,14 @@ test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, 
   await button(page, "Use it").click()
   await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
   expect(await inside(page, s.given[0]!.moving)).toMatchObject({ n: 30, wide: 256 })
+  // Each picture in it is another moment. One that a browser drew too early would be the one before again.
+  const kinds = await page.evaluate(async (all) => {
+    const data = Uint8Array.from(atob(all), (c) => c.charCodeAt(0)), d = new ImageDecoder({ data, type: data[0] === 0x89 ? "image/png" : "image/webp" }), c = document.createElement("canvas").getContext("2d")!, seen = new Set<string>()
+    await Promise.all([d.completed, d.tracks.ready])
+    for (let i = 0; i < d.tracks.selectedTrack!.frameCount; i++) { const { image } = await d.decode({ frameIndex: i }); c.drawImage(image, 0, 0, 300, 150); seen.add(c.canvas.toDataURL()); image.close() }
+    return seen.size
+  }, s.given[0]!.moving.toString("base64"))
+  expect(kinds).toBeGreaterThan(24)
 })
 
 test("what can’t be opened says so, and one can leave without choosing", { tag: "@bot.picture" }, async ({ page, open }) => {
