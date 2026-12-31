@@ -1,13 +1,14 @@
 // A person's browsers: one for each bot, with its own profile, and in it tabs
 // for each chat. Everything a bot does goes through `act`, and everything the
 // person does through `input`. Only one of the two has the page at a time.
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Page } from "./box.ts"
+import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Locator, type Page } from "./box.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
-import { openSecrets, valuesIn, type Secrets } from "./secrets.ts"
+import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
 import { changed, found, linesOf, piece, type Part } from "./text.ts"
 
 /** `page`: the number that the bot read last. It has to come with everything that changes something, once there is a page. */
@@ -23,11 +24,16 @@ export type Act = { page?: number } & (
   | { do: "back" }
   | { do: "tab"; tab: number }
   | { do: "close"; tab: number }
+  /** A picture of what is on the screen. */
+  | { do: "look" }
 )
 /** What the bot is given of a page. `number` is its page number. */
 export type Seen = { number: number; text: string }
-/** `unknown`: it may have happened or not, and nothing repeats it. `why` is for the bot. `waits`: the person still has the browser. */
-export type Done = { done: "yes" | "no" | "unknown"; why?: string; waits?: true; page?: Seen }
+/** `unknown`: it may have happened or not, and nothing repeats it. `why` is for the bot. `waits`: the person still has the browser. `files`: what the page offered and nobody took yet. */
+export type Done = { done: "yes" | "no" | "unknown"; why?: string; waits?: true; page?: Seen; files?: Got[]; picture?: Shot }
+/** `jpeg` in base64. What the bot must not read is painted over in it. */
+export type Shot = { jpeg: string; width: number; height: number }
+export type Got = { id: string; name: string; size: number }
 /** What a person does to the page in front. Places are in the page's own pixels. */
 export type Input =
   | { do: "move" | "down" | "up"; x: number; y: number; clicks?: number }
@@ -64,6 +70,8 @@ type Chat = {
   using: number
   /** What the person did that hasn't ended yet, and in which page. */
   under: Map<Promise<unknown>, Page>
+  /** What the page offered, by ID: here, and on its way. */
+  files: Map<string, Omit<Got, "id"> & { download: Download }>; coming: Map<Download, { name: string; done: Promise<void> }>
   gone: boolean
 }
 type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
@@ -72,10 +80,20 @@ export type Kept = { bot: string; chats: string[] }
 
 const botId = /^[\w-]{1,64}$/
 const mostTabs = 8
+/** How many files that nobody took yet a chat has at most, so that a page can't fill the computer. */
+const mostWaiting = 10
+const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`
+/** How many notes the bot gets with a page. A page can cause any number of them. */
+const mostNotes = 20
+/** How long the bot waits for a download before it goes on without it. */
+const arrivesMs = 10_000
+const pieceBytes = 1 << 20
 const actMs = 5000
 const loadMs = 15_000
 const refs = /^(f\d+)?e\d+$/
 const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-zA-Z0-9])$/
+/** How long a text over several elements is that is looked through for what the bot must not read, in characters. */
+const longestSplit = 200
 /** How long a person can do nothing and still count as there. */
 const awayMs = 2 * 60_000
 const taken = "The person took over the browser."
@@ -115,9 +133,9 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
   return { done: "no", why: /intercepts pointer events/.test(said) ? "Something on the page covers this." : /not enabled/.test(said) ? "This can't be used now: it is switched off." : /not (visible|stable)/.test(said) ? "This can't be used now: it isn't in view." : "This isn't on the page anymore, or can't be used that way." }
 }
 
-/** `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `waitMs`: how long a bot waits for the person to hand the browser back. */
-export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; program?: string } = {}) {
-  const { most = 2, idleMs = 10 * 60_000, waitMs = 30 * 60_000 } = o
+/** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `waitMs`: how long a bot waits for the person to hand the browser back. */
+export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; program?: string } = {}) {
+  const { mostFile = 25 << 20, most = 2, idleMs = 10 * 60_000, waitMs = 30 * 60_000 } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
   let starting: Promise<unknown> = Promise.resolve()
@@ -133,10 +151,11 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), files: new Map(), coming: new Map(), last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
-  const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || (c.turn === "person" && Date.now() - b.used < awayMs))
+  /** What a page offered counts for a while too, since it is lost when the browser stops. */
+  const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || ((c.turn === "person" || c.files.size > 0 || c.coming.size > 0) && Date.now() - b.used < awayMs))
   /** Counts as used until it ends. */
   async function using<T>(b: Browser, c: Chat, run: () => Promise<T>): Promise<T> {
     c.using++
@@ -176,8 +195,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       tab.at = at
       show(c)
     })
-    page.on("filechooser", () => { c.notes.push("The page asked for a file. Files can't be given to a page yet.") })
-    page.on("download", () => { c.notes.push("The page offered a download. It wasn't saved.") })
+    page.on("filechooser", () => { if (c.turn === "bot") c.notes.push("The page asks for a file. You can't give it one.") })
+    page.on("download", (d) => load(b, c, d))
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
       if (c.turn === "person") { tab.dialog = d; return show(c) }
@@ -192,6 +211,65 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     cdp.on("Page.frameNavigated", ({ frame }) => { if (!frame.parentId && front(c) === tab && b.context) next(b, c) })
     await cdp.send("Page.enable").catch(() => {})
     if (inFront) await cast(c)
+  }
+
+  // Files
+
+  const downloads = (b: Browser) => path.join(b.own, "downloads")
+  /** Something that a page offers. Taken in as it comes, and only what was offered to the bot. */
+  function load(b: Browser, c: Chat, download: Download): void {
+    const name = secretsOf(b.bot).hide(download.suggestedFilename()).slice(0, 300), say = (why: string) => { c.notes.push(`${JSON.stringify(name)} ${why}`) }, no = () => void download.cancel().catch(() => {})
+    /** Not wanted at all. It can be here already, which cancel doesn't change. */
+    const never = () => void download.cancel().catch(() => {}).then(() => download.delete()).catch(() => {})
+    if (c.gone || c.turn === "person") return never()
+    if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return never() }
+    let large = false, several = false
+    // Chromium doesn't say how much there is of which. More than one at a time is rare, and then all of them end.
+    const watching = setInterval(() => {
+      try { large ||= fs.readdirSync(downloads(b)).some((f) => (fs.lstatSync(path.join(downloads(b), f), { throwIfNoEntry: false })?.size ?? 0) > mostFile) } catch { return }
+      if (large) { several ||= [...b.chats.values()].reduce((n, x) => n + x.coming.size, 0) > 1; no() }
+    }, 100)
+    const done = (async () => {
+      const failed = await download.failure().catch(() => "gone").finally(() => clearInterval(watching)), at = failed ? undefined : await download.path().catch(() => undefined), is = at === undefined ? undefined : fs.lstatSync(at, { throwIfNoEntry: false })
+      if (is?.isFile() && is.size <= mostFile && !c.gone) c.files.set(randomUUID(), { name, size: is.size, download })
+      else {
+        await download.delete().catch(() => {})
+        const size = `larger than ${Math.floor(mostFile / 2 ** 20)} MB`
+        say((large && !several) || (is && is.size > mostFile) ? `is ${size}, so it wasn't saved.` : large ? `wasn't saved, because it or another file that came at the same time is ${size}. Get them one after the other.` : "couldn't be downloaded.")
+      }
+    })().finally(() => c.coming.delete(download))
+    c.coming.set(download, { name, done })
+  }
+  /** Waits a little for what is on its way. */
+  async function arrived(c: Chat, signal: AbortSignal | undefined): Promise<void> {
+    const taken = c.taken, late = Date.now() + arrivesMs
+    while (c.coming.size && Date.now() < late && !signal?.aborted && c.taken === taken) await Promise.race([Promise.all([...c.coming.values()].map((x) => x.done)), pause(200)])
+    for (const { name } of c.coming.values()) c.notes.push(`${JSON.stringify(name)} is still on its way. Read the page again later to get it.`)
+  }
+  async function dropFiles(c: Chat): Promise<void> {
+    const all = [...c.coming.keys(), ...[...c.files.values()].map((f) => f.download)]
+    c.files.clear()
+    for (const d of all) { await Promise.race([d.cancel().catch(() => {}), pause(1000)]); await Promise.race([d.delete().catch(() => {}), pause(1000)]) }
+  }
+  /** Gives what the bot must not read, which can be in there too. */
+  async function take(bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>): Promise<string[]> {
+    const b = browserOf(bot), c = b.chats.get(chat), f = c?.files.get(id)
+    if (!c || !f) throw new NoBrowser("This file isn't here anymore.")
+    return using(b, c, async () => {
+      // What wrote it is in the box. It can't have this read something else.
+      const from = await fs.promises.open(await f.download.path(), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+      try {
+        for (let at = 0; at < f.size;) {
+          const { bytesRead, buffer } = await from.read(Buffer.alloc(Math.min(pieceBytes, f.size - at)), 0, undefined, at)
+          if (!bytesRead) throw new NoBrowser("This file isn't here anymore.")
+          await piece(buffer.subarray(0, bytesRead))
+          at += bytesRead
+        }
+      } finally { await from.close() }
+      c.files.delete(id)
+      await f.download.delete().catch(() => {})
+      return secretsOf(bot).all()
+    })
   }
 
   /** A tab was closed. */
@@ -216,7 +294,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function ended(b: Browser): void {
     b.context = undefined
     b.live = false
-    for (const c of b.chats.values()) { c.tabs = []; c.at = 0; c.open = c.casting = c.last = undefined }
+    for (const c of b.chats.values()) { c.tabs = []; c.at = 0; c.open = c.casting = c.last = undefined; c.files.clear() }
   }
 
   /** Waits for what still goes on in these pages. A page that doesn't answer is closed and opened again, so that nothing of it comes later. */
@@ -335,13 +413,58 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (c.page !== number && tries < 3) continue // it became another page meanwhile
       const last = c.read && { ...c.read, lines: c.read.lines.map((l) => s.hide(l)) }, same = how.after && last?.number === number ? changed(last.lines, lines) : undefined
       c.read = { number, lines }
-      const notes = c.notes.splice(0).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
+      const all = c.notes.splice(0), notes = all.slice(0, mostNotes).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
       // If it still changes, this has the number of what was read. Acting on it is refused then.
       return { number, text: [
-        `Page ${number}: ${s.hide(title).slice(0, 200)}`, s.hideIn(page.url()).slice(0, 500), ...several, ...notes, "",
+        `Page ${number}: ${s.hide(title).slice(0, 200)}`, s.hideIn(page.url()).slice(0, 500), ...several, ...notes, ...(all.length > mostNotes ? [`${all.length - mostNotes} more things like these happened.`] : []), "",
         same ?? (how.words === undefined ? piece(lines, how.from) : found(lines, how.words)),
       ].join("\n") }
     }
+  }
+
+  /** What stands on the page that nobody may read, to be painted over. `same`: whether that is so a moment later too. Undefined if a part of the page didn't answer. */
+  async function covers(b: Browser, page: Page): Promise<{ over: Locator[]; same: string } | undefined> {
+    const s = secretsOf(b.bot)
+    if (!await gather(b, page)) return
+    const over: Locator[] = [], same: unknown[] = []
+    for (const f of page.frames()) {
+      // The page tells what it has, and never hears what is looked for.
+      const found = await Promise.race([f.locator("fenir-at=all").evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
+      if (!found) return
+      const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
+      // In a long text, one can stand in several elements next to each other.
+      for (const [i, [, , , , all]] of found.entries()) {
+        const parts = (all ?? []).map((p) => (typeof p === "string" ? { at: i, text: p } : { at: p, text: found[p]![0] })).filter((p) => p.text)
+        for (let from = 0; from < parts.length; from++) {
+          // Of a long first one, only its end can go on in the next.
+          const first = parts[from]!.text.slice(-longestSplit)
+          let to = from + 1, text = first
+          while (to < parts.length && text.length < first.length + longestSplit) text += parts[to++]!.text
+          if (!hides(text)) continue
+          text = first
+          for (let end = from + 1; end < to && !hides(parts[end - 1]!.text); end++) if (hides(text += parts[end]!.text)) { if (!hides(parts[end]!.text)) also.push(...parts.slice(from, end + 1).map((p) => p.at)); break }
+        }
+      }
+      /** What can be painted over: one without a shape is where the next one around it is. */
+      const shaped = (i: number): number => (i >= 0 && found[i]![3] ? shaped(found[i]![1]) : i)
+      const outer = new Set(found.flatMap(([, parent], i) => (has[i] && parent >= 0 ? [parent] : []))), at = [...new Set([...[...has.keys()].filter((i) => has[i] && (!outer.has(i) || hides(found[i]![2]))), ...also].map(shaped))].filter((i) => i >= 0)
+      // All of a frame at once: what is painted over the first ones stands in the page too, and would move the places of the others.
+      if (at.length) over.push(f.locator(`fenir-at=${at.join()}`))
+      same.push(at.map((i) => [i, found[i]![0]]))
+    }
+    return { over, same: JSON.stringify(same) }
+  }
+  /** The page in front as it is on the screen, or nothing if it can't be told what has to be painted over. */
+  async function shoot(b: Browser, c: Chat, signal: AbortSignal | undefined): Promise<Shot | undefined> {
+    for (let tries = 0; tries < 4 && !signal?.aborted; tries++) {
+      const page = front(c)?.page, number = c.page, before = page && await covers(b, page)
+      if (!page || !before || c.turn !== "bot") return
+      const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
+      if (!after || c.turn !== "bot") return
+      const size = page.viewportSize()
+      if (size && c.page === number && after.same === before.same) return { jpeg: jpeg.toString("base64"), ...size }
+    }
+    return
   }
 
   // What the bot does
@@ -370,11 +493,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!tab) return no("No page is open.")
       const { page } = tab
       if (signal.aborted) return no("This was stopped.")
+      const offered = Promise.withResolvers<void>(), heard = () => offered.resolve()
+      page.once("download", heard)
       try { await settle(page, () => page.goto(webAddress(a.address)!, { waitUntil: "domcontentloaded", timeout: loadMs, signal }), signal) } catch (e) {
+        // The address is a file, and no page. The file itself is announced a moment after this.
+        if (/Download is starting/.test((e as Error).message)) { await Promise.race([offered.promise, pause(2000)]); return yes }
         // So that it doesn't come later, into whatever the person does then.
         if (signal.aborted) await front(c)?.cdp?.send("Page.stopLoading").catch(() => {})
         return wentWrong(e, true)
-      }
+      } finally { page.off("download", heard) }
       return yes
     }
     const tab = front(c)
@@ -446,7 +573,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (had === "person" || c.turn === "person" || c.taken !== before) return afterPerson(notDone)
       const why = refused(a) ?? (a.do !== "open" && !has(b, c) ? "No page is open." : undefined)
       if (why) return { done: "no", why }
-      const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why"> & { page?: Seen }> => {
+      const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why" | "picture"> & { page?: Seen }> => {
         const context = await unless(signal, ready(b, c))
         // Starting takes a while, and the person can take over in it.
         if (c.taken !== before) return notDone
@@ -454,6 +581,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           if (!front(c)) return { done: "no", why: "No page is open." }
           const page = await see(b, c, a.do === "read" ? { from: a.from } : { words: a.words })
           return page && c.taken === before ? { done: "yes", page } : notDone
+        }
+        if (a.do === "look") {
+          if (!front(c)) return { done: "no", why: "No page is open." }
+          const picture = await shoot(b, c, signal)
+          if (signal?.aborted) return { done: "no", why: "This was stopped." }
+          const page = await see(b, c, { after: true })
+          if (!page || c.taken !== before) return notDone
+          return picture ? { done: "yes", page, picture } : { done: "no", why: "There is no picture, because the page changes all the time or a part of it doesn't answer. Go by its text.", page }
         }
         if (a.page === undefined ? front(c) : a.page !== c.page) {
           if (!front(c)) return { done: "no", why: "This was not done, because no page is open anymore. Open one without a page number." }
@@ -474,10 +609,17 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       // Outside of what a takeover waits for.
       if (c.taken !== before) return afterPerson(result as { done: Done["done"]; why: string })
       if (signal?.aborted) return result
-      return { ...result, ...await looked({ after: true }) }
+      await arrived(c, signal)
+      const seen: { page?: Seen } = await looked({ after: true }), who = c.turn as Chat["turn"]
+      // They can have taken it since, and keep it.
+      if (!seen.page && who === "person" && !c.gone) return { ...result, waits: true, why: `${result.why ?? "This was done."} ${taken} They still have it.` }
+      return { ...result, ...seen }
     })
     c.queue = mine.catch(() => {})
-    try { return await mine } catch (e) {
+    try {
+      const said = await mine
+      return c.files.size && c.turn === "bot" ? { ...said, files: [...c.files].map(([id, { name, size }]) => ({ id, name: secretsOf(bot).hide(name), size })) /* what is secret can be known only since then */ } : said
+    } catch (e) {
       if (e instanceof NoBrowser) throw e
       if (e instanceof Stopped) return { done: "no", why: "This was stopped." }
       return wentWrong(e, true)
@@ -667,7 +809,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   idle.unref()
 
   return {
-    act, takeOver, handBack, input, watch,
+    act, takeOver, handBack, input, watch, take,
     /** Who has the browser in a chat, also when it isn't running. */
     turn: (bot: string, chat: string) => chatOf(browserOf(bot), chat).turn,
     /** The bots that have a profile here, each with the chats that had pages open. */
@@ -689,6 +831,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         c.stop?.abort()
         c.back.resolve()
         await Promise.race([c.acting, pause(actMs)])
+        await dropFiles(c)
         for (const t of [...c.tabs]) await t.page.close().catch(() => {})
       }
       b.kept.drop(chat)
