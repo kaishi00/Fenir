@@ -61,13 +61,14 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file", versions: "file" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
     if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, tidy(v, typeof v === "object" ? (single[k] ?? k) : kind, k)]))
     if (typeof x !== "string") return x
     if (/\bm-[0-9a-f]{8}\b/.test(x)) return x.replace(/\bm-[0-9a-f]{8}\b/g, "m-1a2b3c4d")
+    if (/\bf-[0-9a-f]{8}\b/.test(x)) return x.replace(/\bf-[0-9a-f]{8}\b/g, "f-1a2b3c4d")
     if (x.includes(internet.base)) return x.replaceAll(internet.base, site)
     if (x === new URL(internet.base).host) return new URL(site).host
     if (x.startsWith(home.address)) return x.replace(home.address, "http://homeserver:11434/v1")
@@ -832,6 +833,22 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", `${one}/messages`)
     await ana.ask("GET", "/v1/files")
   },
+  // What a bot makes: one with a newer version, a table and a page.
+  "made-files": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), plan = "# Garden 2027\n\nSow the **beans** from the middle of May.\n\n- [x] Seeds\n- [ ] Soil"
+    const make = async (o: object, says: string) => { await say(ana, one, `use make_file 1 ${JSON.stringify(o)} // say ${says}`); await ana.updates(done) }
+    await make({ name: "Garden plan.docx", content: plan }, "Here is the plan.")
+    await make({ name: "Costs.xlsx", content: "Item,Count,Price,Sum\nBeans,3,€1.50,=B2*C2\nSoil,2,€12.90,=B3*C3\nTotal,,,=SUM(D2:D3)" }, "And what it costs.")
+    await make({ name: "Label.html", content: "<h1>Beans</h1>" }, "A label for the bed.")
+    await make({ name: "Garden plan.docx", content: `${plan}\n- [ ] Water`, replaces: "Garden plan.docx" }, "Now with the water.")
+    const { files } = await ana.ask("GET", "/v1/files"), [now, , costs] = files
+    for (const { id } of [...now.made.versions, costs]) { await ana.ask("GET", `/v1/files/${id}`); await ana.ask("GET", `/v1/files/${id}/text`) }
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("DELETE", `/v1/files/${now.id}`)
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("GET", `${one}/messages`)
+  },
   "files": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
     /** `news`: how often its state changes from its first byte on. */
@@ -869,7 +886,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"], "made-files": ["make_file"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

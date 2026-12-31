@@ -242,3 +242,38 @@ test("whoever adds a picture reads before sending that the model can’t see it"
   await button(page, "Take out bean.png").click()
   await expect(page.getByText(/can’t see pictures/)).toHaveCount(0)
 })
+
+const made = { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }
+test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
+  await open("made-files", made)
+  const card = (name: string) => chat(page).getByRole("listitem").filter({ hasText: name })
+  await expect(card("Garden plan.docx")).toHaveCount(2)
+  await expect(card("Garden plan.docx").first()).toContainText("There is a newer version")
+  await expect(card("Garden plan.docx").last()).not.toContainText("newer")
+  await expect(card("Garden plan.docx").last().getByRole("link", { name: "Download Garden plan.docx" })).toHaveAttribute("href", /^\/v1\/files\/file-\d\/content$/)
+
+  // By keyboard alone: it opens, another version is chosen, and Escape goes back to where one was.
+  const opener = button(page, "Open Garden plan.docx").last(), shown = page.getByRole("dialog", { name: "Garden plan.docx" })
+  await opener.focus()
+  await page.keyboard.press("Enter")
+  await expect(shown.getByRole("heading", { name: "Garden 2027" })).toBeVisible()
+  await expect(shown).toContainText("Water")
+  await shown.getByLabel("Version").selectOption({ index: 1 })
+  await expect(shown).not.toContainText("Water")
+  await expect(shown.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/v1/files/file-1/content")
+  await page.keyboard.press("Escape")
+  await expect(shown).toHaveCount(0)
+  await expect(opener).toBeFocused()
+
+  await button(page, "Open Costs.xlsx").click()
+  await expect(page.getByRole("dialog").getByRole("row").last()).toContainText("Total€30.30")
+})
+test("the page of all files has those that a bot made, and once one is deleted its card says so", { tag: "@file.make" }, async ({ page, open }) => {
+  await open("made-files", { ...made, path: "/files" })
+  const row = page.getByRole("list", { name: "Your files" }).getByRole("listitem").filter({ has: page.getByText("Garden plan.docx", { exact: true }) })
+  await expect(row).toContainText("made by a bot, 2 versions")
+  await button(page, "Delete Garden plan.docx").click()
+  await expect(row).toContainText("Delete this file, all 2 versions of it?")
+  await button(page, "Delete it").click()
+  await expect(row).toHaveCount(0)
+})

@@ -135,10 +135,10 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
 
   const tool: Tool = {
     name: "read", outside: true, work: "too",
-    description: "Reads a web page or another long text in pieces. With only `what` you get its beginning and its headings.",
+    description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
     input: {
       type: "object", required: ["what"],
-      properties: { what: { type: "string", description: "Its code, such as f-1a2b3c4d, the name of a file that they gave you, or the address of a page, exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds the pieces with these words" }, piece: { type: "integer", description: "Gives this one, and those after it that fit" } },
+      properties: { what: { type: "string", description: "A code such as f-1a2b3c4d, a file's name, or a page's address exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds pieces with these words" }, piece: { type: "integer", description: "This one, and those after it that fit" } },
     },
     async run(a, chat, { what, words, piece }, signal) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
