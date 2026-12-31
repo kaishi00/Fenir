@@ -302,6 +302,30 @@ test.describe("with the app kept on the device", () => {
     await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
     await expect.poll(old).toBe(false)
   })
+  for (const writes of [false, true]) test(`back after ten minutes, a page ${writes ? "with something half written stays as it is" : "moves to a new version"}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer", path: "/coming-up" }), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), words = page.getByLabel("What to remind you of")
+    await button(page, "Add a reminder").click()
+    if (writes) await words.pressSequentially("Water the")
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await page.waitForFunction(() => (window as any).came)
+    const turn = (to: string, later: number) => page.evaluate(([to, later]) => {
+      const now = Date.now
+      Date.now = () => now() + (later as number)
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to })
+      document.dispatchEvent(new Event("visibilitychange"))
+    }, [to, later] as const).catch(() => {}) // it may be loading already
+    await turn("hidden", 0)
+    await turn("visible", 660_000)
+    if (!writes) return expect.poll(old).toBe(false)
+    await page.waitForTimeout(1000)
+    expect(await old()).toBe(true)
+    await expect(words).toHaveValue("Water the")
+    await page.getByRole("link", { name: "Home", exact: true }).click()
+    await expect.poll(old).toBe(false)
+  })
   test("a newer version that already came opens without waiting for another", async ({ page, open }) => {
     const server = await open("first-chat", { ...inChat, path: "/settings/account" })
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)

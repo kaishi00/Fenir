@@ -6,7 +6,7 @@ import { place } from "./places.ts"
 
 /** For so long away, nobody is in the middle of something there, such as taking a photo for a message. */
 const awayMs = 600_000
-let is = false, touched = false, left = 0
+let is = false, touched = false, wrote = false, left = 0
 const load = () => { if (is && !unkept.get() && !app.get().unsent.some((u) => u.how === "sending")) location.reload() }
 
 /** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. */
@@ -24,11 +24,13 @@ export function keepNew(): void {
   for (const e of ["pointerdown", "keydown", "wheel"]) addEventListener(e, () => { touched = true }, { passive: true, capture: true, once: true })
   let had = !!all.controller // the first one ever is no newer than this page
   all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (!touched) load() })
-  // Someone who goes elsewhere is done with what was here, and what they were writing in a chat is kept.
-  place.on(() => { if (is) setTimeout(load) }) // once a message that goes with it is on its way
+  // What is written in a message box is kept on the device. Anything else, such as half a reminder, is only on the page.
+  addEventListener("input", (e) => { if (!(e.target instanceof Element && e.target.closest(".composer"))) wrote = true }, { passive: true, capture: true })
+  // Someone who goes elsewhere is done with what was here.
+  place.on(() => { wrote = false; if (is) setTimeout(load) }) // once a message that goes with it is on its way
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") left = Date.now()
-    else if (Date.now() - left > awayMs && !["settings", "bot", "memory"].includes(place.get().id)) load()
+    else if (Date.now() - left > awayMs && !wrote && !["settings", "bot", "memory"].includes(place.get().id)) load()
   })
   // Once the page is there, since it only helps the next time.
   setTimeout(() => void all.register("/keep.js").then((r) => {
