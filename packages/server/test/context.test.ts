@@ -45,6 +45,17 @@ test("the next request starts with all of the one before, byte for byte, also af
   assert.deepEqual([...text.matchAll(/Question \d|Answer \d|Half an|sealed-thought/g)].map(String), ["Question 1", "sealed-thought", "Answer 1", "Question 2", "Half an", "Question 3", "sealed-thought", "Answer 3", "Question 4"])
 })
 
+test("a provider can tell the requests of one chat from all others, and not whose they are", async (t) => {
+  const ai = openai(t), a = await app(t), ana = a.person("Ana", "owner"), one = await a.planChat(ana), two = await a.chat(ana)
+  await a.ok(ana, "PATCH", `/v1/chats/${two}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
+  for (const chat of [one, two, one]) { await a.send(ana, chat, "Hi"); await a.answered(ana, chat) }
+  const [first, other, next] = ai.asks()
+  assert.ok(first!.session && first!.session === first!.body.prompt_cache_key)
+  assert.equal(next!.session, first!.session)
+  assert.notEqual(other!.session, first!.session)
+  for (const id of [one, ana.space, ana.person]) assert.ok(!JSON.stringify(first).includes(id))
+})
+
 test("an answer that broke off goes into the next request as far as the person sees it", async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
   for (const text of ["end early The canoe was", "fail", "say Go on"]) { await a.send(ana, chat, text); await a.answered(ana, chat) }

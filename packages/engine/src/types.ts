@@ -42,6 +42,8 @@ export type AskRequest = {
   fast?: boolean
   /** It gets the tools as before, so that what the provider has read stays good, but has to answer without them. */
   answerNow?: boolean
+  /** The same for all requests that begin alike, such as those of one chat, and for no others. Many providers find what they have read only with it. It means nothing to them. */
+  session?: string
   /** Each piece of the answer's text, as it comes. */
   write(text: string): void
   /** The provider's own id for this request and its counts so far, as soon as it says them. It leaves out what the provider hasn't said. */

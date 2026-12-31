@@ -189,7 +189,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     try {
       // Whoever stops it can go on at once, however long the provider takes to let go.
       return await Promise.race([stopped.promise, models.ask(a, b.ref, {
-        ...request, id: b.id, signal,
+        ...request, id: b.id, about: chat, signal,
         write(text) {
           if (closed || signal.aborted || !text) return
           const at = b.text.length, live = chats.live.get(b.message)

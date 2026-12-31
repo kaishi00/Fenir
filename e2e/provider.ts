@@ -26,7 +26,7 @@ export const written = (text: string) => text.replace(/(?:^|\n\n)<from-(?:fenir|
 /** A request without what Fenir added to its messages, such as what the person said to the same bot elsewhere. */
 export const conversation = (body: unknown) => JSON.stringify(body).replace(/<from-fenir>\\n.*?<\/from-fenir>/g, "")
 
-export type Asked = { style: "openai" | "responses" | "anthropic" | "google"; key: string | undefined; text: string; body: any }
+export type Asked = { style: "openai" | "responses" | "anthropic" | "google"; key: string | undefined; text: string; body: any; session?: string | undefined }
 
 export async function provider(o: { key?: string; slowMs?: number; paced?: boolean } = {}) {
   const p = {
@@ -75,7 +75,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
 
     const body = JSON.parse(raw), turns = body.messages ?? body.input ?? body.contents, said = (m: any): string => { const c = m.content ?? m.parts ?? ""; return typeof c === "string" ? c : c.map((c: any) => c.text ?? "").join("") }
     const at = turns.findLastIndex((m: any) => m.role === "user" && said(m)), asks = written(said(turns[at])), sums = asks.includes("Answer with one JSON object and nothing else")
-    ;(sums ? p.read : p.asked).push({ style, key, text: asks, body })
+    ;(sums ? p.read : p.asked).push({ style, key, text: asks, body, session: (req.headers["session-id"] ?? req.headers["x-session-id"]) as string | undefined })
     const text = sums ? `say ${await p.sums(asks)}` : p.means[asks] ?? asks
     if (p.down) return no(503, "Down for repairs")
     if (wrongKey) return no(401, `Incorrect API key provided: ${key}`)
