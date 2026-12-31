@@ -13,10 +13,10 @@ import { openCommands } from "../src/commands.ts"
 import { app } from "./app.ts"
 
 async function home(t: TestContext) {
-  const a = await app(t), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
+  const a = await app(t, { jobsAgainMs: 200 }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
   const { code } = await a.ok(ana, "POST", "/v1/runners/code"), { runner, secret } = await a.ok(ana, "POST", "/v1/pair", { code, name: "pc", platform: process.platform })
   const dir = folder(t), records = openRecords(path.join(dir, "records")), at = a.server.access(ana.person, ana.space), commands = openCommands(a.server)
-  let stop: (() => Promise<void>) | undefined
+  let stop: (() => Promise<void>) | undefined, busy = 0
   t.after(() => stop?.())
   const work: Omit<Command, "id" | "space"> = { job: "", command: "", shell: windows ? "powershell" : "bash", level: "trusted", hosts: [], timeoutMs: 60_000 }
   return {
@@ -27,10 +27,11 @@ async function home(t: TestContext) {
     at: (job: string) => path.join(dir, "jobs", ana.space, job),
     noted: () => records.all().map((id) => records.command(id).job),
     connect() {
-      const closing = new AbortController(), asks = openAsks({ address: a.base, secret, can: { jobs: openJobs({ dir, records }).doing } }), loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
+      const closing = new AbortController(), jobs = openJobs({ dir, records }), asks = openAsks({ address: a.base, secret, can: { jobs: async (...x) => { if (busy-- > 0) throw new Error("busy"); return await jobs.doing(...x) } } }), loop = runLoop({ address: a.base, secret, records, late: jobs.late, closing: closing.signal, log: () => {} })
       stop = async () => { closing.abort(); await loop; await asks.close(); stop = undefined }
     },
-    leave: () => stop!(),
+    leave: () => stop!(), fail(times: number) { busy = times },
+    pending: () => a.db(ana).prepare("SELECT count(*) AS n FROM gone_jobs").get()!.n,
   }
 }
 const writes = windows ? "Set-Content notes.txt secret" : "echo secret > notes.txt; mkdir -p kept/deep; echo x > kept/deep/x; chmod -R a-w kept; mkdir shut; chmod 000 shut"
@@ -60,7 +61,24 @@ describe("the files of a deleted chat's commands", { tags: ["work.files-go"] }, 
     await h.leave()
     await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
     assert.ok(fs.existsSync(h.at(chat)))
+    assert.equal(h.pending(), 1)
+    h.fail(1)
     h.connect()
-    await until("the files to go", () => !fs.existsSync(h.at(chat)) && !h.noted().length)
+    await until("the files to go, though the first try failed", () => !fs.existsSync(h.at(chat)) && !h.noted().length && h.pending() === 0)
+  })
+
+  test("a server that was put back to an older state removes nothing it doesn't know", async (t) => {
+    const h = await home(t), chat = await h.chat()
+    h.connect()
+    const id = h.run(chat, writes)
+    await until("it to end", () => h.view(id).state === "settled" && !h.records.open().length)
+    await h.leave()
+    h.a.db(h.ana).exec(`DELETE FROM chats WHERE id = '${chat}'`) // as if there never was one
+    const other = await h.chat()
+    h.connect()
+    await until("another to run", () => h.records.open().length === 0)
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`)
+    await new Promise((r) => setTimeout(r, 500))
+    assert.ok(fs.existsSync(path.join(h.at(chat), "work", "notes.txt")))
   })
 })

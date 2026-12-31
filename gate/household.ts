@@ -297,9 +297,8 @@ export async function household(t: TestContext) {
     let rest = ""
     void (async () => { for await (const text of res.body!.pipeThrough(new TextDecoderStream())) { const all = (rest + text).split("\n"); rest = all.pop()!; lines.push(...all.filter(Boolean).map((l) => JSON.parse(l))) } })().catch(() => {})
     await until("the connection", () => lines.length > 0)
-    // Each is asked for what it has of deleted chats when it connects, which nobody here waits for.
-    const heard = () => lines.slice(1).filter((l) => l.to !== "jobs"), jobs = () => lines.slice(1).filter((l) => l.to === "jobs")
-    return { id: (): string => lines[0].asks, heard, jobs, asked: async () => { await until("a question", () => heard().length > 0); return heard() }, cut: () => stop.abort() }
+    const heard = () => lines.slice(1)
+    return { id: (): string => lines[0].asks, heard, asked: async () => { await until("a question", () => heard().length > 0); return heard() }, cut: () => stop.abort() }
   }
 
   const h = {

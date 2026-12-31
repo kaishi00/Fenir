@@ -14,7 +14,7 @@ test("removing a chat's files leaves another person's alone, whatever is asked f
   const c = computer(t), { doing } = openJobs({ dir: c.runner, records: c.records })
   for (const space of ["s-ana", "s-ben"]) fs.writeFileSync(path.join(c.work("j1", space), "x"), space)
   await doing("s-ana", { do: "drop", job: "j1" }, how)
-  assert.deepEqual([await doing("s-ana", { do: "kept" }, how), await doing("s-ben", { do: "kept" }, how)], [[], ["j1"]])
+  assert.deepEqual(["s-ana", "s-ben"].map((s) => fs.readdirSync(path.join(c.runner, "jobs", s))), [[], ["j1"]])
   for (const job of ["../s-ben", "..", "", "../s-ben/j1"]) await assert.rejects(doing("s-ana", { do: "drop", job }, how))
   assert.equal(fs.readFileSync(path.join(c.work("j1", "s-ben"), "x"), "utf8"), "s-ben")
 })
@@ -32,12 +32,27 @@ test("contained commands go on after another chat's files were removed", { tags:
   }
 })
 
-test("one whose command doesn't end is kept", async (t) => {
+test("what a command that isn't confirmed left goes, and it is asked for again", async (t) => {
   const c = computer(t), { doing } = openJobs({ dir: c.runner, records: c.records, endMs: 300 })
   c.work("j1")
   c.records.receive({ id: "c-open", space: "s-ana", job: "j1", command: "x", shell: "bash", level: "trusted", hosts: [], timeoutMs: 1 })
   await assert.rejects(doing("s-ana", { do: "drop", job: "j1" }, how)) // the server never confirmed it
-  assert.deepEqual(await doing("s-ana", { do: "kept" }, how), ["j1"])
+  assert.deepEqual([fs.existsSync(path.join(c.runner, "jobs", "s-ana", "j1")), c.records.stage("c-open")], [false, "ended"])
+  c.records.confirm(["c-open"])
+  await doing("s-ana", { do: "drop", job: "j1" }, how)
+  assert.deepEqual([c.records.all(), fs.readdirSync(c.records.folder("c-open")).sort()], [[], ["confirmed.json", "gone.json"]])
+})
+
+test("a removed command never runs again, also for a server that forgot that it did", { tags: ["work.recover.no-redispatch"] }, async (t) => {
+  const c = computer(t), jobs = openJobs({ dir: c.runner, records: c.records }), order = { id: "c-old", space: "s-ana", job: "j1", command: "secret words", shell: "bash", level: "trusted", hosts: [], timeoutMs: 1 } as const
+  c.records.receive({ ...order, hosts: [] })
+  c.records.settle("c-old", { kind: "ended", exitCode: 3 }, { bytes: 6, head: "secret", tail: "" })
+  c.records.confirm(["c-old"])
+  await jobs.doing("s-ana", { do: "drop", job: "j1" }, how)
+  assert.doesNotMatch(fs.readdirSync(c.records.folder("c-old")).map((f) => fs.readFileSync(path.join(c.records.folder("c-old"), f), "utf8")).join(), /secret/)
+  assert.equal(c.records.receive({ ...order, hosts: [] }), "known")
+  assert.deepEqual([c.records.stage("c-old"), c.records.open(), c.records.outcome("c-old")], ["ended", ["c-old"], { outcome: { kind: "ended", exitCode: 3 } }])
+  assert.deepEqual([jobs.late({ ...order, id: "c-new", hosts: [] }), jobs.late({ ...order, space: "s-ben", hosts: [] })], [true, false])
 })
 
 describe("room for each person", { skip: process.platform !== "linux", tags: ["work.room"], concurrency: 3 }, () => {
@@ -56,20 +71,32 @@ describe("room for each person", { skip: process.platform !== "linux", tags: ["w
     assert.deepEqual((await c.end(c.start("rm f*; ls | wc -l"))).outcome, { kind: "ended", exitCode: 0 })
     assert.equal((await c.end(c.start("head -c 5M /dev/zero > g; sleep 3"))).outcome.kind, "ended")
   })
+  test("one that is over before anyone looks says so too, and what others print counts", async (t) => {
+    const c = shared(t), end = await c.end(c.start("head -c 45M /dev/zero > a"))
+    assert.deepEqual(end.outcome, { kind: "ended", exitCode: 0 })
+    assert.match(end.printed, /\[Fenir\] It ended, but/)
+    await c.end(c.start("rm a"))
+    const talks = c.start("head -c 25M /dev/zero | tr '\\0' x; sleep 6", { job: "j2" }), both = await c.end(c.start("sleep 1; head -c 10M /dev/zero > b; sleep 20"))
+    assert.deepEqual(both.outcome, { kind: "stopped", by: "disk" })
+    await c.end(talks)
+  })
   test("nothing more starts with twice as much, or with the disk full", async (t) => {
     const c = shared(t)
     fs.writeFileSync(path.join(c.work("j2"), "big"), Buffer.alloc(70 * mb, 1))
     const { outcome } = await c.end(c.start("echo x"))
     assert.match(outcome.kind === "refused" ? outcome.why : "", /each person has room for/)
-    const dir = folder(t), full = await openRoom({ folder: dir, output: path.join(dir, "o"), free: () => 5e8 })
+    const dir = folder(t), full = await openRoom({ folder: dir, outputs: () => [], free: () => 5e8 })
     assert.match("why" in full ? full.why : "", /almost no room left/)
   })
   test("what a command shut away, or made empty, counts too", async (t) => {
-    const dir = folder(t), shut = path.join(dir, "shut"), o = { folder: dir, output: path.join(dir, "o"), most: 4 * mb }
+    const dir = folder(t), shut = path.join(dir, "shut"), o = { folder: dir, outputs: () => [], alone: true, most: 4 * mb }
     fs.mkdirSync(shut)
     fs.writeFileSync(path.join(shut, "big"), Buffer.alloc(10 * mb, 1))
     fs.chmodSync(shut, 0)
+    if (process.getuid!() !== 0) assert.ok("watch" in await openRoom({ ...o, alone: false })) // another command of theirs could need it shut
+    assert.equal(fs.statSync(shut).mode & 0o777, 0)
     assert.ok("why" in await openRoom(o))
+    fs.chmodSync(shut, 0o700)
     fs.rmSync(shut, { recursive: true })
     for (let i = 0; i < 3000; i++) fs.writeFileSync(path.join(dir, `e${i}`), "")
     assert.ok("why" in await openRoom(o))

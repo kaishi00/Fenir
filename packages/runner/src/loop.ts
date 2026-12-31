@@ -25,7 +25,8 @@ export class Removed extends Error {
   constructor() { super("The server no longer knows this computer. Pair it again.") }
 }
 
-export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; idleMs?: number; busy?: () => boolean; log(line: string): void }): Promise<void> {
+/** `late`: whether a command came after its chat was deleted. */
+export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; late?: (c: Command) => boolean; idleMs?: number; busy?: () => boolean; log(line: string): void }): Promise<void> {
   const { records } = o
   const url = new URL("/v1/runner/sync", checkAddress(o.address))
   const start = randomUUID()
@@ -62,7 +63,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   async function survey(): Promise<Report[]> {
     const reports: Report[] = [...refused.values()]
     for (const id of records.open()) {
-      if (refused.has(id) || sending.has(id) || records.stage(id) === "none") continue // or it was removed meanwhile
+      if (refused.has(id) || sending.has(id) || !records.known(id)) continue // or it was removed meanwhile
       const { space } = records.command(id)
       let stage = records.stage(id)
       if (stage === "claimed") {
@@ -108,6 +109,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   }
 
   async function begin(c: Command): Promise<void> {
+    if (o.late?.(c) && records.stage(c.id) === "none") return void refused.set(c.id, { id: c.id, space: c.space, state: "settled", outcome: { kind: "refused", why: "Its chat was deleted" } })
     try {
       records.receive(c)
       if (records.stage(c.id) !== "received") return // it started before, so the next request says how it went
@@ -131,7 +133,8 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       sending.add(id)
       line = line.then(() => sendOutput(id)).catch((e) => o.log(`Couldn't send an output: ${(e as Error).message}`)).finally(() => sending.delete(id))
     }
-    for (const id of a.settled) { refused.delete(id); started.delete(id) }
+    for (const id of [...a.settled, ...a.notFound]) refused.delete(id)
+    for (const id of a.settled) started.delete(id)
     for (const id of [...a.stop, ...a.notFound]) {
       if (records.stage(id) === "none") continue
       try { await askToStop(records.folder(id), "person") } catch (e) { o.log(`Couldn't stop a command yet: ${(e as Error).message}`) }

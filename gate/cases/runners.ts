@@ -46,7 +46,6 @@ export const cases: Cases = {
       await h.ok(me.secret, "POST", "/v1/runner/answers", { ...answer, result: "mine" })
       assert.equal(await asked, "mine")
       assert.deepEqual(theirs.heard(), [])
-      for (const [who, c] of [[me, mine], [them, theirs]] as const) assert.deepEqual([...new Set(c.jobs().map((l) => l.space))], [who.space])
     } finally { mine.cut(); theirs.cut() }
   }),
   "runner-answers": (h) => others(h, async (me) => {

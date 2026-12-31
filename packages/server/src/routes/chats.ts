@@ -37,7 +37,7 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
 })
 /** `forget`: with what its bot remembers from it. `files=keep`: without its files, which go otherwise. `problem`: what the person should know, though the chat is gone. */
 route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
-  const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", all = [chat, ...c.chats.tasksOf(a, chat)], ran = c.jobs.ran(a, chat), gone = () => { for (const x of all) c.answers.drop(a, x); c.browser.gone(a); if (ran) c.jobs.gone(a) }
+  const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", all = [chat, ...c.chats.tasksOf(a, chat)], gone = () => { for (const x of all) c.answers.drop(a, x); c.browser.gone(a) }
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone, keep)
     return problem === undefined ? undefined : { problem }

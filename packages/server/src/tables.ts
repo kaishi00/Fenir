@@ -635,4 +635,6 @@ CREATE INDEX links_long ON links (long);
 UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
 DROP TABLE asked;
 ` },
+  // Deleted chats whose commands left files on a computer that hasn't removed them yet.
+  { name: "gone-jobs", sql: `CREATE TABLE gone_jobs (job TEXT NOT NULL, runner TEXT NOT NULL, PRIMARY KEY (job, runner)) STRICT, WITHOUT ROWID;` },
 ]

@@ -206,9 +206,11 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
     const { containedOnly, room: most } = identity(runner)
-    if (containedOnly) {
-      takeShare(c.space) // this process too, and all that it starts
-      room = await openRoom({ folder: path.join(runner, "jobs", c.space), output: outputFile, ...(most === undefined ? {} : { most }) })
+    if (containedOnly) takeShare(c.space) // this process too, and all that it starts
+    if (containedOnly && process.platform === "linux") {
+      const records = openRecords(path.join(runner, "records")), theirs = () => records.open().filter((id) => records.command(id).space === c.space)
+      const alone = !theirs().some((id) => id !== c.id && records.stage(id) === "claimed")
+      room = await openRoom({ folder: path.join(runner, "jobs", c.space), outputs: () => theirs().map((id) => path.join(records.folder(id), "output.log")).filter((f) => fs.existsSync(f)), alone, ...(most === undefined ? {} : { most }) })
       if ("why" in room) return { kind: "refused", why: room.why }
     }
     const answer = await plan(c, runner, job, work, outputFile)
@@ -237,6 +239,10 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     const outcome = await Promise.race([stopped, tree.exited.then((exitCode): Outcome | Promise<Outcome> => (stopping ? stopped : { kind: "ended", exitCode }))])
     over.abort()
     if (outcome.kind === "stopped" && outcome.by === "disk") try { fs.writeSync(output, `\n[Fenir] Stopped. ${full}\n`) } catch { /* no room for it, but how it ended still counts */ }
+    if (outcome.kind === "ended" && room && "after" in room) {
+      const why = await room.after().catch(() => undefined)
+      if (why) try { fs.writeSync(output, `\n[Fenir] It ended, but the next one that adds files is stopped. ${why}\n`) } catch { /* the same */ }
+    }
     if (how.close) {
       if (outcome.kind === "ended") await tree.stop(0) // what it left running loses its limits' other half, the network filter
       const blocked = how.blocked!()

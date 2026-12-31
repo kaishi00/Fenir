@@ -15,40 +15,49 @@ const lookMs = 1000, measureMs = 60_000
 
 const inGb = (bytes: number) => `${(bytes / gb).toLocaleString("en-US", { maximumFractionDigits: 1 })} GB`
 
-/** What is in these, as far as it can be read. A file of its own takes room even when it is empty. */
-async function measure(places: string[]): Promise<number> {
+/** What is in these. A file takes room even when it is empty. `open`: also in folders that a command shut, which are opened for it. */
+async function measure(places: string[], open = false): Promise<number> {
   const du = (...how: string[]) => new Promise<{ sum: number; all: boolean }>((done, failed) => execFile("du", ["-s", ...how, ...places], { maxBuffer: 1 << 24, env: { ...process.env, LC_ALL: "C" } }, (e, out, err) =>
     e && typeof e.code !== "number" ? failed(new Error("Fenir can't tell how much room is left")) // it didn't run to its end
       : done({ sum: out.split("\n").reduce((n, line) => n + (Number.parseInt(line, 10) || 0), 0), all: !e || !/denied/i.test(err) })))
   let kb = await du("-k")
-  if (!kb.all) { for (const p of places) await openUp(p, "u+rx"); kb = await du("-k") }
+  if (!kb.all && open) { for (const p of places) await openUp(p, "u+rx"); kb = await du("-k") }
   return Math.max(kb.sum * 1024, (await du("--inodes")).sum * 4096)
 }
 
 /**
- * Says why this person's command can't start, or `watch`, which ends with why it has to stop.
+ * Says why this person's command can't start, or gives what looks after it while it runs.
  * Someone who has no room left can still start one that makes some, which is stopped if it adds to it instead.
+ * `folder`: where all of theirs work. `outputs`: what theirs printed and is still here. `alone`: no other command of theirs runs, which could need its folders as they are.
+ * What a command shut away while it ran counts from the next one on.
  */
-export async function openRoom(o: { folder: string; output: string; most?: number; free?: () => number }): Promise<{ why: string } | { watch(over: AbortSignal): Promise<string> }> {
+export async function openRoom(o: { folder: string; outputs: () => string[]; alone?: boolean; most?: number; free?: () => number }) {
   const most = o.most ?? roomEach, free = o.free ?? (() => { const s = fs.statfsSync(o.folder); return s.bavail * s.bsize })
-  let used = await measure([o.folder])
+  const now = (open?: boolean) => measure([o.folder, ...o.outputs()], open)
+  let used = await now(o.alone)
   if (free() < leastFree) return { why: "Fenir's computer has almost no room left on its disk. Its owner has to make some" }
-  if (used >= 2 * most) return { why: `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete chats whose files aren't needed anymore` }
+  if (used >= 2 * most) return { why: `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete chats whose files aren't needed anymore. Those of a Bot Chat go with its bot` }
   const limit = Math.max(most, used + 1e7)
+  let then = free(), at = Date.now(), took = 0
+
+  /** Why there is no room, if there isn't. Measuring takes a while with many files, so it is done when something wrote enough to matter, and once a minute. */
+  async function look(last = false): Promise<string | undefined> {
+    const left = free(), since = Date.now() - at
+    if (left < leastFree) return "Fenir's computer has almost no room left on its disk. Its owner has to make some."
+    if ((since < 4 * took && !last) || (since < measureMs && then - left < Math.max((limit - used) / 2, 1e6))) return undefined
+    then = left
+    const begun = Date.now()
+    used = await now()
+    at = Date.now()
+    took = at - begun
+    return used > limit ? `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete files that aren't needed anymore, or chats whose files aren't.` : undefined
+  }
   return {
-    async watch(over) {
-      for (let then = free(), at = Date.now(), took = 0; ; await pause(lookMs, undefined, { signal: over })) {
-        const now = free(), since = Date.now() - at
-        if (now < leastFree) return "Fenir's computer has almost no room left on its disk. Its owner has to make some."
-        // Measuring takes a while with many files, so it is done when something wrote enough to matter, and once a minute.
-        if (since < 4 * took || (since < measureMs && then - now < Math.max((limit - used) / 2, 1e6))) continue
-        then = now
-        const begun = Date.now()
-        used = await measure([o.folder, o.output])
-        at = Date.now()
-        took = at - begun
-        if (used > limit) return `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete files that aren't needed anymore, or chats whose files aren't.`
-      }
+    /** Ends with why the command has to stop. */
+    async watch(over: AbortSignal): Promise<string> {
+      for (; ; await pause(lookMs, undefined, { signal: over })) { const why = await look(); if (why) return why }
     },
+    /** For one that ended by itself, perhaps before anyone looked. */
+    after: () => look(true),
   }
 }
