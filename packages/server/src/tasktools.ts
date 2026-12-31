@@ -7,7 +7,7 @@ import { titleFor, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
-import { askedBefore, markOf, readOutside } from "./outside.ts"
+import { askedBefore, askedByPerson as asked, markOf, readOutside } from "./outside.ts"
 import type { Access, Db } from "./storage.ts"
 import { endTool, type Tasks } from "./tasks.ts"
 
@@ -33,8 +33,6 @@ export const endTask = (chats: Chats): Tool => ({
 
 /** `there`: whether a task of this chat would have something to work with. */
 export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: string) => boolean): Tool[] {
-  /** Whether the person's own message led to this answer, and not one of Fenir's. */
-  const asked = (db: Db, chat: string, before: number) => db.prepare("SELECT sender FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)?.sender !== "fenir"
   function text(input: Record<string, unknown>, name: string): string {
     const v = input[name] ?? ""
     if (typeof v !== "string") throw new Refused(`"${name}" has to be a text.`)
