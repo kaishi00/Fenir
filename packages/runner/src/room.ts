@@ -36,7 +36,7 @@ export async function openRoom(o: { folder: string; outputs: () => string[]; alo
   const now = (open?: boolean) => measure([o.folder, ...o.outputs()], open)
   let used = await now(o.alone)
   if (free() < leastFree) return { why: "Fenir's computer has almost no room left on its disk. Its owner has to make some" }
-  if (used >= 2 * most) return { why: `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete chats whose files aren't needed anymore. Those of a Bot Chat go with its bot` }
+  if (used >= 2 * most) return { why: `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Clear the files of a chat that doesn't need them anymore, in its profile` }
   const limit = Math.max(most, used + 1e7)
   let then = free(), at = Date.now(), took = 0, looking: Promise<string | undefined> | undefined
 
@@ -50,7 +50,7 @@ export async function openRoom(o: { folder: string; outputs: () => string[]; alo
     used = await now()
     at = Date.now()
     took = at - begun
-    return used > limit ? `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete files that aren't needed anymore, or chats whose files aren't.` : undefined
+    return used > limit ? `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete files that aren't needed anymore, or clear those of a whole chat, in its profile.` : undefined
   }
   return {
     /** Ends with why the command has to stop. */

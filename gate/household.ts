@@ -188,6 +188,8 @@ export async function household(t: TestContext) {
   const { runner: local, secret: localSecret } = openPairing(server).local(people.ana.id, mark("ana", "Fenir's own computer"), "linux")
   // The one that works for Ben and Gia there, started by the system, so its secret was handed to it.
   const sharedSecret = openPairing(server).handOver("household"), { runner: shared } = openPairing(server).local(people.ana.id, "Fenir's own computer", "linux", "household")
+  // Both are running. One that never asked for work isn't kept connected.
+  server.db.prepare("UPDATE runners SET seen = ? WHERE id IN (?, ?)").run(Date.now(), local, shared)
   // Ana lets others use ChatGPT plans of their own. She and Ben are signed in to theirs, and Gia
   // isn't. The tokens end far in the future, so nothing asks to renew them.
   await ok(people.ana.key, "PUT", "/v1/chatgpt/others", { on: true })

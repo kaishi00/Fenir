@@ -1,10 +1,11 @@
 // The files of a deleted chat's commands, with a real runner and its live connection.
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import type { Command } from "@fenir/protocol"
-import { openAsks } from "../../runner/src/asks.ts"
+import { CantDo, openAsks } from "../../runner/src/asks.ts"
 import { openJobs } from "../../runner/src/jobs.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
@@ -94,9 +95,64 @@ describe("the files of a deleted chat's commands", { tags: ["work.files-go"] }, 
     fs.rmSync(wanted, { force: true })
     await a.ok(people[0], "DELETE", `/v1/chats/${chats[0]}`)
     assert.ok(fs.existsSync(wanted))
-    const heard: unknown[] = [], asks = openAsks({ address: a.base, secret, can: { jobs: async (space, what) => { heard.push([space, what]) } } })
+    const heard: [string, unknown][] = [], asks = openAsks({ address: a.base, secret, can: { jobs: async (space, what) => { heard.push([space, what]) } } })
     t.after(() => asks.close())
     await until("it to be done", () => a.db(people[0]).prepare("SELECT count(*) AS n FROM gone_jobs").get()!.n === 0)
     assert.deepEqual(heard, [[people[0].space, { do: "drop", job: chats[0] }]])
+    // The other clears theirs, once it is started.
+    await asks.close()
+    fs.rmSync(wanted, { force: true })
+    a.db(people[1]).exec("UPDATE commands SET state = 'settled'")
+    const cleared = a.ok(people[1], "DELETE", `/v1/chats/${chats[1]}/commands/files`)
+    await until("it to be wanted", () => fs.existsSync(wanted))
+    const again = openAsks({ address: a.base, secret, can: { jobs: async (space, what) => { heard.push([space, what]) } } })
+    t.after(() => again.close())
+    await cleared
+    assert.deepEqual(heard.at(-1), [people[1].space, { do: "clear", job: chats[1] }])
   })
+})
+
+test("a chat's files can be cleared, and the chat goes on", { tags: ["work.clear"] }, async (t) => {
+  const h = await home(t), [one, two] = [await h.chat(), await h.chat()], clear = (chat: string) => h.a.call(h.ana, "DELETE", `/v1/chats/${chat}/commands/files`), ran = async (chat: string) => (await h.a.ok(h.ana, "GET", `/v1/chats/${chat}`)).ran
+  const at = h.a.server.access(h.ana.person, h.ana.space), stop = (id: string) => openCommands(h.a.server).requestStop(at, id)
+  stop(h.run(one, writes))
+  assert.equal(await ran(one), false, "it was stopped before that computer had it")
+  h.connect()
+  const ids = [h.run(one, writes), h.run(two, writes)], running = h.run(one, windows ? "Start-Sleep 50" : "sleep 50")
+  await until("two to end, and one to run", () => ids.every((id) => h.view(id).state === "settled") && h.view(running).state === "running")
+  assert.equal(await ran(one), true)
+  assert.deepEqual(await clear(one), { status: 409, body: { error: "A command of this chat still runs. Stop it first" } })
+  assert.ok(fs.existsSync(path.join(h.at(one), "work", "notes.txt")))
+  stop(running)
+  await until("it to stop", () => h.view(running).state === "settled", 40_000)
+  assert.equal((await clear(one)).status, 200)
+  assert.deepEqual([h.at(one), path.join(h.at(two), "work", "notes.txt")].map((f) => fs.existsSync(f)), [false, true])
+  assert.equal((await clear(one)).status, 200, "once more does no harm")
+  const next = h.run(one, windows ? "(Get-ChildItem).Count; Set-Content new.txt x" : "ls | wc -l; echo x > new.txt")
+  await until("the next one", () => h.view(next).state === "settled")
+  assert.deepEqual(h.view(next).outcome, { kind: "ended", exitCode: 0 })
+  assert.equal(h.view(next).output!.head.trim(), "0")
+  await h.leave()
+  await until("the server to notice", async () => (await clear(one)).status === 409) // nothing is removed later
+  assert.ok(fs.existsSync(path.join(h.at(one), "work", "new.txt")))
+})
+
+test("clearing a chat's files on two computers does nothing if one is away, and says it if one refuses", { tags: ["work.clear"] }, async (t) => {
+  const h = await home(t), chat = await h.chat(), db = h.a.db(h.ana), clear = () => h.a.call(h.ana, "DELETE", `/v1/chats/${chat}/commands/files`), heard: string[] = []
+  const pair = async (name: string) => { const { code } = await h.a.ok(h.ana, "POST", "/v1/runners/code"); return await h.a.ok(h.ana, "POST", "/v1/pair", { code, name, platform: "linux" }) as { runner: string; secret: string } }
+  const both = [await pair("one"), await pair("two")], connect = ({ secret }: { secret: string }, name: string, fails = false) => {
+    const asks = openAsks({ address: h.a.base, secret, can: { jobs: async (_space, what) => { if ((what as { do: string }).do !== "clear") return; if (fails) throw new CantDo("It can't"); heard.push(name) } } })
+    t.after(() => asks.close())
+  }
+  h.a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+  for (const { runner } of both) db.prepare("INSERT INTO commands (id, runner, person, created, command, state) VALUES (?, ?, ?, 1, ?, 'settled')").run(randomUUID(), runner, h.ana.person, JSON.stringify({ job: chat }))
+  const order = (db.prepare("SELECT DISTINCT runner FROM commands").all() as { runner: string }[]).map((r) => both.find((b) => b.runner === r.runner)!)
+  connect(order[0]!, "first")
+  await until("the other to be missed", async () => { const r = await clear(); assert.equal(r.status, 409); return /isn't connected/.test(r.body.error) })
+  assert.deepEqual(heard, [])
+  connect(order[1]!, "second", true)
+  let said = ""
+  await until("it to refuse", async () => !/isn't connected/.test(said = (await clear()).body.error))
+  assert.equal(said, "It can't. What another computer had of this chat is cleared")
+  assert.deepEqual(heard, ["first"])
 })

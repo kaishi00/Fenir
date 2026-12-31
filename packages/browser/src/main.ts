@@ -1,5 +1,5 @@
 // One person's browsers as a process of their own, so that it can run inside
-// that person's limits. Run as: node main.ts <the person's folder> <the filter's socket>
+// that person's limits. Run as: node main.ts <the person's folder> <the filter's socket> [<how long a bot waits for the person, in ms>]
 //
 // It takes its orders from its input and ends when that ends. Whoever starts it
 // uses joinBrowsers in join.ts.
@@ -7,7 +7,7 @@ import { openBrowsers } from "./browsers.ts"
 import { NoBrowser } from "./place.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
-const [folder, wayOut] = process.argv.slice(2)
+const [folder, wayOut, waitMs] = process.argv.slice(2)
 if (!folder || !wayOut) throw new Error("Run as: node main.ts <folder> <socket>")
 
 const say = (line: FromBrowsers) => { process.stdout.write(`${JSON.stringify(line)}\n`) }
@@ -18,7 +18,7 @@ let asked = 0
 const browsers = openBrowsers({
   folder, wayOut,
   check: () => new Promise((answer) => { checks.set(++asked, answer); say({ n: asked, check: true }) }),
-})
+}, waitMs ? { waitMs: Number(waitMs) } : {})
 
 function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
   switch (m.do) {

@@ -67,7 +67,7 @@ if (action === "pair") {
   console.log("Running")
   const browsing = openBrowsing({ dir, shared: containedOnly === true }), records = openRecords(path.join(dir, "records"))
   const jobs = openJobs({ dir, records }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing } })
-  await runLoop({ address, secret, records, late: jobs.late, closing: closing.signal, local: server !== undefined, idleMs, busy: () => asks.busy() || browsing.busy(), log: (line) => console.log(line) })
+  await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined, idleMs, busy: () => asks.busy() || browsing.busy(), log: (line) => console.log(line) })
   await asks.close()
   await browsing.close()
   process.exit(0)
