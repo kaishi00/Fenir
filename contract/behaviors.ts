@@ -59,7 +59,7 @@ export const behaviors: Record<string, Behavior> = {
   "work.home-closed": {
     promise: "What a member's or a guest's command opens on Fenir's own computer is outside the home, whatever name or address it uses.",
     real: ["Linux", "Mac", "Windows"],
-    open: "Only on Linux yet, and not seen on a real home network. Networks that the owner names aren't looked at there.",
+    open: "Only on Linux yet, and not seen on a real home network.",
   },
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",

@@ -192,6 +192,6 @@ PLIST
 fi
 
 "$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
-while (!await fetch(at).then(() => true, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at" || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
+while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at" || { log | tail -n 20 >&2; fail "Fenir didn't start."; }
 echo "Fenir runs at $at"
 log | grep "Set-up code: " | tail -n 1
