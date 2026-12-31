@@ -27,8 +27,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   const waiting = new Map<string, { end: (said: Said) => void }>()
   const key = (a: Access, id: string) => `${a.space}/${id}`
   const find = (db: Db, id: string) => db.prepare(`${rows} WHERE x.id = ?`).get(id) as Row | undefined
-  /** By kind: does what was asked, once the answer that asked is gone. In the transaction that saves what the person said. What it gives is done after that. */
-  const late = new Map<Shown["of"], (a: Access, db: Db, r: Row, said: Said) => () => void>()
+  /** By kind: does what was asked, once the answer that asked is gone. In the transaction that saves what the person said. What it gives is done after that. Nothing: it can't be done any more, and the question is taken back. */
+  const late = new Map<Shown["of"], (a: Access, db: Db, r: Row, said: Said) => (() => void) | undefined>()
   const isOpen = (a: Access, r: Row) => r.answer === null && (r.later !== null || waiting.has(key(a, r.id)))
   /** A task's name is looked up, since it can change or be forgotten. */
   const titled = (db: Db, r: Row) => { const t = r.of === "resume" && db.prepare("SELECT title FROM chats WHERE id = ?").get(r.value); return t ? `“${titleFor(db, r.value, t.title as string)}” was stopped. Let it go on?` : r.title }
@@ -64,7 +64,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     }
     unread(db, r.message, false, now())
     showAgain(db, id)
-    const after = w ? undefined : late.get(r.of)?.(a, db, r, said)
+    const does = w ? undefined : late.get(r.of), after = does?.(a, db, r, said)
+    if (does && !after) db.prepare("UPDATE approvals SET answer = 'withdrawn' WHERE id = ?").run(id)
     db.prepare("UPDATE approvals SET value = '', later = NULL WHERE id = ? AND goes = 1").run(id)
     return () => {
       waiting.delete(key(a, id))
@@ -94,7 +95,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   return {
     allowed,
     /** What does it when the answer that asked is gone. */
-    late: (of: Shown["of"], f: (a: Access, db: Db, r: Row, said: Said) => () => void): void => { late.set(of, f) },
+    late: (of: Shown["of"], f: (a: Access, db: Db, r: Row, said: Said) => (() => void) | undefined): void => { late.set(of, f) },
     /** Waits for the person, without an end unless `mostMs` says so. `waits` hears when that begins, and when it is over. */
     async ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, o: { mostMs?: number; waits?: (on: boolean) => void } = {}): Promise<Said> {
       const before = allowed(a, chat, q.of, q.value)

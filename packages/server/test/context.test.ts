@@ -126,7 +126,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.answered(ana, other)
   const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
   assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "run"])
-  assert.ok(more < 2200, `${more} tokens`)
+  assert.ok(more < 2250, `${more} tokens`) // about 80 of them say that tasks can wait for each other
 })
 
 test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {
