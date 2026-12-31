@@ -36,7 +36,13 @@ function Install-Fenir {
   $rights.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$identity)")
   Set-Acl $data $rights
 
-  # If this doesn't work out, what was there before starts again.
+  $local = Join-Path $theirs '.fenir\local'
+  # What runs as the owner could have made one of these lead elsewhere, where only an administrator may write.
+  foreach ($part in (Split-Path $local), $local, (Join-Path $local 'identity.json')) {
+    if ((Get-Item -Force $part -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$part is a link to another place. Remove it, then run this again." }
+  }
+
+  # If something is wrong before the new tasks are there, the old ones start again.
   trap { Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Out-Null; break }
   # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
   Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
@@ -52,11 +58,6 @@ function Install-Fenir {
   # The runner's secret, new each time. Only the owner, the system and administrators can read the owner's folder.
   $secret = & $run (Join-Path $app 'packages\server\src\main.ts') local-runner local --dir $data
   if ($LASTEXITCODE -or -not $secret) { throw "The server couldn't make a secret for the runner." }
-  $local = Join-Path $theirs '.fenir\local'
-  # What runs as the owner could have made one of these lead elsewhere, where only an administrator may write.
-  foreach ($part in (Split-Path $local), $local, (Join-Path $local 'identity.json')) {
-    if ((Get-Item -Force $part -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$part is a link to another place. Remove it, then run this again." }
-  }
   New-Item -ItemType Directory -Force $local | Out-Null
   [IO.File]::WriteAllText((Join-Path $local 'identity.json'), (ConvertTo-Json -Compress @{ address = $at; secret = "$secret"; server = $data }))
 
