@@ -104,7 +104,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: ((all: string) => (all.startsWith("{") ? JSON.parse(all) : { text: all }))(input!.replaceAll("%n", String(had + 1))) }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
     const [, how = "say", given] = /^(?:(say|partly|ask|quiet|forgets|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
-    const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise call end_task"))
+    const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise only call end_task"))
     way.how = how === "partly" ? how : how === "ask" ? "person" : how === "quiet" || (how === "forgets" && !asks) ? undefined : "done"
     if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")
     if (how === "limit") return { wait: "plan-limit", ...(/^\d{1,15}$/.test(given!) ? { until: Number(given) } : {}) }

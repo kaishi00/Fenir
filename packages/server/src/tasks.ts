@@ -123,9 +123,15 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     note(db, fenirSays(db, g.chat, { kind: "limit", group: g.id } satisfies Card, { now: now(), text: "The tasks for this have used all the tokens that they may use together. They go on once they may use more." }).id, "failed", now())
   }
   const isFull = (db: Db, t: Row) => usedIn(db, t.chat) >= t.most || atLimit(db, t.chat) !== undefined
-  /** What was written to it since what it works on, or since it last went through that. */
-  const hasNew = (db: Db, chat: string, began: number) => db.prepare(`SELECT 1 FROM messages WHERE chat = ?1 AND created > max(?2, coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'check'), 0))
-    AND (sender = 'person' OR card ->> 'kind' = 'told') LIMIT 1`).get({ 1: chat, 2: began }) !== undefined
+  /**
+   * Whether this answer may have lost sight of something that was written to it, since what it works on or since it last went through that:
+   * after the answer to that it did something else, or was written to again. Its last words are no more than that answer where it did nothing since,
+   * so to go through everything would only bring them again.
+   */
+  const mayMiss = (db: Db, chat: string, began: number) => db.prepare(`SELECT 1 FROM messages w JOIN messages x ON x.chat = w.chat
+    WHERE w.chat = ?1 AND w.created > max(?2, coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'check'), 0)) AND (w.sender = 'person' OR w.card ->> 'kind' = 'told')
+      AND x.created > (SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created > w.created)
+      AND (x.sender = 'person' OR x.card ->> 'kind' = 'told' OR EXISTS (SELECT 1 FROM parts WHERE message = x.id AND call IS NOT NULL AND name <> ?3)) LIMIT 1`).get({ 1: chat, 2: began, 3: endTool }) !== undefined
   /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing. */
   const asBefore = (db: Db, t: Row) => (t.was === null || db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)
   /** Stopped. If it had ended and has done nothing since, it is again what it was, and what waits for it has that. */
@@ -233,6 +239,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     return { how, left: how === "partly" ? left : null }
   }
   const wasAsked = (db: Db, chat: string, since: number) => db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created > ? AND sender = 'fenir' AND card ->> 'kind' = 'how'").get(chat, since)!.at !== null
+  /** Whether it was asked to go through everything, did nothing more and has said its last words before. Then those count. */
+  const onlyEnds = (db: Db, chat: string, message: string, since: number) => db.prepare(`SELECT 1 FROM messages c WHERE chat = ?1 AND created > ?3 AND card ->> 'kind' = 'check' AND EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'model' AND text <> '' AND created BETWEEN ?3 AND c.created)
+    AND NOT EXISTS (SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ?1 AND m.created > c.created AND p.call IS NOT NULL AND p.name <> ?4) AND created < (SELECT created FROM messages WHERE id = ?2) ORDER BY created DESC LIMIT 1`).get({ 1: chat, 2: message, 3: since, 4: endTool }) !== undefined
 
   return {
     next, saidIn,
@@ -291,7 +300,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (!t) return !waitsForFiles(db, chat) && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND sender = 'person' LIMIT 1").get({ 1: chat, 2: message }) ? "steer" : undefined
       if (!waitsForFiles(db, chat, true) && cameSince(db, chat, message)) return "steer"
       // It writes its last words beside that, or after it.
-      if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began))) return "end"
+      if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began) || onlyEnds(db, chat, message, t.began))) return "end"
       if (isFull(db, t)) return "limit"
       if (stuck(db, chat)) return undefined // its last words come next
       return takenIn(db, message) > Math.min(longestAnswer, (context ?? Infinity) / 5) || Number(db.prepare("SELECT count(*) AS n FROM web WHERE message = ? AND kind = 'page'").get(message)!.n) >= mostPages ? "part" : undefined
@@ -318,7 +327,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       }
       if (owed(db, chat)) return true
       const good = end.state === "done" || end.state === "too-long"
-      if (good && hasNew(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
+      if (good && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
       // One that got nowhere has said what is in its way, and waits like one that asks.
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.
