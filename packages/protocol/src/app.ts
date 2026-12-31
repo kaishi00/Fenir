@@ -153,7 +153,7 @@ export type Did =
   | { kind: "left-out"; count: number }
   /** It set or changed a reminder, or would like to. As that is now. */
   | { kind: "schedule"; schedule: Schedule }
-  /** What a bot may not do by itself, since it read something from outside and the person asked for it without saying what. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
+  /** What a bot may not do by itself, since it read something from outside and the person didn't clearly ask for it. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
   | { kind: "asks"; id: string; what: (typeof wants)[number]; text: string | null; replaces: string[]; answer: (typeof askAnswers)[number] }
 /** Where a fact is from that neither the person said nor the bot concluded from what they said. "other": what they read isn't known any more. */
 export type Source = { kind: "page"; name: string; address: string } | { kind: "file"; name: string } | { kind: "other" }

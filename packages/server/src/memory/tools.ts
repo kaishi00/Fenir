@@ -15,7 +15,7 @@ import type { AsksOpen, Wanted } from "./asks.ts"
 import { stillNamed } from "./forget.ts"
 import { alike, changedSince } from "./given.ts"
 import { factOf, naming } from "./places.ts"
-import { asksFor, copied, leavesOpen, quoted } from "./quotes.ts"
+import { asksFor, asksToForget, copied, leavesOpen, quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { looksSecret, withoutSecrets } from "./secrets.ts"
 import { addsTo, sourceOf } from "./source.ts"
@@ -177,7 +177,8 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
          * words let it save or forget: at least such a part of the words of each of these texts, or that they ask now for
          * just that to be remembered, whoever says it.
          * Without them it is refused, and nobody is bothered with what only a page wants (Eric, 2026-12-30). They are asked
-         * only if they want something kept or gone now and don't say what. For what is `old` they have to be about this moment: said after it, and now if this
+         * only if they want something kept or gone now and don't say what, or speak of what would be
+         * forgotten without asking for that. For what is `old` they have to be about this moment: said after it, and now if this
          * answer read something itself.
          */
         const lately = now ? askedBefore(db, chat, saidAt(db, now.id)!) : [], isNow = (id: string | undefined) => id !== undefined && lately.includes(id)
@@ -189,10 +190,10 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
           || (vouches(theirs, texts, part, part ? adds : undefined) && (old === undefined || (since >= old && (mark === 1 || words.every(isNow)))))
         /** When the person said the last of these, or else when it was saved. */
         const latest = (all: Remembered[]) => Math.max(0, ...all.map((m) => (m.message && saidAt(db, m.message)) || m.created))
-        const asking = (what: "remember" | "forget", texts: string[], part: number, old?: number) => (now && mark && !vouched(texts, part, old) ? async (w: Wanted) => {
-          if (!lately.some((id) => leavesOpen(textOf(id), what))) throw new Refused(notAsked)
+        const asking = (what: "remember" | "forget", texts: string[], part: number, old?: number) => (now && mark && !(vouched(texts, part, old) && (what !== "forget" || words.some((id) => asksToForget(textOf(id))))) ? async (w: Wanted) => {
+          if (!lately.some((id) => leavesOpen(textOf(id), what)) && !(what === "forget" && vouched(texts, part, old))) throw new Refused(notAsked)
           if (memory.forgot(a, bot) !== forgot) throw new Refused("Not saved: something was forgotten in the meantime.")
-          return { text: "Not done yet: they didn't say what exactly, and what you read from outside Fenir can't decide it. They see a card for it now, and it counts once they agree.", did: await asks.ask(a, now.id, w, signal) }
+          return { text: "Not done yet: they didn't clearly ask for it, and what you read from outside Fenir can't decide it. They see a card for it now, and it counts once they agree.", did: await asks.ask(a, now.id, w, signal) }
         } : undefined)
         if (gone !== undefined) {
           const old = (gone as string[]).filter((x) => idOf("p", x) !== undefined), ids = named((gone as string[]).filter((x) => !old.includes(x))), messages = old.map((x) => passageOf(db, bot, x).id), goes = (await Promise.all(ids.map((id) => memory.one(a, bot, id).catch(() => [])))).flat(), known = goes.map((m) => m.text), about = [...known, ...(fact === undefined ? [] : [fact])]

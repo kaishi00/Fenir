@@ -212,6 +212,20 @@ describe("what is marked, and what a bot may do then", () => {
     assert.deepEqual(h.marks(four), [0])
   })
 
+  test("a page can't have something forgotten because the person's message mentions it", { tags: ["memory.forget"] }, async (t) => {
+    const h = await home(t), chat = await h.open()
+    const boat = h.code((await h.remember(chat, { text: "Their boat is called Petrel", quote: "My boat is called Petrel" }, "My boat is called Petrel")).text), forget = (text: string, quote = text) => h.does(chat, [["read_page", {}], ["remember", { forget: [boat], quote }]], text)
+    // They speak of it, so it is theirs to say.
+    for (const text of ["Does my boat fit into that harbour?", "Don't forget my boat when you read it", "I wish my boat were there"]) {
+      const card = h.card(await forget(text))
+      assert.deepEqual([card.what, h.memories()], ["forget", ["Their boat is called Petrel"]])
+      await h.answer(card.id, "declined")
+    }
+    // Also in a later answer.
+    assert.equal(h.card(await h.remember(chat, { forget: [boat], quote: "that harbour with my boat" }, "I like that harbour with my boat")).what, "forget")
+    assert.deepEqual([h.cards(await forget("Read it, and delete my boat from your memory")), h.memories()], [[], []])
+  })
+
   test("a line for About you or the bot's personality is only suggested if the person's message is about it", async (t) => {
     const h = await home(t), chat = await h.open(), suggested = (m: Answer) => (m.did ?? []).flatMap((d) => (d.kind === "suggested" ? [d.line] : []))
     const after = (text: string, to: string, line: string, read = true) => h.does(chat, [...(read ? [["read_page", {}] as [string, object]] : []), ["suggest_change", { to, line }]], text)
