@@ -2,6 +2,11 @@
 // list of what kind each part is and one of what each part leads to.
 import type { File } from "../zip.ts"
 
+/** Its message is for the bot, which can write the file differently. */
+export class CantMake extends Error {}
+/** What a file came out as. `notes`: what the bot should know of, as sentences. */
+export type Made = { data: Buffer; notes: string[] }
+
 /** In points. */
 export type Paper = { wide: number; high: number }
 export const letter: Paper = { wide: 612, high: 792 }, a4: Paper = { wide: 595.28, high: 841.89 }

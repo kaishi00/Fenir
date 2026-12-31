@@ -4,14 +4,12 @@ import { zipped } from "../zip.ts"
 import { rowsIn } from "./csv.ts"
 import { formula, lettersOf, mostColumns, mostRows, worksOut, type Formula, type Node, type Value } from "./formula.ts"
 import { cells as cellsOf, rule } from "./markdown.ts"
-import { attribute, contents, head, package_, properties, related, words } from "./office.ts"
+import { attribute, CantMake, contents, head, package_, properties, related, words, type Made } from "./office.ts"
 
 /** What a number is shown as. `money`: with this sign, in front or behind. */
 type Shown = "date" | "time" | "moment" | `percent ${number}` | `money ${string}`
 type Cell = { value: Value; shown?: Shown } | { formula: Formula; written: string }
 type Sheet = { name: string; rows: (Cell | undefined)[][]; columns: number }
-/** `notes`: what the bot should know of, as sentences. */
-export type Made = { data: Buffer; notes: string[] }
 
 const day = 86_400_000, zero = Date.UTC(1899, 11, 30)
 function read(text: string): { value: Value; shown?: Shown } {
@@ -87,7 +85,7 @@ export function excel(text: string, title: string): Made {
   const written = sheetsIn(text), notes: string[] = [], refused: string[] = [], failed: string[] = [], loose: string[] = []
   if (!written.length) written.push({ name: undefined, rows: [] })
   const names = named(written.map((s) => s.name)), place = (sheet: number, row: number, column: number) => `${names.length > 1 ? `${names[sheet]}!` : ""}${lettersOf(column)}${row + 1}`
-  if (written.some((s) => s.rows.length > mostRows || s.rows.some((r) => r.length > mostColumns))) throw new RangeError(`An Excel sheet holds at most ${mostRows} rows and ${mostColumns} columns.`)
+  if (written.some((s) => s.rows.length > mostRows || s.rows.some((r) => r.length > mostColumns))) throw new CantMake(`An Excel sheet holds at most ${mostRows} rows and ${mostColumns} columns.`)
   const sheets = written.map((s, at): Sheet => ({
     name: names[at]!, columns: s.rows.reduce((n, r) => Math.max(n, r.length), 0),
     rows: s.rows.map((r, row) => r.map((c, column): Cell | undefined => {

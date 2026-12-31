@@ -1,8 +1,8 @@
 # Makes the letters that Fenir puts into PDFs, in packages/server/src/made/fonts,
-# out of the Noto fonts as the @fontsource packages have them. pdfkit takes a
+# out of the Noto fonts as the @fontsource packages have them, and DejaVu for code. pdfkit takes a
 # part of a font only from a TTF, and the packages have WOFF2. Run it only to
 # take newer ones:
-#   npm install @fontsource/noto-sans-jp @fontsource/noto-sans-sc @fontsource/noto-sans-kr @fontsource/noto-sans-tc @fontsource/noto-emoji @fontsource/noto-sans-symbols-2
+#   npm install @fontsource/noto-sans-jp @fontsource/noto-sans-sc @fontsource/noto-sans-kr @fontsource/noto-sans-tc @fontsource/noto-emoji @fontsource/noto-sans-symbols-2 dejavu-fonts-ttf
 #   pip install fonttools brotli
 #   python3 scripts/fonts/make.py <where node_modules is>
 import io, os, sys
@@ -39,3 +39,4 @@ save("korean", korean)
 save("chinese-more", more, rest) # what only the traditional one has
 save("emoji", load("noto-emoji", "emoji"), None, ["ccmp", "liga", "rlig"])
 save("signs", load("noto-sans-symbols-2", "symbols"), {*range(0x2190, 0x2200), *range(0x2300, 0x2400), *range(0x2460, 0x2800), *range(0x2900, 0x2980), *range(0x2B00, 0x2C00)})
+save("code", TTFont(f"{root}/node_modules/dejavu-fonts-ttf/ttf/DejaVuSansMono.ttf"), {*range(0x20, 0x530), *range(0x1E00, 0x2000), *range(0x2010, 0x2300), *range(0x2500, 0x2600)})
