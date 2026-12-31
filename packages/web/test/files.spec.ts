@@ -293,3 +293,34 @@ test("a session whose files can’t be looked up still offers to keep them", asy
   await button(page, "Delete").click()
   await expect.poll(() => asked.at(-1)).toBe("DELETE ?files=keep")
 })
+
+test("a file that was deleted while it waited in a message box doesn’t come back", async ({ page, open }) => {
+  let begun = 0
+  const server = await open("files", inChat)
+  const there = await taken(page, (q) => { if (q.method() === "POST") begun++ })
+  await add(page, garden)
+  await expect(added(page)).toContainText("2 KB")
+  there.clear()
+  await page.clock.setFixedTime(Date.now() + 14 * 60 * 60_000) // the server itself lets go of it after a day
+  server.tell({ kind: "changed", what: "files" } as never)
+  await expect(added(page)).toContainText("deleted")
+  expect(begun).toBe(1)
+})
+
+test("Stop while a file is on its way doesn’t stop the answer that is asked for without it", { tag: "@chat.reply" }, async ({ page, open }) => {
+  let stops = 0
+  await page.route("**/stop", (r) => { stops++; return r.abort() })
+  const server = await open("files", { ...inChat, after: "POST /v1/chats/chat-2/messages #2" })
+  await expect(answers(page)).toHaveCount(2)
+  const tell = (n: number, doing: string, state: string) => server.tell(
+    { kind: "message", message: { id: "late", chat: "chat-2", n, created: 1767704620000, text: "And this?", from: "person", files: [{ id: "11111111-1111-4111-8111-111111111111", name: "plan.txt", type: null, size: 9_300_000, state }] } } as never,
+    { kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: n + 1, title: "Beans", model: null, created: 1767603900000, active: 1767704620000, doing, ended: "done", read: 1767704620001, answered: 1767604620001 } } as never)
+  tell(100, "thinking", "arriving")
+  await button(page, "Stop").click()
+  await expect(button(page, "Stop")).toHaveAttribute("aria-disabled", "true")
+  tell(110, "nothing", "failed")
+  await expect(button(page, "Answer without")).toBeVisible()
+  tell(120, "thinking", "failed")
+  await expect(button(page, "Stop")).not.toHaveAttribute("aria-disabled", "true")
+  expect(stops).toBe(0)
+})

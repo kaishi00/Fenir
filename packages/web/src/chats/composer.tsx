@@ -38,7 +38,8 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   const writing = useStore(app, (a) => { const m = chatId && messagesIn(a, chatId).findLast((x) => x.from === "model" && x.state === "writing"); return m ? m.id : undefined })
   const waits = useStore(app, (a) => (chatId ? a.unsent.find((u) => u.chat === chatId && (u.how === "waiting" || u.how === "sending" || u.how === "unsure"))?.id : undefined))
   // The server has the message, and hasn't said yet that it answers.
-  const owed = useStore(app, (a) => !!chatId && messagesIn(a, chatId).at(-1)?.from === "person" && !waitsFor(messagesIn(a, chatId)))
+  // One whose file didn’t come waits for the person, and gets no answer by itself.
+  const owed = useStore(app, (a) => { const last = chatId ? messagesIn(a, chatId).at(-1) : undefined; return last?.from === "person" && !last.files?.some((f) => f.state === "failed" || f.state === "gone") && !waitsFor(messagesIn(a, chatId!)) })
   const files = useStore(app, (a) => !!chatId && waitsFor(messagesIn(a, chatId)) > 0)
   // `wish`: Stop was pressed in this chat before there was an answer to stop.
   const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
@@ -67,7 +68,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
-  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""))
+  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
     setProblem([files.length ? add(where, files) : "", also].filter(Boolean).join(" "))

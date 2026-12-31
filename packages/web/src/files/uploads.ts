@@ -239,8 +239,8 @@ async function lookAgain(): Promise<void> {
     for (const u of app.get().uploads) if (u.where !== null && (u.state === "there" || u.state === "read")) try { took(parseFile(object(await askMine("GET", `/v1/files/${u.id}`), "answer").file)) } catch (e) {
       if (e instanceof Over) break
       if (!(e instanceof Refused && e.status === 404)) continue
-      // What isn't sent goes from the server after a day, and is still here.
-      if (u.created < Date.now() - day / 2) { begun.delete(u.id); set(u.id, { has: 0, state: "going" }); void run() } else refuse(u, e)
+      // What isn't sent goes from the server after a day, and is still here. Before that, someone deleted it.
+      if (u.created < Date.now() - day * 0.98) { begun.delete(u.id); set(u.id, { has: 0, state: "going", created: Date.now() }); void run() } else refuse(u, e)
     }
   } while (asking as string === "again")
   asking = undefined
