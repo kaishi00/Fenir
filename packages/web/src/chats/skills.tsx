@@ -27,7 +27,8 @@ const learn = { id: "learn", name: "/learn", description: "Keep what was learned
 /** The word that begins with "/" where one types. */
 const slash = (t: HTMLTextAreaElement) => { const m = t.selectionStart === t.selectionEnd ? /(?:^|\s)\/([^\s/]*)$/.exec(t.value.slice(0, t.selectionStart)) : null; return m ? { words: m[1]!, from: t.selectionStart - m[1]!.length - 1 } : undefined }
 /** The list over the message box. `onText`: after it changed what is written. */
-export function useSlash({ where, bot, text, onText }: { where: string; bot: Bot | undefined; text: React.RefObject<HTMLTextAreaElement | null>; onText: () => void }) {
+export function useSlash({ page, bot, text, onText }: { page: string; bot: Bot | undefined; text: React.RefObject<HTMLTextAreaElement | null>; onText: () => void }) {
+  const where = page === "/" ? `/ ${bot?.id}` : page // Home has several bots, each with skills of its own
   const [find, setFind] = useState<{ words: string; from: number }>(), [picked, setPicked] = useState(() => pickedFor(where)), [at, setAt] = useState(0), id = useId(), list = useRef<HTMLDivElement>(null)
   const all = useList("skills", !!find), mine = all?.filter((s) => bot && s.bots.includes(bot.id) && !s.off && s.fits.how !== "not-yet")
   const good = (s: Pick<Skill, "name" | "description">, w: string) => (s.name.toLowerCase().startsWith(w) ? 0 : fits(w, s.name.replaceAll("-", " "), s.name) ? 1 : fits(w, s.description) ? 2 : 3)
@@ -36,7 +37,8 @@ export function useSlash({ where, bot, text, onText }: { where: string; bot: Bot
   const rows: (typeof learn | Skill)[] = find?.from === 0 && w !== "learn" && "learn".startsWith(w) ? [learn, ...skills] : skills
   // With words that no skill has, it is just a text with a "/" in it.
   const open = !!find && (rows.length > 0 || !w), full = picked.length >= most, now = Math.min(at, rows.length - 1)
-  useLayoutEffect(() => { setPicked(pickedFor(where)); setFind(undefined) }, [where])
+  useLayoutEffect(() => setPicked(pickedFor(where)), [where])
+  useLayoutEffect(() => setFind(undefined), [page]) // the list stays when the bots only come after one began to type
   useLayoutEffect(() => {
     if (!open || !list.current) return
     list.current.style.maxHeight = `${Math.max(120, Math.min(280, list.current.parentElement!.getBoundingClientRect().top - 24))}px`

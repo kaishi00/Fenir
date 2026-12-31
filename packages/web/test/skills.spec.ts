@@ -135,6 +135,14 @@ test("on Home a picked skill stays with its bot when one turns to another", { ta
   await expect(picked).toContainText("trip-plan")
 })
 
+test("the list stays open when the bots only come after one began to type", { tag: "@skill.use" }, async ({ page, open }) => {
+  const server = await open("skills", { signedIn: true, after: "POST /v1/chats", path: "/" })
+  server.slowMs = 1000
+  await page.reload()
+  await box(page).pressSequentially("Which days? /tr")
+  await expect(page.getByRole("option")).toContainText("trip-plan")
+})
+
 test("“/learn” is in the same list, at the start of a message", { tag: "@skill.save" }, async ({ page, open }) => {
   await open("skills", { ...known, path: "/chat/chat-3" })
   const options = page.getByRole("option")
