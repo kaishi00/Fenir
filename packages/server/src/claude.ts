@@ -87,7 +87,7 @@ function withoutTags(text: string): string {
 /** Notes come with tags of the server's own, and what is in them had those taken out. Taking out others could put one together from what is around them, so these are only broken. */
 const broken = (notes: string) => notes.replace(/<(?=\s*\/?\s*(?:you|person|call|result)\b)/gi, "(")
 const word = (x: string) => x.replace(/[^\w.:|-]/g, "_")
-/** The chat as Claude Code gets it, one block for each message, its pictures before it, and one for all that the calls of a turn gave. A picture that a call gave comes after it. The same always gives the same, so that what the plan has read before costs less. */
+/** The chat as Claude Code gets it, one block for each message, its pictures before it, and one for all that the calls of a turn gave. A picture that a call gave stands in its result, so that it can't pass for one of the person's. The same always gives the same, so that what the plan has read before costs less. */
 type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } }
 async function blocksOf(messages: Message[]): Promise<Block[]> {
   const all: Block[] = []
@@ -96,13 +96,14 @@ async function blocksOf(messages: Message[]): Promise<Block[]> {
   let results = false
   for (const m of messages) {
     if (m.from === "tool") {
-      const text = `<result of="${word(m.call)}" tool="${word(m.name)}"${m.failed ? " failed" : ""}>\n${withoutTags(m.text)}\n</result>`
-      if (results) blocks.push(`${blocks.pop()}\n${text}`)
-      else blocks.push(text)
-      const pictures = await picturesOf(m)
-      if (pictures.length) flush()
-      for (const p of pictures) all.push({ type: "image", source: { type: "base64", media_type: p.type, data: p.data } })
-      results = !pictures.length
+      const text = `<result of="${word(m.call)}" tool="${word(m.name)}"${m.failed ? " failed" : ""}>\n${withoutTags(m.text)}`, pictures = await picturesOf(m), end = "\n</result>"
+      blocks.push(`${results ? `${blocks.pop()}\n` : ""}${text}${pictures.length ? "" : end}`)
+      if (pictures.length) {
+        flush()
+        for (const p of pictures) all.push({ type: "image", source: { type: "base64", media_type: p.type, data: p.data } })
+        blocks.push(end.trimStart())
+      }
+      results = true
       continue
     } else if (m.from === "model") {
       const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }

@@ -82,6 +82,9 @@ const botId = /^[\w-]{1,64}$/
 const mostTabs = 8
 /** How many files that nobody took yet a chat has at most, so that a page can't fill the computer. */
 const mostWaiting = 10
+const tooMany = `The page offered too many files at once. Only ${mostWaiting} are kept at a time, and the others weren't saved.`
+/** How many notes the bot gets with a page. A page can cause any number of them. */
+const mostNotes = 20
 /** How long the bot waits for a download before it goes on without it. */
 const arrivesMs = 10_000
 const pieceBytes = 1 << 20
@@ -89,6 +92,8 @@ const actMs = 5000
 const loadMs = 15_000
 const refs = /^(f\d+)?e\d+$/
 const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-zA-Z0-9])$/
+/** How long a text over several elements is that is looked through for what the bot must not read, in characters. */
+const longestSplit = 200
 /** How long a person can do nothing and still count as there. */
 const awayMs = 2 * 60_000
 const taken = "The person took over the browser."
@@ -119,7 +124,6 @@ function unless<T>(signal: AbortSignal | undefined, run: Promise<T>): Promise<T>
   return Promise.race([run, stopped.promise]).finally(() => signal.removeEventListener("abort", stop))
 }
 class Stopped extends Error {}
-class NotHere extends Error {}
 
 /** Never what Playwright says, since that quotes the page. `done`: whether it could have happened. */
 function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: string } {
@@ -150,7 +154,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), files: new Map(), coming: new Map(), last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
-  const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || (c.turn === "person" && Date.now() - b.used < awayMs))
+  /** What a page offered counts for a while too, since it is lost when the browser stops. */
+  const inUse = (b: Browser) => [...b.chats.values()].some((c) => c.using || c.watchers.size || ((c.turn === "person" || c.files.size > 0 || c.coming.size > 0) && Date.now() - b.used < awayMs))
   /** Counts as used until it ends. */
   async function using<T>(b: Browser, c: Chat, run: () => Promise<T>): Promise<T> {
     c.using++
@@ -214,20 +219,23 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Something that a page offers. Taken in as it comes, and only what was offered to the bot. */
   function load(b: Browser, c: Chat, download: Download): void {
     const name = secretsOf(b.bot).hide(download.suggestedFilename()).slice(0, 300), say = (why: string) => { c.notes.push(`${JSON.stringify(name)} ${why}`) }, no = () => void download.cancel().catch(() => {})
-    if (c.gone || c.turn === "person") return no()
-    if (c.files.size + c.coming.size >= mostWaiting) { say("wasn't saved, because the page offered too many files at once."); return no() }
-    let large = false
+    /** Not wanted at all. It can be here already, which cancel doesn't change. */
+    const never = () => void download.cancel().catch(() => {}).then(() => download.delete()).catch(() => {})
+    if (c.gone || c.turn === "person") return never()
+    if (c.files.size + c.coming.size >= mostWaiting) { if (!c.notes.includes(tooMany)) c.notes.push(tooMany); return never() }
+    let large = false, several = false
     // Chromium doesn't say how much there is of which. More than one at a time is rare, and then all of them end.
     const watching = setInterval(() => {
       try { large ||= fs.readdirSync(downloads(b)).some((f) => (fs.lstatSync(path.join(downloads(b), f), { throwIfNoEntry: false })?.size ?? 0) > mostFile) } catch { return }
-      if (large) no()
+      if (large) { several ||= [...b.chats.values()].reduce((n, x) => n + x.coming.size, 0) > 1; no() }
     }, 100)
     const done = (async () => {
       const failed = await download.failure().catch(() => "gone").finally(() => clearInterval(watching)), at = failed ? undefined : await download.path().catch(() => undefined), is = at === undefined ? undefined : fs.lstatSync(at, { throwIfNoEntry: false })
       if (is?.isFile() && is.size <= mostFile && !c.gone) c.files.set(randomUUID(), { name, size: is.size, download })
       else {
         await download.delete().catch(() => {})
-        say(large || (is && is.size > mostFile) ? `is larger than ${Math.floor(mostFile / 2 ** 20)} MB, so it wasn't saved.` : "couldn't be downloaded.")
+        const size = `larger than ${Math.floor(mostFile / 2 ** 20)} MB`
+        say((large && !several) || (is && is.size > mostFile) ? `is ${size}, so it wasn't saved.` : large ? `wasn't saved, because it or another file that came at the same time is ${size}. Get them one after the other.` : "couldn't be downloaded.")
       }
     })().finally(() => c.coming.delete(download))
     c.coming.set(download, { name, done })
@@ -243,10 +251,11 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     c.files.clear()
     for (const d of all) { await Promise.race([d.cancel().catch(() => {}), pause(1000)]); await Promise.race([d.delete().catch(() => {}), pause(1000)]) }
   }
-  async function take(bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>): Promise<void> {
+  /** Gives what the bot must not read, which can be in there too. */
+  async function take(bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>): Promise<string[]> {
     const b = browserOf(bot), c = b.chats.get(chat), f = c?.files.get(id)
     if (!c || !f) throw new NoBrowser("This file isn't here anymore.")
-    await using(b, c, async () => {
+    return using(b, c, async () => {
       // What wrote it is in the box. It can't have this read something else.
       const from = await fs.promises.open(await f.download.path(), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
       try {
@@ -259,6 +268,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       } finally { await from.close() }
       c.files.delete(id)
       await f.download.delete().catch(() => {})
+      return secretsOf(bot).all()
     })
   }
 
@@ -403,10 +413,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (c.page !== number && tries < 3) continue // it became another page meanwhile
       const last = c.read && { ...c.read, lines: c.read.lines.map((l) => s.hide(l)) }, same = how.after && last?.number === number ? changed(last.lines, lines) : undefined
       c.read = { number, lines }
-      const notes = c.notes.splice(0).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
+      const all = c.notes.splice(0), notes = all.slice(0, mostNotes).map((n) => s.hide(n).slice(0, 600)), several = c.tabs.length > 1 ? [`Tabs: ${c.tabs.map((t, i) => `${i + 1} ${s.hideIn(t.page.url()).slice(0, 80)}${i === c.at ? " (in front)" : ""}`).join(", ")}`] : []
       // If it still changes, this has the number of what was read. Acting on it is refused then.
       return { number, text: [
-        `Page ${number}: ${s.hide(title).slice(0, 200)}`, s.hideIn(page.url()).slice(0, 500), ...several, ...notes, "",
+        `Page ${number}: ${s.hide(title).slice(0, 200)}`, s.hideIn(page.url()).slice(0, 500), ...several, ...notes, ...(all.length > mostNotes ? [`${all.length - mostNotes} more things like these happened.`] : []), "",
         same ?? (how.words === undefined ? piece(lines, how.from) : found(lines, how.words)),
       ].join("\n") }
     }
@@ -421,7 +431,19 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       // The page tells what it has, and never hears what is looked for.
       const found = await Promise.race([f.locator("fenir-at=all").evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
       if (!found) return
-      const has = found.map(([text]) => text !== "" && s.hide(text) !== text), outer = new Set(found.flatMap(([, parent], i) => (has[i] && parent >= 0 ? [parent] : []))), at = [...has.keys()].filter((i) => has[i] && (!outer.has(i) || s.hide(found[i]![2]) !== found[i]![2]))
+      const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text, , , shapeless]) => !shapeless && hides(text))
+      // In a long text, one can stand in several elements next to each other.
+      for (const [i, [, , , , parts]] of found.entries()) for (let from = 0; parts && from < parts.length; from++) {
+        const texts: string[] = []
+        for (let to = from; to < parts.length && texts.join("").length < longestSplit; to++) {
+          const part = parts[to]!
+          texts.push(typeof part === "string" ? part : found[part]![0])
+          if (texts.length < 2 || !hides(texts.join("")) || texts.some(hides)) continue
+          for (const p of parts.slice(from, to + 1)) has[typeof p === "string" || found[p]![3] ? i : p] = true
+          break
+        }
+      }
+      const outer = new Set(found.flatMap(([, parent], i) => (has[i] && parent >= 0 ? [parent] : []))), at = [...has.keys()].filter((i) => has[i] && (!outer.has(i) || s.hide(found[i]![2]) !== found[i]![2]))
       // All of a frame at once: what is painted over the first ones stands in the page too, and would move the places of the others.
       if (at.length) over.push(f.locator(`fenir-at=${at.join()}`))
       same.push(at.map((i) => [i, found[i]![0]]))
@@ -429,8 +451,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     return { over, same: JSON.stringify(same) }
   }
   /** The page in front as it is on the screen, or nothing if it can't be told what has to be painted over. */
-  async function shoot(b: Browser, c: Chat): Promise<Shot | undefined> {
-    for (let tries = 0; tries < 4; tries++) {
+  async function shoot(b: Browser, c: Chat, signal: AbortSignal | undefined): Promise<Shot | undefined> {
+    for (let tries = 0; tries < 4 && !signal?.aborted; tries++) {
       const page = front(c)?.page, number = c.page, before = page && await covers(b, page)
       if (!page || !before || c.turn !== "bot") return
       const jpeg = await page.screenshot({ type: "jpeg", quality: 70, scale: "css", mask: before.over, maskColor: "#000000", timeout: actMs }).catch(() => undefined), after = jpeg && await covers(b, page)
@@ -510,7 +532,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
       }, signal)
       return yes
-    } catch (e) { return e instanceof NotHere ? no("This file isn't here.") : wentWrong(e, acted) }
+    } catch (e) { return wentWrong(e, acted) }
   }
 
   /** Whether the person handed it back in time. */
@@ -558,7 +580,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
         if (a.do === "look") {
           if (!front(c)) return { done: "no", why: "No page is open." }
-          const picture = await shoot(b, c), page = await see(b, c, { after: true })
+          const picture = await shoot(b, c, signal)
+          if (signal?.aborted) return { done: "no", why: "This was stopped." }
+          const page = await see(b, c, { after: true })
           if (!page || c.taken !== before) return notDone
           return picture ? { done: "yes", page, picture } : { done: "no", why: "There is no picture, because the page changes all the time or a part of it doesn't answer. Go by its text.", page }
         }
@@ -582,12 +606,15 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (c.taken !== before) return afterPerson(result as { done: Done["done"]; why: string })
       if (signal?.aborted) return result
       await arrived(c, signal)
-      return { ...result, ...await looked({ after: true }) }
+      const seen: { page?: Seen } = await looked({ after: true }), who = c.turn as Chat["turn"]
+      // They can have taken it since, and keep it.
+      if (!seen.page && who === "person" && !c.gone) return { ...result, waits: true, why: `${result.why ?? "This was done."} ${taken} They still have it.` }
+      return { ...result, ...seen }
     })
     c.queue = mine.catch(() => {})
     try {
       const said = await mine
-      return c.files.size && c.turn === "bot" ? { ...said, files: [...c.files].map(([id, { name, size }]) => ({ id, name, size })) } : said
+      return c.files.size && c.turn === "bot" ? { ...said, files: [...c.files].map(([id, { name, size }]) => ({ id, name: secretsOf(bot).hide(name), size })) /* what is secret can be known only since then */ } : said
     } catch (e) {
       if (e instanceof NoBrowser) throw e
       if (e instanceof Stopped) return { done: "no", why: "This was stopped." }

@@ -49,13 +49,15 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
 - What a page offers for download becomes a file below the bot's answer, of any kind and up to 25 MB, as for files that a
   person adds. The browser's process takes it in, the server fetches it in pieces, and then it is gone from there. The bot
   reads it by its code with `read`, if Fenir can read that kind, and what is in it counts as what the page says. At most
-  ten wait at once, so that a page can't fill the computer. A slow one comes with the bot's next look at the page.
+  ten wait at once, so that a page can't fill the computer. What the bot must not read on a page is hidden from it in the
+  file's text too. The person's file stays as it came. A slow one comes with the bot's next look at the page.
 - A bot can't give a page a file. If the page asks for one, the bot is told so. When it may is Eric's to decide.
 - With `look` a bot gets a picture of what is on the screen, for a map or a drawing. It is offered only to a model that is
   known to see; of a model at someone's own address nobody may know it, and then it isn't. What the text hides is painted
   over: fields for passwords, codes and cards, and everything that the person typed, wherever it stands, also in frames. If
   a part of the page doesn't answer, there is no picture. What a page draws itself, such as text in a canvas, can't be told
-  apart and isn't hidden. The picture is never saved: it is in memory until the answer ends, the newest ten at most.
+  apart and isn't hidden. Nor does this hold against a page that wants to show the bot what it was given: it could always
+  write that in another way. The picture is never saved: it is in memory until the answer ends, the newest ten at most.
 - What the person downloads while they have the browser isn't kept yet, and the bot hears nothing of it.
 - `approvals.ts` is for what does ask first, which tasks bring with commands. The tool waits for the answer, for this
   chat or always. A message instead of an answer, a stop or a restart withdraws the question, and words in a chat are

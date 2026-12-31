@@ -425,6 +425,38 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     await until("nothing of it", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 0)
   })
 
+  test("of too many at once some are kept, the bot hears it once, and nothing of the rest stays", async (t) => {
+    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=f.txt").end("x"); r.end(`<script>for (let i = 0; i < 40; i++) setTimeout(() => { const a = document.createElement("a"); a.href = "/f" + i; a.download = "f" + i + ".txt"; a.click() }, i * 30)</script><p>Many</p>`) }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await pause(2500)
+    const d = await b.act("nova", "c1", { do: "read" })
+    assert.equal(d.files?.length, 10)
+    assert.equal(d.page!.text.split("too many files").length, 2)
+    await until("only those", () => fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")).length === 10)
+  })
+
+  test("a name is hidden as soon as it is known to be secret, and a browser with files waiting isn't stopped for another", async (t) => {
+    const p = await person(t, (q, r) => { if (q.url!.startsWith("/f")) return void r.setHeader("content-disposition", "attachment; filename=walnut-42.txt").end("x"); r.end(`<a href=/f>Get</a><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", "<input type=password value=walnut-42>"), 1500)</script>`) }, { most: 1 }), b = p.browsers
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const early = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Get/), page: page!.number })
+    assert.deepEqual(early.files?.map((f) => f.name), ["walnut-42.txt"])
+    const other = new AbortController(), waits = b.act("mira", "c2", { do: "open", address: "http://site.test/" }, other.signal)
+    await pause(1500)
+    assert.deepEqual((await b.act("nova", "c1", { do: "read" })).files?.map((f) => f.name), ["[hidden].txt"])
+    assert.deepEqual(await b.take("nova", "c1", early.files![0]!.id, async () => {}), ["walnut-42"], "what must not be read in it")
+    assert.equal((await waits).done, "yes")
+  })
+
+  test("the bot hears that the person has the browser, also if they took it while a file came", async (t) => {
+    const p = await person(t, (q, r) => { if (q.url !== "/slow") return void r.end("<a href=/slow>Slow</a>"); r.setHeader("content-disposition", "attachment; filename=slow.txt").write("one "); setTimeout(() => r.end("two"), 9000).unref() }, { waitMs: 200 }), b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const slow = b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Slow/), page: page!.number })
+    await until("the file", () => p.web.seen.includes("/slow"))
+    await pause(6000) // the click itself is done by then
+    await b.takeOver("nova", "c1")
+    const d = await slow
+    assert.deepEqual([d.waits, d.page], [true, undefined], d.why)
+  })
+
   test("nothing that the person downloads while they have it reaches the bot", async (t) => {
     const p = await person(t, files), b = p.browsers
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
@@ -468,6 +500,22 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     shot = d.picture!.jpeg
     const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185,235,285" })
     assert.match(seen.page!.text, /1280x800, 35 yellow, 85 black, 135 black, 185 black, 235 black, 285 black/)
+  })
+
+  test("what must not be read is painted over also in a box without a shape of its own, or in pieces of a long text", { tags: ["browser.secrets"] }, async (t) => {
+    let shot = ""
+    const p = await person(t, (q, r) => {
+      if (q.url === "/shot") return void r.setHeader("content-type", "image/jpeg").end(Buffer.from(shot, "base64"))
+      if (q.url!.startsWith("/colors")) return void r.end(reader)
+      const long = "Many words here. ".repeat(200)
+      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><div ${box(20)}><span style="display:contents">walnut42</span></div><div>${`<i style="position:absolute;left:20px;top:400px;width:300px">${long}</i>`}<b ${box(70)}>wal</b><b ${box(120)}>nut42</b></div><p ${box(170)}>Nothing here</p>`)
+    }), b = p.browsers
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const d = await b.act("nova", "c1", { do: "look" })
+    assert.equal(d.done, "yes", d.why)
+    shot = d.picture!.jpeg
+    const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185" })
+    assert.match(seen.page!.text, /35 black, 85 black, 135 black, 185 yellow/)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {

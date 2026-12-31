@@ -173,6 +173,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
+    if (forgotIn(db, chat) !== b.forgot) looks.drop(b.message) // one can show it, and the numbers of what tools gave begin anew
     const { fit, request } = next(db, a, chat, b.ref, b.message)
     db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
     Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, forgot: forgotIn(db, chat), request: { ...request, ...(b.rounds >= (b.most ?? mostRounds) && !tasks.is(db, chat) ? { answerNow: true } : {}) } })
@@ -362,7 +363,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         // What a stopped one still gives is dropped: the model hears that nobody knows how it ended.
         try {
           const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal, r.news.signal, models.sees(a, b.ref) === true)])
-          if (given.did?.kind === "forgot") b.forgot = forgotIn(db, chat) // it did that itself, so what else it asked for still goes
+          if (given.did?.kind === "forgot") { b.forgot = forgotIn(db, chat); looks.drop(b.message) } // it did that itself, so what else it asked for still goes
           return given
         } finally { signal.removeEventListener("abort", stop) }
       },

@@ -49,10 +49,10 @@ export const toldWith = (db: Db) => {
 /** Of `files f`: no newer version of it is there. */
 export const newest = "(f.first IS NULL OR f.rowid = (SELECT max(rowid) FROM files v WHERE v.first = f.first))"
 type Made = Extract<Did, { kind: "made" }>
-/** A file that a bot made, as it is now. Without a `source` it came from a page in its browser. */
-export function madeNow(db: Db, id: string): Made {
+/** A file that a bot made, as it is now. Without a `source` it came from a page in its browser. `page`: so did one that is gone. */
+export function madeNow(db: Db, id: string, page = false): Made {
   const f = db.prepare(`SELECT name, size, source, ${newest} AS newest FROM files f WHERE id = ?`).get(id)
-  return f ? { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Writing | null, ...(f.newest ? {} : { newer: true }) } : { kind: "made", file: id, name: null, size: 0, source: "text" }
+  return f ? { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Writing | null, ...(f.newest ? {} : { newer: true }) } : { kind: "made", file: id, name: null, size: 0, source: page ? null : "text" }
 }
 /** What a task made or got from a page, of each file the last version from there. */
 export const madeIn = (db: Db, chat: string | null): Made[] => db.prepare("SELECT max(f.rowid), f.id FROM files f JOIN messages m ON m.id = f.made WHERE m.chat = ? GROUP BY coalesce(f.first, f.id) ORDER BY 1").all(chat).map((f) => madeNow(db, f.id as string))

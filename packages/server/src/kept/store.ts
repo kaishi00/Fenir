@@ -12,6 +12,7 @@ import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type M
 import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
+import { openSecrets } from "@fenir/browser/secrets"
 import { linesOf, readInto, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, short, type Long } from "../long/store.ts"
 import { kindOf } from "../made/build.ts"
@@ -54,6 +55,28 @@ function named(name: string): string {
   if (letters.length <= longestName) return line || "file"
   const end = /\.[\p{L}\p{N}]{1,16}$/u.exec(line)?.[0] ?? ""
   return `${letters.slice(0, longestName - end.length - 1).join("")}…${end}`
+}
+
+/** Takes these out of what was read of a file. A part at a time, since a long text takes a while and others wait for the server too. */
+async function without(file: string, secrets: string[], signal: AbortSignal): Promise<void> {
+  const s = openSecrets(), next = `${file}.next`, to = await fs.promises.open(next, "w", 0o600), some = 1 << 16
+  s.add(...secrets)
+  try {
+    await to.write("{}\n")
+    for (const t of linesOf(file)) {
+      const clean: string[] = []
+      for (let at = 0; at < t.text.length;) {
+        const end = t.text.indexOf("\n", at + some), part = t.text.slice(at, at = end < 0 ? t.text.length : end)
+        clean.push(s.hide(part))
+        await new Promise((r) => setImmediate(r))
+        signal.throwIfAborted()
+      }
+      await to.write(`${JSON.stringify({ ...t, text: clean.join("") })}\n`)
+    }
+    await to.sync()
+    await to.close() // Windows renames no open file
+    await fs.promises.rename(next, file)
+  } finally { await to.close().catch(() => {}); await fs.promises.rm(next, { force: true }) }
 }
 
 /** `look`: something changed for a chat that may have waited for it. `changed`: something changed for a person's list of files. */
@@ -120,7 +143,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       touch(db, m.chat as string)
     }
   }
-  chats.showsDid("made", (a, id) => madeNow(chats.open(a), id))
+  chats.showsDid("made", (a, id, did) => madeNow(chats.open(a), id, did.page))
   // Before the messages of a chat or a bot go, since they say which files it had. `keep`: the person keeps the files.
   chats.onRemove((db, a, { chat, bot }, keep) => remove(db, a, keep ? [] : (chat !== undefined
     ? db.prepare(onlyThere).all({ 1: chat })
@@ -244,7 +267,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.source, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]))
         db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(f.id, bot)
         for (const v of f.before ? db.prepare("SELECT id FROM files WHERE first = ? AND id <> ?").all(f.before.first, f.id) : []) showTasks(db, v.id as string)
-        addDid(db, message, { kind: "made", id: f.id }) // with the file, so that it is shown also if the answer is stopped now
+        addDid(db, message, { kind: "made", id: f.id, ...(f.source === null ? { page: true as const } : {}) }) // with the file, so that it is shown also if the answer is stopped now
       })
     } catch (e) {
       wipe(a, [f.disk])
@@ -402,8 +425,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (!await readable(a, bot, { id, name: as }, [{ text }])) notes.push("You can't read it again yet.")
       return [`Made: ${codeOf(id)}, "${short(as, 200)}"${before ? `, a new version of ${codeOf(before.id)}` : ""}. The person sees it below your answer, where they can open and download it.`, ...notes].join("\n")
     },
-    /** Keeps what a page offered in the browser of a bot, below the answer that is being written in this chat. Of any kind, also if nobody here can read it. Gives what the bot is told. */
-    async got(a: Access, chat: string, { name, data }: { name: string; data: Buffer }, stopped: AbortSignal): Promise<string> {
+    /** Keeps what a page offered in the browser of a bot, below the answer that is being written in this chat. Of any kind, also if nobody here can read it. `secrets`: what the bot must not read. Only the person's own file still has them. Gives what the bot is told. */
+    async got(a: Access, chat: string, { name, data, secrets }: { name: string; data: Buffer; secrets: string[] }, stopped: AbortSignal): Promise<string> {
       const as = named(name), id = randomUUID(), disk = randomUUID(), { bot } = chats.get(a, chat), end = AbortSignal.any([stopped, signal])
       if (!data.length) throw new Refused("It is empty.")
       let type = "application/octet-stream", reads = false
@@ -416,6 +439,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
           type = head.type ?? type
           reads = !!head.texts && type !== "application/zip"
+          if (reads && secrets.length) await without(textAt(a, disk), secrets, end)
         } catch (e) { if (!(e instanceof Refused)) throw e }
         if (!reads) await fs.promises.writeFile(textAt(a, disk), `{}\n${JSON.stringify({ text: "Fenir can't read what is in this file." })}\n`, { mode: 0o600, flush: true })
       }))

@@ -121,9 +121,9 @@ export type With = { answering?: string | undefined; all?: boolean; summary?: Su
 
 /** Providers take only so many in one request, and so many bytes: Google 20 MB of all, and pictures get a third larger on their way. The rest is for the text. When there are more, some of the oldest go at once, so that the requests after it can begin the same. */
 const most = { pictures: 50, bytes: 12 * 2 ** 20 }, left = { pictures: 41, bytes: 9 * 2 ** 20 }
-/** How many are left out, the oldest first. It goes through them as they came, so that it stays the same until there are too many again. */
-function leftOut(all: Shown[]): number {
-  let first = 0, bytes = 0
+/** How many are left out, the oldest first. It goes through them as they came, so that it stays the same until there are too many again. `beside`: how many bytes other pictures take. */
+function leftOut(all: Shown[], beside: number): number {
+  let first = 0, bytes = beside
   for (const [i, p] of all.entries()) {
     bytes += p.bytes
     if (i + 1 - first > most.pictures || bytes > most.bytes) while (first < i && (i + 1 - first > left.pictures || bytes > left.bytes)) bytes -= all[first++]!.bytes
@@ -148,7 +148,7 @@ type Read = { items: Item[]; whole: boolean; goesOn: boolean }
  */
 function read(db: Db, chat: string, { ref, task, tools = [], blind = false, looks }: For, room: number, { answering, all = false, summary }: With): Read {
   const parts = db.prepare("SELECT nr, kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), told = toldWith(db), seen = picturesWith(db), clean = readable(db), groups: Item[][] = []
-  let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true, asks = 0 // those that the bot has to answer
+  let looked = 0, answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true, asks = 0 // those that the bot has to answer
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. */
   function answered(open: boolean): Item[] {
@@ -164,7 +164,7 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, look
         else {
           const look = blind ? undefined : looks?.of(m.id, p.nr)
           put({ from: "tool", call: p.call, name: p.name, text: p.result ?? unfinished, ...(p.failed || p.result === null ? { failed: true } : {}), ...(look ? { pictures: [pictureOf(look)] } : {}) }, p.input, p.result ?? unfinished)
-          if (look) items.at(-1)!.size += pictureSize({ wide: look.width, high: look.height })
+          if (look) { items.at(-1)!.size += pictureSize({ wide: look.width, high: look.height }); looked += Math.ceil(look.jpeg.length * 0.75) }
         }
       }
       if (m === shown) {
@@ -210,7 +210,7 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, look
   if (answers.length) add(answered(!all && !asks))
   if (!whole) whole = groups.at(-1)![0]!.id === db.prepare("SELECT id FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, after)!.id
   const items = groups.reverse().flat()
-  let out = blind ? Infinity : leftOut(items.flatMap((i) => i.pictures ?? []))
+  let out = blind ? Infinity : leftOut(items.flatMap((i) => i.pictures ?? []), looked)
   for (const i of items) if (i.pictures?.length) {
     i.hides = Math.min(out, i.pictures.length)
     out -= i.hides
@@ -243,7 +243,7 @@ function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; a
 /** The files that a task made, which the person sees with what came of it. */
 function madeBy(db: Db, task: string | null): string {
   const files = madeIn(db, task)
-  return files.length ? `\n\nIt made these files, which the person can open there: ${files.map((f) => `${codeOfFile(f.file)} ("${short(f.name!, 200)}")`).join(", ")}` : ""
+  return files.length ? `\n\nIt made or downloaded these files, which the person can open there: ${files.map((f) => `${codeOfFile(f.file)} ("${short(f.name!, 200)}")`).join(", ")}` : ""
 }
 /** Letters of what came of a task that go to the model in the chat it belongs to. The rest it can look up. */
 const longestReport = 4000

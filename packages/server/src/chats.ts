@@ -23,7 +23,7 @@ type MessageRow = {
   account: string | null; model: string | null; state: string | null; problem: string | null; until: number | null; since: string | null; count: string | null; kept: string | null; did: string | null; card: string | null
 }
 /** Something that a tool did, as it is saved: without its text, so that nothing forgotten stays here. */
-export type DidId = { kind: Did["kind"]; id?: string }
+export type DidId = { kind: Did["kind"]; id?: string; /** A file that a page gave, and not one that the bot wrote. */ page?: true }
 
 export const nextN = (db: Db): number => db.prepare("UPDATE counter SET n = n + 1 RETURNING n").get()!.n as number
 /** What a chat does changed, so apps get it again. */
@@ -90,7 +90,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   /** Answers being written now, whole. They are saved only every second, so this is ahead of the database. */
   const live = new Map<string, { space: string; chat: string; text: string }>()
   const opened = new Set<string>()
-  const shown = new Map<Did["kind"], (a: Access, id: string) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
+  const shown = new Map<Did["kind"], (a: Access, id: string, did: DidId) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
   /** A card can change after it was sent, as when what it is about gets another name. */
   const cards = new Map<string, (a: Access, card: never, text: string) => { card: Card; text?: string }>()
   const openers: ((db: Db, space: string) => void)[] = [], listeners: ((space: string) => void)[] = []
@@ -154,7 +154,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     return {
       ...all, from: "model", model: { account: r.account!, model: r.model! }, state: r.state as never,
       ...(r.problem === null ? {} : { problem: r.problem }), ...(r.until === null ? {} : { until: r.until }), ...(r.since === null ? {} : { since: r.since }), ...(r.count === null ? {} : { count: JSON.parse(r.count) }),
-      ...(r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "") ?? []) }),
+      ...(r.did === null ? {} : { did: (JSON.parse(r.did) as DidId[]).flatMap((d) => shown.get(d.kind)?.(a, d.id ?? "", d) ?? []) }),
     }
   }
   function find(db: Db, chat: string): ChatRow {
@@ -172,7 +172,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
     /** Called with each space the first time this server opens it, before anyone reads it. */
     onOpen: (f: (db: Db, space: string) => void) => { openers.push(f) },
     /** How something of this kind that a tool did is shown now, by its ID. */
-    showsDid: (kind: Did["kind"], f: (a: Access, id: string) => Did | undefined): void => { shown.set(kind, f) },
+    showsDid: (kind: Did["kind"], f: (a: Access, id: string, did: DidId) => Did | undefined): void => { shown.set(kind, f) },
     showsCard<K extends Card["kind"]>(kind: K, f: (a: Access, card: Extract<Card, { kind: K }>, text: string) => { card: Card; text?: string }): void { cards.set(kind, f) },
     onRemove: (f: Goes) => { goers.push(f) },
     /** Called after each saved change. */

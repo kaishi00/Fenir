@@ -298,8 +298,8 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
 })
 
 describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
-  /** Ana and Ben, whose computer's browser offers `files` once. */
-  async function shop(t: TestContext, files: Record<string, Buffer>) {
+  /** Ana and Ben, whose computer's browser offers `files` once. `secrets`: what the bot must not read. */
+  async function shop(t: TestContext, files: Record<string, Buffer>, secrets: string[] = []) {
     const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), chat = await a.chat(ana)
     a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
     const there = new Map(Object.entries(files).map(([name, data], i) => [`d${i}`, { name, data }]))
@@ -309,7 +309,7 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
         const { data } = there.get(what.id)!
         for (let i = 0; i < data.length; i += 1 << 20) await part(data.subarray(i, i + (1 << 20)).toString("base64"))
         there.delete(what.id)
-        return null
+        return secrets
       }
       return { done: "yes", page, ...(there.size ? { files: [...there].map(([id, f]) => ({ id, name: f.name, size: f.data.length })) } : {}) }
     } } })
@@ -337,6 +337,17 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     assert.match((await use("make_file", { name: "x.md", content: "x", replaces: code })).text, /stays as it is/)
   })
 
+  test("the bot never reads in a file what it must not read on a page, and its person gets the file as it is", { tags: ["browser.secrets"] }, async (t) => {
+    const text = `Name,Code\nAna,walnut-42\n${"Bea,none\n".repeat(20_000)}Card,4242-4242-4242-4242\n`, { ana, use, get } = await shop(t, { "codes.csv": Buffer.from(text) }, ["walnut-42", "4242424242424242"])
+    const m = await use("browser", { do: "read" }), code = /f-[0-9a-f]{8}/.exec(m.text)![0]
+    for (const find of ["Ana", "Card"]) {
+      const got = (await use("read", { what: code, find })).text
+      assert.match(got, /\[hidden\]/)
+      assert.doesNotMatch(got, /walnut-42|4242/)
+    }
+    assert.equal(await (await get(ana, m.made[0]!.file)).text(), text)
+  })
+
   test("kinds that Fenir can't read are kept all the same, and the bot hears that it can't", async (t) => {
     const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, get, ana } = await shop(t, { "setup.exe": Buffer.from("MZ\0\0program"), "map.png": png, "scan.pdf": Buffer.from("%PDF-1.4 broken") })
     const m = await use("browser", { do: "read" })
@@ -353,6 +364,19 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     assert.deepEqual(listed(), ["map.png", "scan.pdf"])
     const [, answer] = await a.messages(ana, chat)
     assert.equal(answer!.text, m.text)
+    // It stays one that a page gave, and what the bot wrote after it in the same answer isn't taken for it.
+    const did = (answer as { did: Did[] }).did.filter((d) => d.kind === "made")
+    assert.deepEqual(did.map((d) => [d.name, d.source]), [[null, null], ["map.png", null], ["scan.pdf", null]])
+    db.prepare("INSERT INTO parts (message, nr, text, call, name, input) VALUES (?, 99, '', 'late', 'make_file', ?)").run(answer!.id, JSON.stringify({ name: "x.md", content: "My words" }))
+    await a.ok(ana, "DELETE", `/v1/files/${m.made[1]!.file}`)
+    assert.match(String(db.prepare("SELECT input FROM parts WHERE nr = 99").get()!.input), /My words/)
+  })
+
+  test("a picture from a page that has no copy for models isn't said to be seen", async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, ana } = await shop(t, { "map.png": png }), m = await use("browser", { do: "read" })
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say What is on it?", files: [m.made[0]!.file] })
+    await a.answered(ana, chat)
+    assert.match(a.ai.notes.at(-1)!.join(), /"map\.png": a picture that you can't see/)
   })
 })
 
@@ -389,6 +413,21 @@ describe("pictures of a page", { tags: ["browser.look"] }, () => {
       assert.deepEqual([s.does().includes("look"), s.sent(), s.acts, s.last().failed], [false, [], [], 1])
       assert.match(s.last().result, /can't see pictures/)
     }
+  })
+
+  test("none stays once something was forgotten during the answer", { tags: ["browser.look"] }, async (t) => {
+    let n = 0
+    const s = await setup(t, () => {
+      if (++n === 1) return { done: "yes", page, picture: picture(1) }
+      if (n === 2) { const db = s.a.db(s.ana); db.exec("DELETE FROM parts"); db.exec("UPDATE bots SET forgot = forgot + 1") } // as forgetting does
+      return { done: "yes", page }
+    }, [{ id: "seeing", name: "Seeing", sees: true, efforts: [] }])
+    await s.allow(true)
+    await s.a.ok(s.ana, "PATCH", `/v1/chats/${s.chat}`, { model: { account: "stand-in", model: "seeing" } })
+    await s.a.send(s.ana, s.chat, `use browser 3 ${JSON.stringify({ do: "look" })}`)
+    await s.a.answered(s.ana, s.chat)
+    assert.ok(n > 2)
+    assert.deepEqual(s.a.ai.pictures.at(-1), [])
   })
 
   test("of many in one answer only the newest go along", async (t) => {
