@@ -42,7 +42,7 @@ export const percent = (n: number, of: number) => (n >= of ? "100%" : n / of < 0
 export function reused({ told, reused: n }: Makeup, { final: { input } }: Totals): string {
   if (told >= input) return n ? `${percent(n, input)} reused` : told ? "Nothing reused" : "Reuse not known"
   if (!n) return "Reuse not known"
-  const least = Math.floor(n / input * 100)
+  const least = Math.floor(n * 100 / input)
   return least ? `at least ${least}% reused` : "Some reused"
 }
 /** An estimate, so only its first three digits. */
