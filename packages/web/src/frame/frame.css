@@ -20,6 +20,9 @@
 .none { padding: 6px 10px; }
 .pick .status { font-size: 0.8125rem; }
 .unread { color: var(--ink); font-weight: 700; }
+.count { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--turn); color: var(--on-turn); font-size: 0.75rem; font-weight: 700; line-height: 1; transition: scale 0.24s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.16s; }
+.count::before { content: attr(data-n); content: attr(data-n) / ""; }
+@starting-style { .count { scale: 0.4; opacity: 0; } }
 /* Collapsed: the icons keep their place, and only the words go. */
 .collapsed .list { overflow-x: hidden; }
 .collapsed .list .brand { margin-bottom: 38px; }
@@ -29,6 +32,8 @@
 .collapsed .list .bot .status > span:not(.sign) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .collapsed .list .bot .status { position: absolute; right: 2px; bottom: 0; }
 .collapsed .list .label-row .tool { display: none; }
+.collapsed .list .count { position: absolute; top: 1px; left: 24px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.6875rem; box-shadow: 0 0 0 2px var(--bg); }
+.bar [data-chosen] .count, .collapsed .list [data-chosen] .count { box-shadow: 0 0 0 2px var(--raised-more); }
 .collapsed .list .words, .collapsed .list .brand .word { opacity: 0; visibility: hidden; }
 .collapsed .list .pick > .icon:last-child:not(:first-child) { display: none; }
 
@@ -100,4 +105,5 @@
   .bar { grid-row: 2; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px 8px calc(6px + env(safe-area-inset-bottom)); }
   .bar a { position: relative; display: grid; justify-items: center; gap: 3px; padding: 7px 0; border-radius: calc(12px * var(--k)); font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
   .bar a[data-chosen] { color: var(--ink); }
+  .bar .count { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 16px; height: 16px; padding: 0 4px; font-size: 0.6875rem; box-shadow: 0 0 0 2px var(--bg); }
 }

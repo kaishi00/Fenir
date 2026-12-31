@@ -7,10 +7,14 @@ const on = (page: Page) => page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12, 30))
 const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
 const item = (page: Page, name: string) => page.locator(".inbox").getByRole("link", { name })
 
+const menu = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true })
+
 test("Home shows what came, what is new in it stands out until it was read, and one opens as a conversation", { tag: "@schedule.run" }, async ({ page, open }) => {
   await on(page)
   const server = await open("scheduled", ran)
   await expect(page.getByRole("heading", { name: "Inbox, 1 new" })).toBeVisible()
+  await expect(menu(page, "Inbox, 1 new").locator(".count")).toBeVisible()
+  await expect(item(page, "New: Kettle prices").locator('[data-s="unread"]').first()).toBeVisible()
   await expect(item(page, "New: Kettle prices")).toContainText("Two shops have it for less.")
   await expect(item(page, "New: Kettle prices")).toContainText("New answer") // also once the list of chats came
   await expect(item(page, "Morning weather")).toContainText("It stays dry until Thursday.")
@@ -24,6 +28,7 @@ test("Home shows what came, what is new in it stands out until it was read, and 
   await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible()
   await expect(item(page, "Kettle prices")).toBeVisible()
   await expect(item(page, "New: Kettle prices")).toHaveCount(0)
+  await expect(menu(page, "Inbox")).toBeVisible()
 })
 
 test("Inbox shows its saved copy without a connection, and leads from a run to its schedule and back to each run", { tag: "@schedule.run" }, async ({ page, open }) => {
@@ -31,8 +36,8 @@ test("Inbox shows its saved copy without a connection, and leads from a run to i
   const server = await open("scheduled", { ...ran, path: "/inbox" })
   await expect(item(page, "Morning weather")).toBeVisible()
   server.down = true
-  await page.getByRole("link", { name: "Back to Home" }).click()
-  await page.getByRole("link", { name: "See all in Inbox" }).click()
+  await menu(page, "Home").click()
+  await menu(page, "Inbox, 1 new").click()
   await expect(item(page, "Morning weather")).toBeVisible()
   server.down = false
   await item(page, "Morning weather").click()

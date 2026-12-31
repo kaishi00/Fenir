@@ -41,6 +41,12 @@ function Item({ of: r }: { of: InInbox }) {
   </a></li>
 }
 
+/** How many nobody has read, for the menu. "" if none. Those come first in the list, so its first page is enough up to that many. */
+export function useUnread(): string {
+  const all = useList("inbox"), runs = useRuns(all?.runs), n = useStore(app, (a) => runs?.filter((r) => isNew(a, r)).length ?? 0)
+  return n ? `${n}${all!.next !== null && n === runs!.length ? "+" : ""}` : ""
+}
+
 /** On Home, once there is something in it. Those that nobody has read come first, and keep their places while one looks. */
 export function InboxOnHome() {
   const runs = useKept(useRuns(useList("inbox")?.runs)), fresh = useStore(app, (a) => runs?.filter((r) => isNew(a, r)).length ?? 0)

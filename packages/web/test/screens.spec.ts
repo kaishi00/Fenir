@@ -153,10 +153,11 @@ test("the list is as wide as one drags it, collapses, and stays so", async ({ pa
   // What a heading names stands right below it.
   const under = await page.getByRole("heading", { name: "Bots" }).evaluate((h) => h.nextElementSibling!.getBoundingClientRect().top - h.getBoundingClientRect().bottom)
   expect(under).toBeLessThan(10)
-  const box = (await edge.boundingBox())!
-  await page.mouse.move(box.x + 6, 300)
+  // Also where a link reaches up to it.
+  const box = (await edge.boundingBox())!, link = (await page.locator(".list .label-row a").first().boundingBox())!, y = link.y + link.height / 2
+  await page.mouse.move(box.x + 6, y)
   await page.mouse.down()
-  await page.mouse.move(box.x + 66, 300, { steps: 4 })
+  await page.mouse.move(box.x + 66, y, { steps: 4 })
   await page.mouse.up()
   expect(await width()).toBe(312)
   await page.reload()

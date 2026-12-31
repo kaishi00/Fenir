@@ -114,7 +114,7 @@ The tool `reminder` has `task` for it, and is at most 430 tokens.
 
 ## 4. Scheduled tasks and Inbox on screen
 
-- **Inbox** is `/inbox`, which Home leads to once there is something in it. Home has its last three and says how many are new. Whether one is new is the run's own read state, so opening it on one device reads it on all. New ones come first, and all keep their places while one looks.
+- **Inbox** is `/inbox`, on the menu with how many nobody has read (Eric, 2026-12-31). Home has its last three once there is something in it. Whether one is new is the run's own read state, so opening it on one device reads it on all. New ones come first, and all keep their places while one looks.
 - **An item is the run's conversation.** Its first message leads to its schedule, by `task.schedule` of the chat.
 - **`/coming-up/<schedule>`** has one scheduled task and each time it was due: how it came out, about how many tokens it took, whether it was tried or ran as it was set before, or that it was left out. Try now is there and under Coming up. A result that only stays with its schedule is found there.
 - **The form** asks for a name, what it should do, when, where the result goes and which model. Letting the bot act on the result is off, and turned on it asks for what the bot should do.

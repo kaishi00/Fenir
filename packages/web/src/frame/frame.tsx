@@ -10,7 +10,7 @@ import { loading } from "../chats/load.ts"
 import { Make } from "../chats/make.tsx"
 import { WhatItRemembers } from "../chats/memory.tsx"
 import { New } from "../chats/new.tsx"
-import { Inbox } from "../chats/inbox.tsx"
+import { Inbox, useUnread } from "../chats/inbox.tsx"
 import { ComingUp } from "../chats/reminders.tsx"
 import { OneSchedule } from "../chats/schedule.tsx"
 import { app, chatIn } from "../chats/state.ts"
@@ -26,7 +26,7 @@ import { Home } from "./home.tsx"
 import { panels, resize, useAboutWidth, useListWidth } from "./panels.ts"
 
 /** How deep a page lies: what opens from another comes in from the right, and going back leads left. */
-const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "chats" ? 1 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : p.id === "memory" || (p.id === "soon" && p.schedule) ? 6 : p.id === "inbox" ? 4 : 5)
+const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "inbox" ? 1 : p.id === "chats" ? 2 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : p.id === "memory" || (p.id === "soon" && p.schedule) ? 6 : 5)
 
 export function Frame({ me }: { me: Me }) {
   const now = useStore(place), { collapsed, open } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth()
@@ -82,7 +82,8 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
   const back = <a className="tool back" title="Chats" {...linkTo({ id: "chats" })}><Icon name="back" /><span className="unseen">Back to the chats</span></a>
   if (now.id === "new" || now.id === "bot") return <>{back}<h1>New {now.id === "bot" ? "bot" : "session"}</h1></>
   if (now.id === "soon" && now.schedule) return <><a className="tool back always" title="Coming up" {...linkTo({ id: "soon" })}><Icon name="back" /><span className="unseen">Back to Coming up</span></a><h1>Scheduled task</h1></>
-  if (now.id === "soon" || now.id === "inbox") return <><a className="tool back always" title="Home" {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">Back to Home</span></a><h1>{now.id === "soon" ? "Coming up" : "Inbox"}</h1></>
+  if (now.id === "inbox") return <h1>Inbox</h1>
+  if (now.id === "soon") return <><a className="tool back always" title="Home" {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">Back to Home</span></a><h1>Coming up</h1></>
   if (now.id === "memory") return <><a className="tool back always" title={of?.name ?? "Chats"} {...linkTo(of ? { id: "chat", chat: of.chat } : { id: "chats" })}><Icon name="back" /><span className="unseen">Back to {of?.name ?? "the chats"}</span></a>{of && <Face bot={of} />}<h1 className="cut">What {of?.name ?? "it"} remembers</h1></>
   return <>{back}{chat && <Face bot={bot} />}<h1 className="cut">{chat ? titleOf(chat, bot) : "Chat"}</h1>
     {slow ? <span className="small muted slow" role="status">Updating</span> : chat?.kind === "session" && <span className="small muted with">with {bot?.name}</span>}
@@ -134,8 +135,12 @@ function Side({ open, edge, children }: { open: boolean; edge: React.ReactNode; 
     <div className="side-in">{children}</div></aside></>
 }
 
+/** How much is new there, beside the name or at the corner of the icon. */
+const Count = ({ of }: { of: string }) => (of ? <span className="count" data-n={of} /> : null)
+const said = (p: (typeof places)[number], unread: string) => (p.id === "inbox" && unread ? { "aria-label": `${p.name}, ${unread} new` } : {})
+
 function List({ me, now }: { me: Me; now: Place }) {
-  const nav = useRef<HTMLElement>(null), collapsed = useStore(panels, (p) => p.collapsed)
+  const nav = useRef<HTMLElement>(null), collapsed = useStore(panels, (p) => p.collapsed), unread = useUnread()
   const chosen = (id: Place["id"]) => (now.id === id ? { "aria-current": "page" as const, "data-chosen": "" } : {})
   useGlide(nav)
   return <nav className="list" aria-label="Main" ref={nav}>
@@ -144,7 +149,7 @@ function List({ me, now }: { me: Me; now: Place }) {
       <Icon name="side" /><span className="unseen">{collapsed ? "Open" : "Collapse"} the list</span>
     </button>
     <div className="list-in">
-      {places.filter((p) => p.id !== "settings" && p.id !== "chats").map((p) => <a key={p.id} className="pick" title={p.name} {...linkTo({ id: p.id })} {...chosen(p.id)}><Icon name={p.icon} /><span className="words">{p.name}</span></a>)}
+      {places.filter((p) => p.id !== "settings" && p.id !== "chats").map((p) => <a key={p.id} className="pick" title={p.name} {...linkTo({ id: p.id })} {...chosen(p.id)} {...said(p, unread)}><Icon name={p.icon} /><span className="words">{p.name}</span>{p.id === "inbox" && <Count of={unread} />}</a>)}
       <Beside now={now} />
     </div>
     <a className="pick" title="Settings" aria-label={`${me.name}, Settings`} {...linkTo({ id: "settings" })} {...chosen("settings")}>
@@ -154,9 +159,9 @@ function List({ me, now }: { me: Me; now: Place }) {
 }
 
 function Bar({ now, covered }: { now: Place; covered: boolean }) {
-  const bar = useRef<HTMLElement>(null)
+  const bar = useRef<HTMLElement>(null), unread = useUnread()
   useGlide(bar)
   return <nav className="bar" aria-label="Main" inert={covered} ref={bar}>
-    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" || now.id === "bot" || now.id === "memory" ? "chats" : now.id === "soon" || now.id === "inbox" ? "home" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
+    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" || now.id === "bot" || now.id === "memory" ? "chats" : now.id === "soon" ? "home" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}{...said(p, unread)}><Icon name={p.icon} />{p.name}{p.id === "inbox" && <Count of={unread} />}</a>)}
   </nav>
 }
