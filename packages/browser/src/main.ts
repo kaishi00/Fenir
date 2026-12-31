@@ -39,6 +39,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued"
       }, signal)
       if (!signal.aborted) await new Promise((r) => signal.addEventListener("abort", r, { once: true }))
     })()
+    case "hold": return browsers.hold(m.bot, m.chat, signal)
     case "take": return browsers.take(m.bot, m.chat, m.id, async (p) => {
       const seen = new Promise<void>((r) => { call.seen = r })
       say({ n: m.n, piece: p.toString("base64") })

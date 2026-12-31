@@ -156,7 +156,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function takeUpAgain(db: Db): void {
     // One that had its answer and only waited for a place goes on too, with nothing cut off.
     for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued'").all() as { chat: string }[]) if (!owed(db, chat)) transaction(db, () => { goOn(db, chat); touch(db, chat) })
-    for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'running'").all() as { chat: string }[]) transaction(db, () => {
+    // One whose question ended with the server goes on like one that ran, and hears that nobody answered.
+    for (const { chat } of db.prepare("SELECT chat FROM tasks t WHERE state = 'running' OR (state = 'waiting' AND why = 'approval' AND NOT EXISTS (SELECT 1 FROM approvals x JOIN messages m ON m.id = x.message WHERE m.chat = t.chat AND x.answer IS NULL AND x.later IS NOT NULL))").all() as { chat: string }[]) transaction(db, () => {
       const last = db.prepare("SELECT problem, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps, (SELECT json_array(name, input) FROM parts WHERE message = m.id AND call IS NOT NULL AND result IS NULL ORDER BY nr LIMIT 1) AS at FROM messages m WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 2").all(chat) as { problem: string | null; steps: number; at: string | null }[]
       const twice = !owed(db, chat) && last.length === 2 && last.every((m) => m.problem === cutOff) && !last[0]!.steps && last[0]!.at === last[1]!.at
       if (!owed(db, chat)) goOn(db, chat)

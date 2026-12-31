@@ -814,7 +814,7 @@ describe("tasks and files", { tags: ["task.run", "file.add"] }, () => {
 test("only a file's whole name or its code in what the person wrote names it", { tags: ["browser.attach"] }, () => {
   const codes = ["f-0a1b2c3d"], is = (text: string, name = "tax (2026)+a.pdf") => names(text, name, codes)
   for (const yes of ["Send them Tax (2026)+a.pdf.", "tax (2026)+a.pdf", "“tax (2026)+a.pdf”, please", "Use f-0a1b2c3d", "[f-0a1b2c3d]"]) assert.ok(is(yes), yes)
-  for (const no of ["", "Send them my tax", "tax (2026)+a", "my-tax (2026)+a.pdf", "tax (2026)+a.pdf.exe", "tax (2026)+a.pdfx", "tax 2026a.pdf", "f-0a1b2c3d4"]) assert.ok(!is(no), no)
+  for (const no of ["", "Send them my tax", "tax (2026)+a", "my-tax (2026)+a.pdf", "tax (2026)+a.pdf.exe", "tax (2026)+a.pdfx", "tax 2026a.pdf", "tax (2026)+a.pdf._draft", "tax (2026)+a.pdf.-old", "tax (2026)+a.pdf\u0323", "f-0a1b2c3d4"]) assert.ok(!is(no), no)
   assert.ok(is("Schick Zürich.pdf hin".normalize("NFD"), "Zürich.pdf"))
   // A page can call its file anything, and these are in almost every message.
   for (const name of ["please", "the", ".the", "a."]) assert.ok(!is("please use the . a.", name), name)

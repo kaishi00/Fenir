@@ -110,8 +110,13 @@ describe("a person's browser, asked for by the server", real, () => {
     assert.deepEqual(got.map((f) => [f.name, f.data.equals(report)]), [["report.bin", true]])
     const now = await run({ do: "read" })
     await run({ do: "attach", ref: ref(now, /Paper/), text: "paper.bin", page: page(now) })
-    assert.deepEqual(asked, ["shop.test f1 paper.bin"])
-    assert.match(await run({ do: "click", ref: ref(now, /Send/), page: page(now) }), /Got all/)
+    assert.deepEqual(asked, ["http://shop.test f1 paper.bin", "http://shop.test f1 paper.bin"])
+    const sent = await run({ do: "click", ref: ref(now, /Send/), page: page(now) })
+    assert.match(sent, /Got all/)
+    // An empty one is a file too.
+    const next = await run({ do: "open", address: "http://shop.test/", new_tab: true, page: page(sent) })
+    await browser.give(a, chat, { id: "f2", name: "empty.txt", type: "text/plain", data: Buffer.alloc(0) })
+    assert.equal((await browser.act(a, chat, { do: "attach", ref: ref(next, /Paper/), page: page(next), file: "f2", site: "http://shop.test" })).done, "yes")
   })
 
   test("nobody uses it in another's chat, or where they have none", { tags: ["browser.box"] }, async (t) => {

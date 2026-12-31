@@ -27,7 +27,7 @@ async function setup(t: TestContext, does: (act: Act) => Promise<Done> | Done = 
   const a = await app(t, { more, tools: () => {
     // The server isn't there yet when its tools are asked for.
     const late = { open: (x) => a.server.space(x), showsDid: () => {} } as Pick<Chats, "open" | "showsDid"> as Chats
-    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no, give: no }, { platform: () => here.platform }, no, no)]
+    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no, give: no, hold: no }, { platform: () => here.platform }, no, no)]
   } })
   const ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const use = async (input: object) => {
@@ -47,7 +47,7 @@ test("what a model asks for is one action, or it hears how to ask", { tags: ["br
 })
 
 test("what each action doesn't read says nothing about what is asked for, also of one that isn't there", { tags: ["work.loops"] }, () => {
-  const { aside } = browserTool({ showsDid: () => {} } as unknown as Chats, { act: no, take: no, give: no }, { platform: () => "linux" }, no, no)
+  const { aside } = browserTool({ showsDid: () => {} } as unknown as Chats, { act: no, take: no, give: no, hold: no }, { platform: () => "linux" }, no, no)
   assert.deepEqual([aside!({ do: "click", ref: "e1", page: 2, why: "x" }), aside!({ do: "look", ref: "e1" }), aside!({ do: "constructor", ref: "e1" })], [["page", "why"], ["ref"], ["ref"]])
 })
 

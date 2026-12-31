@@ -22,8 +22,8 @@ const most = 2
 type WayOut = net.Server & { closeAllConnections(): void }
 type One = { browsers: JoinedBrowsers; child: ChildProcess; open: number; used: number; end(): void; gone: Promise<unknown> }
 
-/** `restMs`: how long nobody may have used a browser before it is stopped for someone else's: longer than a bot thinks between two steps. `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
-export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; restMs?: number; wayOut?: (networks: () => string[]) => WayOut }) {
+/** `answerMs`: how long one has to say whether it can end, so that one that hangs holds nobody up. `restMs`: how long nobody may have used a browser before it is stopped for someone else's: longer than a bot thinks between two steps. `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
+export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; restMs?: number; answerMs?: number; wayOut?: (networks: () => string[]) => WayOut }) {
   const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks): WayOut => openWayOut(openHome({ networks })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
@@ -53,7 +53,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
   /** Stops one that has rested for a while, first of whoever has been away for longest. Its pages are there again when it is next used. */
   async function spare(): Promise<boolean> {
     const ones = (await Promise.all([...all.values()].map((run) => run.catch(() => undefined)))).filter((one) => one !== undefined).sort((x, y) => x.used - y.used)
-    for (const one of ones) if (await one.browsers.spare(o.restMs ?? 60_000).catch(() => false)) return true
+    for (const one of ones) if (await Promise.race([one.browsers.spare(o.restMs ?? 60_000).catch(() => false), pause(o.answerMs ?? 5000, false)])) return true
     return false
   }
 
@@ -113,6 +113,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
         }
         case "input": return await b.input(bot(), chat(), w.input as never)
         case "watch": return await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
+        case "hold": return await b.hold(bot(), chat(), signal)
         case "takeOver": case "handBack": case "turn": case "dropChat": return await b[w.do](bot(), chat())
         case "take": return await b.take(bot(), chat(), text(w.id, "id"), (p) => part(p.toString("base64")), signal)
         case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))

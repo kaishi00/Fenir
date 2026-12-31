@@ -76,6 +76,8 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     input: (bot: string, chat: string, input: Input) => ask<boolean>({ do: "input", bot, chat, input }),
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),
+    /** Keeps it from being stopped until `signal`, for a while at most. */
+    hold: (bot: string, chat: string, signal: AbortSignal) => ask<null>({ do: "hold", bot, chat }, signal).then(() => {}),
     /** One that the page offered, piece by piece. It is gone from there afterwards. Gives what the bot must not read in it. */
     take: (bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>, signal?: AbortSignal) => ask<string[]>({ do: "take", bot, chat, id }, signal, undefined, piece),
     /** Brings a file for the bot to give to a page, in order. */

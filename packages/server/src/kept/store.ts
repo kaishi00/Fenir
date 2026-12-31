@@ -6,6 +6,7 @@
 // Whatever deletes files goes through `remove` here: the row first, then the
 // bytes. Bytes that stayed behind when the server stopped go at the next start.
 import { randomUUID } from "node:crypto"
+import { readable as unforgotten } from "../memory/readable.ts"
 import fs from "node:fs"
 import path from "node:path"
 import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type MadeText, type Writing, type Space } from "@fenir/protocol"
@@ -61,7 +62,7 @@ function named(name: string): string {
 /** Whether a text has this file's whole name in it, or its code. A name without a dot could be any word, and a page can choose it, so that one isn't enough. */
 export function names(text: string, name: string, codes: string[]): boolean {
   const flat = (x: string) => x.normalize("NFC").toLowerCase(), exact = (x: string) => flat(x).replace(/[\\.*+?^${}()|[\]]/g, "\\$&"), wanted = [...codes, ...(/[^.]\.[^.]+$/.test(name) ? [name] : [])]
-  return new RegExp(`(?<![\\p{L}\\p{N}_.-])(?:${wanted.map(exact).join("|")})(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, "u").test(flat(text))
+  return new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_.-])(?:${wanted.map(exact).join("|")})(?![\\p{L}\\p{N}\\p{M}_-]|\\.[\\p{L}\\p{N}_-])`, "u").test(flat(text))
 }
 /** Takes these out of what was read of a file. A part at a time, since a long text takes a while and others wait for the server too. */
 async function without(file: string, secrets: string[], signal: AbortSignal): Promise<void> {
@@ -461,13 +462,15 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     },
     /** A file that this chat's bot was given, or made, or got from a page: by its code or its name, the newest. `named`: the person sent it or wrote its name here, or where they asked for this task. Only what they wrote themselves counts. */
     forPage(a: Access, chat: string, what: string): { id: string; name: string; type: string; named: boolean; data(): Promise<Buffer> } {
-      const db = chats.open(a), { bot } = chats.get(a, chat), f = filesOf(db, bot, what)[0]
+      const db = chats.open(a), { bot } = chats.get(a, chat), all = filesOf(db, bot, what), f = all.find((x) => x.name === what) ?? all[0], read = unforgotten(db)
       if (!f) throw new Refused("You have no file with this code or name.")
+      // Where others have that name too, it doesn't say which one they mean. Versions of one file aren't others.
+      const only = new Set(filesOf(db, bot, f.name).map((x) => x.first ?? x.id)).size === 1
       if (f.state === "failed" || f.state === "arriving") throw new Refused("This file isn't here.")
       const theirs = db.prepare("SELECT id, text FROM messages WHERE sender = 'person' AND (chat = ?1 OR id IN (SELECT value FROM tasks, json_each(tasks.asked) WHERE tasks.chat = ?1))").all(chat) as { id: string; text: string }[]
       const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), long = db.prepare("SELECT id FROM long WHERE bot = ? AND file = ?").get(bot, f.id)?.id as string | undefined
       return {
-        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(m.text, f.name, [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
+        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(read(m.id, m.text), only ? f.name : "", [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
         data: () => fs.promises.readFile(at(a, f.disk)),
       }
     },

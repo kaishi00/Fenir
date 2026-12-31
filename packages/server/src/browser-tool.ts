@@ -64,7 +64,7 @@ function said(d: Done, files: string[] = []): { text: string; failed?: true } {
 }
 
 /** `kept`: comes later, since that needs what needs the tools. */
-export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give">, commands: Pick<Commands, "platform">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
+export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take" | "give" | "hold">, commands: Pick<Commands, "platform">, kept: () => Pick<Kept, "got" | "forPage">, ask: AskPerson): Tool {
   const can = (a: Access) => commands.platform(a) === "linux"
   /** The answers that wait for a browser, because as many run already as may. */
   const queued = new Set<string>()
@@ -84,14 +84,23 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
   async function bring(a: Access, chat: string, message: string, act: Extract<Act, { do: "attach" }>, signal: AbortSignal, waits: (is: boolean) => void): Promise<Done | undefined> {
     const { file: what, ...where } = act, f = kept().forPage(a, chat, what!), first = await browser.act(a, chat, where, signal, waits), { site } = first
     if (!site) return first
-    if (!f.named) {
+    /** Whether they let it have the file, or why not. */
+    const may = async (): Promise<Done | "once" | "chat"> => {
       const bot = chats.bot(a, chats.get(a, chat).bot)
-      const said = await ask(a, chat, message, { of: "file", value: `${site} ${f.id} ${f.name}`, title: `${bot.name} wants to give ${site} the file “${short(f.name, 200)}”.`, may: ["chat"] }, signal)
+      const answered = new AbortController()
+      browser.hold(a, chat, AbortSignal.any([signal, answered.signal])) // else what was filled in could be gone by then
+      const said = await ask(a, chat, message, { of: "file", value: `${site} ${f.id} ${f.name}`, title: `${bot.name} wants to give ${site} the file “${short(f.name, 200)}”.`, may: ["chat"] }, signal).finally(() => answered.abort())
       if (said === "declined" || said === "withdrawn") return { done: "no", why: said === "declined" ? "The person said no, so the page didn't get this file. Don't try to give it in another way." : "Nobody allowed this, so the page didn't get the file." }
-      if (!mayBrowse(chats.open(a), chat)) throw new Refused(off)
+      return said === "chat" ? said : "once"
     }
+    let said = f.named ? "once" : await may()
+    if (typeof said === "object") return said
     const { id, name, type, data } = kept().forPage(a, chat, codeOf(f.id)) // it can be gone since
     await browser.give(a, chat, { id, name, type, data: await data() }, signal)
+    // Bringing it takes a while, and they can have taken their yes back in it. Then they are asked again.
+    if (said === "chat") said = await may()
+    if (typeof said === "object") return said
+    if (!mayBrowse(chats.open(a), chat)) throw new Refused(off)
     act.file = id
     act.site = site
     return undefined

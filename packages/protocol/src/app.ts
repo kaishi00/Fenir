@@ -346,7 +346,7 @@ export function parseDid(x: unknown): Did | undefined {
     case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
     case "searched": return { kind: d.kind }
     case "browsed": return { kind: d.kind, ...(d.queued === true ? { queued: true } : {}) }
-    case "approval": return {
+    case "approval": return !approvable.some((of) => of === text(d.of, "of")) ? undefined : {
       kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
       ...(d.command === undefined ? {} : { command: text(d.command, "command") }),
       answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),

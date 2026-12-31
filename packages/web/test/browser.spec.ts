@@ -157,11 +157,13 @@ test("before a site gets a file that the person didn't name, the card says which
   await expect(card).toContainText("forms.test the file “tax 2026.pdf”")
   await expect(card).toContainText("You didn’t send or name this file here, so it asks. Your yes counts for this file and this site, in this chat.")
   await expect(card.getByRole("button")).toHaveText(["Give it the file", "Don’t give it"])
+  await expect(card.getByRole("link", { name: "Download it" })).toHaveAttribute("href", "/v1/files/11111111-1111-4111-8111-111111111111/content")
   s.did([{ ...file, answer: "declined" }], false)
   await expect(page.getByText("You said no, so the site didn’t get it.")).toBeVisible()
-  await page.route("**/v1/bots/*/allowed", (r) => r.fulfill({ json: { browser: true, commands: ["off"], allowed: [{ of: "file", value: file.value, chat: true }] } }))
+  await page.route("**/v1/bots/*/allowed", (r) => r.fulfill({ json: { browser: true, commands: ["off"], allowed: [{ of: "file", value: file.value, chat: true }, ...["22222222", "33333333"].map((code) => ({ of: "file", value: `forms.test ${code}-1111-4111-8111-111111111111 me.pdf`, chat: true }))] } }))
   await button(page, "Profile").click()
   await expect(button(page, "Ask again before “tax 2026.pdf” to forms.test")).toBeVisible()
+  for (const code of ["22222222", "33333333"]) await expect(button(page, `Ask again before “me.pdf” (f-${code}) to forms.test`)).toBeVisible()
 })
 
 test("what a bot may always do is asked about again once that is taken back", async ({ page, open }) => {

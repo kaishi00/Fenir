@@ -111,8 +111,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     },
     /** Brings a file to where the browser is, for the `attach` that comes next. */
     async give(a: Access, chat: string, { data, ...file }: Omit<Given, "size"> & { data: Buffer }, signal?: AbortSignal): Promise<void> {
-      for (let from = 0; from < data.length; from += pieceBytes) await ask(a, { do: "give", bot: botOf(a, chat), chat, file: { ...file, size: data.length }, from, data: data.toString("base64", from, from + pieceBytes) }, { signal })
+      for (let from = 0; from === 0 || from < data.length; from += pieceBytes) await ask(a, { do: "give", bot: botOf(a, chat), chat, file: { ...file, size: data.length }, from, data: data.toString("base64", from, from + pieceBytes) }, { signal })
     },
+    /** Keeps it from being stopped until `signal`, while the person is asked something. If that can't be, it can stop as at any other time. */
+    hold: (a: Access, chat: string, signal: AbortSignal): void => { ask(a, { do: "hold", bot: botOf(a, chat), chat }, { signal }).catch(() => {}) },
     /** The person has it from now on, and nothing of the bot's goes on. */
     takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },
