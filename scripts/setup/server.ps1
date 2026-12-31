@@ -1,7 +1,7 @@
 # Installs Fenir's server on Windows under an identity of its own, and beside it the runner that works for its
 # owner, under the owner's account. So what the owner's bots run can't read the household's data. The server starts
 # with the computer, and the runner when the owner signs in. Run it in an ordinary window of the owner's account
-# after `pnpm install`, and again to update. It asks for an administrator's approval:
+# after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
 # -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
 param([string]$Owner, [string]$Node, [string]$Said)
@@ -22,7 +22,7 @@ function Install-Fenir {
   # Only administrators change the program, which both accounts run. An older one can still be in use by a command, so each has its own folder.
   $app = Join-Path $programs (Get-Date -Format 'yyyyMMdd-HHmmss')
   New-Item -ItemType Directory -Force $app | Out-Null
-  & $Node (Join-Path $PSScriptRoot 'copy.mjs') $from $app packages node_modules package.json
+  & $Node (Join-Path $PSScriptRoot 'copy.mjs') $from $app packages node_modules package.json scripts pnpm-lock.yaml pnpm-workspace.yaml
   if ($LASTEXITCODE) { throw "The program couldn't be copied." }
   Copy-Item $Node (Join-Path $app 'node.exe')
   $run = Join-Path $app 'node.exe'
@@ -65,6 +65,15 @@ function Install-Fenir {
   if ($LASTEXITCODE -or -not $secret) { throw "The server couldn't make a secret for the runner." }
   Assert-NoLinks
   [IO.File]::WriteAllText((Join-Path $local 'identity.json'), (ConvertTo-Json -Compress @{ address = $at; secret = "$secret"; server = $data }))
+
+  # Everyone else's commands need Linux, so they are in a small machine of their own. The server makes it when the first of them needs it.
+  $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+  $linux = (Test-Path $wsl) -and $(try { & $wsl --version 2>&1 | Out-Null; $LASTEXITCODE -eq 0 } catch { $false }) -and (Get-CimInstance Win32_OptionalFeature -Filter "Name = 'VirtualMachinePlatform'").InstallState -eq 1 -and (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
+  # One that was made before is planned again, since the plan names this version's folder.
+  if ($linux -or (Test-Path (Join-Path $data 'household.json'))) {
+    & $run (Join-Path $app 'packages\server\src\vm-make.ts') $data plan
+    if ($LASTEXITCODE) { throw "The household's machine couldn't be planned." }
+  }
 
   # Which runner contains commands here (packages/runner/src/containment.ts). If it was Fenir's own for another owner, it is this one's turn.
   $first = Join-Path $env:ProgramData 'fenir-runner.json'
@@ -118,6 +127,7 @@ function Install-Fenir {
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
   Get-ChildItem $programs -Directory | Where-Object { $_.FullName -ne $app -and $_.FullName -notin $used } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
+  if (-not $linux) { 'Only you can run commands here so far. For the others in your household, run "wsl --install --no-distribution" as an administrator, restart, then run this again.' }
   Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
 }
 

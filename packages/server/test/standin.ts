@@ -14,7 +14,7 @@
 //                   result. What follows a "/" is said beside each call, and what follows "//" is done after the last result.
 // In a task it does what that is to do, and after a message from Fenir it goes on with it: calls it made before count. "%n" in what a tool gets is the number of the call.
 // A task's last words end it as done. "partly <text>" ends it with something missing, "ask <text>" with a question, "quiet <text>" doesn't say how it came out, and "forgets <text>" only once it is asked, and then without words.
-// What is in `next` it does first, but not in a task, whatever the message says: it calls that tool, and answers with what came back.
+// What is in `next` it does first, but not in a task, whatever the message says: it calls that tool, or several in one step, and answers with what came back.
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, picturesOf, type Answer, type AskRequest, type Asker, type Engine, type Model, type Wait } from "@fenir/engine"
 
@@ -27,6 +27,7 @@ export const summary = (o: { instructions?: string[]; gone?: number[]; asked?: s
 export const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('"instructions"') && !isScoping(r)
 /** Or about when memories matter. */
 const isScoping = (r: AskRequest) => isReading(r) && text(r).includes('{"limits": ')
+type Does = { name: string; input: object }
 type Way = { how: "done" | "partly" | "person" | undefined }
 const text = (r: AskRequest) => { const m = r.messages.at(-1); return m && "text" in m ? m.text : "" }
 type Noticed = { text: string; quote: string; stated?: boolean; applies?: string; matters?: string; serious?: boolean; about?: string; replaces?: string[]; change?: string }
@@ -37,8 +38,8 @@ export const wishing = (...talk: Wish[]) => JSON.stringify({ remember: [], talk 
 export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
 
 /** `small`: how much the small one reads. `uncounted`: it doesn't say how much a request with a tool took. */
-export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: { name: string; input: object }[]; means: Record<string, string> } {
-  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: { name: string; input: object }[] = [], means: Record<string, string> = {}
+export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: (Does | Does[])[]; means: Record<string, string> } {
+  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: (Does | Does[])[] = [], means: Record<string, string> = {}
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
@@ -88,8 +89,8 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     const { signal } = r, goal = last.startsWith("<from-fenir>") && !last.includes("passes this on") ? /# The task\n\n([^]*?)(?=\n\n# |$)/.exec(r.system)?.[1] : undefined
     last = goal ?? /passes this on:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? last
     last = means[last] ?? last
-    const does = r.tools.length && !r.system.includes("# The task") ? next.shift() : undefined, came = r.messages.at(-1)
-    if (does) return { text: "", calls: [{ id: `n${asked.length}`, name: does.name, input: { ...does.input } }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.name }) }
+    const does = r.tools.length && !r.system.includes("# The task") ? [next.shift() ?? []].flat() : [], came = r.messages.at(-1)
+    if (does.length) return { text: "", calls: does.map((x, i) => ({ id: `n${asked.length}${i ? `-${i}` : ""}`, name: x.name, input: { ...x.input } })), tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.map((x) => x.name).join() }) }
     if (came?.from === "tool" && !last.startsWith("use ")) { r.write(came.text); return { text: came.text, calls: [], tokens: { input: 30, output: 5, cached: 10 }, cut: false, kept: JSON.stringify({ standin: came.text }) } }
     const uses = /^use (\S+) (\d+) ?([^]*?)(?: ?\/ ([^/]*))?(?: ?\/\/ ([^]*))?$/.exec(last)
     if (uses) {
@@ -104,7 +105,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: ((all: string) => (all.startsWith("{") ? JSON.parse(all) : { text: all }))(input!.replaceAll("%n", String(had + 1))) }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
     const [, how = "say", given] = /^(?:(say|partly|ask|quiet|forgets|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
-    const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise call end_task"))
+    const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise only call end_task"))
     way.how = how === "partly" ? how : how === "ask" ? "person" : how === "quiet" || (how === "forgets" && !asks) ? undefined : "done"
     if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")
     if (how === "limit") return { wait: "plan-limit", ...(/^\d{1,15}$/.test(given!) ? { until: Number(given) } : {}) }

@@ -28,11 +28,11 @@ async function measure(places: string[], open = false): Promise<number> {
 /**
  * Says why this person's command can't start, or gives what looks after it while it runs.
  * Someone who has no room left can still start one that makes some, which is stopped if it adds to it instead.
- * `folder`: where all of theirs work. `outputs`: what theirs printed and is still here. `alone`: no other command of theirs runs, which could need its folders as they are.
+ * `folder`: where all of theirs work. `outputs`: what theirs printed and is still here. `outside`: how much is left on the disk that this one is kept on, if it is a machine's inside another computer. `alone`: no other command of theirs runs, which could need its folders as they are.
  * What a command shut away while it ran counts from the next one on.
  */
-export async function openRoom(o: { folder: string; outputs: () => string[]; alone?: boolean; most?: number; free?: () => number }) {
-  const most = o.most ?? roomEach, free = o.free ?? (() => { const s = fs.statfsSync(o.folder); return s.bavail * s.bsize })
+export async function openRoom(o: { folder: string; outputs: () => string[]; alone?: boolean; most?: number; free?: () => number; outside?: () => number }) {
+  const most = o.most ?? roomEach, free = o.free ?? (() => { const s = fs.statfsSync(o.folder); return Math.min(s.bavail * s.bsize, o.outside?.() ?? Infinity) })
   const now = (open?: boolean) => measure([o.folder, ...o.outputs()], open)
   let used = await now(o.alone)
   if (free() < leastFree) return { why: "Fenir's computer has almost no room left on its disk. Its owner has to make some" }

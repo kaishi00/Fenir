@@ -86,6 +86,12 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     assert.equal((await h.make(other, { name: "Notes", content: "Hi" })).made[0]!.name, "Notes.md")
   })
 
+  test("the bot hears how many pages a PDF has", async (t) => {
+    const h = await home(t), chat = await h.chat()
+    assert.match((await h.make(chat, { name: "a.pdf", content: "- Tent" })).text, /\nIt has 1 page\.$/)
+    assert.match((await h.make(chat, { name: "b.pdf", content: "- Tent\n".repeat(100) })).text, /\nIt has [2-9] pages\.$/)
+  })
+
   test("kinds that it can't make are refused with what it can", async (t) => {
     const h = await home(t), chat = await h.chat()
     for (const name of ["Talk.pptx", "photo.png", "old.doc", "all.zip"]) assert.match((await h.make(chat, { name, content: "x" })).text, /Fenir can't make a \.\w+ file\. It makes Word/)

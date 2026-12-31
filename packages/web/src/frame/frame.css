@@ -57,6 +57,7 @@
 .scroll > .in { padding-bottom: 28px; }
 .scroll { overflow-anchor: none; outline-offset: -2px; -webkit-mask: linear-gradient(#000 calc(100% - 26px), #0000); mask: linear-gradient(#000 calc(100% - 26px), #0000); }
 .dock { flex: none; position: relative; padding-bottom: 18px; }
+.dock:has(.waits[data-whole]) { flex-shrink: 1; min-height: 0; overflow-y: auto; }
 .dock:has(.home-main:not(:has(form, .told))) { padding: 0; }
 .told { padding: 0 4px 10px; overflow: hidden; }
 .told b { color: var(--ink); }

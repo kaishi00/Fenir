@@ -131,7 +131,9 @@ test("a chat says what it waits for, and what to do when a file won’t come", a
   tell(100, file("arriving"))
   await expect(sent(page).last()).toContainText(/plan\.txt\s*On its way/)
   await expect(chat(page).getByText("Fenir answers once the file is there.")).toBeVisible()
-  await expect(button(page, "Send")).toBeVisible()
+  await box(page).fill("And one more")
+  await expect(button(page, "Send: Steer")).toBeVisible() // or it is queued
+  await box(page).fill("")
   tell(110, file("stalled"))
   await expect(sent(page).last()).toContainText("Still on the device that it was added on")
   tell(120, file("failed", { problem: "Not all of it arrived. Add the file again." }))

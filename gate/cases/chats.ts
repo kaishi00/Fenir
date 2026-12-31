@@ -177,4 +177,19 @@ export const cases: Cases = {
     await others(h, async (me, them) => { for (const file of [them.file, them.arriving, h.madeUp]) assert.deepEqual(await h.call(me.key, "POST", `/v1/chats/${me.chat}/messages`, { id: randomUUID(), text: "say What is in it", files: [file] }), { status: 404, body: { error: "not found" } }) })
     assert.deepEqual([await all(h), h.asked().length], [before, asked])
   },
+  "waiting-change": (h) => waits(h, "PATCH", { how: "steer" }),
+  "waiting-remove": (h) => waits(h, "DELETE"),
+}
+/** What waits in Ana's chat until her bot is done. Nobody else can send it, take it back or find out that it is there. */
+async function waits(h: Household, method: "PATCH" | "DELETE", body?: object): Promise<void> {
+  const { ana, ben } = h.people, id = randomUUID(), at = `/v1/chats/${ana.chat}`
+  await h.ok(ana.key, "PATCH", at, { model: { account: "stand-in", model: "stand-in" } })
+  await h.ok(ana.key, "POST", `${at}/messages`, { id: randomUUID(), text: "hang" })
+  await h.ok(ana.key, "POST", `${at}/messages`, { id, text: "say Only mine", how: "queue" })
+  await closed(h, method, `/waiting/${id}`, body)
+  await h.same(ben.key, method, `/v1/chats/${ben.chat}/waiting/${id}`, `/v1/chats/${ben.chat}/waiting/${h.madeUp}`, body)
+  const { chat } = await h.ok(ana.key, "GET", at)
+  assert.deepEqual(chat.waiting.map((w: any) => [w.id, w.text]), [[id, "say Only mine"]])
+  await h.ok(ana.key, "DELETE", `${at}/waiting/${id}`)
+  await h.ok(ana.key, "POST", `${at}/stop`, { message: (await h.ok(ana.key, "GET", `${at}/messages`)).messages.at(-1).id })
 }

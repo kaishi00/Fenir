@@ -167,7 +167,7 @@
 .composer[data-busy] { background: linear-gradient(var(--field), var(--field)) padding-box, conic-gradient(from var(--turning), var(--work-1), var(--work-2), var(--work-3), var(--raised-more) 40%, var(--raised-more) 65%, var(--work-1)) border-box; animation: turning 2.6s linear infinite; }
 @keyframes turning { to { --turning: 360deg; } }
 .composer textarea { display: block; width: 100%; max-height: min(38vh, 320px); resize: none; border: 0; outline: 0; background: none; padding: 13px 16px 2px; font-size: 1rem; line-height: 1.5; field-sizing: content; scrollbar-width: thin; }
-.composer-end { display: flex; align-items: center; gap: 4px; padding: 4px 8px 8px; }
+.composer-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px; padding: 4px 8px 8px; }
 .composer-top { display: flex; align-items: center; gap: 6px; padding: 8px 8px 0; }
 .composer-top .choice { flex: none; }
 .composer-top .pick { width: auto; }
@@ -182,7 +182,26 @@
 .go:active { scale: 0.95; }
 .halt, .halt:hover { background: var(--work); color: var(--on-work); }
 .halt .icon { fill: currentColor; }
-.composer:has(textarea:placeholder-shown):not(:has(.in-box)) .also { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; visibility: hidden; }
+.also { display: flex; align-items: center; }
+.worded { grid-auto-flow: column; gap: 5px; width: auto; padding: 0 13px 0 9px; font-size: 0.875rem; font-weight: 600; -webkit-touch-callout: none; user-select: none; }
+.also .quiet { padding: 0 5px; }
+.also .menu-from { flex: none; }
+.way-to { display: grid; gap: 1px; height: auto; padding-block: 8px; text-align: start; }
+.waits { position: relative; display: grid; gap: 6px; padding: 0 0 10px; }
+.waits > p { padding: 0 4px; }
+.waits > ul { display: grid; gap: 4px; }
+.waits > ul > li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 6px 4px 14px; border-radius: calc(12px * var(--k)); background: var(--raised); }
+.waits[data-whole] > ul > li { position: relative; } /* so that its menu opens beside it, wherever the list stands */
+.waits > ul > li > div { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-block: 4px; }
+.waits > ul > li > div > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.waits > ul > li > span:not(.menu-from) { flex: none; display: flex; align-items: center; gap: 10px; }
+.waits .beside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.waits .beside li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.waits .beside .cut { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 20px); }
+.waits .beside .icon { flex: none; color: var(--muted); }
+.waits .beside .problem { overflow-wrap: anywhere; }
+.waits > .text-button { justify-self: start; padding: 4px; }
+.composer:has(textarea:placeholder-shown):not(:has(.in-box)) .also { position: absolute; right: 8px; justify-content: end; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; visibility: hidden; }
 
 .menu-from { min-width: 0; }
 .menu { position: absolute; z-index: 20; bottom: calc(100% + 8px); min-width: 270px; max-width: calc(100vw - 24px); padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow: auto; isolation: isolate; }
@@ -213,10 +232,11 @@
   .hint { display: none; }
   .quiet { min-height: 44px; }
   .go { width: 44px; height: 44px; }
+  .worded { width: auto; }
   .bot { min-height: 52px; }
 }
 @media (forced-colors: active) {
-  .composer, .menu, .said, .file { border: 1px solid ButtonBorder; }
+  .composer, .menu, .said, .waits > ul > li, .file { border: 1px solid ButtonBorder; }
 }
 
 /* Files, in the message box and in a message. */
@@ -252,6 +272,10 @@
 .made .file > div { flex: 1 1 150px; min-width: 0; }
 .made .file > .buttons { flex: none; }
 .made .file .button { background: var(--raised-more); }
+.to-save { width: min(360px, calc(100vw - 32px)); margin: auto; padding: 20px; border: 0; border-radius: calc(18px * var(--k)); background: var(--raised); color: var(--ink); }
+.to-save::backdrop { background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.to-save h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.to-save p { margin: 8px 0 16px; }
 .viewer-top .version { width: auto; max-width: 45%; height: 36px; padding: 0 10px; font: inherit; font-size: 0.875rem; background: var(--raised-more); }
 .paper { flex: 1; min-height: 0; overflow: auto; width: min(100%, 860px); margin: 0 auto; padding: 8px 24px calc(28px + env(safe-area-inset-bottom)); }
 .paper:focus-visible { outline-offset: -3px; }
@@ -459,7 +483,10 @@
 .about .rows.tasks .whose { display: none; }
 .about .rows.tasks .last { flex: 0 0 100%; min-width: 0; }
 .at-once { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.at-once .problem { grid-column: 1 / -1; }
+.at-once > p { grid-column: 1 / -1; }
+.budget { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+.budget .menu-from { position: relative; }
+.at-once .menu-from { position: relative; justify-self: end; }
 .task-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 4px 12px; }
 .task-line p[role="status"] { flex: 1 1 180px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
 .task-line .problem { flex-basis: 100%; }

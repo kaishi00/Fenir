@@ -71,10 +71,27 @@ test("one that has used up its tokens says so, and gets more at a press", { tag:
   let most: unknown
   await open(said, { ...beside, path: "/chat/chat-5" })
   await page.route("**/v1/tasks/chat-5", (r) => { most = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { error: "Not now." } }) })
-  await expect(page.getByText("It has used the 2 million tokens that it may use.")).toBeVisible()
+  await expect(page.getByText("It has used 2 million tokens, and may use 2 million.")).toBeVisible()
   await button(page, "Allow 2 million more").click()
   await expect(problem(page)).toHaveText("Not now.")
   expect(most).toEqual({ most: 4_000_000 })
+  await button(page, "No limit").click()
+  await expect.poll(() => most).toEqual({ most: null })
+  // Beside it, any number can be chosen, also after there was none.
+  await button(page, "Profile").click()
+  await button(page, "2 million tokens, change for this task").click()
+  await page.getByRole("menuitemradio", { name: "16 million tokens" }).click()
+  await expect.poll(() => most).toEqual({ most: 16_000_000 })
+})
+
+test("tasks that go on without a limit can get one again in the chat they belong to", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.from === "fenir" && x.card?.kind === "task" && x.card.why === "person" ? { ...x, card: { kind: "limit", group: "group-1", now: null } } : x)) as ReturnType<typeof recording>
+  await open(said, beside)
+  let most: unknown
+  await page.route("**/v1/groups/group-1", (r) => { most = r.request().postDataJSON(); return r.fulfill({ json: {} }) })
+  await button(page, "No limit, change for these tasks").click()
+  await page.getByRole("menuitemradio", { name: "8 million tokens" }).click()
+  await expect.poll(() => most).toEqual({ most: 8_000_000 })
 })
 
 test("one that waits for others says for which, needs nobody, and begins at a press", { tag: "@task.wait" }, async ({ page, open }) => {
@@ -102,6 +119,8 @@ test("tasks that used up what they may use together get more in the chat they be
   await button(page, "Allow 2 million more").click()
   await expect(problem(page)).toHaveText("Not now.")
   expect(most).toEqual({ most: 8_000_000 })
+  await button(page, "No limit").click()
+  await expect.poll(() => most).toEqual({ most: null })
 })
 
 test("a person starts one themselves, and asking again after no answer can't start a second", { tag: "@task.start" }, async ({ page, open }) => {
@@ -148,6 +167,19 @@ test("a search goes on page by page, and looks at everything once the connection
   await page.unroute("**/v1/tasks?*")
   server.down = false
   await expect.poll(() => server.asked.filter((a) => a.includes("words=walnuts")).length).toBe(1)
+})
+
+test("another device's number shows here when it came while the tasks were still loading", { tag: ["@task.find", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  let go = () => {}, n = 0
+  const held = new Promise<void>((r) => (go = r))
+  await page.route("**/v1/tasks?*", async (r) => { const x = await (await r.fetch()).json(), first = !n++; if (first) await held; await r.fulfill({ json: { ...x, atOnce: first ? 1 : 6 } }) })
+  await theTasks(page).click()
+  await expect.poll(() => n).toBe(1)
+  server.tell({ kind: "changed", what: "tasks" })
+  await page.waitForTimeout(300)
+  go()
+  await expect(button(page, "6 at once, change")).toBeVisible()
 })
 
 test("another device's number shows here, and one that ended or went meanwhile isn't open here any more", { tag: ["@task.find", "@task.start"] }, async ({ page, open }) => {
@@ -223,6 +255,23 @@ test("what a deleted task left behind is said where the person is then", { tag: 
   await expect(page.getByText("The memory can’t be reached.")).toBeVisible()
   await button(page, "Close").click()
   await expect(page.getByText("The memory can’t be reached.")).toHaveCount(0)
+})
+
+test("what tasks may use is changed for all of them, or has no limit", { tag: "@task.start" }, async ({ page, open }) => {
+  await open("tasks", beside)
+  const asked: unknown[] = []
+  await page.route("**/v1/tasks/budget", (r) => { asked.push(r.request().postDataJSON()); return asked.length === 3 ? r.fulfill({ status: 409, json: { error: "Not now." } }) : r.fulfill({ json: {} }) })
+  await theTasks(page).click()
+  await button(page, "4 million tokens, change for tasks that belong together").click()
+  await page.getByRole("menuitemradio", { name: "No limit" }).click()
+  await button(page, "No limit, change for tasks that belong together").click()
+  await page.getByRole("menuitemradio", { name: "16 million tokens" }).click()
+  await expect(button(page, "16 million tokens, change for tasks that belong together")).toBeVisible()
+  await button(page, "2 million tokens, change for a task on its own").click()
+  await page.getByRole("menuitemradio", { name: "No limit" }).click()
+  await expect(problem(page)).toHaveText("Not now.")
+  await expect(button(page, "2 million tokens, change for a task on its own")).toBeVisible()
+  expect(asked).toEqual([{ together: null }, { together: 16_000_000 }, { one: null }])
 })
 
 test("a number that changes again while the app asks for it isn't missed", { tag: "@task.start" }, async ({ page, open }) => {

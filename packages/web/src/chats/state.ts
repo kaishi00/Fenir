@@ -45,6 +45,14 @@ export function asMe(): (...what: Parameters<typeof ask>) => Promise<unknown> {
 }
 export const askMine = (...what: Parameters<typeof ask>): Promise<unknown> => asMe()(...what)
 
+/**
+ * What another version of the app saved. It may have left out what it didn't know, such as a message's files, and the server says only
+ * what changed since. So it is shown, and all of it is loaded again: as the oldest there can be, it gives way to whatever comes.
+ */
+function another({ bots, chats, messages, ...rest }: AppState): AppState {
+  const each = <T, U>(all: Record<string, T>, f: (x: T) => U) => Object.fromEntries(Object.entries(all).map(([id, x]) => [id, f(x)])), oldest = <T extends { n: number }>(x: T): T => ({ ...x, n: 0 }), had = Object.keys(messages)
+  return { ...rest, bots: each(bots, oldest), chats: each(chats, oldest), messages: each(messages, (m) => m.map(oldest)), reload: had, old: had }
+}
 const onTheirWay = (all: Unsent[]): Unsent[] => all.map((u) => (u.how === "sending" ? { ...u, how: "unsure" } : u))
 /** Puts the saved copy on the screen, `still` saying whose turn it is. An app without one starts empty, and says so by `listed`. `late`: what wasn't sent or told came after all. */
 export async function open(person: string, still: () => boolean, late: () => void): Promise<void> {
@@ -59,12 +67,14 @@ export async function open(person: string, still: () => boolean, late: () => voi
     late()
   })
   if (!saved) { app.set({ ...nothing, person }); return }
-  const { head: { bots: were, chats, reload, old, gone, goneBots = [], person: _, ...head }, messages, unsent, uploads } = saved
+  const { head: { bots: were, chats, reload, old, gone, goneBots = [], person: _, by, ...head }, messages, unsent, uploads } = saved
   try {
     const bots = Object.fromEntries(Object.entries(were).map(([id, b]) => [id, parseBot(b)])) // an older version of the app saved less of each
     // A copy from an older version of the app, or half a one. Loading again costs less than an app that won't open.
     for (const c of Object.values(chats)) if (typeof c.active !== "number" || !Object.hasOwn(bots, c.bot)) throw new Error("not whole")
-    app.set({ ...nothing, ...head, models: head.models && parseModels(head.models), person, data: { bots, chats, messages, reload, old, gone, goneBots }, unsent: onTheirWay(unsent), uploads })
+    const data = { bots, chats, messages, reload, old, gone, goneBots }, ours = by === saves.version
+    app.set({ ...nothing, ...head, ...(ours ? {} : { listed: false }), models: head.models && parseModels(head.models), person, data: ours ? data : another(data), unsent: onTheirWay(unsent), uploads })
+    if (!ours) for (const c of Object.keys(messages)) dirty.add(c) // so that a chat that isn't opened today is still loaded again after this version saved the copy
   } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent), uploads }) }
 }
 /** Nothing of this person stays on the device. */
@@ -117,6 +127,9 @@ export const readUpTo = (a: App, c: Chat): number => Math.max(c.read ?? 0, a.rea
 export const isUnread = (a: App, c: Chat): boolean => (c.answered ?? 0) > readUpTo(a, c)
 const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
 
+/** Without those that wait on the server by now. */
+const notThere = (unsent: Unsent[], { waiting }: Chat): Unsent[] => (waiting && unsent.some((u) => waiting.some((w) => w.id === u.id)) ? unsent.filter((u) => !waiting.some((w) => w.id === u.id)) : unsent)
+
 /** Called with each bot that is gone from now on, however this device came to know of it. */
 export function onGoneBot(f: (bot: string) => void): void {
   let had = app.get().data.goneBots
@@ -145,6 +158,7 @@ export function take(updates: { place?: string; update: Update }[]): void {
         const { id } = u.message
         if (unsent.some((x) => x.id === id)) unsent = unsent.filter((x) => x.id !== id)
       }
+      if (u.kind === "chat") unsent = notThere(unsent, u.chat)
       if (u.kind === "gone" && Object.hasOwn(reads, u.chat)) reads = without(reads, u.chat)
     }
     return { ...a, data, place, reads, unsent, listed, older }
@@ -160,7 +174,7 @@ const wentOn = (data: AppState, chats: Chat[]): AppState => {
   const more = chats.filter((c) => Object.hasOwn(data.messages, c.id) && !data.reload.includes(c.id) && data.messages[c.id]!.every((m) => m.n < c.n)).map((c) => c.id)
   return more.length ? { ...data, reload: [...data.reload, ...more], old: [...new Set([...data.old, ...more])] } : data
 }
-export const putChat = (chat: Chat): void => change((a) => ({ ...a, data: apply(a.data, { kind: "chat", chat }) }))
+export const putChat = (chat: Chat): void => change((a) => ({ ...a, data: apply(a.data, { kind: "chat", chat }), unsent: notThere(a.unsent, chat) }))
 export const putMessage = (message: Message): void => take([{ update: { kind: "message", message } }])
 /** A page of the list. After the first one, what else was known may have changed or gone since, and comes back with its own page. */
 export function putChats(chats: Chat[], next: string | null, first: boolean): void {
@@ -240,6 +254,8 @@ export function sessions(a: App): Chat[] {
 /** The oldest first, so that a new one moves none of the others. */
 export const inOrder = (bots: Record<string, Bot>): Bot[] => Object.values(bots).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1))
 const noMessages: Message[] = []
+/** The answer that is on its way there. */
+export const writingIn = (a: App, chat: string): string | undefined => messagesIn(a, chat).findLast((m) => m.from === "model" && m.state === "writing")?.id
 /** How many files are still on their way that an answer in this chat waits for. */
 export const waitsFor = (all: Message[]): number => {
   let n = 0

@@ -85,6 +85,8 @@ test("a device somewhere else moves nothing before the person says so", { tag: "
 })
 
 test("one that is added says what it needs, and is sent with the time zone it is meant in", { tag: "@remind.zone" }, async ({ page, open }) => {
+  // As on a busy machine: the page is drawn late, after the next frame.
+  await page.addInitScript(() => { const post = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function (this: MessagePort, ...a: any) { setTimeout(() => post.apply(this, a), 60) } as any })
   await on(page)
   const sent: any[] = []
   await page.route("**/v1/schedules", async (r) => {

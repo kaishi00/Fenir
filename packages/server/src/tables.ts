@@ -696,6 +696,48 @@ ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
 ` },
+  // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
+  // `written` of `messages`: when, of one that waited. Its `created` is when it went in.
+  // `given` of `file_bots`: 0 while a file only waits with a message for that bot, which can't read it yet.
+  { name: "waiting", sql: `
+CREATE TABLE waiting (
+  nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
+  text TEXT, zone TEXT NOT NULL, how TEXT NOT NULL CHECK (how IN ('steer', 'queue')), held INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX waiting_chat ON waiting (chat);
+CREATE TABLE waiting_files (
+  waiting INTEGER NOT NULL REFERENCES waiting ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (waiting, nr)
+) STRICT;
+CREATE INDEX waiting_files_file ON waiting_files (file);
+ALTER TABLE messages ADD COLUMN written INTEGER;
+ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
+` },
+  // Whether a person stopped it, also where that left it as it was before they had it go on.
+  { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
+  // `one`: tokens that a task on its own gets, and `together` those for one thing. 0, here and in every `most`: as many as they need. In a group only the group's count.
+  // `own`: the person set `most` for this one, so what they set for all doesn't change it.
+  { name: "task-budgets", sql: `
+ALTER TABLE tasks_at_once ADD COLUMN one INTEGER NOT NULL DEFAULT 2000000;
+ALTER TABLE tasks_at_once ADD COLUMN together INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE tasks ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET own = 1 WHERE most <> 2000000;
+UPDATE together SET own = 1 WHERE most <> 4000000;
+UPDATE tasks SET most = 0 WHERE together IS NOT NULL AND own = 0;
+` },
+  // Whether what a bot does still brings something new, see loops.ts. `same`: of what it asked for, and `gave`: of what came of it, both only to compare.
+  // `came`: 0 something new, 1 nothing new, 2 it didn't run, 3 nobody knows. `tasks.came`: how it had come out when its bot last heard of it.
+  // `idle`: how many rounds of a group in a row brought nothing new. `counted`: the last message there was when one was counted, by its row.
+  { name: "loops", sql: `
+ALTER TABLE step_counts ADD COLUMN same TEXT;
+ALTER TABLE step_counts ADD COLUMN gave TEXT;
+ALTER TABLE step_counts ADD COLUMN came INTEGER;
+ALTER TABLE tasks ADD COLUMN came TEXT;
+ALTER TABLE together RENAME COLUMN repairs TO idle;
+UPDATE together SET idle = 0;
+ALTER TABLE together ADD COLUMN counted INTEGER;
+` },
   // What a bot means to come back to. `message`, `start` and `length`: the words that it is about, which stay in their message only. `made`: the answer or the
   // reading that saved it. `earliest`: from when on a look makes sense, `exact` if that was a time and not only a day. `latest`: until when it helps. `next`: when
   // it is looked at. `follow_sources`: messages that its notes came from later. Without one of them, all that came later is gone too, and `began`, as JSON, comes back:

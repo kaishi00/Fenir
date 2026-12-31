@@ -89,12 +89,28 @@ describe("a bot with a browser", () => {
     assert.ok(a.db(ana).prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0").get(chat))
   })
 
-  test("it can go on for longer than other tools", { tags: ["browser.use"] }, async (t) => {
+  test("it goes on as long as pages change, and hears it when the same click changes nothing", { tags: ["browser.use", "work.loops"] }, async (t) => {
     const { a, ana, chat, acts, allow } = await setup(t)
     await allow(true)
     await a.send(ana, chat, `use browser 40 ${JSON.stringify({ do: "read" })}`)
     assert.equal((await a.answered(ana, chat)).did?.length, 1)
-    assert.equal(acts.length, 30)
+    assert.equal(acts.length, 40)
+    // Each look at a page has another number, which says nothing new.
+    let nr = 40
+    for (let i = 0; i < 5; i++) a.ai.next.push({ name: "browser", input: { do: "click", page: ++nr, ref: "e1" } })
+    acts.length = 0
+    await a.send(ana, chat, "say Click it")
+    await a.answered(ana, chat)
+    assert.equal(acts.length, 3)
+  })
+
+  test("what nobody knows the outcome of isn't done again before it looked", { tags: ["browser.use", "work.loops"] }, async (t) => {
+    const { a, acts, use, allow } = await setup(t, (act) => (act.do === "click" ? { done: "unknown", why: "It isn't known whether this took effect." } : { done: "yes", page }))
+    await allow(true)
+    const click = { name: "browser", input: { do: "click", page: 3, ref: "e1" } }
+    a.ai.next.push(click, { name: "browser", input: { ...click.input, page: 4, text: "x", tab: 1 } }, { name: "browser", input: { do: "read" } }, click)
+    await use({ do: "read" })
+    assert.deepEqual(acts.map((x) => x.do).slice(-3), ["click", "read", "click"])
   })
 })
 
@@ -196,6 +212,16 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     await give()
     await until("it to go on", async () => (await said()).length === 6 && (await said()).at(-1) === "model done")
     assert.deepEqual((await said()).slice(-2), ["fenir back", "model done"])
+  })
+
+  test("goes on also after the person interrupted it, since they write on", { tags: ["chat.interrupt"] }, async (t) => {
+    const { a, ana, chat, give, said, click } = await taken(t)
+    await a.send(ana, chat, `${click} // slow ${"word ".repeat(200)}`)
+    await until("its words", async () => ((await a.messages(ana, chat)).at(-1) as { text: string }).text.includes("word"))
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Shorter, please", zone: "UTC", how: "interrupt", answer: (await a.messages(ana, chat)).at(-1)!.id })
+    await until("the new answer", async () => (await said()).at(-1) === "model done")
+    await give()
+    await until("it to go on", async () => (await said()).slice(-2).join() === "fenir back,model done")
   })
 
   test("stays stopped if the person stopped it, or turned its browser off", async (t) => {

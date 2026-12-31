@@ -61,7 +61,7 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file", versions: "file" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", waiting: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file", versions: "file" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
@@ -434,7 +434,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   // Answers in several requests, with something said beside a tool and without, and one that breaks off after it used one.
   "tools": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
-    for (const text of ["use look_up 1 the bins go out on Thursday / Let me look that up.", "use look_up 2 walnuts", "use look_up 1 the time / One moment. // end early It is ten past"]) {
+    for (const text of ["use look_up 1 the bins go out on Thursday / Let me look that up.", "use look_up 2 walnuts %n", "use look_up 1 the time / One moment. // end early It is ten past"]) {
       await say(ana, one, text)
       await ana.updates(done)
     }
@@ -576,6 +576,25 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `${one}/stop`, { message: answer.id }) // another device was quicker
     await ana.ask("POST", `${one}/stop`, { message: asked.id })
     await ana.ask("POST", `${one}/again`, { message: answer.id }) // too late
+  },
+  // Written while the bot works: two wait and one is taken back, one interrupts, and one is held after a stop until it is sent.
+  "while-working": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), later = randomUUID(), never = randomUUID(), held = randomUUID()
+    const last = async () => (await ana.ask("GET", `${one}/messages`)).messages.at(-1).id, waits = async (id: string, text: string) => { await ana.ask("POST", `${one}/messages`, { id, text, how: "queue" }); await ana.updates(kind("chat")) }
+    const begins = async (pieces = 2) => { await say(ana, one, `slow ${long}`); await ana.updates(kind("text")); await h.more(pieces); await ana.updates((u) => u.kind === "text" && u.at >= 10) }
+    await begins()
+    await waits(later, "say Then this")
+    await waits(never, "say Never mind")
+    await ana.ask("DELETE", `${one}/waiting/${never}`)
+    await ana.updates(kind("chat"))
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say This first", how: "interrupt", answer: await last() })
+    await ana.updates(done, 3)
+    await begins(3) // the one that was interrupted still waits for a piece
+    await waits(held, "say When you can")
+    await ana.ask("POST", `${one}/stop`, { message: await last() })
+    await ana.updates(done)
+    await ana.ask("PATCH", `${one}/waiting/${held}`, { how: "queue" })
+    await ana.updates(done)
   },
   // Each kind of answer that didn't get to its end, and asking again.
   "interrupted": async (h, ana) => {
