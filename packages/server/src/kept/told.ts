@@ -28,8 +28,9 @@ export const codesOf = (db: Db, message: string): string[] => db.prepare("SELECT
 export function handOn(db: Db, chat: string, from: string[], to: string): void {
   const all = db.prepare(`SELECT x.message, x.nr FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     WHERE m.chat = ? AND m.id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM long WHERE file = x.file AND bot = c.bot AND whole = 1) ORDER BY m.created, x.nr`).all(chat, JSON.stringify(from))
+  // Of one that hadn't come when this chat was answered, the task hears what holds when it begins.
   for (const [nr, x] of all.entries()) {
-    db.prepare("INSERT INTO message_files (message, nr, file, name, told, seen) SELECT ?, ?, file, name, told, seen FROM message_files WHERE message = ? AND nr = ?").run(to, nr, x.message!, x.nr!)
+    db.prepare("INSERT INTO message_files (message, nr, file, name, told, seen) SELECT ?, ?, x.file, x.name, CASE WHEN x.seen = 1 OR f.id IS NULL OR f.state = 'failed' THEN x.told END, x.seen FROM message_files x LEFT JOIN files f ON f.id = x.file WHERE x.message = ? AND x.nr = ?").run(to, nr, x.message!, x.nr!)
     db.prepare("INSERT INTO unseen (message, nr, forget) SELECT ?, ?, forget FROM unseen WHERE message = ? AND nr = ?").run(to, nr, x.message!, x.nr!)
   }
 }

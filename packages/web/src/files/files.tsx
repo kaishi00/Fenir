@@ -66,7 +66,7 @@ function One({ of: f }: { of: AddedFile | Attached }) {
 /** As large as it fits, and larger once one presses it. `here`: the server has it, so it can be saved. */
 function Picture({ of: f, size, seen, here }: { of: Attached; size: { wide: number; high: number }; seen: Seen | null | undefined; here: boolean }) {
   const [open, setOpen] = useState(false), opener = useRef<HTMLButtonElement>(null), wide = Math.max(48, Math.min(size.wide, 300, 340 * (size.wide / size.high)))
-  return <><button type="button" className="shows" ref={opener} aria-label={`Open ${f.name}`} title={f.name} style={{ width: wide, aspectRatio: `${size.wide} / ${size.high}` }} onClick={() => { if (seen) setOpen(true) }}>
+  return <><button type="button" className="shows" ref={opener} aria-label={`Open ${f.name}`} title={f.name} style={{ width: wide, maxHeight: 340, aspectRatio: `${size.wide} / ${size.high}` }} onClick={() => { if (seen) setOpen(true) }}>
     {seen ? <img src={seen.url} alt="" /> : <span className="small muted">{seen === null ? "This picture couldn’t be loaded. It comes when the connection is back." : "Loading"}</span>}</button>
     {open && seen && <Large name={f.name} seen={seen} from={opener.current!} save={here ? contentOf(f.id) : undefined} onClose={() => setOpen(false)} />}</>
 }

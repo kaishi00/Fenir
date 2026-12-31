@@ -16,9 +16,10 @@ export type Attached = { id: string; name: string; size: number }
  * A file that someone added on this device, until a message has it and the server has all of it. `where`: the message box that it is in,
  * by the path of its page, and null once it was sent. `has`: how many of its bytes the server has.
  * `copy`: of a picture, the small one that goes along as a file of its own. Null: it is no picture. Undefined: nobody looked yet.
+ * `picture`: it is one, which is known before the copy is made.
  * "there": the server has all of it. "read": and it can be read too.
  */
-export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null; state: "going" | "there" | "read" | "refused"; why?: string }
+export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; state: "going" | "there" | "read" | "refused"; why?: string }
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */
@@ -72,12 +73,18 @@ export const writeUnsent = (person: string, before: Unsent[], now: Unsent[]): Pr
   for (const u of now) if (!before.includes(u)) s.put(u, `unsent ${u.id}`)
   for (const u of before) if (!now.some((x) => x.id === u.id)) s.delete(`unsent ${u.id}`)
 })
-/** `bytes`: only when it was just added. They stay beside it, so that it goes on after the page was closed. */
-export const writeFile = (person: string, u: Upload, bytes?: Blob): Promise<unknown> => shelfFor("readwrite", (s) => {
+/** One that was just added. The bytes stay beside it, so that it goes on after the page was closed. */
+export const writeFile = (person: string, u: Upload, bytes: Blob): Promise<unknown> => shelfFor("readwrite", (s) => {
   s.put(person, "person")
   s.put(u, `file ${u.id}`)
-  if (bytes) s.put(bytes, `bytes ${u.id}`)
+  s.put(bytes, `bytes ${u.id}`)
 })
+/** Only what changed of it, and only while it is there: another tab may have sent it meanwhile, or taken it out. */
+export async function changeFile(id: string, what: Partial<Upload>): Promise<void> {
+  const t = (await open()).transaction(shelf, "readwrite"), s = t.objectStore(shelf), was = s.get(`file ${id}`)
+  was.onsuccess = () => { if (was.result) s.put({ ...(was.result as Upload), ...what }, `file ${id}`); t.commit() }
+  await new Promise<void>((done, fail) => { t.oncomplete = () => done(); t.onabort = t.onerror = () => fail(t.error) })
+}
 export const bytesOf = async (id: string): Promise<Blob | undefined> => (await shelfFor("readonly", (s) => s.get(`bytes ${id}`))).result as Blob | undefined
 export const dropFile = (id: string): Promise<unknown> => shelfFor("readwrite", (s) => { s.delete(`file ${id}`); s.delete(`bytes ${id}`) })
 /** A picture as it is shown. `at`: when it came here. */

@@ -79,8 +79,8 @@ export async function invite(page: Page, name: string, role = "Member"): Promise
   await page.getByRole("radio", { name: role }).click()
   await button(page, "Make the link").click()
 }
-/** The server takes any file, and never says that it was read. `see`: hears of each request. */
-export const taken = async (page: Page, see: (q: Request) => void = () => {}): Promise<void> => {
+/** The server takes any file, and never says that it was read. `see`: hears of each request. Gives what it has, which a test can empty. */
+export const taken = async (page: Page, see: (q: Request) => void = () => {}): Promise<Map<string, unknown>> => {
   const all = new Map<string, { name: string; size: number; has: number }>()
   await page.route(/\/v1\/files(\/[^/]+(\/bytes.*)?)?$/, async (r) => {
     const q = r.request(), id = /files\/([^/]+)/.exec(q.url())?.[1]
@@ -88,10 +88,12 @@ export const taken = async (page: Page, see: (q: Request) => void = () => {}): P
     if (q.method() === "GET" && !id) return r.fallback()
     see(q)
     if (q.method() === "POST") { const { id, name, size } = q.postDataJSON(); all.set(id, all.get(id) ?? { name, size, has: 0 }) }
-    const at = id ?? q.postDataJSON().id, f = all.get(at)!
+    const at = id ?? q.postDataJSON().id, f = all.get(at)
+    if (!f) return r.fulfill({ status: 404, json: { error: "There is nothing here." } })
     if (q.method() === "PUT") f.has = Number(new URL(q.url()).searchParams.get("at")) + q.postDataBuffer()!.length
     await r.fulfill({ json: { file: { id: at, ...f, type: null, created: 1, state: f.has < f.size ? "arriving" : "reading", chats: [] } } })
   })
+  return all
 }
 /** No model can see. */
 export const blind = (page: Page): Promise<unknown> => page.route("**/v1/models", async (r) => { const a = await r.fetch(), body = await a.json(); await r.fulfill({ response: a, json: { ...body, models: body.models.map((m: object) => ({ ...m, sees: false })) } }) }).then(() => page.reload())

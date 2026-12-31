@@ -117,7 +117,9 @@ test("Ana sends a photo on a slow connection: it shows at once, is there once, a
   assert.deepEqual((await client.ok("GET", "/v1/files")).files.map((f: { name: string; size: number }) => [f.name, f.size]), [["bean.png", photo.length]])
 
   // The model got the picture once, as a JPEG that is smaller than the photo.
-  const got = p.asked.map((a) => /data:image\/jpeg;base64,([^"]+)"/.exec(JSON.stringify(a.body))?.[1]).filter(Boolean)
+  const sent = () => p.asked.map((a) => /data:image\/jpeg;base64,([^"]+)"/.exec(JSON.stringify(a.body))?.[1]).filter(Boolean)
+  await expect.poll(() => sent().length).toBe(1)
+  const got = sent()
   assert.equal(got.length, 1)
   assert.equal(Buffer.from(got[0]!, "base64").subarray(0, 3).toString("hex"), "ffd8ff")
 

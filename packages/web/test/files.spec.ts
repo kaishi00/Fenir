@@ -57,7 +57,10 @@ test("a file that can’t be read says so before it is sent, and can be taken ou
 
 test("files are dropped and pasted, and what doesn’t fit is said", async ({ page, open }) => {
   await open("files", inChat)
-  await taken(page)
+  let looked = 0
+  await taken(page, () => { looked++ })
+  // A request that is on its way while the page changes isn't answered by the test.
+  const still = () => expect.poll(async () => { const was = looked; await page.waitForTimeout(300); return looked - was }).toBe(0)
   await expect(chat(page).getByText("Nothing said yet")).toBeVisible()
   await give(page, "drop", ["one.txt", "two.txt"])
   await give(page, "paste", ["three.png"])
@@ -73,10 +76,12 @@ test("files are dropped and pasted, and what doesn’t fit is said", async ({ pa
   await expect(added(page).getByRole("listitem")).toHaveCount(10)
   await expect(problem(page).filter({ hasText: "A message can have up to 10 files." })).toBeVisible()
   // Each page has its own, as with what one writes.
+  await still()
   await page.goto(new URL("/", page.url()).href)
   await expect(added(page)).toHaveCount(0)
   await page.goBack()
   await expect(added(page).getByRole("listitem")).toHaveCount(10)
+  await still()
 })
 
 test("without a connection a file waits, also after the app was closed, and goes once when it is back", { tag: ["@file.add", "@app.slow-connection"] }, async ({ page, open }) => {
@@ -241,4 +246,50 @@ test("whoever adds a picture reads before sending that the model can’t see it"
   await expect(page.getByText(/can’t see pictures, so it only gets the name of this one/)).toBeVisible()
   await button(page, "Take out bean.png").click()
   await expect(page.getByText(/can’t see pictures/)).toHaveCount(0)
+})
+
+test("a photo that waited in the message box for days goes again, with its copy, once it is sent", { tag: "@file.add" }, async ({ page, open }) => {
+  const begun: { id: string; size: number; smallOf?: string }[] = []
+  let went = 0
+  await open("pictures", inChat)
+  const there = await taken(page, (q) => { if (q.method() === "POST") begun.push(q.postDataJSON()); if (q.method() === "PUT") went += q.postDataBuffer()!.length })
+  await add(page, photo())
+  const all = () => begun[0]!.size + begun[1]!.size
+  await expect.poll(() => begun.length === 2 && went === all()).toBe(true)
+  await expect(added(page)).not.toContainText("Sending")
+  await page.route("**/v1/chats/chat-2/messages", (r) => (r.request().method() === "POST" ? r.abort() : r.fallback())) // only its files count here
+  there.clear() // the server keeps what isn't sent for a day
+  await page.clock.setFixedTime(Date.now() + 3 * 24 * 60 * 60_000)
+  await write(page, "What is this?")
+  await expect.poll(() => went).toBe(2 * all())
+  expect(begun.map((b) => [b.id, b.smallOf])).toEqual([[begun[0]!.id, undefined], [begun[1]!.id, begun[0]!.id], [begun[0]!.id, undefined], [begun[1]!.id, begun[0]!.id]])
+})
+
+test("a file that is deleted on the files page is in no message box any more", async ({ page, open }) => {
+  await open("files", { signedIn: true, after: "PUT /v1/space", path: "/chat/chat-2" })
+  const there = await taken(page)
+  await add(page, garden)
+  await expect(added(page)).toContainText("2 KB")
+  const id = [...there.keys()][0]!
+  await page.route(/\/v1\/files$/, (r) => r.fulfill({ json: { files: [{ id, name: "garden.txt", size: 1480, has: 1480, type: "text/plain", created: 1767704620000, state: "ready", chats: ["22222222-2222-4222-8222-222222222222"] }], next: null, used: 1480, limit: null } }))
+  await page.goto(new URL("/files", page.url()).href)
+  await expect(page.getByRole("link", { name: "an older chat" })).toHaveAttribute("href", "/chat/22222222-2222-4222-8222-222222222222")
+  await button(page, "Delete garden.txt").click()
+  await button(page, "Delete it").click()
+  await expect(button(page, "Delete garden.txt")).toHaveCount(0)
+  await page.goto(new URL("/chat/chat-2", page.url()).href)
+  await expect(box(page)).toBeVisible()
+  await expect(added(page)).toHaveCount(0)
+})
+
+test("a session whose files can’t be looked up still offers to keep them", async ({ page, open }) => {
+  const asked: string[] = []
+  await open("files", { ...inChat, after: "DELETE /v1/files/file-3" })
+  await page.route(/\/v1\/chats\/chat-2(\?.*)?$/, (r) => { asked.push(`${r.request().method()} ${new URL(r.request().url()).search}`); return r.request().method() === "GET" ? r.fulfill({ status: 400, json: { error: "Not now." } }) : r.fulfill({ json: {} }) })
+  await button(page, "Profile").click()
+  await button(page, "Delete this session").click()
+  await expect(page.getByText("Files that only this session has go with it.")).toBeVisible()
+  await page.getByRole("checkbox", { name: "Keep its files, under Files" }).check()
+  await button(page, "Delete").click()
+  await expect.poll(() => asked.at(-1)).toBe("DELETE ?files=keep")
 })

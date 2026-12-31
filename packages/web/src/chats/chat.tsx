@@ -86,7 +86,7 @@ export function Chat({ id }: { id: string }) {
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}
-    {said?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.kind !== "task" && chat.n > said.n && (waits ? <p className="small muted waits" role="status">{bot?.name ?? "Fenir"} answers once {waits === 1 ? "the file is" : "the files are"} there.</p> : <Unanswered of={said} />)}
+    {said?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.kind !== "task" && chat.n > said.n && (waits ? <p className="small muted waits" role="status">{said.files?.some((f) => f.state === "failed" || f.state === "gone") ? `Not all of its files came. Once ${waits === 1 ? "the last one is" : "the others are"} there, you can have it answered without what is missing.` : `${bot?.name ?? "Fenir"} answers once ${waits === 1 ? "the file is" : "the files are"} there.`}</p> : <Unanswered of={said} />)}
     <Finished of={all.findLast((m) => m.from === "model")} name={bot?.name ?? "Fenir"} here={next !== undefined} />
     {button}
   </div>

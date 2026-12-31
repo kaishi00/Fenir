@@ -39,6 +39,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   const waits = useStore(app, (a) => (chatId ? a.unsent.find((u) => u.chat === chatId && (u.how === "waiting" || u.how === "sending" || u.how === "unsure"))?.id : undefined))
   // The server has the message, and hasn't said yet that it answers.
   const owed = useStore(app, (a) => !!chatId && messagesIn(a, chatId).at(-1)?.from === "person" && !waitsFor(messagesIn(a, chatId)))
+  const files = useStore(app, (a) => !!chatId && waitsFor(messagesIn(a, chatId)) > 0)
   // `wish`: Stop was pressed in this chat before there was an answer to stop.
   const [stopping, setStopping] = useState<string>(), [wish, setWish] = useState<string>(), busy = !!(writing ?? waits) || (!!chat && chat.doing !== "nothing"), spot = `${where} ${bot?.id}`, choice = picked?.where === spot ? picked.model : null // for this bot alone
   /** The page now, for an answer that comes when one is elsewhere. */
@@ -47,7 +48,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   const model = fresh ? choice ?? bot?.model ?? null : modelFor(app.get(), goesTo, bot)
 
   // Said before it is sent, so that one can choose another model.
-  const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.copy).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
+  const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && (u.copy || u.picture)).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
 
   // Its size follows its text, where the browser doesn't do that by itself.
   const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
@@ -66,7 +67,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
-  const { over, listen } = useDrop((files, folders) => attach(files, folders ? "A folder can’t be added, only the files in it." : ""))
+  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
     setProblem([files.length ? add(where, files) : "", also].filter(Boolean).join(" "))
@@ -91,6 +92,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
     if (!bot && !chatId) { setProblem("Your bots are still on their way. Try again in a moment."); return }
     if (bot && !model) { setProblem(models?.models.length ? `Choose a model for ${bot.name} first.` : "Fenir has no model yet, so it can’t answer."); return }
     setProblem("")
+    setWish(undefined)
     const from = text.current!.getBoundingClientRect()
     keep(where, "")
     text.current!.value = ""
@@ -119,10 +121,10 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
     try { await stop(chatId!, writing) } catch (e) { tell(`${(e as Error).message} It may still be writing.`) } finally { setStopping(undefined) }
   }
   useEffect(() => {
-    if (wish === undefined || (wish === where && (busy || owed) && !writing)) return
+    if (wish === undefined || (wish === where && (busy || owed || files) && !writing)) return
     setWish(undefined)
     if (wish === where && writing) void halt()
-  }, [wish, where, busy, owed, writing])
+  }, [wish, where, busy, owed, files, writing])
   const last = useStore(app, (a) => (bot && messagesIn(a, bot.chat).at(-1)) || (bot && a.data.chats[bot.chat]?.active !== a.data.chats[bot.chat]?.created ? a.data.chats[bot.chat] : undefined))
   const hint = fresh ? "Starts empty. The Bot Chat stays as it is" : last ? `Goes on from ${dayOf("active" in last ? last.active : last.created).replace(/^(To|Yester)day$/, (d) => d.toLowerCase())}` : "Your first message"
   const ask = fresh ? `Start a session with ${bot?.name ?? "Fenir"}` : chat?.kind === "session" ? `Reply to ${bot?.name ?? "Fenir"}` : `Message ${bot?.name ?? "Fenir"}`

@@ -224,7 +224,7 @@
 .in-box { padding: 10px 10px 2px; max-height: 40vh; overflow: auto; }
 .file { display: flex; align-items: center; gap: 10px; width: 250px; max-width: 100%; min-height: 52px; padding: 7px 12px; border-radius: calc(11px * var(--k)); background: var(--raised-more); text-align: left; }
 .file > .icon { color: var(--muted); }
-.file > div { flex: 1; }
+.file > div { flex: 1; min-width: 0; }
 .file .cut { font-weight: 500; }
 .file a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .file .ribbon { display: block; height: 4px; background: var(--edge); margin: 4px 0 2px; }
