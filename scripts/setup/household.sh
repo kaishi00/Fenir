@@ -35,6 +35,8 @@ mv "$app.new" "$app"
 
 # Nothing in here reaches a network from now on, whoever runs it. Its one way out is the line that this starts, and the
 # filter on the other end. A Mac's machine keeps its card, since that line comes in over it, but only answers there, and keeps its address.
+# That line was open before the rules, so none may ask for its state: what is said first from in here would never arrive.
+# Only root can speak from port 22.
 # Whatever the household runs stays within these limits together, and in them each person has a share.
 cat > /usr/local/sbin/fenir-household <<START
 #!/bin/sh
@@ -43,7 +45,7 @@ if [ "\$(ls /sys/class/net)" != lo ]; then nft -f - <<RULES
 add table inet fenir
 delete table inet fenir
 table inet fenir {
-  chain out { type filter hook output priority 0; policy drop; oif lo accept; tcp sport 22 ct state established accept; udp sport 68 udp dport 67 ip daddr { 255.255.255.255, 192.168.5.2 } accept; }
+  chain out { type filter hook output priority 0; policy drop; oif lo accept; tcp sport 22 accept; udp sport 68 udp dport 67 ip daddr { 255.255.255.255, 192.168.5.2 } accept; }
   chain in { type filter hook input priority 0; policy drop; iif lo accept; tcp dport 22 accept; udp sport 67 udp dport 68 accept; }
   chain on { type filter hook forward priority 0; policy drop; }
 }
