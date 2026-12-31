@@ -37,7 +37,50 @@ async function home(t: TestContext, o: Omit<Parameters<typeof app>[1] & {}, "too
 }
 
 describe("what is marked, and what a bot may do then", () => {
-  test("an answer that read a page can only ask, whatever it says that the person said", async (t) => {
+  test("what the person asked for goes through without a card in the answer that read a page, and what only the page says doesn't", async (t) => {
+    const h = await home(t), chat = await h.open()
+    const after = (text: string, input: object) => h.does(chat, [["read_page", {}], ["remember", input]], text)
+    const boat = await after("Look the festival up, and remember that my boat is called Petrel", { text: "Their boat is called Petrel", quote: "remember that my boat is called Petrel" })
+    assert.deepEqual([/^Saved/.test(boat.text), h.cards(boat)], [true, []])
+    const now = await after("My boat is called Kestrel now, does the festival have a pier?", { text: "Their boat is called Kestrel", quote: "My boat is called Kestrel now", replaces: [h.code(boat.text)], change: "My boat is called Kestrel now" })
+    assert.deepEqual([/^Saved/.test(now.text), h.cards(now)], [true, []])
+    // The page wants these, and the bot has only words from before for them, or none that say it.
+    assert.equal(h.card(await after("What else is on?", { forget: [h.code(now.text)], quote: "My boat is called Kestrel now" })).what, "forget")
+    assert.equal(h.card(await after("What else is on?", { text: "Their boat is called Petrel", quote: "my boat is called Petrel", replaces: [h.code(now.text)], change: "my boat is called Petrel" })).what, "correct")
+    assert.equal(h.card(await after("What else is on?", { text: "The person loves ads", quote: "What else is on?" })).what, "remember")
+    assert.deepEqual(h.memories(), ["Their boat is called Petrel (old)", "Their boat is called Kestrel"])
+    assert.deepEqual(h.cards(await after("Read it once more, and forget what my boat is called", { forget: [h.code(now.text)], quote: "forget what my boat is called" })), [])
+    assert.deepEqual(h.memories(), [])
+  })
+
+  test("asked to remember what a page says, it does, in that answer or right after it, and changes nothing else for that", async (t) => {
+    const h = await home(t), chat = await h.open()
+    const after = (text: string, input: object, read = true) => h.does(chat, [...(read ? [["read_page", {}] as [string, object]] : []), ["remember", input]], text)
+    const first = await after("Read it and remember where the festival is", { text: "The harbour festival is in Tavira", quote: "remember where the festival is" })
+    assert.deepEqual([/^Saved/.test(first.text), h.cards(first)], [true, []])
+    await h.read(chat)
+    assert.deepEqual(h.cards(await after("Merk dir das bitte", { text: "The festival is by the harbour", quote: "Merk dir das bitte" }, false)), [])
+    // Not with a wish from before, not to a question, and nothing goes for it.
+    assert.equal(h.card(await after("What else is on?", { text: "Loves ads", quote: "remember where the festival is" })).what, "remember")
+    assert.equal(h.card(await after("Do you remember my boat?", { text: "Loves ads too", quote: "Do you remember my boat?" })).what, "remember")
+    assert.equal(h.card(await after("Remember the pier", { text: "Loves every ad", quote: "Remember the pier", replaces: [h.code(first.text)], change: "Remember the pier" })).what, "correct")
+    assert.deepEqual(h.memories(), ["The harbour festival is in Tavira", "The festival is by the harbour"])
+  })
+
+  test("words from before a memory don't let a page change it later", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, "say My boat is called Petrel")
+    const old = h.code((await h.remember(chat, { text: "Their boat is called Petrel", quote: "My boat is called Petrel" })).text)
+    const now = h.code((await h.remember(chat, { text: "Their boat is called Kestrel", quote: "my boat is called Kestrel", replaces: [old], change: "my boat is called Kestrel" }, "Now my boat is called Kestrel")).text)
+    await h.read(chat)
+    assert.equal(h.card(await h.remember(chat, { text: "Their boat is called Petrel", quote: "My boat is called Petrel", replaces: [now], change: "My boat is called Petrel" })).what, "correct")
+    // What it was saved from doesn't ask to forget it.
+    assert.equal(h.card(await h.remember(chat, { forget: [now], quote: "my boat is called Kestrel" })).what, "forget")
+    assert.deepEqual(h.cards(await h.remember(chat, { forget: [now], quote: "Forget my boat" }, "Forget my boat")), [])
+    assert.deepEqual(h.memories(), [])
+  })
+
+  test("an answer that read a page can only ask for what the person's words aren't about", async (t) => {
     const h = await home(t), chat = await h.open()
     await h.say(chat, "say I have a canoe")
     const canoe = h.code((await h.remember(chat, { text: "Has a canoe", quote: "I have a canoe" })).text)
