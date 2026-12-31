@@ -84,7 +84,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const before = said.length ? db.prepare("SELECT id, text, state, (SELECT max(ended) FROM requests WHERE message = m.id) AS ended FROM messages m WHERE chat = ? AND created < ? AND created > ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat, said[0]!.created, since) : undefined
     let says: Says = "no"
     for (const m of said) {
-      const next = asksToGoOn(read(m.id, m.text), named(it.id, it.title), others, before && before.state !== "steered" && Number(before.ended ?? 0) <= m.written ? read(before.id as string, before.text as string) : "")
+      const next = asksToGoOn(read(m.id, m.text), named(it.id, it.title), others, before && before.state !== "steered" && Number(before.ended ?? 0) < m.written ? read(before.id as string, before.text as string) : "")
       if (next !== "no" && (next !== "names" || says === "no")) says = next // they may have thought again
     }
     return says
