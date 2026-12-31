@@ -94,7 +94,7 @@ function saidIn(db: Db, chat: string, words: string | undefined, is = quoted): s
  * Whether the person's own words are about each of these, for which at least such a part of its words is in there. Any words
  * of theirs could be quoted for something that a page wants. Where this is too strict, the bot asks them to say it, no more.
  */
-function vouches(theirs: string, texts: string[], part: number, adds: (said: string[], more: string[]) => boolean = () => false): boolean {
+export function vouches(theirs: string, texts: string[], part: number, adds: (said: string[], more: string[]) => boolean = () => false): boolean {
   const low = theirs.normalize("NFC").toLowerCase()
   return texts.length > 0 && texts.every((t) => {
     const words = wordsOf(t), has = words.filter((w) => low.includes(w.length > 4 ? w.slice(0, -2) : w)) // "likes" is there in "I like"

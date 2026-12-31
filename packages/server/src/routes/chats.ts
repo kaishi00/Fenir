@@ -55,6 +55,7 @@ route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.
 route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 /** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. `files`: the IDs of those that go with it. They can still be on their way. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
-  const a = account(c), b = object(c.body, "body")
-  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone), b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file"))) }
+  const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now(), message = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file")))
+  if (typeof b.zone === "string" && message.created >= at) c.schedules.seen(a, zone) // one that is sent again says nothing new
+  return { message }
 })

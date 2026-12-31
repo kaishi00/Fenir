@@ -525,6 +525,35 @@ CREATE INDEX messages_wakes ON messages (chat) WHERE wakes = 1;
 CREATE INDEX tasks_together ON tasks (together) WHERE together IS NOT NULL;
 CREATE INDEX tasks_open ON tasks (state) WHERE state IN ('queued', 'running', 'waiting');
 ` },
+  // Reminders. `chat`: where it was asked for, or null for the Bot Chat. `at`: as a clock in `zone` shows it, or in the person's own if that is null.
+  // `repeat`, `was`, `wants`: as JSON. `next`: when it comes next, and `again`: when one that was put off does. `last`: the day it came last. `was`: how it
+  // was before a bot changed it. `wants`: what a bot would like to do. `outside`: it can hold what strangers wrote. `forget`: what it says was forgotten, so no model gets it.
+  // `comings`: each time that it came or was left out, once. `clock`: in one row, the person's time zone, the one they wrote from last, and the one they said theirs isn't.
+  // `slot` of a notice: whose it is, if not its chat's. One of a chat takes the place of the one before, and one of a reminder only of the same reminder's.
+  { name: "schedules", sql: `
+CREATE TABLE schedules (
+  id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT REFERENCES chats ON DELETE SET NULL,
+  words TEXT NOT NULL, at TEXT NOT NULL, zone TEXT, repeat TEXT, missed TEXT NOT NULL CHECK (missed IN ('once', 'skip')),
+  state TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, next INTEGER, again INTEGER, last TEXT, was TEXT, wants TEXT,
+  outside INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE TABLE schedule_forgets (schedule TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE, forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE, PRIMARY KEY (schedule, forget)) STRICT;
+CREATE INDEX schedule_forgets_forget ON schedule_forgets (forget);
+CREATE INDEX schedules_bot ON schedules (bot);
+CREATE INDEX schedules_chat ON schedules (chat) WHERE chat IS NOT NULL;
+CREATE INDEX schedules_next ON schedules (next) WHERE next IS NOT NULL;
+CREATE INDEX schedules_again ON schedules (again) WHERE again IS NOT NULL;
+CREATE TABLE comings (
+  schedule TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE, due INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('came', 'skipped')),
+  more INTEGER NOT NULL, at INTEGER NOT NULL, message TEXT REFERENCES messages ON DELETE SET NULL, done INTEGER,
+  PRIMARY KEY (schedule, due)
+) STRICT;
+CREATE INDEX comings_message ON comings (message) WHERE message IS NOT NULL;
+CREATE TABLE clock (own TEXT, here TEXT, not_own TEXT) STRICT;
+INSERT INTO clock DEFAULT VALUES;
+ALTER TABLE notices ADD COLUMN slot TEXT;
+CREATE INDEX notices_slot ON notices (slot) WHERE slot IS NOT NULL;
+` },
   // When a memory matters though a request doesn't mention it: kinds of requests and a few questions. Empty for an ordinary fact, null until
   // that was looked at. `serious`: leaving it out could do harm.
   { name: "matters", sql: `ALTER TABLE memories ADD COLUMN matters TEXT; ALTER TABLE memories ADD COLUMN serious INTEGER NOT NULL DEFAULT 0` },
