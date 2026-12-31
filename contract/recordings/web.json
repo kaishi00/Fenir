@@ -64,7 +64,8 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false
      }
     ]
    }
@@ -553,7 +554,8 @@
       "color": "blue"
      },
      "notices": true,
-     "web": false
+     "web": false,
+     "browser": false
     }
    }
   },
@@ -577,7 +579,8 @@
         "color": "blue"
        },
        "notices": true,
-       "web": false
+       "web": false,
+       "browser": false
       }
      }
     }
@@ -607,7 +610,8 @@
       "color": "blue"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false
     }
    }
   },
@@ -631,7 +635,8 @@
         "color": "blue"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false
       }
      }
     }

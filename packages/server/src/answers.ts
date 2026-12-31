@@ -26,11 +26,11 @@ import { estimate, settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 
 const saveEveryMs = 1000
-/** How often the model can ask for tools in one answer. Then it has to answer without. */
+/** How often the model can ask for tools in one answer, unless it uses one that allows more. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `as`: what is said of it in this chat, if that isn't always the same. */
-export type Tool = Described & { as?(a: Access, chat: string): Partial<Described>; outside?: true; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `rounds`: how often an answer that uses it can ask for tools, if that is more than usual. `as`: what is said of it in this chat, if that isn't always the same. */
+export type Tool = Described & { as?(a: Access, chat: string): Partial<Described>; outside?: true; rounds?: number; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -47,7 +47,7 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 }
 
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. */
-type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number; step?: number }
+type Begun = { looking?: () => Promise<Looked>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number; most?: number; step?: number }
 
 /** Whether a chat has a tool now. Asked when a request is made and again when the tool runs, since the person can have changed it. */
 const has = (a: Access, chat: string, kind: string, t: Tool): boolean => (kind === "task" ? t.work !== undefined : t.work !== "only") && (t.there?.(a, chat) ?? true)
@@ -166,7 +166,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
     const { fit, request } = next(db, a, chat, b.ref, b.message)
     db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
-    Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, forgot: forgotIn(db, chat), request: { ...request, ...(b.rounds >= mostRounds && !tasks.is(db, chat) ? { answerNow: true } : {}) } })
+    Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, forgot: forgotIn(db, chat), request: { ...request, ...(b.rounds >= (b.most ?? mostRounds) && !tasks.is(db, chat) ? { answerNow: true } : {}) } })
   }
 
   /** Whether there is something to answer now, and all that came with it is there. */
@@ -266,6 +266,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (forgotIn(db, chat) !== b.forgot) return // none of them runs, and the model is asked anew
       let nr = Number(db.prepare("SELECT coalesce(max(nr), 0) AS nr FROM parts WHERE message = ?").get(b.message)!.nr)
       db.prepare("INSERT INTO parts (message, nr, kept, text) VALUES (?, ?, ?, ?)").run(b.message, ++nr, said.kept, said.text)
+      b.most = Math.max(b.most ?? mostRounds, ...calls.map((c) => toolOf(c)?.rounds ?? 0))
       for (const c of calls) {
         const outside = toolOf(c)?.outside ?? false
         db.prepare("INSERT INTO parts (message, nr, text, call, name, input, outside) VALUES (?, ?, '', ?, ?, ?, ?)").run(b.message, ++nr, c.id, c.name, JSON.stringify(c.input), Number(outside))

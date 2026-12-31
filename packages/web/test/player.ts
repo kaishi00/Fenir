@@ -6,7 +6,7 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { apply, type AppState, type Update } from "@fenir/protocol"
+import { apply, type AppState, type BrowserView, type Update } from "@fenir/protocol"
 import { play as shows, type Recording, type Step } from "../../../contract/recording.ts"
 import { files } from "../../server/src/files.ts"
 
@@ -36,6 +36,10 @@ export type Player = {
   next(): boolean
   /** Sends these, which aren't in the recording. */
   tell(...updates: Update[]): void
+  /** What a bot's browser shows, to whoever watches it now or later. No recording has one, since its pictures are never saved. */
+  show(view: BrowserView): void
+  /** What was done to that browser: whose turn it is, and what the person did, one after the other. */
+  acts: unknown[]
   /** Goes on behind this change, which another device made. */
   skipTo(change: string): void
   /** Breaks the connection for updates. */
@@ -122,6 +126,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/chatgpt") return { allowed: true, signedIn: false, others: false, note: "Each person signs in to their own ChatGPT plan. OpenAI could end a person's access: https://openai.com/policies/sign-in-with-chatgpt-terms/" }
     if (where === "/v1/meaning") return { on: false, ready: false, size: 173_325_567, got: 0 }
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
+    if (/^\/v1\/bots\/[^/]+\/allowed$/.test(where)) return { allowed: [], browser: false }
     if (where === "/v1/profile") return { text: (steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && !(s.answer as { missing?: true }).missing && (s.ask.path === where || (s.answer as { suggestion?: { to: string } }).suggestion?.to === "profile"))?.answer as { text: string } | undefined)?.text ?? "" }
     if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
     if (where === "/v1/schedules") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where && s.ask.method === "GET")?.answer ?? { schedules: [], zone: { own: null, here: null } }
@@ -194,6 +199,23 @@ export async function play(from: string | Recording, o: { after?: string; signed
     res.on("close", () => open.delete(res))
   }
 
+  // A bot's browser, as far as an app sees it.
+  const seen: BrowserView[] = [], watching = new Set<http.ServerResponse>()
+  const show = (v: BrowserView, res: http.ServerResponse) => res.write(`data: ${JSON.stringify(v)}\n\n`)
+  function browser(res: http.ServerResponse, method: string, what: string | undefined, sent: any): void {
+    if (method === "GET") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" }).write("retry: 1000\n\n")
+      show({ view: "view-1" }, res)
+      const last = seen.at(-1)
+      if (last) show(last, res)
+      watching.add(res)
+      return void res.on("close", () => watching.delete(res))
+    }
+    if (what === "turn") { p.acts.push(sent.turn); const last = seen.at(-1); if (last && "picture" in last) p.show({ picture: { ...last.picture, turn: sent.turn } }) }
+    if (what === "input") p.acts.push(...sent.inputs)
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(what === "input" ? { done: true } : {}))
+  }
+
   const app = files(path.join(import.meta.dirname, "..", "dist"))
   let down = false
   const server = http.createServer(async (req, res) => {
@@ -207,6 +229,8 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (p.down) return res.destroy()
     const url = new URL(req.url!, "http://fenir")
     if (url.pathname === "/v1/updates" && signedIn) { p.asked.push("GET /v1/updates"); return listen(res, url.searchParams.get("after")) }
+    const its = /^\/v1\/chats\/[^/]+\/browser(?:\/(\w+))?$/.exec(url.pathname)
+    if (its) return browser(res, req.method!, its[1], text ? JSON.parse(text) : undefined)
     const { status, answer: body, wait } = answer(req.method!, req.url!, text ? JSON.parse(text) : undefined)
     if (p.lost.some((l) => new RegExp(`^${l}$`).test(`${req.method} ${req.url}`))) return res.writeHead(status, { "content-length": 9 }).write("{", () => res.destroy()) // cut short, or the browser asks again itself
     res.writeHead(status, { "content-type": "application/json", ...(wait ? { "retry-after": String(wait) } : {}) }).end(JSON.stringify(body))
@@ -214,7 +238,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   const p: Player = {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], zones: [], unknown: [], slowMs: 0, slowFilesMs: 0, gone: false, lost: [], byHand: !!o.byHand,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked: [], zones: [], unknown: [], slowMs: 0, slowFilesMs: 0, gone: false, lost: [], acts: [], byHand: !!o.byHand,
     get down() { return down },
     set down(is) { down = is; if (is) p.cut() },
     next() {
@@ -226,7 +250,8 @@ export async function play(from: string | Recording, o: { after?: string; signed
     },
     tell(...updates) { for (const u of updates) { extra.push(u); if (last) last.state = apply(last.state, u); say(u) } },
     skipTo(change) { at = behind(change); while (told <= at || more()) told++ },
-    cut() { for (const res of open) res.destroy() },
+    show(view) { seen.push(view); for (const res of watching) show(view, res) },
+    cut() { for (const res of [...open, ...watching]) res.destroy() },
     end() { signedIn = false; p.cut() },
     async close() { const closed = once(server, "close"); server.close(); server.closeAllConnections(); await closed },
   }

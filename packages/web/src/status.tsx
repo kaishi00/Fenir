@@ -6,13 +6,14 @@ import { useStore } from "./store.ts"
 import { line } from "./chats/connection.ts"
 import { app, chatIn, isUnread, type App } from "./chats/state.ts"
 
-export type Doing = "idle" | "queued" | "thinking" | "working" | "writing" | "done" | "failed" | "stopped" | "disconnected"
+export type Doing = "idle" | "queued" | "thinking" | "working" | "writing" | "done" | "failed" | "stopped" | "disconnected" | "attention"
 export type State = { doing: Doing; words: string }
 
 const idle: State = { doing: "idle", words: "" }, states = {
   notSent: { doing: "failed", words: "Not sent" }, noAnswer: { doing: "failed", words: "No answer" }, cut: { doing: "failed", words: "Cut off" },
   lost: { doing: "disconnected", words: "No connection" }, sending: { doing: "queued", words: "Sending" },
   thinking: { doing: "thinking", words: "Thinking" }, writing: { doing: "writing", words: "Writing" }, done: { doing: "done", words: "New answer" },
+  asks: { doing: "attention", words: "Asks you" },
 } as const satisfies Record<string, State>
 
 export function stateOf(a: App, chat: string, told: boolean): State {
@@ -20,6 +21,7 @@ export function stateOf(a: App, chat: string, told: boolean): State {
   if (mine.some((u) => u.how === "refused")) return states.notSent
   const busy = mine.length > 0 || (c && c.doing !== "nothing")
   if (busy && told) return states.lost // it may well go on, but nobody here knows
+  if (c?.doing === "asks") return states.asks
   if (c?.doing === "writing") return states.writing
   if (c?.doing === "thinking") return states.thinking
   if (mine.length) return states.sending
