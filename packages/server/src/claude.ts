@@ -87,7 +87,7 @@ function withoutTags(text: string): string {
 /** Notes come with tags of the server's own, and what is in them had those taken out. Taking out others could put one together from what is around them, so these are only broken. */
 const broken = (notes: string) => notes.replace(/<(?=\s*\/?\s*(?:you|person|call|result)\b)/gi, "(")
 const word = (x: string) => x.replace(/[^\w.:|-]/g, "_")
-/** The chat as Claude Code gets it, one block for each message, its pictures before it, and one for all that the calls of a turn gave. The same always gives the same, so that what the plan has read before costs less. */
+/** The chat as Claude Code gets it, one block for each message, its pictures before it, and one for all that the calls of a turn gave. A picture that a call gave comes after it. The same always gives the same, so that what the plan has read before costs less. */
 type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } }
 async function blocksOf(messages: Message[]): Promise<Block[]> {
   const all: Block[] = []
@@ -99,6 +99,11 @@ async function blocksOf(messages: Message[]): Promise<Block[]> {
       const text = `<result of="${word(m.call)}" tool="${word(m.name)}"${m.failed ? " failed" : ""}>\n${withoutTags(m.text)}\n</result>`
       if (results) blocks.push(`${blocks.pop()}\n${text}`)
       else blocks.push(text)
+      const pictures = await picturesOf(m)
+      if (pictures.length) flush()
+      for (const p of pictures) all.push({ type: "image", source: { type: "base64", media_type: p.type, data: p.data } })
+      results = !pictures.length
+      continue
     } else if (m.from === "model") {
       const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }
       // An answer can repeat what a page says, so nothing in it can look like its end or like the person. In JSON a "<" can be written another way, so nothing in it can end the tag.
@@ -108,7 +113,7 @@ async function blocksOf(messages: Message[]): Promise<Block[]> {
       for (const p of await picturesOf(m)) all.push({ type: "image", source: { type: "base64", media_type: p.type, data: p.data } })
       blocks.push(`${m.fenir ? m.text.replace(/<(?=\s*\/?\s*(?:you|call|result)\b)/gi, "(") : `<person>\n${m.text}\n</person>`}${m.notes ? `\n${broken(m.notes)}` : ""}`)
     }
-    results = m.from === "tool"
+    results = false
   }
   flush()
   return all

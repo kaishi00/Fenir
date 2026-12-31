@@ -11,6 +11,7 @@ import { inWords } from "./days.ts"
 import { askedAbout, withoutLike } from "./memory/given.ts"
 import { madeIn, picturesWith, toldWith, type Shown } from "./kept/rows.ts"
 import { codeOf as codeOfFile, short } from "./long/store.ts"
+import { pictureOf, type Looks } from "./looks.ts"
 import { givenWith } from "./memory/lines.ts"
 import { readable } from "./memory/readable.ts"
 import { untagged } from "./outside.ts"
@@ -91,7 +92,7 @@ const hadAsked = (codes: string[]) => `These are like what you forgot just befor
 const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM messages, json_each(did) d WHERE messages.id = ? AND did IS NOT NULL AND d.value ->> 'kind' = 'forgot'").get(message) !== undefined
 
 type Row = { id: string; sender: Message["from"]; created: number; card: string | null; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
-type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
+type PartRow = { nr: number; kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
 /** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. `files`: what went along of its files. `pictures`: those that go with it. */
 type Item = { id: string; said: Said; size: number; pictures?: Shown[]; row?: Row; day?: string | null; given?: string; files?: string; /** How many of its pictures don't go with it, the first ones. */ hides?: number; /** Fenir says it, and nobody has to answer it. */ told?: true }
 
@@ -113,8 +114,8 @@ export type Fit = Omit<Request, "model"> & {
   /** Of all that stands in front, so that a provider that has read this can use that again if the next one has the same. */
   began: string
 }
-/** `blind`: it can't see pictures. `tools`: what the model can call. A chat that used tools goes on without them if there are none. `task`: it is one, and gets this in place of what the bot and the person are described by. */
-export type For = { bot: Told; task?: TaskTold | undefined; ref: Choice; context?: number | null | undefined; tools?: Tool[]; blind?: boolean }
+/** `blind`: it can't see pictures. `looks`: what its bot took pictures of in the answer that is being written. `tools`: what the model can call. A chat that used tools goes on without them if there are none. `task`: it is one, and gets this in place of what the bot and the person are described by. */
+export type For = { bot: Told; task?: TaskTold | undefined; ref: Choice; context?: number | null | undefined; tools?: Tool[]; blind?: boolean; looks?: Looks }
 /** `answering`: the answer that is being written, which it goes on with. `all`: also what was said last, as for a next message. `summary`: what the request begins with, in place of all that it covers. */
 export type With = { answering?: string | undefined; all?: boolean; summary?: Summary | undefined }
 
@@ -130,7 +131,7 @@ function leftOut(all: Shown[]): number {
   return first
 }
 /** What one takes, about as Anthropic counts it. Others count less. */
-const pictureSize = ({ wide, high }: Shown) => Math.ceil(wide * high / 750)
+const pictureSize = ({ wide, high }: { wide: number; high: number }) => Math.ceil(wide * high / 750)
 const unseen = (some: boolean) => fromFenir(`You can't see ${some ? "the first of the" : "the"} pictures that came with this message. If they matter for your answer, say so.`)
 /** From the disk only when it is sent. One that was deleted by then is left out. */
 const sent = ({ file }: Shown) => ({ type: "image/jpeg", read: () => fs.promises.readFile(file, "base64").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return undefined; throw e }) })
@@ -145,8 +146,8 @@ type Read = { items: Item[]; whole: boolean; goesOn: boolean }
  * What is before that can't be sent, so it isn't read. `answering`: the answer that is being written. Then nothing after
  * it is read. `all`: also what was said last, as for a next message.
  */
-function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: For, room: number, { answering, all = false, summary }: With): Read {
-  const parts = db.prepare("SELECT kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), told = toldWith(db), seen = picturesWith(db), clean = readable(db), groups: Item[][] = []
+function read(db: Db, chat: string, { ref, task, tools = [], blind = false, looks }: For, room: number, { answering, all = false, summary }: With): Read {
+  const parts = db.prepare("SELECT nr, kept, text, call, name, input, result, failed FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), told = toldWith(db), seen = picturesWith(db), clean = readable(db), groups: Item[][] = []
   let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true, asks = 0 // those that the bot has to answer
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. */
@@ -160,7 +161,11 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: Fo
       const put = (said: Said, ...texts: string[]) => { const item = { id: m.id, said, size: estimate(...texts) }; items.push(item); if (said.from === "model") spoke = item }
       for (const p of steps) {
         if (p.call === null) put({ from: "model", kept: p.kept! }, p.text)
-        else put({ from: "tool", call: p.call, name: p.name, text: p.result ?? unfinished, ...(p.failed || p.result === null ? { failed: true } : {}) }, p.input, p.result ?? unfinished)
+        else {
+          const look = blind ? undefined : looks?.of(m.id, p.nr)
+          put({ from: "tool", call: p.call, name: p.name, text: p.result ?? unfinished, ...(p.failed || p.result === null ? { failed: true } : {}), ...(look ? { pictures: [pictureOf(look)] } : {}) }, p.input, p.result ?? unfinished)
+          if (look) items.at(-1)!.size += pictureSize({ wide: look.width, high: look.height })
+        }
       }
       if (m === shown) {
         const text = addedTo(joined(steps.filter((p) => p.call === null).map((p) => p.text)), m.text)

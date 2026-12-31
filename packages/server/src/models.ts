@@ -134,7 +134,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   async function askAccount(at: Access, account: string, r: AskRequest): Promise<Answer | Wait> {
     try { return await accounts.ask(at, account, r) } catch (e) {
       if (!(e instanceof EngineError)) throw e
-      const blind = r.messages.some((m) => m.from === "person" && m.pictures?.length) && refusesPictures(e, r.model)
+      const blind = r.messages.some((m) => "pictures" in m && m.pictures?.length) && refusesPictures(e, r.model)
       if (!blind && !(r.tools.length && refusesTools(e))) throw e
       const lacks = blind ? sightless : toolless
       lacks.add(toollessKey(at, account, r.model))

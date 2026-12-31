@@ -29,7 +29,7 @@ export async function app(t: TestContext, o: { small?: number; uncounted?: boole
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   const asked = (tools: Tool[]): Tool[] => (o.noticing ? tools : tools.map((x) => (x.name !== "remember" ? x : {
-    ...x, run: (a, chat, input, signal) => x.run(a, chat, { asked: server.space(a).prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1").get(chat)?.text, ...input }, signal),
+    ...x, run: (a, chat, input, signal, sees) => x.run(a, chat, { asked: server.space(a).prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1").get(chat)?.text, ...input }, signal, sees),
   })))
   async function start(): Promise<void> {
     server = openServer(dir)

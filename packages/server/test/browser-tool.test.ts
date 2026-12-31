@@ -8,23 +8,26 @@ import type { Tool } from "../src/answers.ts"
 import type { Chats } from "../src/chats.ts"
 import { Refused } from "../src/commands.ts"
 import { askedByPerson } from "../src/outside.ts"
+import { madeIn } from "../src/kept/rows.ts"
 import { openPairing } from "../src/pairing.ts"
 import { OutcomeUnknown } from "../src/runner-asks.ts"
 import { openAsks } from "../../runner/src/asks.ts"
-import { parseBrowserView, type BrowserView } from "@fenir/protocol"
+import { parseBrowserView, parseFile, type BrowserView, type Did } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { app } from "./app.ts"
+import type { Model } from "@fenir/engine"
 
+const no = () => assert.fail("no file here")
 const page = { number: 3, text: "Page 3\n1 Shop" }
 
 /** Ana's Fenir with its real tool, over a browser that answers as it is told. */
-async function setup(t: TestContext, does: (act: Act) => Promise<Done> | Done = () => ({ done: "yes", page })) {
+async function setup(t: TestContext, does: (act: Act) => Promise<Done> | Done = () => ({ done: "yes", page }), more: Model[] = []) {
   const acts: Act[] = [], here: { platform: string | undefined } = { platform: "linux" }
   let tool!: Tool
-  const a = await app(t, { tools: () => {
+  const a = await app(t, { more, tools: () => {
     // The server isn't there yet when its tools are asked for.
     const late = { open: (x) => a.server.space(x) } as Pick<Chats, "open"> as Chats
-    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) } }, { platform: () => here.platform })]
+    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no }, { platform: () => here.platform }, no)]
   } })
   const ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const use = async (input: object) => {
@@ -69,7 +72,7 @@ describe("a bot with a browser", () => {
     await s.a.answered(s.ana, s.chat)
     assert.equal(s.acts.length, 1)
     // One that the model asked for before that doesn't run either.
-    await assert.rejects(async () => s.tool.run(s.a.server.access(s.ana.person, s.ana.space), s.chat, { do: "read" }, new AbortController().signal), Refused)
+    await assert.rejects(async () => s.tool.run(s.a.server.access(s.ana.person, s.ana.space), s.chat, { do: "read" }, new AbortController().signal, undefined, true), Refused)
     assert.equal(s.acts.length, 1)
   })
 
@@ -291,5 +294,108 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     await give("bot", two)
     await new Promise((r) => setTimeout(r, 100))
     assert.ok(!(await said(two)).includes("fenir back"))
+  })
+})
+
+describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
+  /** Ana and Ben, whose computer's browser offers `files` once. */
+  async function shop(t: TestContext, files: Record<string, Buffer>) {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), chat = await a.chat(ana)
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    const there = new Map(Object.entries(files).map(([name, data], i) => [`d${i}`, { name, data }]))
+    const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part }) => {
+      if (what.do === "kept") return []
+      if (what.do === "take") {
+        const { data } = there.get(what.id)!
+        for (let i = 0; i < data.length; i += 1 << 20) await part(data.subarray(i, i + (1 << 20)).toString("base64"))
+        there.delete(what.id)
+        return null
+      }
+      return { done: "yes", page, ...(there.size ? { files: [...there].map(([id, f]) => ({ id, name: f.name, size: f.data.length })) } : {}) }
+    } } })
+    t.after(() => asks.close())
+    await a.ok(ana, "PATCH", `/v1/bots/${(await a.bots(ana))[0]!.id}`, { browser: true })
+    const use = async (tool: string, input: object, of = chat) => {
+      await a.send(ana, of, `use ${tool} 1 ${JSON.stringify(input)}`)
+      const m = await a.answered(ana, of)
+      return { text: m.text, made: (m.did ?? []).filter((d): d is Extract<Did, { kind: "made" }> => d.kind === "made") }
+    }
+    const get = (d: typeof ana, file: string) => fetch(`${a.base}/v1/files/${file}/content`, { headers: { authorization: `Bearer ${d.secret}` } })
+    return { a, ana, ben, chat, use, get }
+  }
+
+  test("what a page offers is the person's file below the answer, and the bot reads it by its code", async (t) => {
+    const large = Buffer.from(`Total: 42 euros\n${"More words. ".repeat(200_000)}`)
+    const { ana, ben, a, use, get } = await shop(t, { "Rechnung März.txt": large }), m = await use("browser", { do: "click", ref: "e1", page: 3 })
+    assert.deepEqual(m.made.map((f) => [f.name, f.size, f.source]), [["Rechnung März.txt", large.length, null]])
+    const code = /f-[0-9a-f]{8}/.exec(m.text)![0], { file } = m.made[0]!
+    assert.ok(large.equals(Buffer.from(await (await get(ana, file)).arrayBuffer())))
+    assert.equal((await get(ben, file)).status, 404)
+    assert.match((await use("read", { what: code, find: "euros" })).text, /Total: 42 euros/)
+    assert.equal(parseFile((await a.ok(ana, "GET", `/v1/files/${file}`)).file).chats.length, 1)
+    // It is no file that the bot wrote, so it doesn't write over it.
+    assert.match((await use("make_file", { name: "x.md", content: "x", replaces: code })).text, /stays as it is/)
+  })
+
+  test("kinds that Fenir can't read are kept all the same, and the bot hears that it can't", async (t) => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), { a, chat, use, get, ana } = await shop(t, { "setup.exe": Buffer.from("MZ\0\0program"), "map.png": png, "scan.pdf": Buffer.from("%PDF-1.4 broken") })
+    const m = await use("browser", { do: "read" })
+    assert.deepEqual(m.made.map((f) => f.name), ["setup.exe", "map.png", "scan.pdf"])
+    assert.match(m.text, /"setup\.exe".*can't read/)
+    assert.match(m.text, /"map\.png".*picture/)
+    for (const f of m.made) assert.equal((await get(ana, f.file)).status, 200)
+    const code = /(f-[0-9a-f]{8}), "setup/.exec(m.text)![1]
+    assert.match((await use("read", { what: code })).text, /can't read/)
+    // Each is a file of its own, also where a chat's or a task's are listed, and one that is deleted takes neither the others nor the answer along.
+    const db = a.server.space(a.server.access(ana.person, ana.space)), listed = () => madeIn(db, chat).map((f) => f.name)
+    assert.deepEqual(listed(), ["setup.exe", "map.png", "scan.pdf"])
+    await a.ok(ana, "DELETE", `/v1/files/${m.made[0]!.file}`)
+    assert.deepEqual(listed(), ["map.png", "scan.pdf"])
+    const [, answer] = await a.messages(ana, chat)
+    assert.equal(answer!.text, m.text)
+  })
+})
+
+describe("pictures of a page", { tags: ["browser.look"] }, () => {
+  const picture = (n: number) => ({ jpeg: `/9j/${"A".repeat(20)}${String(n).padStart(4, "0")}`, width: 1280, height: 800 })
+  async function seeing(t: TestContext) {
+    let n = 0
+    const s = await setup(t, (act) => ({ done: "yes", page, ...(act.do === "look" ? { picture: picture(++n) } : {}) }), [{ id: "seeing", name: "Seeing", sees: true, efforts: [] }, { id: "blind", name: "Blind", sees: false, efforts: [] }])
+    await s.allow(true)
+    const as = (model: string) => s.a.ok(s.ana, "PATCH", `/v1/chats/${s.chat}`, { model: { account: "stand-in", model } })
+    const does = () => (s.a.ai.asked.at(-1)!.tools[0]!.input as { properties: { do: { enum: string[] } } }).properties.do.enum
+    /** The numbers of those in the last request, all of them with what the tool said. */
+    const sent = () => s.a.ai.pictures.at(-1)!.map((p) => { const [at, type, data] = p.split(" "); assert.deepEqual([s.a.ai.asked.at(-1)!.messages[Number(at)]!.from, type], ["tool", "image/jpeg"]); return Number(data!.slice(-4)) })
+    return { ...s, as, does, sent }
+  }
+
+  test("one goes to a model that can see with what the tool says, for that answer only, and nothing of it is saved", async (t) => {
+    const s = await seeing(t)
+    await s.as("seeing")
+    await s.use({ do: "look" })
+    assert.deepEqual([s.does().includes("look"), s.sent()], [true, [1]])
+    assert.match(s.last().result, /The picture shows/)
+    await s.a.send(s.ana, s.chat, "say hello")
+    await s.a.answered(s.ana, s.chat)
+    assert.deepEqual(s.sent(), [])
+    assert.ok(!JSON.stringify(s.a.db(s.ana).prepare("SELECT * FROM parts").all()).includes(picture(1).jpeg))
+  })
+
+  test("a model that can't see, or of which nobody knows it, isn't offered any and gets none", async (t) => {
+    const s = await seeing(t)
+    for (const model of ["blind", "stand-in"]) {
+      await s.as(model)
+      await s.use({ do: "look" })
+      assert.deepEqual([s.does().includes("look"), s.sent(), s.acts, s.last().failed], [false, [], [], 1])
+      assert.match(s.last().result, /can't see pictures/)
+    }
+  })
+
+  test("of many in one answer only the newest go along", async (t) => {
+    const s = await seeing(t)
+    await s.as("seeing")
+    await s.a.send(s.ana, s.chat, `use browser 12 ${JSON.stringify({ do: "look" })}`)
+    await s.a.answered(s.ana, s.chat)
+    assert.deepEqual(s.sent(), [7, 8, 9, 10, 11, 12])
   })
 })

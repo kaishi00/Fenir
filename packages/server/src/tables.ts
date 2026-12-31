@@ -635,7 +635,7 @@ CREATE INDEX links_long ON links (long);
 UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
 DROP TABLE asked;
 ` },
-  // Files that a bot made. `made`: the message that made it. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
+  // Files that a bot made. `made`: the message that made it, or got it from a page in its browser. That one has none of the rest. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
   { name: "made-files", sql: `
 ALTER TABLE files ADD COLUMN made TEXT REFERENCES messages ON DELETE SET NULL;
 ALTER TABLE files ADD COLUMN source TEXT;

@@ -34,7 +34,7 @@ const mostAtOnce = 2
 const withTasks = "SELECT ?1 UNION SELECT id FROM chats WHERE parent = ?1"
 
 /** Which messages a file is in: those that it was added to, and the one that made it. Versions count as one file, by the first. */
-const uses = "WITH uses AS (SELECT coalesce(f.first, f.id) AS file, x.message FROM message_files x JOIN files f ON f.id = x.file UNION SELECT first, made FROM files WHERE made IS NOT NULL)"
+const uses = "WITH uses AS (SELECT coalesce(f.first, f.id) AS file, x.message FROM message_files x JOIN files f ON f.id = x.file UNION SELECT coalesce(first, id), made FROM files WHERE made IS NOT NULL)"
 /** Those that are in this chat or its tasks, `?1`, and nowhere else. */
 const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN messages m ON m.id = u.message WHERE m.chat IN (${withTasks}) AND NOT EXISTS (SELECT 1 FROM uses v JOIN messages o ON o.id = v.message WHERE v.file = u.file AND o.chat NOT IN (${withTasks}))`
 /** Where paper has another size than in the rest of the world, by the time zone. */
@@ -194,7 +194,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
       const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
       for (let to; f && (to = without.get(id));) {
-        try { await long.save(a, { ...(f.maker === to.bot ? { id } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
+        try { await long.save(a, { ...((f.maker ?? gotBy(chats.open(a), f)) === to.bot ? { id } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
       }
     } catch (e) {
@@ -217,6 +217,43 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const usedBy = (db: Db): number => Number(db.prepare("SELECT total(size) AS n FROM files WHERE small_of IS NULL AND state <> 'failed'").get()!.n)
   const limitOf = (person: string) => (server.db.prepare("SELECT bytes FROM file_limits WHERE person = ?").get(person)?.bytes ?? null) as number | null
 
+  /** The bot that got it from a page, if its answer is still there. */
+  const gotBy = (db: Db, f: Row): unknown => db.prepare("SELECT c.bot FROM files f JOIN messages m ON m.id = f.made JOIN chats c ON c.id = m.chat WHERE f.id = ? AND f.first IS NULL").get(f.id)?.bot
+  /** Lets this bot read what is in one. Not stopped with the answer, since the file is there now. The next start does it if this one can't. */
+  async function readable(a: Access, bot: string, { id, name }: { id: string; name: string }, texts: Iterable<{ text: string }>): Promise<boolean> {
+    try { await long.save(a, { id, kind: "file", bot, name, file: id, texts }, signal) } catch (e) {
+      if (signal.aborted) throw e
+      if (e instanceof NotFound) return true // deleted since
+      console.error(`A file couldn't be saved for reading: ${(e as Error).name}`)
+      return false
+    }
+    return true
+  }
+  /** Adds one to the answer that is being written in this chat, once `write` put its bytes there. */
+  async function add(a: Access, chat: string, f: { id: string; disk: string; name: string; type: string; size: number; source: Writing | null; before: { id: string; first: string } | undefined }, stopped: AbortSignal, write: () => Promise<void>): Promise<void> {
+    const db = chats.open(a), { bot } = chats.get(a, chat)
+    try {
+      fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
+      await write()
+      stopped.throwIfAborted()
+      if (!db.isOpen) throw new Error("The server stopped")
+      transaction(db, () => {
+        const message = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined, limit = limitOf(a.person)
+        if (message === undefined || (f.before && !find(db, f.before.id))) throw new NotFound()
+        if (limit !== null && usedBy(db) + f.size > limit) throw new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
+        db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.source, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]))
+        db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(f.id, bot)
+        for (const v of f.before ? db.prepare("SELECT id FROM files WHERE first = ? AND id <> ?").all(f.before.first, f.id) : []) showTasks(db, v.id as string)
+        addDid(db, message, { kind: "made", id: f.id }) // with the file, so that it is shown also if the answer is stopped now
+      })
+    } catch (e) {
+      wipe(a, [f.disk])
+      const { code } = e as NodeJS.ErrnoException
+      throw code === "ENOSPC" || code === "EDQUOT" ? new Refused("There is no space left on Fenir's computer.") : e
+    }
+    chats.saved(a.space)
+    tell(a.person)
+  }
   /** The newest version of a file that this bot made. */
   function madeBy(db: Db, bot: string, what: string): Row & { first: string } {
     const start = idOf(what), low = (x: string) => short(x, 1000).toLowerCase()
@@ -357,35 +394,34 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const before = replaces === undefined ? undefined : madeBy(db, bot, replaces), zone = hereZone(db) ?? ownZone(db)
       const { data, text, notes } = await inTurn(`${a.space}/making`, () => buildAside({ name: as, content, paper: letters.test(zone ?? "") ? letter : a4 }, AbortSignal.any([stopped, signal])))
       if (data.length > largestFile) throw new Refused(`This came out too large. A file can have up to ${largestFile / 2 ** 20} MB.`)
-      const id = randomUUID(), disk = randomUUID(), code = codeOf(id)
-      try {
-        fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
+      const id = randomUUID(), disk = randomUUID()
+      await add(a, chat, { id, disk, name: as, type: kind.type, size: data.length, source: kind.source, before }, stopped, async () => {
         await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
         await fs.promises.writeFile(textAt(a, disk), `{}\n${JSON.stringify({ text })}\n`, { mode: 0o600, flush: true })
-        stopped.throwIfAborted()
-        if (!db.isOpen) throw new Error("The server stopped")
-        transaction(db, () => {
-          const message = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined, limit = limitOf(a.person)
-          if (message === undefined || (before && !find(db, before.id))) throw new NotFound()
-          if (limit !== null && usedBy(db) + data.length > limit) throw new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
-          db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?)").run(id, disk, as, kind.type, data.length, data.length, now(), now(), message, kind.source, before?.first ?? id, bot)
-          db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(id, bot)
-          for (const v of before ? db.prepare("SELECT id FROM files WHERE first = ? AND id <> ?").all(before.first, id) : []) showTasks(db, v.id as string)
-          addDid(db, message, { kind: "made", id }) // with the file, so that it is shown also if the answer is stopped now
-        })
-      } catch (e) {
-        wipe(a, [disk])
-        const { code } = e as NodeJS.ErrnoException
-        throw code === "ENOSPC" || code === "EDQUOT" ? new Refused("There is no space left on Fenir's computer.") : e
-      }
-      chats.saved(a.space)
-      tell(a.person)
-      // Not stopped with the answer, since the file is there now. The next start does it if this one can't.
-      try { await long.save(a, { id, kind: "file", bot, name: as, file: id, texts: [{ text }] }, signal) } catch (e) {
-        if (signal.aborted) throw e
-        if (!(e instanceof NotFound)) { console.error(`A made file couldn't be saved for reading: ${(e as Error).name}`); notes.push("You can't read it again yet.") }
-      }
-      return [`Made: ${code}, "${short(as, 200)}"${before ? `, a new version of ${codeOf(before.id)}` : ""}. The person sees it below your answer, where they can open and download it.`, ...notes].join("\n")
+      })
+      if (!await readable(a, bot, { id, name: as }, [{ text }])) notes.push("You can't read it again yet.")
+      return [`Made: ${codeOf(id)}, "${short(as, 200)}"${before ? `, a new version of ${codeOf(before.id)}` : ""}. The person sees it below your answer, where they can open and download it.`, ...notes].join("\n")
+    },
+    /** Keeps what a page offered in the browser of a bot, below the answer that is being written in this chat. Of any kind, also if nobody here can read it. Gives what the bot is told. */
+    async got(a: Access, chat: string, { name, data }: { name: string; data: Buffer }, stopped: AbortSignal): Promise<string> {
+      const as = named(name), id = randomUUID(), disk = randomUUID(), { bot } = chats.get(a, chat), end = AbortSignal.any([stopped, signal])
+      if (!data.length) throw new Refused("It is empty.")
+      let type = "application/octet-stream", reads = false
+      const f = { id, disk, name: as, get type() { return type }, size: data.length, source: null, before: undefined }
+      await inTurn(`${a.space}/making`, () => add(a, chat, f, stopped, async () => {
+        await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
+        try {
+          type = typeOf(data)
+          if (isPicture(type)) return
+          const head = await readInto(textAt(a, disk), readers[type]!, data, {}, end, reading)
+          type = head.type ?? type
+          reads = !!head.texts && type !== "application/zip"
+        } catch (e) { if (!(e instanceof Refused)) throw e }
+        if (!reads) await fs.promises.writeFile(textAt(a, disk), `{}\n${JSON.stringify({ text: "Fenir can't read what is in this file." })}\n`, { mode: 0o600, flush: true })
+      }))
+      const picture = isPicture(type)
+      if (!picture && !await readable(a, bot, { id, name: as }, linesOf(textAt(a, disk)))) reads = false
+      return `Downloaded: ${codeOf(id)}, "${short(as, 200)}", ${data.length} bytes. The person sees it below your answer. ${picture ? "It is a picture, which you can't see." : reads ? "`read` gives you what is in it." : "You can't read what is in it."}`
     },
     remove(a: Access, id: string): void {
       const db = chats.open(a)

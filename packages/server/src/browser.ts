@@ -2,8 +2,8 @@
 // computer, never in the server, and this asks for what is done in it. Whose
 // it is comes from the access and the chat, never from who asks.
 import { setTimeout as pause } from "node:timers/promises"
-import { integer, list, object, oneOf, text } from "@fenir/protocol"
-import type { Act, Done, Input, Picture } from "@fenir/browser"
+import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
+import type { Act, Done, Input, Picture, Shot } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
@@ -12,14 +12,24 @@ import type { Access } from "./storage.ts"
 export type { Act, Done, Input, Picture }
 /** More than a page's text ever has, also with four bytes for each character. */
 const mostText = 1 << 16
+/** With a picture in it. One is mostly a tenth of this. */
+const mostPicture = 1 << 22
 const startMs = 30_000
+/** How much of a file goes to the runner at once. */
 
 function parseDone(x: unknown): Done {
   const d = object(x, "done"), page = d.page === undefined ? undefined : object(d.page, "page")
   return {
     done: oneOf(d.done, "done", ["yes", "no", "unknown"]), ...(d.why === undefined ? {} : { why: text(d.why, "why") }), ...(d.waits === true ? { waits: true } : {}),
     ...(page ? { page: { number: integer(page.number, "number"), text: text(page.text, "text") } } : {}),
+    ...(d.files === undefined ? {} : { files: list(d.files, "files", (x) => { const f = object(x, "file"); return { id: text(f.id, "id"), name: text(f.name, "name"), size: integer(f.size, "size") } }) }),
+    ...(d.picture === undefined ? {} : { picture: parseShot(d.picture) }),
   }
+}
+function parseShot(x: unknown): Shot {
+  const p = object(x, "picture"), jpeg = text(p.jpeg, "jpeg")
+  if (!/^\/9j\/[\w+/]+={0,2}$/.test(jpeg)) throw new Error("Not a valid message: jpeg")
+  return { jpeg, width: integer(p.width, "width", 1, 10_000), height: integer(p.height, "height", 1, 10_000) }
 }
 function parsePicture(x: unknown): Picture {
   const p = object(x, "picture"), jpeg = p.jpeg === undefined ? undefined : Buffer.from(text(p.jpeg, "jpeg"), "base64")
@@ -83,7 +93,18 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready">, run
 
   return {
     /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. */
-    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, most: mostText })),
+    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, most: act.do === "look" ? mostPicture : mostText })),
+    /** One that a page offered, whole. It is gone from there afterwards. */
+    async take(a: Access, chat: string, file: string, signal?: AbortSignal): Promise<Buffer> {
+      const pieces: Buffer[] = []
+      let size = 0
+      await ask(a, { do: "take", bot: botOf(a, chat), chat, id: file }, { signal, part: (p) => {
+        const piece = Buffer.from(text(p, "piece"), "base64")
+        if ((size += piece.length) > largestFile) throw new Error("Not a valid message: piece")
+        pieces.push(piece)
+      } })
+      return Buffer.concat(pieces)
+    },
     /** The person has it from now on, and nothing of the bot's goes on. */
     takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },

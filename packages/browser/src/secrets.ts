@@ -82,3 +82,28 @@ export function valuesIn(focused: boolean): string[] {
   }
   return found
 }
+
+/** Finds elements by their place in the page, those in open shadow roots too. `all`, or places with commas between them. */
+export const placesIn = () => ({
+  queryAll(root: Document | Element | ShadowRoot, which: string): Element[] {
+    const all: Element[] = [], walk = (r: Document | Element | ShadowRoot) => { for (const e of r.querySelectorAll("*")) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot) } }
+    walk(root)
+    return which === "all" ? all : which.split(",").flatMap((n) => all[Number(n)] ?? [])
+  },
+})
+
+/**
+ * Runs in the page. What people can read at each element of it, which of them it stands in, and what is its own
+ * beside those in it. Of a long text only that is given, since those in it are there too.
+ */
+export function wordsIn(all: Element[]): [string, number, string][] {
+  const at = new Map(all.map((e, i) => [e, i]))
+  return all.map((e) => {
+    const root = e.getRootNode(), parent = at.get((e.parentElement ?? (root instanceof ShadowRoot ? root.host : null))!) ?? -1
+    if (/^(script|style|noscript|template|option|optgroup|head|title)$/i.test(e.tagName)) return ["", parent, ""]
+    if (e instanceof HTMLSelectElement) return [[...e.selectedOptions].map((o) => o.text).join(" "), parent, ""]
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return [e.value || e.placeholder, parent, ""]
+    const text = e.textContent ?? "", own = [...e.childNodes].map((n) => (n instanceof Text ? n.data : " ")).join("")
+    return [text.length <= 2000 ? text : own, parent, own]
+  })
+}

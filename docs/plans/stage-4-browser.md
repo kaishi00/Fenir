@@ -46,6 +46,17 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   Whether Chromium is installed and the box works is tried at every start. If not, nothing starts, and the first use says why.
 - A bot clicks and types on every site without asking, also where its browser is signed in as the person (Eric,
   2026-12-31). The person can watch, take over or stop it at any moment, and turn its browser off.
+- What a page offers for download becomes a file below the bot's answer, of any kind and up to 25 MB, as for files that a
+  person adds. The browser's process takes it in, the server fetches it in pieces, and then it is gone from there. The bot
+  reads it by its code with `read`, if Fenir can read that kind, and what is in it counts as what the page says. At most
+  ten wait at once, so that a page can't fill the computer. A slow one comes with the bot's next look at the page.
+- A bot can't give a page a file. If the page asks for one, the bot is told so. When it may is Eric's to decide.
+- With `look` a bot gets a picture of what is on the screen, for a map or a drawing. It is offered only to a model that is
+  known to see; of a model at someone's own address nobody may know it, and then it isn't. What the text hides is painted
+  over: fields for passwords, codes and cards, and everything that the person typed, wherever it stands, also in frames. If
+  a part of the page doesn't answer, there is no picture. What a page draws itself, such as text in a canvas, can't be told
+  apart and isn't hidden. The picture is never saved: it is in memory until the answer ends, the newest ten at most.
+- What the person downloads while they have the browser isn't kept yet, and the bot hears nothing of it.
 - `approvals.ts` is for what does ask first, which tasks bring with commands. The tool waits for the answer, for this
   chat or always. A message instead of an answer, a stop or a restart withdraws the question, and words in a chat are
   never a yes. Both kinds of yes are taken back in the bot's profile.
@@ -64,5 +75,5 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
 
 A try on a real phone, and with the household's own filter on a real computer.
 
-Not built: pictures for the bot, files and downloads, a full desktop. Two browsers run at once for one person. A limit
+Not built: files and downloads for the person while they have the browser, a full desktop. Two browsers run at once for one person. A limit
 for the whole household belongs to the household environment.

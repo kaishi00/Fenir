@@ -99,7 +99,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     const chunk = (delta: object, finish: string | null = null) => ({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })
     /** One whole answer at once: the call, or what the tool gave. */
     function tool(name: string, input: string, turns: any[]): void {
-      const results = turns.flatMap((m: any): string[] => (m.role === "tool" ? [said(m)] : m.type === "function_call_output" ? [m.output]
+      const results = turns.flatMap((m: any): string[] => (m.role === "tool" ? [said(m)] : m.type === "function_call_output" ? [typeof m.output === "string" ? m.output : said({ content: m.output })]
         : (Array.isArray(m.content) ? m.content : m.parts ?? []).flatMap((c: any) => (c.type === "tool_result" ? [typeof c.content === "string" ? c.content : said(c)] : c.functionResponse ? [c.functionResponse.response.output ?? c.functionResponse.response.error] : []))))
       const id = `answer-${p.asked.length}`, given = input.startsWith("{") ? JSON.parse(input) : { text: input }, args = JSON.stringify(given), found = results.length ? `It gave: ${results.join(", ")}` : undefined
       const lines = (...events: any[]) => { res.writeHead(200, { "content-type": "text/event-stream" }); for (const e of events) res.write(`${style === "anthropic" ? `event: ${e.type}\n` : ""}data: ${JSON.stringify(e)}\n\n`) }
