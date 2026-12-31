@@ -9,7 +9,8 @@ import type { Came, Card, Choice, Message, ModelRef } from "@fenir/protocol"
 import { titleFor } from "./chats.ts"
 import { inWords } from "./days.ts"
 import { askedAbout, withoutLike } from "./memory/given.ts"
-import { picturesWith, toldWith, type Shown } from "./kept/rows.ts"
+import { madeIn, picturesWith, toldWith, type Shown } from "./kept/rows.ts"
+import { codeOf as codeOfFile, short } from "./long/store.ts"
 import { givenWith } from "./memory/lines.ts"
 import { readable } from "./memory/readable.ts"
 import { untagged } from "./outside.ts"
@@ -234,9 +235,14 @@ function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; a
       const before = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ? AND sender = 'fenir' AND card ->> 'kind' IN ('goal', 'check')").get(chat, m.created)!.at ?? 0)
       return { asks: true, text: `Before the task ends: go through what the person wrote to you while you worked, or their bot passed on, and through the task itself.\n\n${saidIn(db, chat, before, m.created, room).map(inTags).join("\n")}\n\nIf anything of it isn't done, do it now. Then write your last message again, all of it, because only the last one goes to the chat that the task came from.` }
     }
-    case "task": return { asks: false, text: `Your task "${title(card.task, card.title)}" (${codeOf(card.task!)}) ${cameTo(card)}. It said:\n\n${cutTo(said, longestReport)}` }
+    case "task": return { asks: false, text: `Your task "${title(card.task, card.title)}" (${codeOf(card.task!)}) ${cameTo(card)}. It said:\n\n${cutTo(said, longestReport)}${madeBy(db, card.task)}` }
     case "reminder": return { asks: false, text: `A reminder came for the person, meant for ${momentInWords(card.due, card.zone)}: "${said}"` }
   }
+}
+/** The files that a task made, which the person sees with what came of it. */
+function madeBy(db: Db, task: string | null): string {
+  const files = madeIn(db, task)
+  return files.length ? `\n\nIt made these files, which the person can open there: ${files.map((f) => `${codeOfFile(f.file)} ("${short(f.name!, 200)}")`).join(", ")}` : ""
 }
 /** Letters of what came of a task that go to the model in the chat it belongs to. The rest it can look up. */
 const longestReport = 4000

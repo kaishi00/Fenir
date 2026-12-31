@@ -109,8 +109,8 @@ export type Task = { from: string; goal: string; state: (typeof taskStates)[numb
 export type Card = { kind: "goal" | "part" | "check" | "how" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[] } | ({ kind: "task" } & Came) | Reminded
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
 export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
-/** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. */
-export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"] }
+/** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. `files`: what it made, only in the chat that it belongs to. */
+export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"]; files?: Extract<Did, { kind: "made" }>[] }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   /** `files`: what they added to it. */
@@ -125,8 +125,13 @@ export type Message = { id: string; chat: string; n: number; created: number; te
  * takes the text out of it. A message is answered once all of its files are "ready".
  */
 const fileStates = ["arriving", "stalled", "reading", "ready", "failed"] as const
-/** `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
-export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[] }
+/** What a bot wrote for a file, by how an app shows it. "page": a web page or a drawing, which "/page" gives so that nothing in it can run. */
+export const sources = ["markdown", "table", "page", "text"] as const
+export type Source = (typeof sources)[number]
+/** One that a bot made. `versions`: all that there are, the oldest first. Deleting one deletes them all. */
+export type MadeFile = { source: Source; versions: { id: string; name: string; size: number; created: number }[] }
+/** `made`: only of one that a bot made. `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
+export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; made?: MadeFile }
 /** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
 export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number }; wide?: number; high?: number } | { id: null; name: string; state: "gone" }
 /** How many files fit into a message, how large each can be, and how much of it goes in one piece at most, in bytes. */
@@ -147,6 +152,8 @@ export type Did =
   | { kind: "task"; task: string; title: string; state: Task["state"] }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[]; now?: { site: string | null } }
+  /** It made a file. `name`: null once that is deleted. `newer`: there is a version after this one. */
+  | { kind: "made"; file: string; name: string | null; size: number; source: Source; newer?: true }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
   /** It set or changed a reminder, or would like to. As that is now. */
   | { kind: "schedule"; schedule: Schedule }
@@ -267,6 +274,8 @@ function parseTask(x: unknown): Task {
   }
 }
 
+/** What a newer server knows can always be shown as text. */
+const sourceOf = (x: unknown): Source => sources.find((s) => s === x) ?? "text"
 /** Undefined for one that only a newer server knows. */
 export function parseDid(x: unknown): Did | undefined {
   const d = object(x, "did")
@@ -281,6 +290,7 @@ export function parseDid(x: unknown): Did | undefined {
       pages: list(d.pages, "pages", (x) => { const p = object(x, "page"); return { title: text(p.title, "title"), address: text(p.address, "address") } }),
       ...(d.now === undefined ? {} : { now: { site: object(d.now, "now").site === null ? null : text(object(d.now, "now").site, "site") } }),
     }
+    case "made": return { kind: d.kind, file: id(d.file, "file"), name: d.name === null ? null : text(d.name, "name"), size: integer(d.size, "size"), source: sourceOf(d.source), ...(d.newer === true ? { newer: true } : {}) }
     case "suggested": return { kind: d.kind, id: id(d.id), to: oneOf(d.to, "to", suggestedTo), line: text(d.line, "line"), replaces: d.replaces === null ? null : text(d.replaces, "replaces"), answer: oneOf(d.answer, "answer", suggestionAnswers) }
     case "asks": return { kind: d.kind, id: id(d.id), what: oneOf(d.what, "what", wants), text: d.text === null ? null : text(d.text, "text"), replaces: list(d.replaces, "replaces", (x) => text(x, "replaces")), answer: oneOf(d.answer, "answer", askAnswers) }
   }
@@ -288,7 +298,7 @@ export function parseDid(x: unknown): Did | undefined {
 
 function parseCame(x: unknown): Came {
   const c = object(x, "task")
-  return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null }
+  return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, ...(c.files === undefined ? {} : { files: list(c.files, "files", parseDid).filter((d) => d?.kind === "made") }) }
 }
 function parseCard(x: unknown): Card | null {
   if (x === null) return null
@@ -308,8 +318,14 @@ const about = (f: Record<string, unknown>) => ({
 })
 export function parseFile(x: unknown): KeptFile {
   const f = object(x, "file")
-  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")) }
+  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")), ...(f.made === undefined ? {} : { made: parseMade(f.made) }) }
 }
+function parseMade(x: unknown): MadeFile {
+  const m = object(x, "made")
+  return { source: sourceOf(m.source), versions: list(m.versions, "versions", (y) => { const v = object(y, "version"); return { id: id(v.id), name: text(v.name, "name"), size: integer(v.size, "size"), created: integer(v.created, "created") } }) }
+}
+/** What "/text" gives of one that a bot made. */
+export const parseSource = (x: unknown): string => text(object(x, "answer").text, "text")
 export const parseFiles = (x: unknown): KeptFile[] => list(object(x, "answer").files, "files", parseFile)
 export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").people, "people", (y) => {
   const p = object(y, "person")

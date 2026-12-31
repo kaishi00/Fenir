@@ -1,7 +1,7 @@
 // What the database says about files in messages. Chats, answers and requests
 // all go by this, and none of it touches the files themselves.
 import path from "node:path"
-import type { AddedFile } from "@fenir/protocol"
+import type { AddedFile, Did, Source } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
 import { emptied } from "./told.ts"
 
@@ -45,3 +45,14 @@ export const toldWith = (db: Db) => {
   const all = db.prepare("SELECT told, name, file IS NOT NULL AND EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) AS out FROM message_files x WHERE message = ? AND told IS NOT NULL ORDER BY nr")
   return (message: string): string => all.all(message).map((r) => (r.out ? emptied(r.name as string) : r.told as string)).join("\n")
 }
+
+/** Of `files f`: no newer version of it is there. */
+export const newest = "(f.first IS NULL OR f.rowid = (SELECT max(rowid) FROM files v WHERE v.first = f.first))"
+type Made = Extract<Did, { kind: "made" }>
+/** A file that a bot made, as it is now. */
+export function madeNow(db: Db, id: string): Made {
+  const f = db.prepare(`SELECT name, size, source, ${newest} AS newest FROM files f WHERE id = ?`).get(id)
+  return f ? { kind: "made", file: id, name: f.name as string, size: f.size as number, source: f.source as Source, ...(f.newest ? {} : { newer: true }) } : { kind: "made", file: id, name: null, size: 0, source: "text" }
+}
+/** What a task made, of each file the last version from there. */
+export const madeIn = (db: Db, chat: string | null): Made[] => db.prepare("SELECT max(f.rowid), f.id FROM files f JOIN messages m ON m.id = f.made WHERE m.chat = ? GROUP BY f.first ORDER BY 1").all(chat).map((f) => madeNow(db, f.id as string))

@@ -8,15 +8,19 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type Space } from "@fenir/protocol"
+import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type Source, type Space } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
-import { nextN, touch, type Chats } from "../chats.ts"
+import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { linesOf, readInto, type Limits } from "../long/apart.ts"
-import { codeOf, type Long } from "../long/store.ts"
+import { codeOf, idOf, short, type Long } from "../long/store.ts"
+import { kindOf } from "../made/build.ts"
+import { a4, CantMake, letter } from "../made/office.ts"
+import { buildAside } from "../made/run.ts"
 import { plain } from "../memory/places.ts"
+import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
-import { chatsToLookAt, stallsAfter, stateOf } from "./rows.ts"
+import { chatsToLookAt, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
 import { bare, enoughToTell, harmless, isPicture, readers, typeOf, works } from "./types.ts"
 
@@ -27,7 +31,14 @@ const mostAtOnce = 2
 /** A chat, `?1`, and its tasks, which go with it. */
 const withTasks = "SELECT ?1 UNION SELECT id FROM chats WHERE parent = ?1"
 
-type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null }
+/** Which messages a file is in: those that it was added to, and the one that made it. Versions count as one file, by the first. */
+const uses = "WITH uses AS (SELECT coalesce(f.first, f.id) AS file, x.message FROM message_files x JOIN files f ON f.id = x.file UNION SELECT first, made FROM files WHERE made IS NOT NULL)"
+/** Those that are in this chat or its tasks, `?1`, and nowhere else. */
+const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN messages m ON m.id = u.message WHERE m.chat IN (${withTasks}) AND NOT EXISTS (SELECT 1 FROM uses v JOIN messages o ON o.id = v.message WHERE v.file = u.file AND o.chat NOT IN (${withTasks}))`
+/** Where paper has another size than in the rest of the world, by the time zone. */
+const letters = /^(?:US\/|Canada\/|Pacific\/Honolulu$|America\/(?!Argentina|Araguaina|Asuncion|Bahia|Belem|Boa_Vista|Buenos_Aires|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Guayaquil|La_Paz|Lima|Maceio|Manaus|Montevideo|Noronha|Porto_|Recife|Rio_Branco|Santarem|Sao_Paulo))/
+
+type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Source | null; first: string | null }
 
 /** A piece that doesn't go on from what is here. `has`: from where the file does. */
 export class Gap extends Refused {
@@ -65,12 +76,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const settle = (db: Db, id: string) => db.prepare("UPDATE files SET state = 'ready' WHERE id = ? AND state = 'arriving' AND has = size AND type LIKE 'image/%' AND EXISTS (SELECT 1 FROM files c WHERE c.small_of = files.id AND c.state = 'ready')").run(id)
   const get = (db: Db, id: string): Row => find(db, id) ?? (() => { throw new NotFound() })()
   const shown = (db: Db) => {
-    const all = db.prepare("SELECT DISTINCT m.chat FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ? ORDER BY m.created")
-    return (f: Row): KeptFile => ({ id: f.id, name: f.name, type: f.type, size: f.size, has: f.has, created: f.created, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), chats: all.all(f.id).map((r) => r.chat as string) })
+    const all = db.prepare(`${uses} SELECT DISTINCT m.chat FROM uses u JOIN messages m ON m.id = u.message WHERE u.file = ? ORDER BY m.created`), versions = db.prepare("SELECT id, name, size, created FROM files WHERE first = ? ORDER BY rowid")
+    return (f: Row): KeptFile => ({ id: f.id, name: f.name, type: f.type, size: f.size, has: f.has, created: f.created, state: stateOf(f, now()), ...(f.problem === null ? {} : { problem: f.problem }), chats: all.all(f.first ?? f.id).map((r) => r.chat as string), ...(f.source === null ? {} : { made: { source: f.source, versions: versions.all(f.first) as NonNullable<KeptFile["made"]>["versions"] } }) })
   }
   /** The messages that show it are sent to apps again. In a transaction. */
   function showAgain(db: Db, file: string): string[] {
-    const all = db.prepare("SELECT DISTINCT m.id, m.chat FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = ?").all(file) as { id: string; chat: string }[], in_ = [...new Set(all.map((m) => m.chat))]
+    const all = db.prepare("SELECT id, chat FROM messages WHERE id IN (SELECT message FROM message_files WHERE file = ?1 UNION SELECT made FROM files WHERE id = ?1)").all({ 1: file }) as { id: string; chat: string }[], in_ = [...new Set(all.map((m) => m.chat))]
     for (const m of all) db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id)
     for (const c of in_) touch(db, c)
     return in_
@@ -84,21 +95,34 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   const changed = (a: Access, file: string): void => { const db = chats.open(a); say(a, transaction(db, () => showAgain(db, file))) }
 
   /** Deletes these with all that was read of them, also what models got to see. In the caller's transaction. Gives what to do once that is saved. */
-  function remove(db: Db, a: Access, ids: string[]): () => void {
-    const disks: string[] = [], seen = new Set<string>()
-    for (const id of ids) {
+  function remove(db: Db, a: Access, asked: string[]): () => void {
+    const disks: string[] = [], seen = new Set<string>(), ids = asked.flatMap((id) => db.prepare("SELECT id FROM files WHERE id = ?1 OR first = (SELECT first FROM files WHERE id = ?1) ORDER BY rowid").all({ 1: id }).map((r) => r.id as string))
+    for (const id of new Set(ids)) {
       disks.push(...db.prepare("SELECT disk FROM files WHERE id = ?1 OR small_of = ?1").all({ 1: id }).map((r) => r.disk as string))
       for (const c of showAgain(db, id)) seen.add(c)
       for (const x of db.prepare("SELECT message, nr, name FROM message_files WHERE file = ? AND told IS NOT NULL").all(id)) db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(deleted(x.name as string), x.message!, x.nr!)
       for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?").all(id))
         db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?)").run(`\n${codeOf(l.id as string)}, "`, l.bot!)
+      // What a bot wrote for it is in its call. The answer stays as the person sees it, without what it did for it.
+      const { made } = db.prepare("SELECT m.id AS made FROM files f LEFT JOIN messages m ON m.id = f.made AND m.state <> 'writing' WHERE f.id = ?").get(id)!
+      if (made !== null) { db.prepare("DELETE FROM parts WHERE message = ?").run(made!); db.prepare("UPDATE messages SET kept = NULL WHERE id = ?").run(made!) }
       db.prepare("DELETE FROM files WHERE id = ?").run(id)
+      showTasks(db, id)
     }
     return () => { wipe(a, disks); emptyLog(db); if (ids.length) say(a, [...seen]) }
   }
+  /** The same for what came of the task that made it. In a transaction. */
+  function showTasks(db: Db, file: string): void {
+    didAgain(db, file)
+    for (const m of db.prepare("SELECT r.id, r.chat FROM messages r WHERE r.sender = 'fenir' AND r.card ->> 'kind' = 'task' AND r.card ->> 'task' IN (SELECT m.chat FROM messages m, json_each(m.did) d WHERE m.did IS NOT NULL AND d.value ->> 'id' = ?)").all(file)) {
+      db.prepare("UPDATE messages SET n = ? WHERE id = ?").run(nextN(db), m.id!)
+      touch(db, m.chat as string)
+    }
+  }
+  chats.showsDid("made", (a, id) => madeNow(chats.open(a), id))
   // Before the messages of a chat or a bot go, since they say which files it had. `keep`: the person keeps the files.
   chats.onRemove((db, a, { chat, bot }, keep) => remove(db, a, keep ? [] : (chat !== undefined
-    ? db.prepare(`SELECT DISTINCT x.file AS id FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat IN (${withTasks}) AND x.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_files y JOIN messages o ON o.id = y.message WHERE y.file = x.file AND o.chat NOT IN (${withTasks}))`).all({ 1: chat })
+    ? db.prepare(onlyThere).all({ 1: chat })
     : db.prepare("SELECT file AS id FROM file_bots x WHERE bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots WHERE file = x.file AND bot <> ?1)").all({ 1: bot! })).map((r) => r.id as string)))
 
   /** Whether it is still the one that work began on. An app may delete a file and begin another with its ID. */
@@ -168,7 +192,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
       const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
       for (let to; f && (to = without.get(id));) {
-        try { await long.save(a, { kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
+        try { await long.save(a, { ...(f.source === null ? {} : { id }), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
       }
     } catch (e) {
@@ -190,6 +214,15 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
 
   const usedBy = (db: Db): number => Number(db.prepare("SELECT total(size) AS n FROM files WHERE small_of IS NULL AND state <> 'failed'").get()!.n)
   const limitOf = (person: string) => (server.db.prepare("SELECT bytes FROM file_limits WHERE person = ?").get(person)?.bytes ?? null) as number | null
+
+  /** The newest version of a file that this bot made. */
+  function madeBy(db: Db, bot: string, what: string): Row & { first: string } {
+    const start = idOf(what), low = (x: string) => short(x, 1000).toLowerCase()
+    const all = db.prepare("SELECT f.* FROM files f JOIN file_bots b ON b.file = f.id WHERE b.bot = ? AND f.small_of IS NULL ORDER BY f.rowid DESC").all(bot) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE bot = ? AND kind = 'file'").all(bot).map((l) => [l.file, l.id as string]))
+    const same = all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start))), mine = same.find((f) => f.first !== null)
+    if (!mine) throw new Refused(same.length ? "The person added this file, so it stays as it is. Make a new one without `replaces`, under another name." : `You made no file with this code.${all.some((f) => f.first !== null) ? ` Yours are:\n${all.filter((f) => f.first !== null).slice(0, 10).map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
+    return all.find((f) => f.first === mine.first) as Row & { first: string }
+  }
 
   /** Those that were already said to have stopped coming, so that apps hear it once. */
   const stalled = new Set<string>()
@@ -297,7 +330,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a), from = before === undefined ? { created: Number.MAX_SAFE_INTEGER, row: 0 } : db.prepare("SELECT created, rowid AS row FROM files WHERE id = ? AND small_of IS NULL").get(before) as { created: number; row: number } | undefined, some: Row[] = []
       if (!from) throw new NotFound()
       const all = plain(words).split(/\s+/).filter((w) => w)
-      for (const f of db.prepare("SELECT * FROM files WHERE small_of IS NULL AND (created, rowid) < (?, ?) ORDER BY created DESC, rowid DESC").iterate(from.created, from.row) as Iterable<Row>) {
+      for (const f of db.prepare(`SELECT * FROM files f WHERE small_of IS NULL AND ${newest} AND (created, rowid) < (?, ?) ORDER BY created DESC, rowid DESC`).iterate(from.created, from.row) as Iterable<Row>) {
         const name = plain(f.name)
         if (all.every((w) => name.includes(w)) && some.push(f) > page) break
       }
@@ -306,7 +339,47 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** Those that go with a chat when it is deleted. */
     onlyIn(a: Access, chat: string): KeptFile[] {
       const db = chats.open(a)
-      return (db.prepare(`SELECT * FROM files f WHERE id IN (SELECT x.file FROM message_files x JOIN messages m ON m.id = x.message WHERE m.chat IN (${withTasks})) AND NOT EXISTS (SELECT 1 FROM message_files x JOIN messages m ON m.id = x.message WHERE x.file = f.id AND m.chat NOT IN (${withTasks})) ORDER BY created, rowid`).all({ 1: chat }) as Row[]).map(shown(db))
+      return (db.prepare(`SELECT * FROM files f WHERE coalesce(first, id) IN (${onlyThere}) AND ${newest} ORDER BY created, rowid`).all({ 1: chat }) as Row[]).map(shown(db))
+    },
+    /** What a bot wrote for one that it made. */
+    source(a: Access, id: string): { source: Source; text: string } {
+      const f = get(chats.open(a), id)
+      if (f.source === null) throw new NotFound()
+      return { source: f.source, text: Array.from(linesOf(textAt(a, f.disk)), (l) => l.text).join("") }
+    },
+    /** Makes a file out of what a bot wrote in the answer that is being written in this chat. Gives what the bot is told. `replaces`: one that it made before, by its code or its name. */
+    async make(a: Access, chat: string, { name, content, replaces }: { name: string; content: string; replaces?: string }, stopped: AbortSignal): Promise<string> {
+      const last = named(name.replace(/[/\\]+$/, "").replace(/^.*[/\\]/s, "")), as = /\.[\p{L}\p{N}]+$/u.test(last) ? last : `${last}.md`, db = chats.open(a), { bot } = chats.get(a, chat)
+      const kind = ((): ReturnType<typeof kindOf> => { try { return kindOf(as) } catch (e) { throw e instanceof CantMake ? new Refused(e.message) : e } })()
+      const before = replaces === undefined ? undefined : madeBy(db, bot, replaces), zone = hereZone(db) ?? ownZone(db)
+      const { data, text, notes } = await inTurn(`${a.space}/making`, () => buildAside({ name: as, content, paper: letters.test(zone ?? "") ? letter : a4 }, AbortSignal.any([stopped, signal])))
+      if (data.length > largestFile) throw new Refused(`This came out too large. A file can have up to ${largestFile / 2 ** 20} MB.`)
+      const id = randomUUID(), disk = randomUUID(), code = codeOf(id)
+      try {
+        fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
+        await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
+        await fs.promises.writeFile(textAt(a, disk), `${JSON.stringify({ text })}\n`, { mode: 0o600, flush: true })
+        stopped.throwIfAborted()
+        if (!db.isOpen) throw new Error("The server stopped")
+        transaction(db, () => {
+          const message = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined, limit = limitOf(a.person)
+          if (message === undefined || (before && !find(db, before.id))) throw new NotFound()
+          if (limit !== null && usedBy(db) + data.length > limit) throw new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
+          db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?)").run(id, disk, as, kind.type, data.length, data.length, now(), now(), message, kind.source, before?.first ?? id)
+          db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(id, bot)
+          for (const v of before ? db.prepare("SELECT id FROM files WHERE first = ? AND id <> ?").all(before.first, id) : []) showTasks(db, v.id as string)
+          addDid(db, message, { kind: "made", id }) // with the file, so that it is shown also if the answer is stopped now
+        })
+      } catch (e) {
+        wipe(a, [disk])
+        const { code } = e as NodeJS.ErrnoException
+        throw code === "ENOSPC" || code === "EDQUOT" ? new Refused("There is no space left on Fenir's computer.") : e
+      }
+      chats.saved(a.space)
+      tell(a.person)
+      // Not stopped with the answer, since the file is there now. The next start does it if this one can't.
+      await long.save(a, { id, kind: "file", bot, name: as, file: id, texts: [{ text }] }, signal)
+      return [`Made: ${code}, "${short(as, 200)}"${before ? `, a new version of ${codeOf(before.id)}` : ""}. The person sees it below your answer, where they can open and download it.`, ...notes].join("\n")
     },
     remove(a: Access, id: string): void {
       const db = chats.open(a)

@@ -3,6 +3,7 @@ import fs from "node:fs"
 import { pipeline } from "node:stream"
 import { bad, id, integer, largestPiece, object, text } from "@fenir/protocol"
 import { route, Stream, type Context } from "../http.ts"
+import { NotFound } from "../storage.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
@@ -31,6 +32,18 @@ route("file-content", "GET", "/v1/files/:file/content", (c) => {
 })
 /** A picture as it is shown: small, always a JPEG, and without where it was taken. */
 route("file-picture", "GET", "/v1/files/:file/picture", (c) => { const f = c.kept.picture(account(c), c.params.file!); return bytesOf(f.file, f.size, { "content-type": "image/jpeg", "content-disposition": "attachment" }) })
+/** What a bot wrote for one that it made, for showing it. */
+route("file-text", "GET", "/v1/files/:file/text", (c) => c.kept.source(account(c), c.params.file!))
+/** The same as a page, for a frame in the app. Nothing in it runs, it gets nothing from anywhere, and it isn't of Fenir's own site there. */
+route("file-page", "GET", "/v1/files/:file/page", (c) => {
+  const { source, text } = c.kept.source(account(c), c.params.file!)
+  if (source !== "page") throw new NotFound()
+  const data = Buffer.from(text), drawing = /^\s*(?:<\?xml[^>]*>|<!--[^]*?-->|<!doctype svg[^>]*>|\s)*<svg\b/i.test(text)
+  return new Stream((res) => void res.writeHead(200, {
+    "content-length": data.length, "content-type": drawing ? "image/svg+xml" : "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-dns-prefetch-control": "off", "cross-origin-resource-policy": "same-origin",
+    "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+  }).end(data), () => {})
+})
 route("file-remove", "DELETE", "/v1/files/:file", (c) => { c.kept.remove(account(c), c.params.file!) })
 
 /** How much each person's files take. The owner sees everyone's, and nothing else of them. */

@@ -29,13 +29,13 @@ const stretchMs = 8
 
 type Kind = "page" | "search" | "file"
 type Row = { id: string; kind: Kind; name: string; address: string | null; tokens: number; pieces: number }
-/** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. */
-export type NewLong = { kind: Kind; bot: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }>; links?: string[] }
+/** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. `id`: only for a file that the bot made, whose code is known from the start. */
+export type NewLong = { kind: Kind; bot: string; id?: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }>; links?: string[] }
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
 const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
-const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
+export const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
 export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:outside|from-fenir|from-file)\b)/gi, "(")
@@ -58,8 +58,8 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
-  async function save(a: Access, { kind, bot, chat, file, name, address, texts, links = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
-    const db = chats.open(a), id = randomUUID(), forgot = () => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot), before = forgot()
+  async function save(a: Access, { id = randomUUID(), kind, bot, chat, file, name, address, texts, links = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
+    const db = chats.open(a), forgot = () => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot), before = forgot()
     chats.bot(a, bot)
     if (chat !== undefined && chats.get(a, chat).bot !== bot) throw new NotFound()
     db.prepare("INSERT INTO long (id, kind, bot, chat, file, name, address, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, file ?? null, name.toWellFormed(), address ?? null, now())
