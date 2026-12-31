@@ -7,7 +7,7 @@
 .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
 .status[data-s="thinking"], .status[data-s="writing"] { color: var(--work-text); }
 .status[data-s="done"], .status[data-s="unread"] { color: var(--ink); }
-.status[data-s="failed"] { color: var(--turn-text); }
+.status[data-s="failed"] { color: var(--broken-text); }
 
 .rows { display: grid; gap: 2px; margin: 6px -14px 0; }
 .rows a { display: grid; grid-template-columns: 22px minmax(0, max-content) minmax(max-content, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 14px; border-radius: calc(12px * var(--k)); transition: background-color 0.14s; }

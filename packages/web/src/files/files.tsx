@@ -67,7 +67,7 @@ function One({ of: f }: { of: AddedFile | Attached }) {
   const part = "part" in f && f.part, words = going ? goes(up, told) : state === "gone" ? "Deleted" : state === "failed" ? ("problem" in f && f.problem) || "It didn’t arrive." : state === undefined || state === "ready" ? sizeOf("size" in f ? f.size : 0) : states[state]
   return <li className="file" data-state={state}><Icon name="file" /><div>
     <p className="cut">{here && f.id !== null ? <a href={contentOf(f.id)} download={f.name} title={`Download ${f.name}`}>{f.name}</a> : f.name}</p>
-    <p className={state === "failed" ? "small problem" : "small muted"}>{words}</p>
+    <p className={state === "failed" ? "small broken" : "small muted"}>{words}</p>
     {part && part.tokens < part.of && <p className="small muted">The model got only its beginning, about {number(part.tokens)} of {number(part.of)} tokens. It can’t read on by itself.</p>}
     {going && <Way of={up} />}</div></li>
 }

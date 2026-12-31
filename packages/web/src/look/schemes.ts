@@ -18,6 +18,14 @@ export const firstLook: Look = { scheme: "Fenir", own: { back: "#0b1216", turn: 
 
 export const colorsOf = (look: Look): Colors & { turnInLight?: string } => (look.scheme === ownScheme ? look.own : (schemes[look.scheme] ?? schemes.Fenir!))
 
+/** How far apart two colors look. */
+export function between(a: string, b: string): number {
+  const [x, y] = [a, b].map((color) => { const [l, s, h] = lch(color); return [l, s * Math.cos((h * Math.PI) / 180), s * Math.sin((h * Math.PI) / 180)] }) as [number[], number[]]
+  return Math.hypot(...x.map((v, i) => v - y[i]!))
+}
+/** Amber, or what is next to it where a scheme's own colors look like that. */
+const broken = ["#ffb454", "#efe769", "#c9e265", "#ff8f7e"]
+
 /** The values for colors.css. */
 export function paint(c: Colors & { turnInLight?: string }, light: boolean): Record<string, string> {
   const [, tint, hue] = lch(c.back), k = Math.min(tint, 0.035), of = (l: number, more: number) => hex(l, k * more, hue)
@@ -35,10 +43,13 @@ export function paint(c: Colors & { turnInLight?: string }, light: boolean): Rec
   }
   // Away from the color of the words on it, so that it is as readable under the pointer.
   const hover = hex(lch(turn)[0] + (on(turn) === "#ffffff" ? -0.06 : 0.06), lch(turn)[1] * 0.85, th)
+  const turnText = readable(hex(tl + (light ? -0.12 : 0.06), tc, th), under, 4.5, way), workText = readable(hex(wl + (light ? -0.2 : 0.02), wc, wh), under, 4.5, way)
+  const far = (color: string) => Math.min(between(color, turnText), between(color, workText)), wrong = broken.map((color) => readable(color, under, 4.5, way))
   return {
     ...base,
-    "--turn": turn, "--turn-hover": hover, "--on-turn": on(turn), "--turn-text": readable(hex(tl + (light ? -0.12 : 0.06), tc, th), under, 4.5, way),
-    "--work": work, "--on-work": on(work), "--work-text": readable(hex(wl + (light ? -0.2 : 0.02), wc, wh), under, 4.5, way),
+    "--turn": turn, "--turn-hover": hover, "--on-turn": on(turn), "--turn-text": turnText,
+    "--work": work, "--on-work": on(work), "--work-text": workText,
+    "--broken-text": wrong.find((color) => far(color) >= 0.08) ?? wrong.reduce((a, b) => (far(b) > far(a) ? b : a)),
     "--turn-1": hex(tl - 0.13, tc * 1.05, th - 8), "--turn-2": turnFrom, "--turn-3": hex(tl + 0.09, tc * 0.7, th + 6),
     "--work-1": hex(wl - 0.16, wc * 1.1, wh + 14), "--work-2": c.work, "--work-3": hex(wl + 0.1, wc * 0.7, wh - 8),
     "--field": light ? "#ffffff" : base["--raised"], "--menu": light ? "#ffffff" : base["--raised-more"], "--menu-pick": light ? base["--raised"] : base["--edge"],
@@ -47,9 +58,7 @@ export function paint(c: Colors & { turnInLight?: string }, light: boolean): Rec
 
 /** True if the two colors with a meaning can hardly be told apart. */
 export function alike(c: Colors): boolean {
-  const at = (color: string) => { const [l, s, h] = lch(color); return [l, s * Math.cos((h * Math.PI) / 180), s * Math.sin((h * Math.PI) / 180)] }
-  const [a, b] = [at(c.turn), at(c.work)]
-  return Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!) < 0.09
+  return between(c.turn, c.work) < 0.09
 }
 
 const isColor = (x: unknown): x is string => typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x)
