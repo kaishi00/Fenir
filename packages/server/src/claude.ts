@@ -99,7 +99,7 @@ function blocksOf(messages: Message[]): string[] {
     } else if (m.from === "model") {
       const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }
       // An answer can repeat what a page says, so nothing in it can look like its end or like the person. In JSON a "<" can be written another way, so nothing in it can end the tag.
-      blocks.push([...(text || !calls.length ? [`<you>\n${text.replace(/<(?=\s*\/?\s*(?:you|person)\b)/gi, "(")}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
+      blocks.push([...(text || !calls.length ? [`<you>\n${broken(text)}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
     } else blocks.push(`${m.fenir ? m.text.replace(/<(?=\s*\/?\s*(?:you|call|result)\b)/gi, "(") : `<person>\n${m.text}\n</person>`}${m.notes ? `\n${broken(m.notes)}` : ""}`)
     results = m.from === "tool"
   }
