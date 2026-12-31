@@ -1,3 +1,4 @@
+import { Saves } from "./files/save.tsx"
 import { Frame } from "./frame/frame.tsx"
 import { codeInLink, Gate } from "./gate/gate.tsx"
 import { Drawings } from "./mark/mark.tsx"
@@ -9,6 +10,6 @@ export function App() {
   const now = useStore(getting)
   return <>
     <Drawings />
-    {now.at === "in" && !codeInLink() ? <Frame key={now.me.person} me={now.me} /> : <Gate now={now} />}
+    {now.at === "in" && !codeInLink() ? <><Frame key={now.me.person} me={now.me} /><Saves key={`${now.me.person} saves`} /></> : <Gate now={now} />}
   </>
 }

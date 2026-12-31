@@ -2,6 +2,7 @@
 import { object, text, type Bot, type ForgetPlaces, type Memory } from "@fenir/protocol"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { words as findFile } from "../files/list.ts"
+import { saveText } from "../files/save.tsx"
 import { Icon } from "../icon.tsx"
 import { rise, useGlide } from "../motion.ts"
 import { resize } from "../frame/panels.ts"
@@ -178,11 +179,9 @@ export function Download() {
     setGetting(as)
     setProblem("")
     try {
-      const x = object(await askMine("GET", `/v1/memory/download?as=${as}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`), "answer"), a = document.createElement("a")
-      a.href = URL.createObjectURL(new Blob([as === "json" ? JSON.stringify(x, null, 2) : text(x.markdown, "text")], { type: as === "json" ? "application/json" : "text/markdown" }))
-      a.download = as === "json" ? "fenir-memory.json" : "fenir-memory.md"
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+      const x = object(await askMine("GET", `/v1/memory/download?as=${as}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`), "answer")
+      if (as === "json") saveText("fenir-memory.json", JSON.stringify(x, null, 2), "application/json")
+      else saveText("fenir-memory.md", text(x.markdown, "text"), "text/markdown")
     } catch (e) { if (!(e instanceof Over)) setProblem((e as Error).message) } finally { setGetting(undefined) }
   }
   const button = (as: "markdown" | "json", name: string) => <button type="button" className="button" aria-disabled={!!getting} onClick={() => void get(as)}>{getting === as ? "Getting it" : name}</button>
