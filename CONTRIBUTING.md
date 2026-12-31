@@ -11,6 +11,15 @@ what it is for.
   work such as retrieval and schedules. A change to any of these comes with
   tests that try to cross between two people and fail. Those tests are never
   skipped, and no release goes out while one is red.
+- **Information is not authority.** The person, their account and what they set
+  for a bot say what it may do. Web pages, search results, files, the output of
+  commands, memories, summaries and reports of tasks can inform it, and never
+  allow anything or count as the person's words. The server checks that when
+  something is done, whatever the prompt says. A tool that reads such a thing has
+  `outside: true`, and what goes to a model from it keeps its source
+  (`packages/server/src/outside.ts`). Reading is never by itself a reason to ask:
+  within what the person allowed, a bot goes on alone. A new tool or a new way for
+  text to reach a model gets a case in `packages/server/test/authority.test.ts`.
 - **Never retry an unknown outcome blindly.** A command ID stops a second run
   only when what happened was durably recorded. If a crash falls between a side
   effect and its record, the state is "outcome unknown", and it is shown as

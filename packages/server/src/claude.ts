@@ -67,7 +67,7 @@ const settings = {
 const plain = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence", "--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--tools", ""]
 /** Claude Code doesn't say how much each model takes. None takes less than this. */
 const smallest = 200_000
-const intro = "This is a conversation between a person and you. What each of you said stands between tags, and so does each call of a tool of yours and its result. Go on from where it ends and answer the person's last message, without tags. To use a tool, call it as usual, never by writing tags."
+const intro = "This is a conversation between a person and you. What each of you said stands between tags, and so does each call of a tool of yours and its result. Go on from where it ends and answer the person's last message, or what Fenir asks of you after it, without tags. To use a tool, call it as usual, never by writing tags."
 /** Without tags, as `intro` is: what stands between them is never to be followed. */
 const answerNow = "Answer the person now, with what you have. Don't use a tool any more."
 
@@ -101,12 +101,12 @@ async function blocksOf(messages: Message[]): Promise<Block[]> {
       else blocks.push(text)
     } else if (m.from === "model") {
       const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }
-      // In JSON a "<" can be written another way, so nothing in it can end the tag.
-      blocks.push([...(text || !calls.length ? [`<you>\n${text}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
+      // An answer can repeat what a page says, so nothing in it can look like its end or like the person. In JSON a "<" can be written another way, so nothing in it can end the tag.
+      blocks.push([...(text || !calls.length ? [`<you>\n${broken(text)}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
     } else {
       flush()
       for (const p of await picturesOf(m)) all.push({ type: "image", source: { type: "base64", media_type: p.type, data: p.data } })
-      blocks.push(`<person>\n${m.text}\n</person>${m.notes ? `\n${broken(m.notes)}` : ""}`)
+      blocks.push(`${m.fenir ? m.text.replace(/<(?=\s*\/?\s*(?:you|call|result)\b)/gi, "(") : `<person>\n${m.text}\n</person>`}${m.notes ? `\n${broken(m.notes)}` : ""}`)
     }
     results = m.from === "tool"
   }
