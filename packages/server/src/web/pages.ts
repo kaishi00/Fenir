@@ -71,7 +71,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
   /** Those that are on their way, by their page and number, so that two devices don't load one twice. */
   const coming = new Map<string, Promise<{ type: string; bytes: Uint8Array }>>()
   async function fetched(a: Access, long: string, nr: number, address: string): Promise<{ type: string; bytes: Uint8Array }> {
-    const { bytes } = await outside.open(address, AbortSignal.timeout(30_000), (t) => t === "" || t === "application/octet-stream" || isPicture(t))
+    const { bytes } = await outside.open(address, new AbortController().signal, (t) => t === "" || t === "application/octet-stream" || isPicture(t), 30_000)
     let type = ""
     try { type = typeOf(bytes, false) } catch { /* something else */ }
     if (!isPicture(type) || !harmless.has(type)) throw new Refused("This is no picture that can be shown.")

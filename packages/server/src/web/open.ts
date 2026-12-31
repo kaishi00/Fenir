@@ -90,8 +90,8 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
       await check(url)
     },
     /** `takes`: whether this type of thing can be read. Without that, nothing more of it is loaded. */
-    async open(address: string, signal: AbortSignal, takes: (type: string) => boolean = () => true): Promise<Opened> {
-      const late = AbortSignal.timeout(o.ms ?? longestMs), end = new AbortController(), all = AbortSignal.any([signal, late, end.signal])
+    async open(address: string, signal: AbortSignal, takes: (type: string) => boolean = () => true, ms = longestMs): Promise<Opened> {
+      const late = AbortSignal.timeout(o.ms ?? ms), end = new AbortController(), all = AbortSignal.any([signal, late, end.signal])
       try {
         let url = URL.parse(address)
         if (!url) throw new Refused("That isn't an address.")

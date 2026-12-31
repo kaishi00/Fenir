@@ -245,7 +245,10 @@ test("the owner's Firecrawl shows a page that has almost no text, if it ends whe
   h.s.firecrawl = (_, r) => r.writeHead(500).end()
   h.s.page = "<p>Only this."
   assert.match((await read()).text, /Only this\./)
-  h.s.firecrawl = says; h.s.page = `<p>${"All of it is here. ".repeat(20)}`
+  // What a page says of its pictures is no text.
+  h.s.firecrawl = says; h.s.page = "<main></main>" + Array.from({ length: 6 }, (_, i) => `<img src=/${i}.jpg alt="A long name of a picture, number ${i}">`).join("")
+  assert.match((await read()).text, /Drawn\. It has more text/)
+  h.s.page = `<p>${"All of it is here. ".repeat(20)}`
   const before = h.s.asked.length
   assert.match((await read()).text, /All of it is here/)
   assert.equal(h.s.asked.length, before + 1)

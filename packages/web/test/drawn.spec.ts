@@ -238,4 +238,13 @@ test("pictures of a page stand in the answer, open large, and come from Fenir al
   await expect(bean).toBeFocused()
   expect(asked.toSorted()).toEqual(["f-0a1b2c3d/1", "f-0a1b2c3d/2", "f-0a1b2c3d/9", "f-0a1b2c3d/9"])
   expect(elsewhere).toEqual([])
+  // They are there without a connection too.
+  await page.waitForTimeout(1500) // the saved copy is written once a second
+  server.down = true
+  await page.unrouteAll()
+  await page.reload()
+  await expect(bean.locator("img")).toBeVisible()
+  await expect(bed.locator("img")).toBeVisible()
+  await page.reload()
+  await expect(bean.locator("img")).toBeVisible()
 })
