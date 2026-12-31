@@ -64,11 +64,18 @@ test("nothing goes to a page that was out of sight until its next picture is the
   await sight("hidden")
   await expect(s.panel.locator(".screen[data-lost]")).toBeVisible()
   await field.pressSequentially("a")
+  // The browser was started again meanwhile, so what comes first has no picture yet.
+  const { jpeg, ...bare } = { ...s.picture, turn: "person" as const }
+  s.show({ picture: { ...bare, n: 2, title: "Again" } })
   await sight("visible")
-  await expect(s.panel.locator(".screen[data-lost]")).toHaveCount(0)
+  await expect(page.getByRole("img", { name: "Kiki’s page: Again" })).toBeVisible()
+  await expect(s.panel.locator(".screen[data-lost]")).toBeVisible()
   await field.pressSequentially("b")
-  await expect.poll(() => s.acts.at(-1)).toEqual({ do: "text", text: "b" })
-  expect(s.acts).not.toContainEqual({ do: "text", text: "a" })
+  s.show({ picture: { ...bare, jpeg: jpeg!, n: 3 } })
+  await expect(s.panel.locator(".screen[data-lost]")).toHaveCount(0)
+  await field.pressSequentially("c")
+  await expect.poll(() => s.acts.at(-1)).toEqual({ do: "text", text: "c" })
+  expect(s.acts.filter((x) => typeof x === "object")).toEqual([{ do: "text", text: "c" }])
 })
 
 test("a press that ends beside the page ends at its edge", { tag: "@browser.takeover" }, async ({ page, open }, { project }) => {

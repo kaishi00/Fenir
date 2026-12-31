@@ -30,12 +30,14 @@ export function useWatching(chat: string) {
         if ("view" in v) { doing.view = v.view; doing.drawn = ""; return }
         const p = v.picture
         mine(chat, p.turn === "person")
+        // Without a picture of its own it doesn't show what is there now, unless there is no page, or one that asks and draws nothing until it is answered.
+        if (p.jpeg || !p.tabs || p.asks !== undefined) doing.lost = false
+        const { lost } = doing
         // One without a page has no picture either, and what stood there is of another one.
-        set(({ problem: _, picture: old, asked, ...w }) => ({ ...w, ...(asked && asked !== p.turn ? { asked } : {}), lost: false, picture: { ...p, ...(p.jpeg || !p.tabs || old?.tab !== p.tab || !old.jpeg ? {} : { jpeg: old.jpeg }) } }))
+        set(({ problem: _, picture: old, asked, ...w }) => ({ ...w, ...(asked && asked !== p.turn ? { asked } : {}), lost, picture: { ...p, ...(p.jpeg || !p.tabs || old?.tab !== p.tab || !old.jpeg ? {} : { jpeg: old.jpeg }) } }))
         // The same again isn't drawn again, so nothing else would say it.
         if (!p.jpeg || p.jpeg === doing.drawn) seen(p.n)
         else doing.drawn = p.jpeg
-        doing.lost = false
       }
       e.onerror = () => { if (e.readyState === EventSource.CLOSED) { shut(); set((w) => ({ ...w, problem: "Fenir didn’t answer." })) } else lose() }
     }
