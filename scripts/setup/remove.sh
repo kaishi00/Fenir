@@ -27,7 +27,13 @@ elif [ "$system" = Darwin ]; then
 else fail "This is for Linux and Mac."
 fi
 
-# Commands go on when a runner ends, so these are ended by themselves.
+# Commands go on when a runner ends, so the owner's are ended here, with all that they started.
+if [ -x "$app/node" ]; then
+  sudo -H -u "$owner" sh -c 'exec "$0" "$1" leave --dir "$HOME/.fenir/local"' "$app/node" "$app/packages/runner/src/main.ts" || echo "A command of your bots may still run." >&2
+fi
+# The household's machine on a Mac ends in its own time, so that no file in it is cut off.
+lima="$data/lima/bin/limactl"
+if [ "$system" = Darwin ] && [ -x "$lima" ]; then sudo -u "$account" /usr/bin/env HOME="$data" LIMA_HOME="$data/vm" "$lima" stop fenir-household >/dev/null 2>&1 || true; fi
 gone() {
   for signal in TERM KILL; do
     pkill -"$signal" "$@" || return 0

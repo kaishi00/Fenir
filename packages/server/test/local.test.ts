@@ -97,6 +97,17 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     await until("the runner to end", () => !running(second!))
   })
 
+  test("before it is removed, a command that still runs is ended, with all that it started", { skip: windows && "windows-owner.ps1 tries it there" }, async (t) => {
+    const h = await home(t), id = await h.queue("sleep 986 & sleep 986"), at = path.join(h.dir, "runner")
+    await h.state(id, "running")
+    await kill(h.server)
+    execFileSync(process.execPath, [path.join(import.meta.dirname, "..", "..", "runner", "src", "main.ts"), "leave", "--dir", at])
+    const left = execFileSync("ps", ["-ww", "-eo", "args="], { encoding: "utf8" }).split("\n").filter((l) => l.startsWith("sleep 986"))
+    assert.deepEqual(left, [])
+    await h.start()
+    assert.equal((await h.state(id, "settled")).outcome.kind, "stopped")
+  })
+
   test("one that ran commands before refuses them at once with --no-runner, and runs them again without it", async (t) => {
     const h = await home(t), ask = { job: "j1", command: "echo x", shell: windows ? "powershell" : "bash", level: "contained", hosts: [], timeoutMs: 60_000 }
     const [here] = await h.runners()

@@ -2,6 +2,7 @@
 //   node main.ts pair <address> <code>
 //   node main.ts run
 //   node main.ts run --line       the same, in a virtual machine that has no network. All goes through this program's input and output
+//   node main.ts leave        before this is removed: ends the commands that still run, and on Windows takes back what contained ones were given
 //   node main.ts check        says whether this computer can contain commands
 import { createHash } from "node:crypto"
 import { once } from "node:events"
@@ -14,8 +15,8 @@ import { parseArgs } from "node:util"
 import { lineOf, openLine, type Line } from "@fenir/home"
 import { openAsks } from "./asks.ts"
 import { openBrowsing } from "./browsers.ts"
-import { checkContainment } from "./containment.ts"
-import { freeFile } from "./holder.ts"
+import { checkContainment, forgetGrants } from "./containment.ts"
+import { askToStop, freeFile } from "./holder.ts"
 import { openJobs } from "./jobs.ts"
 import { checkAddress, runLoop } from "./loop.ts"
 import { openRecords, writeDurable } from "./records.ts"
@@ -96,9 +97,16 @@ if (action === "pair") {
   await asks.close()
   await browsing.close()
   process.exit(0)
+} else if (action === "leave") {
+  if (fs.existsSync(path.join(dir, "records"))) {
+    const records = openRecords(path.join(dir, "records")), run = records.open().filter((id) => records.stage(id) === "claimed")
+    await Promise.all(run.map((id) => askToStop(records.folder(id), "person")))
+    await forgetGrants(dir)
+  }
+  process.exit(0)
 } else if (action === "check") {
   const { ok, missing } = await checkContainment()
   const setup = { linux: "sudo sh scripts/setup/linux.sh", win32: "scripts/setup/windows.ps1, as administrator" }[process.platform as string]
   console.log(ok ? "This computer can contain commands." : `This computer can't contain commands yet:\n${missing.map((m) => `  ${m}`).join("\n")}${setup ? `\nTo set it up, run ${setup}` : ""}`)
   process.exit(ok ? 0 : 1)
-} else throw new Error("Usage: pair <address> <code> | run | check")
+} else throw new Error("Usage: pair <address> <code> | run | leave | check")

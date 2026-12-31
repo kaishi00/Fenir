@@ -14,24 +14,26 @@ function Remove-Fenir {
   $ours | Disable-ScheduledTask | Out-Null
   $ours | Stop-ScheduledTask
   # Only programs that were started from Fenir's own folder.
-  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } | ForEach-Object { Start-Process -Wait -WindowStyle Hidden "$env:SystemRoot\System32\taskkill.exe" "/PID $($_.ProcessId) /T /F" } # with all that it started
   $server = $ours | Where-Object TaskName -eq 'Server'
   if ($server -and (Test-Path (Join-Path $kept 'household.json'))) {
     # The household's Linux machine belongs to the server's identity, so only the server's own task can end or remove it.
     $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
     $end = "$wsl --shutdown"
     if ($Data) { $end += " & $wsl --unregister fenir-household & del /q `"%USERPROFILE%\.wslconfig`"" }
-    $server | Set-ScheduledTask -Action (New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\cmd.exe') -Argument "/d /c $end") | Out-Null
-    $server | Enable-ScheduledTask | Out-Null
-    $began = Get-Date
-    $server | Start-ScheduledTask
-    $disk = Join-Path $kept 'household\ext4.vhdx'
-    for ($i = 0; ; $i++) {
-      Start-Sleep 1
-      $now = Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server
-      if ($now.State -ne 'Running' -and ($now | Get-ScheduledTaskInfo).LastRunTime -ge $began.AddSeconds(-1) -and -not ($Data -and (Test-Path $disk))) { break }
-      if ($i -ge 60) { throw "The household's Linux machine didn't end. Fenir is stopped, and you can run this again." }
-    }
+    Set-ScheduledTask -TaskPath '\Fenir\' -TaskName Server -Action (New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\cmd.exe') -Argument "/d /c $end") | Out-Null
+    try {
+      $server | Enable-ScheduledTask | Out-Null
+      $began = Get-Date
+      $server | Start-ScheduledTask
+      $disk = Join-Path $kept 'household\ext4.vhdx'
+      for ($i = 0; ; $i++) {
+        Start-Sleep 1
+        $now = Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server
+        if ($now.State -ne 'Running' -and ($now | Get-ScheduledTaskInfo).LastRunTime -ge $began.AddSeconds(-1) -and -not ($Data -and (Test-Path $disk))) { break }
+        if ($i -ge 60) { throw "The household's Linux machine didn't end. Fenir is stopped, and you can run this again." }
+      }
+    } finally { $server | Disable-ScheduledTask | Out-Null } # its triggers would do that again
   }
   $ours | Unregister-ScheduledTask -Confirm:$false
   $tasks = New-Object -ComObject Schedule.Service
@@ -44,11 +46,22 @@ function Remove-Fenir {
   else { "Fenir is removed. Everyone's chats and files are still in $kept, and the files of your bots' commands in $Local." }
 }
 
+# With the owner's own rights: ends the commands that still run, and takes back what contained ones were given in the owner's folders.
+function Stop-Commands {
+  $ours = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') -and $_.CommandLine -match '\\runner\\src\\main\.ts"? run ' }
+  $ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  foreach ($app in Get-ChildItem $programs -Directory -ErrorAction SilentlyContinue) {
+    $node = Join-Path $app.FullName 'node.exe'
+    if (Test-Path $node) { & $node (Join-Path $app.FullName 'packages\runner\src\main.ts') leave --dir $Local; if ($LASTEXITCODE) { Write-Warning 'A command of your bots may still run.' } }
+  }
+}
+
 if ($Said) {
   try { $lines = Remove-Fenir; $code = 0 } catch { $lines = $_.Exception.Message; $code = 1 }
   [IO.File]::WriteAllLines($Said, [string[]]@($lines))
   exit $code
 }
+Stop-Commands
 if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $lines = Remove-Fenir } else {
   $Said = [IO.Path]::GetTempFileName()
   $more = if ($Data) { ' -Data' } else { '' }

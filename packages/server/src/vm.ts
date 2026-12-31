@@ -20,7 +20,9 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
   let child: ChildProcess | undefined, looking: NodeJS.Timeout | undefined, closed = false, failed = false, waitMs = 1000, notBefore = 0
   const wayOut = openWayOut(openHome({ networks: openWeb(server).home }))
 
-  const words = (x: unknown) => list(x, "a program", (w) => text(w, "a word")), listeners: ((what?: string) => void)[] = [], say = (what?: string) => { for (const f of listeners) f(what) }
+  const words = (x: unknown) => list(x, "a program", (w) => text(w, "a word")), listeners: ((what?: string) => void)[] = [], say = (what?: string) => {
+    try { for (const f of listeners) f(what) } catch (e) { console.error(`Why the household waits can't be saved: ${(e as Error).message}`) }
+  }
   const plan = () => object(JSON.parse(fs.readFileSync(file, "utf8")), "household.json"), stopOf = (how: Record<string, unknown>) => how.stop === undefined ? undefined : words(how.stop)
   /** It isn't there now, however short ago it was heard from. */
   const away = () => { server.db.prepare("UPDATE runners SET seen = NULL WHERE kind = 'household'").run() }
@@ -107,7 +109,10 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
         if (!free || child || Date.now() < notBefore) return
         // Whoever waited for it can have given up since.
         if (failed) { failed = false; say(); fs.rmSync(wanted, { force: true }); openCommands(server).lookAgain() }
-        if (fs.existsSync(wanted)) run(owner, host, port)
+        try { if (fs.existsSync(wanted)) run(owner, host, port) } catch (e) {
+          console.error(`The household's machine can't be started: ${(e as Error).message}`)
+          notBefore = Date.now() + makeAgainMs
+        }
       }, lookMs)
       looking.unref()
     },
