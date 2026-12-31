@@ -56,7 +56,7 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
   let says: Says = known === "it" || known === "some" || some ? "names" : "no"
   for (const sentence of own.split(/(?<=[.!?;。！？；])/)) for (const part of sentence.split(/[,，、]| - /)) {
     const verb = goOn.exec(part), which = means(part), alone = !plain(part).length
-    if (which !== "other" && alone && (not.test(part) || back.test(part)) && (says !== "no" || which || verb)) { says = "refuses"; continue }
+    if (which !== "other" && alone && (not.test(part) || back.test(part))) { says = "refuses"; continue }
     if (!verb) continue
     if (not.test(part)) { if (which === "it") says = "refuses"; continue }
     if (which === "other") continue
