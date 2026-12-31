@@ -140,8 +140,12 @@ function identity(runner: string): { server?: string; containedOnly?: true } {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }
 
-/** The first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
-function readOutput(file: string): Output {
+/** All of it up to this many bytes. */
+const short = 8000
+/** Of a longer one, the first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
+export function readOutput(recordDir: string): Output | undefined {
+  const file = path.join(recordDir, "output.log")
+  if (!fs.existsSync(file)) return undefined
   const fd = fs.openSync(file, "r")
   try {
     const bytes = fs.fstatSync(fd).size
@@ -149,9 +153,9 @@ function readOutput(file: string): Output {
       const buffer = Buffer.alloc(length)
       return Array.from(buffer.subarray(0, fs.readSync(fd, buffer, 0, length, from)).toString("utf8"))
     }
-    const head = part(0, Math.min(bytes, 8800))
-    const rest = bytes <= 8800 ? head.slice(1000) : part(bytes - 4800, 4800)
-    return { bytes, head: head.slice(0, 1000).join(""), tail: rest.slice(-1200).join("") }
+    if (bytes <= short) return { bytes, head: part(0, bytes).join(""), tail: "" }
+    const head = part(0, 4000).slice(0, 1000).join(""), from = Math.max(Buffer.byteLength(head), bytes - 4800) // nothing twice
+    return { bytes, head, tail: part(from, bytes - from).slice(-1200).join("") }
   } finally { fs.closeSync(fd) }
 }
 
@@ -184,8 +188,7 @@ async function hold(recordDir: string): Promise<void> {
   // The result exists only here until it is saved, so a full disk is waited out.
   while (fs.existsSync(recordDir)) {
     try {
-      const file = path.join(recordDir, "output.log")
-      records.settle(id, outcome, fs.existsSync(file) ? readOutput(file) : undefined)
+      records.settle(id, outcome, readOutput(recordDir))
       break
     } catch { await new Promise((r) => setTimeout(r, saveAgainMs)) }
   }

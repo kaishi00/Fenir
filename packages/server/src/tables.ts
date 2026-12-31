@@ -598,4 +598,41 @@ CREATE TABLE allowed (
 CREATE UNIQUE INDEX allowed_once ON allowed (bot, of, value, coalesce(chat, ''));
 CREATE INDEX allowed_chat ON allowed (chat);
 ` },
+  // Which chat asked for a command. It goes with that. `forgot`: that of its bot at the time. `whole`: what became of all that it printed, of
+  // which `output` has the beginning and the end: 'shown', 'coming', 'saved' or 'lost'. Saved, it is a long text with the command's ID.
+  // `gap`: what of a long text isn't there, as JSON. Only for its new kind, `long` is made again, and what hangs on it with it. `web` forgets its long texts when that goes, so they wait in `asked`.
+  { name: "outputs", sql: `
+ALTER TABLE commands ADD COLUMN chat TEXT REFERENCES chats ON DELETE CASCADE;
+ALTER TABLE commands ADD COLUMN forgot INTEGER;
+ALTER TABLE commands ADD COLUMN whole TEXT;
+CREATE INDEX commands_chat ON commands (chat) WHERE chat IS NOT NULL;
+CREATE TABLE long2 (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('page', 'search', 'file', 'output')),
+  bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT REFERENCES chats ON DELETE CASCADE,
+  name TEXT NOT NULL, address TEXT, tokens INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, whole INTEGER NOT NULL DEFAULT 0,
+  file TEXT REFERENCES files ON DELETE CASCADE, gap TEXT,
+  CHECK ((chat IS NULL) = (kind = 'file'))
+) STRICT;
+INSERT INTO long2 (rowid, id, kind, bot, chat, name, address, tokens, created, whole, file) SELECT rowid, id, kind, bot, chat, name, address, tokens, created, whole, file FROM long;
+CREATE TABLE pieces2 (
+  nr INTEGER PRIMARY KEY, long TEXT NOT NULL REFERENCES long2 ON DELETE CASCADE, at INTEGER NOT NULL,
+  heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
+) STRICT;
+INSERT INTO pieces2 SELECT nr, long, at, heading, page, text FROM pieces;
+CREATE TABLE links2 (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long2 ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
+INSERT INTO links2 SELECT address, long FROM links;
+CREATE TABLE asked AS SELECT nr, long FROM web WHERE long IS NOT NULL;
+DROP TABLE links;
+DROP TABLE pieces;
+DROP TABLE long;
+ALTER TABLE long2 RENAME TO long;
+ALTER TABLE pieces2 RENAME TO pieces;
+ALTER TABLE links2 RENAME TO links;
+CREATE INDEX long_bot ON long (bot);
+CREATE INDEX long_chat ON long (chat);
+CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
+CREATE INDEX links_long ON links (long);
+UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
+DROP TABLE asked;
+` },
 ]

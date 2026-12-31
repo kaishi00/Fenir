@@ -2,9 +2,12 @@
 // because an answer from the server lists it, never from the record alone.
 import { randomUUID } from "node:crypto"
 import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
-import { askToStop, inTheWay, probe, startHolder } from "./holder.ts"
+import { askToStop, inTheWay, probe, readOutput, startHolder } from "./holder.ts"
+import { wholeOutput } from "./output.ts"
 import type { Records } from "./records.ts"
 
+/** For one output, on a slow connection too. */
+const sendMs = 20 * 60_000
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 async function until(ms: number, check: () => boolean): Promise<boolean> {
   for (const end = Date.now() + ms; !check(); await wait(50)) if (Date.now() > end) return false
@@ -32,11 +35,34 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   /** Commands that were given a holder. A slow one may not have claimed its command yet. */
   const started = new Set<string>()
 
+  /** Commands whose whole output is on its way, one after the other. The server knows how they ended. */
+  const sending = new Set<string>()
+  let line = Promise.resolve()
+
+  async function sendOutput(id: string): Promise<void> {
+    const at = new URL(`/v1/runner/spaces/${records.command(id).space}/commands/${id}/output`, url)
+    for (let tries = 0; !o.closing.aborted; tries++) {
+      try {
+        const { text, gap = {} } = await wholeOutput(records, id)
+        for (const [name, n] of Object.entries(gap)) at.searchParams.set(name, String(n))
+        const r = await fetch(at, {
+          method: "PUT", redirect: "error", signal: AbortSignal.any([o.closing, AbortSignal.timeout(sendMs)]),
+          headers: { authorization: `Bearer ${o.secret}`, "content-type": "text/plain" }, body: text,
+        })
+        await r.arrayBuffer()
+        if (r.status === 401) return
+        if (r.ok || r.status === 404) return records.confirm([id]) // 404: it was deleted there
+      } catch { /* tried again */ }
+      const seconds = Math.min(2 ** tries, 60)
+      for (const end = Date.now() + seconds * 1000; Date.now() < end && !o.closing.aborted;) await wait(100)
+    }
+  }
+
   /** What became of every unconfirmed command, by its record and its holder. */
   async function survey(): Promise<Report[]> {
     const reports: Report[] = [...refused.values()]
     for (const id of records.open()) {
-      if (refused.has(id)) continue
+      if (refused.has(id) || sending.has(id)) continue
       const { space } = records.command(id)
       let stage = records.stage(id)
       if (stage === "claimed") {
@@ -44,7 +70,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
         const holder = await probe(records.folder(id)).catch(() => "alive")
         stage = records.stage(id)
         if (stage === "claimed" && holder === "gone") {
-          records.settle(id, { kind: "unknown", why: "holder-lost" })
+          records.settle(id, { kind: "unknown", why: "holder-lost" }, readOutput(records.folder(id)))
           stage = "ended"
         }
       }
@@ -95,8 +121,16 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     await until(5000, () => records.stage(c.id) !== "received")
   }
 
+  /** The server has saved how these ended, and wants nothing more of them. */
+  const done = (a: SyncResponse) => records.confirm(a.settled.filter((id) => !a.send.includes(id)))
+
   async function follow(a: SyncResponse): Promise<void> {
-    records.confirm(a.settled)
+    done(a)
+    for (const id of a.send) {
+      if (sending.has(id) || records.stage(id) !== "ended") continue
+      sending.add(id)
+      line = line.then(() => sendOutput(id)).catch((e) => o.log(`Couldn't send an output: ${(e as Error).message}`)).finally(() => sending.delete(id))
+    }
     for (const id of a.settled) { refused.delete(id); started.delete(id) }
     for (const id of [...a.stop, ...a.notFound]) {
       if (records.stage(id) === "none") continue
@@ -132,7 +166,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       failures = 0
       news.done()
       await follow(answer)
-      if (reports.length || answer.run.length || o.busy?.()) busy = Date.now()
+      if (reports.length || answer.run.length || sending.size || o.busy?.()) busy = Date.now()
       await wait(100)
     } catch (e) {
       news.done()
@@ -151,6 +185,6 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   await stopAll("shutdown")
   const last = await survey()
   if (last.some((r) => r.state === "running")) return // not a confirmed shutdown, so the server isn't told it is one
-  await post(last, new AbortController().signal, true).then((a) => { records.confirm(a.settled) })
+  await post(last, new AbortController().signal, true).then(done) // what it wants the output of is reported again at the next start
     .catch(() => o.log("The server didn't hear about this shutdown. It learns the rest at the next start"))
 }
