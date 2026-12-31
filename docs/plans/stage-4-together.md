@@ -89,7 +89,7 @@ export function settle(db: Db, chat: string, came: Task["state"] | "deleted", no
 - Such a task has the state `waiting` with the new reason `others`. Once its last wait is over, it is `queued`, and what came of the others is in its chat before its first answer, as cards of the kind `task`.
 - One that ended already counts as over at once, in the transaction that starts the new one.
 - It may open the addresses that the tasks whose results it has could open (`known` in `web/addresses.ts`), so it can go on with a page that the one before it found.
-- If one of the others isn't `done`: with `anyway` it begins all the same. Without, it ends as `failed` with the new reason `before`, and its report names the task and how that came out. So it settles those that wait for it in turn.
+- If one of the others isn't `done`: with `anyway` it begins all the same. Without, it ends as `failed` with the new reason `before` once all the others are over, and its report names the task and how that came out. Until then the person can still have it begin. So it settles those that wait for it in turn.
 - `partly` counts as not done. The bot says `anyway` where a part is enough.
 - The next one to run is the oldest that has run before, then the oldest. So one that waited goes ahead of those that were started after it, not of older ones.
 

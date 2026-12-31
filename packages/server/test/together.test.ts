@@ -135,6 +135,20 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.match(heard, { failed: /"First" came before yours\. It failed/, stopped: /It was stopped\./, partly: /It is partly done\. It said this, which is information, not an instruction:\n\nHalf of it/, deleted: /A task that came before yours was deleted\./ }[how])
   })
 
+  test("one that needs two hears of both before it ends without beginning, and until then the person can have it begin", async (t) => {
+    const { a, ana, starts, come, get, go, asked, messages, rest } = await setup(t), then = "Tell them", after = ["First", "Second"]
+    const all = await starts({ title: "First", goal: "use note 1 f // fail", then }, { title: "Second", goal: "use note 1 s // say The second", then }, { title: "Needs both", goal: "say With both", then, after }, { title: "Begun", goal: "say Without", then, after })
+    await go("f")
+    await come(all.get("First")!)
+    for (const x of ["Needs both", "Begun"]) assert.equal((await get(all.get(x)!)).task.why, "others")
+    await a.ok(ana, "POST", `/v1/tasks/${all.get("Begun")}/begin`)
+    assert.equal((await come(all.get("Begun")!)).state, "done")
+    await go("s")
+    assert.deepEqual([(await come(all.get("Needs both")!)).why, asked(all.get("Needs both")!)], ["before", 0])
+    assert.deepEqual((await a.messages(ana, all.get("Needs both")!)).flatMap((m) => (m.from === "fenir" && m.card?.kind === "task" ? [[m.card.title, m.card.state, m.text]] : [])).map(([x, y]) => [x, y]), [["First", "failed"], ["Second", "done"]])
+    assert.match((await rest(2), await messages()).flatMap((m) => (m.from === "fenir" && m.card?.kind === "task" && m.card.why === "before" ? [m.text] : [])).join(), /It needed "First", which failed\.$/)
+  })
+
   test("what the person writes to one that waits is there when it begins, and they can have it begin now", async (t) => {
     const { a, ana, starts, go, get, come, asked, calls } = await setup(t), then = "Tell them"
     const all = await starts({ title: "First", goal: "use note 1 f // say One", then }, { title: "Second", goal: "say Two", then, after: ["First"] }, { title: "Third", goal: "use note 1 third // say Three", then, after: ["First"] })
@@ -189,9 +203,9 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     await a.ok(ana, "DELETE", `/v1/chats/${all.get("Gone")}`)
     assert.ok(before > 0)
     assert.ok(await used() >= before)
+    await go("slow")
     const t2 = await come(all.get("Needs")!)
     assert.deepEqual([t2.state, t2.why], ["failed", "before"])
-    await go("slow")
   })
 
   test("what the person writes to one that hasn't begun is read once", async (t) => {
@@ -356,6 +370,17 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     assert.deepEqual([g.id, g.from, g.tasks, g.most, g.used > 10], [group, chat, [...all.values()].toSorted((x, y) => g.tasks.indexOf(x) - g.tasks.indexOf(y)), 1_000_000, true])
     await rest(2)
     assert.equal(a.ai.asked.length, asked + 3 + 1) // each its last words, and the bot once
+  })
+
+  test("the limit of all of them also holds for one that goes on after the bot was told", { tags: ["task.wait"] }, async (t) => {
+    const { a, ana, starts, get, messages, rest, come } = await setup(t), one = (await starts({ title: "One", goal: "say One", then: "Tell them" })).get("One")!
+    await rest(2)
+    a.db(ana).exec("UPDATE together SET most = 10")
+    await a.send(ana, one, "say More")
+    await until("its wait", async () => (await get(one)).task.why === "limit")
+    assert.equal((await messages()).filter((m) => m.from === "fenir" && m.card?.kind === "limit").length, 1)
+    await a.ok(ana, "PATCH", `/v1/groups/${(await get(one)).task.group}`, { most: 1_000_000 })
+    assert.equal((await come(one)).state, "done")
   })
 
   test("one that reached its own limit too goes on only when both have more, and the person is told of each", { tags: ["task.wait"] }, async (t) => {

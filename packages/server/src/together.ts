@@ -59,8 +59,8 @@ export const beforeIt = (db: Db, chat: string) => db.prepare("SELECT of AS task,
 /** Whether it ever got its turn. */
 export const begun = (db: Db, chat: string): boolean => db.prepare("SELECT 1 FROM task_states WHERE chat = ? AND state = 'running' LIMIT 1").get(chat) !== undefined
 const isMissing = "SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND anyway = 0 AND came <> 'done'"
-/** Those that wait to begin and don't have to any longer. `missing`: something that they need isn't done, so they can't. */
-export const ready = (db: Db) => db.prepare(`SELECT t.chat, EXISTS (${isMissing}) AS missing FROM tasks t WHERE t.state = 'waiting' AND t.why = 'others' AND (EXISTS (${isMissing}) OR NOT EXISTS (SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND over IS NULL)) ORDER BY t.nr`).all() as { chat: string; missing: number }[]
+/** Those that wait to begin, once all that they wait for is over. `missing`: something that they need isn't done, so they can't. */
+export const ready = (db: Db) => db.prepare(`SELECT t.chat, EXISTS (${isMissing}) AS missing FROM tasks t WHERE t.state = 'waiting' AND t.why = 'others' AND NOT EXISTS (SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND over IS NULL) ORDER BY t.nr`).all() as { chat: string; missing: number }[]
 
 type GroupRow = { id: string; chat: string; told: number | null; most: number; repairs: number; gone: number }
 export const groupRow = (db: Db, group: string) => db.prepare("SELECT id, chat, told, most, repairs, gone FROM together WHERE id = ?").get(group) as GroupRow | undefined
@@ -69,9 +69,9 @@ export function groupOf(db: Db, g: GroupRow): Group {
   const tasks = membersOf(db, g.id)
   return { id: g.id, from: g.chat, tasks, most: g.most, used: tasks.reduce((n, t) => n + usedIn(db, t), g.gone) }
 }
-/** The group of a task, if that is still at work and has used all that it may use together. */
+/** The group of a task, if that has used all that it may use together. That also holds for one that goes on after its bot was told. */
 export function atLimit(db: Db, chat: string): GroupRow | undefined {
-  const g = db.prepare("SELECT g.id, g.chat, g.told, g.most, g.repairs, g.gone FROM together g JOIN tasks t ON t.together = g.id WHERE t.chat = ? AND g.told IS NULL").get(chat) as GroupRow | undefined
+  const g = db.prepare("SELECT g.id, g.chat, g.told, g.most, g.repairs, g.gone FROM together g JOIN tasks t ON t.together = g.id WHERE t.chat = ?").get(chat) as GroupRow | undefined
   return g && groupOf(db, g).used >= g.most ? g : undefined
 }
 /** Throws if there is no room for one more. */
