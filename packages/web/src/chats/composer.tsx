@@ -118,7 +118,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <div className="composer-end">
         <span className="space" />
-        <ModelMenu key={spot} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
+        <ModelMenu key={`${where} ${target.bot}` /* what the person chose: bots that come later don't close it */} bot={bot} chat={goesTo} picked={choice} {...(fresh ? { onPick: (m: Chosen | null) => setPicked({ where: spot, model: m }) } : {})} onProblem={tell} />
         {/* While an answer comes in, a message that is written already can still go out. */}
         {busy && <button type="button" className="go halt" ref={press} aria-label="Stop" title="Stop" aria-disabled={wish === where || (stopping === writing && !!writing)} onClick={() => void halt()}><Icon name="stop" /></button>}
         <button className={busy ? "go also" : "go"} {...(busy ? {} : { ref: press })} aria-label="Send" title="Send"><Icon name="send" /></button>
