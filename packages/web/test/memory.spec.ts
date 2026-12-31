@@ -1,7 +1,7 @@
 // What a bot remembers, in its chats and on its page, against what a real server was recorded saying.
 import fs from "node:fs/promises"
 import type { Page } from "@playwright/test"
-import { answers, button, expect, test } from "./app.ts"
+import { answers, button, expect, recording, test } from "./app.ts"
 
 /** The bots in the saved copy. It is written up to a second after they came. */
 const savedBots = (page: Page) => page.evaluate(() => new Promise<string[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const head = r.result.transaction("saved").objectStore("saved").get("head"); head.onsuccess = () => { r.result.close(); done(Object.keys(head.result?.bots ?? {})) } } }))
@@ -21,6 +21,14 @@ test("what a bot remembered stands under its answer, and one press takes it back
   await expect(answers(page).last()).toContainText("Not remembered: Teaches maths")
   await expect(answers(page).last().getByRole("button", { name: /^Undo/ })).toHaveCount(0)
   expect(server.unknown).toEqual([])
+})
+
+test("restrictions that had no room beside a message are counted under the answer, with the way to all of them", { tag: "@memory.limits" }, async ({ page, open }) => {
+  const of = JSON.parse(JSON.stringify(recording("memory")), (_, v) => (v?.kind === "remembered" && v.text === "Teaches maths" ? { kind: "left-out", count: 3 } : v))
+  await open(of, { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" })
+  await expect(answers(page).last()).toContainText("3 important restrictions of yours didn’t fit beside this message, so Fenir may not have kept to them.")
+  await answers(page).last().getByRole("link", { name: "See what it remembers" }).click()
+  await expect(all(page).first()).toBeVisible()
 })
 
 test("what someone wrote is remembered from its menu, as they put it", { tag: "@memory.remember" }, async ({ page, open }) => {

@@ -623,5 +623,10 @@ If "asked in other words" stays under 90% and the misses are "not found", build 
 | Tokens with such a question | 23, 53 | 58, 83 |
 | Tokens with a message about nothing remembered | 6, 34 | 19, 53 |
 
+- **Limits come along when they matter** (Eric, 2026-12-30). "What should I put on my pizza?" isn't like "is allergic to peanuts", so no search finds it. There is no tag that always counts, and nobody has to keep a profile. Beside a memory that limits what a bot may suggest stands for which kinds of requests it does, `matters`, and whether it is `serious`. It goes into that memory's numbers.
+  - The background reader writes both for what it notices. For what a person asked to remember, wrote on the memory page or had from before, a request beside the chats does it (`reader/scope.ts`), at most 40 at once, also if the bot notices nothing by itself. So no answer waits for a model. For the few seconds until it is done, such a memory is found as any other.
+  - A message, its last sentence, and for a short one ("can I have that?") also the end of the person's message before it, are compared with that. The rest of the chat isn't.
+  - Corrections go first, then serious limits, up to 600 tokens together, then what else was found, within the 300. If serious ones don't fit, the bot is told how many are missing, and the person sees it at the answer. Without search by meaning all serious ones count.
+  - A correction keeps them unless it says something new. A forgotten memory's go with it.
 - A question takes 21 to 27 ms, 43 ms at the 95th of 100. A new memory takes about 25 ms beside everything else. It takes about 550 MB of memory once started and about 650 MB in use.
 - Upkeep: two fixed addresses, and our own code that splits text as the model expects (compared with the original on 1,477 texts in many languages). Another model means new numbers for every memory and deletes the files of the one before, which happens by itself.

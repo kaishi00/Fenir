@@ -100,7 +100,7 @@ test("it waits and asks again when a provider says that this was too often, and 
   assert.deepEqual([m.failed, m.results.map((r) => r.verdict)], [[], ["right"]])
   assert.match(judged[0]!, /It also knows these, which are true/)
   let asked = 0
-  ai.ask = async () => { asked++; throw new EngineError("failed", "The key is wrong") }
+  ai.ask = async (r: AskRequest) => { if (!JSON.stringify(r.messages).includes("What is in the chats") && !JSON.stringify(r.messages).includes('{\\"limits\\"')) asked++; throw new EngineError("failed", "The key is wrong") }
   assert.equal((await measure(o)).failed.length, 1)
   assert.equal(asked, 1)
 })

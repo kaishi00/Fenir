@@ -143,6 +143,8 @@ export type Did =
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[] }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
+  /** How many restrictions that could do harm, such as an allergy, had no room beside this message. */
+  | { kind: "left-out"; count: number }
   /** What a bot may not do by itself, since it read something from outside. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
   | { kind: "asks"; id: string; what: (typeof wants)[number]; text: string | null; replaces: string[]; answer: (typeof askAnswers)[number] }
 /** One thing a bot remembers. `chat` and `message`: where it comes from, null if that is gone or it was typed in. `about`: when it was true, if that is another time. `applies`: the situation it holds for, null for always. `history`: what it replaced, the last first. */
@@ -268,6 +270,7 @@ export function parseDid(x: unknown): Did | undefined {
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
     case "searched": return { kind: d.kind }
+    case "left-out": return { kind: d.kind, count: integer(d.count, "count") }
     case "web": return {
       kind: d.kind, searches: list(d.searches, "searches", (x) => { const { words } = object(x, "search"); return { words: words === null ? null : text(words, "words") } }),
       pages: list(d.pages, "pages", (x) => { const p = object(x, "page"); return { title: text(p.title, "title"), address: text(p.address, "address") } }),

@@ -34,3 +34,7 @@ web app (`pnpm --filter @fenir/web build`) and Playwright's browser, and it wait
 for each summary, which takes a few minutes of quiet.
 
     node scripts/stage3/app.ts --dir ~/fenir-stage3-data --account Z.ai --model glm-5.4 --out seen
+
+Whether limits that were said in passing, such as an allergy, are remembered, and whether answers keep to them. The conversations are made up. It judges nothing, so a person reads the answers:
+
+    node scripts/stage3/scopes.ts --dir ~/fenir-stage3-data --account Z.ai --model glm-5.4 --talks scripts/stage3/limits/talks.json --tries scripts/stage3/limits/tries.json --most 130000 --out limits.json

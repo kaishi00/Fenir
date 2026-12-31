@@ -27,14 +27,15 @@ export function passageLine(p: OldMessage): string {
 }
 
 const headings = { memories: "What you remember:", passages: "From before, in your chats with them:" }
-type Line = { memory: string | null; text: string }
+/** Neither a memory nor a message: something that Fenir says about them. */
+type Line = { memory: string | null; passage: string | null; text: string }
 /** All that went with one message. */
 export function noteOf(lines: Line[]): string {
   const of = (heading: string, some: Line[]) => (some.length ? [heading, ...some.map((l) => l.text)] : [])
-  return [...of(headings.memories, lines.filter((l) => l.memory !== null)), ...of(headings.passages, lines.filter((l) => l.memory === null))].join("\n")
+  return [...of(headings.memories, lines.filter((l) => l.passage === null)), ...of(headings.passages, lines.filter((l) => l.passage !== null))].join("\n")
 }
 /** What went with a message. */
 export const givenWith = (db: Db) => {
-  const all = db.prepare("SELECT memory, text FROM given WHERE message = ? ORDER BY nr")
+  const all = db.prepare("SELECT memory, passage, text FROM given WHERE message = ? ORDER BY nr")
   return (message: string): string => noteOf(all.all(message) as Line[])
 }

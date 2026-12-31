@@ -8,7 +8,8 @@ import { isId, most, type Memory as Remembered } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { NotFound, type Access } from "../storage.ts"
-import type { Added, Found, Memory, NewMemory, Replaced } from "./store.ts"
+import type { Limits } from "./given.ts"
+import type { Added, Found, Looked, Memory, NewMemory, Replaced } from "./store.ts"
 import type { MemoryRow } from "./rank.ts"
 import { looksSecret } from "./secrets.ts"
 
@@ -115,12 +116,15 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
      * Looks for what is remembered about a text, for `give`, once this is called. It never takes longer than an answer may wait, and never fails.
      * Undefined if there is nothing to wait for, since `give` finds it by itself.
      */
-    before(a: Access, chat: string, text: string): (() => Promise<MemoryRow[]>) | undefined {
+    before(a: Access, chat: string, text: string, before?: string): (() => Promise<Looked>) | undefined {
       const o = other(a), of = { a, bot: chats.get(a, chat).bot }
-      return o ? () => ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => some(of, all)).catch(() => []) : own.before(a, chat, text)
+      return o ? () => ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => ({ memories: some(of, all) })).catch(() => ({ memories: [] })) : own.before(a, chat, text, before)
     },
-    /** Saves with a message what is remembered about it. `found`: from `before`. In the caller's transaction. */
-    give: (a: Access, chat: string, message: string, text: string, start: number, found?: MemoryRow[]): void => own.give(a, chat, message, text, start, { found, elsewhere: other(a) !== undefined }),
+    /** Saves with a message what is remembered about it. `looked`: from `before`. In the caller's transaction. */
+    give: (a: Access, chat: string, message: string, text: string, start: number, looked?: Looked): Limits => own.give(a, chat, message, text, start, { looked, elsewhere: other(a) !== undefined }),
+    /** Those of Fenir's own of which nobody has said yet when they matter. Another memory finds by its own rules what matters. */
+    unscoped: (a: Access, bot: string, most: number): MemoryRow[] => (other(a) ? [] : own.unscoped(a, bot, most)),
+    scoped: own.scoped,
 
     async list(a: Access, bot: string, how: { words?: string | undefined; before?: string | undefined } = {}): Promise<{ memories: Remembered[]; next: string | null }> {
       const o = other(a), of = { a, bot }
@@ -245,4 +249,4 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
   }
 }
 export type Boundary = ReturnType<typeof openBoundary>
-export type { Noticed } from "./store.ts"
+export type { Looked, Noticed } from "./store.ts"
