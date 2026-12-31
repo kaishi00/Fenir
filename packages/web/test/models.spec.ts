@@ -29,6 +29,7 @@ test("a new key takes over only once it works, and one that is refused changes n
   await expect(line).toContainText("Waits")
   while (server.next());
   await expect(line).toContainText("Your key, ending hers, is still in use. The new one, ending n-it, was refused.")
+  await expect(line.getByText("Refused", { exact: true })).toHaveClass(/broken/)
   await button(page, "Fine, keep the old one").click()
   await expect(line).not.toContainText("n-it")
   await expect(page.getByText("Your key, ending hers, stays in use.")).toBeVisible()
