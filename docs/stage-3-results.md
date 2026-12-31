@@ -238,3 +238,20 @@ GLM-5.4, seven tasks without the web, five requests each, both ways, 736,657 tok
 
 - For a wish of one line a skill was no better than memory. The one for food was about how to remember facts and was never opened, so that row says nothing about skills.
 - **Food wishes that were saved were often ignored:** 6 of 10 answers suggested meat, fish or mushrooms, and in 5 of those the bot never looked in its memory. That is the memory's to put right, not the skills'.
+
+## Skills against memory, work with several steps, 2026-12-30
+
+GLM-5.4, two requests each way, 663,153 tokens (b9b40c2), search by meaning on. The bot with memory alone never had a skill. The other one's came from `/learn`. "Right" is as read by eye, since the checks were wrong in places. Two tries of each are a hint, not proof.
+
+| | Memory: right | Tokens | First word | Skill: right | Tokens | First word |
+| --- | --- | --- | --- | --- | --- | --- |
+| Comparison from the web | 2 of 2 | 12,582 | 42 s | 2 of 2 | 45,525 | 82 s |
+| Report on a country | 1 of 2 | 56,022 | 93 s | not settled | 63,118 | 146 s |
+| Checklist for a trip | 1 of 2 | 4,813 | 17 s | 2 of 2 | 6,087 | 22 s |
+| Plan for a party | 0 of 2, small slips | 31,100 | 125 s | 2 of 2 | 9,266 | 28 s |
+
+- **Plans in a fixed form:** 4 of 4 with a skill and 1 of 4 without, for 7,677 tokens on average against 17,957, all of that saved by the party.
+- **Reports from the web:** no more often right, and 54,322 tokens against 34,302. The four together: 30,999 with a skill, 26,129 without.
+- Memory alone did so well because the bot looked in its old chats all eight times and found how the person wanted it.
+- In both reports on a country with a skill, a link wasn't among what the tools gave. Which one wasn't kept, so that stays open. One of the 32 links was dead.
+- **What `/learn` wrote** kept every rule of the person, in 164 to 205 words. Three of the four also had what nobody had said: how to search, which sources are good, notes about the chat. So `save_skill` now asks for only what the person said or the work showed. That isn't tried with a real model.

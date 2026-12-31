@@ -28,8 +28,8 @@ const tool = {
   name: "save_skill", description: "Suggests a skill to the person, a new one or a better version of one that you have open. Only for a procedure of several steps that worked here or that the person told you.",
   input: { type: "object", properties: {
     name: { type: "string", description: "What the work is, such as testflight-release. Of the one that you have, to change it" },
-    description: { type: "string", description: "One short sentence for when to use it, such as: Use when a new version of the app goes to TestFlight" },
-    text: { type: "string", description: "All that you will know of it then: the steps as they worked, in order, with the names, places and commands of this person, and what went wrong before. As short as that allows. Not what a good model does anyway, what is only true today, or a secret" },
+    description: { type: "string", description: "One short sentence for when to use it, in words they would use, such as: Use when a new version of the app goes to TestFlight" },
+    text: { type: "string", description: "All that you will know of it then: the steps as they worked, in order, with the names, places and commands of this person, and what went wrong before. As short as that allows, and only what they said or the work here showed. No general advice, such as how to search or write, nothing about this chat or when not to use it, nothing only true today, no secret" },
     different: { type: "string", description: "If you have one for much the same work: how this is other work" },
   }, required: ["name", "text"] },
 }

@@ -209,7 +209,7 @@ So `scripts/stage3/skills-worth.ts` checks answers: without skills, with the rig
 
 `scripts/stage3/skills-against-memory.ts`: nine tasks, five times each way, 90 runs. Two each of reports from the web, files into a fixed format, and planning with a checklist, and three where memory should be enough. Checks by code where possible. Better means right more often, or as often with at least 20% fewer tokens or steps. **1 to 2 million tokens, my estimate.**
 
-**Built, run once without the web, 2026-12-30, and to be run again:** bots could save skills by themselves then, and in four of seven tasks the one with memory alone did. Now only `/learn` can. The second run is the work with several steps, both reports from the web and both plans.
+**Built and run, 2026-12-30.** In a first run bots could still save skills by themselves, and in four of seven tasks the one with memory alone did. Now only `/learn` can. The second run was the work with several steps, both reports from the web and both plans: a skill helped with the plans and not with the reports. Results: [stage-3-results.md](../stage-3-results.md). No larger run is planned.
 
 - What a person wants is told to both bots in the same words and remembered by both. With one the person asks for it as a skill too, with `/learn`, and agrees to the card. So it shows what a skill adds, and a skill that a bot writes badly counts as that.
 - All nine are checked by code, each for what the person said. The five times are five different requests.
