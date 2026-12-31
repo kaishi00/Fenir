@@ -152,7 +152,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     for (let g = toTell(db, now()); g; g = toTell(db, now())) {
       const { id, chat, next, early } = g
       const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? ORDER BY t.nr").all(id) as Came[]
-      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}) } satisfies Card, { now: now(), wakes: true, text: next })
+      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}) } satisfies Card, { now: now(), wakes: true, text: next, outside: db.prepare("SELECT 1 FROM messages WHERE id = ? AND outside > 0").get(id) !== undefined })
     }
   }
   /** Lets those begin whose turn it is, and looks again when the next one can go on. */
