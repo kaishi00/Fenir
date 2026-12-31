@@ -1,0 +1,68 @@
+// One person's browsers as a process of their own, so that it can run inside
+// that person's limits. Run as: node main.ts <the person's folder> <the filter's socket>
+//
+// It takes its orders from its input and ends when that ends. Whoever starts it
+// uses joinBrowsers in join.ts.
+import { NoBrowser } from "./box.ts"
+import { openBrowsers } from "./browsers.ts"
+import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
+
+const [folder, wayOut] = process.argv.slice(2)
+if (!folder || !wayOut) throw new Error("Run as: node main.ts <folder> <socket>")
+
+const say = (line: FromBrowsers) => { process.stdout.write(`${JSON.stringify(line)}\n`) }
+const checks = new Map<number, (why: string | undefined) => void>()
+const calls = new Map<number, { stop: AbortController; seen: (() => void) | undefined }>()
+let asked = 0
+
+const browsers = openBrowsers({
+  folder, wayOut,
+  check: () => new Promise((answer) => { checks.set(++asked, answer); say({ n: asked, check: true }) }),
+})
+
+function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
+  switch (m.do) {
+    case "act": return browsers.act(m.bot, m.chat, m.act, signal)
+    case "input": return browsers.input(m.bot, m.chat, m.input)
+    case "watch": return (async () => {
+      await browsers.watch(m.bot, m.chat, async ({ jpeg, ...rest }) => {
+        const seen = new Promise<void>((r) => { call.seen = r })
+        say({ n: m.n, picture: { ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) } })
+        await seen
+      }, signal)
+      if (!signal.aborted) await new Promise((r) => signal.addEventListener("abort", r, { once: true }))
+    })()
+    case "running": return browsers.running()
+    case "dropBot": return browsers.dropBot(m.bot)
+    default: return browsers[m.do](m.bot, m.chat)
+  }
+}
+
+async function follow(m: ToBrowsers): Promise<void> {
+  if (m.do === "stop") return calls.get(m.n)?.stop.abort()
+  if (m.do === "seen") return calls.get(m.n)?.seen?.()
+  if (m.do === "checked") { checks.get(m.n)?.(m.why); checks.delete(m.n); return }
+  const call = { stop: new AbortController(), seen: undefined as (() => void) | undefined }
+  calls.set(m.n, call)
+  try {
+    say({ n: m.n, result: (await run(m, call.stop.signal, call) ?? null) as never })
+  } catch (e) {
+    say(e instanceof NoBrowser ? { n: m.n, none: e.message } : { n: m.n, failed: true })
+  } finally {
+    call.seen?.()
+    calls.delete(m.n)
+  }
+}
+
+let ending = false
+async function end(): Promise<void> {
+  if (ending) return
+  ending = true
+  for (const answer of checks.values()) answer("Fenir is closing.")
+  await browsers.close()
+  process.exit(0)
+}
+readLines<ToBrowsers>(process.stdin, (m) => void follow(m), () => void end())
+process.stdout.on("error", () => void end())
+process.on("SIGTERM", () => void end())
+process.on("SIGINT", () => void end())

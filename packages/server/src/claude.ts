@@ -84,6 +84,8 @@ function withoutTags(text: string): string {
   for (let was; was !== text; ) { was = text; text = text.replace(/<\/?(you|person|call|result|from-[a-z]+)\b[^<>]*>/gi, "") }
   return text
 }
+/** Notes come with tags of the server's own, and what is in them had those taken out. Taking out others could put one together from what is around them, so these are only broken. */
+const broken = (notes: string) => notes.replace(/<(?=\s*\/?\s*(?:you|person|call|result)\b)/gi, "(")
 const word = (x: string) => x.replace(/[^\w.:|-]/g, "_")
 /** The chat as Claude Code gets it, one block for each message, and one for all that the calls of a turn gave. The same always gives the same, so that what the plan has read before costs less. */
 function blocksOf(messages: Message[]): string[] {
@@ -98,7 +100,7 @@ function blocksOf(messages: Message[]): string[] {
       const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }
       // In JSON a "<" can be written another way, so nothing in it can end the tag.
       blocks.push([...(text || !calls.length ? [`<you>\n${text}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
-    } else blocks.push(`<person>\n${m.text}\n</person>${m.notes ? `\n${m.notes}` : ""}`)
+    } else blocks.push(`<person>\n${m.text}\n</person>${m.notes ? `\n${broken(m.notes)}` : ""}`)
     results = m.from === "tool"
   }
   return blocks
@@ -392,6 +394,9 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
           } else if (e?.type === "content_block_delta" && e.delta?.type === "input_json_delta") {
             const part = parts.get(e.index!)
             if (part) part.json += e.delta.partial_json ?? ""
+          } else if (e?.type === "message_stop" && !stopped) {
+            again = true // the connection broke in the middle, and it would ask for the rest by itself
+            end()
           } else if (e?.type === "message_stop" && parts.size && stopped !== "max_tokens") {
             asked = true // that is all of them, and the turn is counted
             end()

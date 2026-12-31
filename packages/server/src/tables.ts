@@ -59,6 +59,14 @@ ALTER TABLE shares ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE runners ADD COLUMN kind TEXT NOT NULL DEFAULT 'remote';
 CREATE UNIQUE INDEX runners_local ON runners (kind) WHERE kind = 'local';
 ` },
+  // How often each person's bots searched the web on a day, and nothing of what for.
+  { name: "web", sql: `
+CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (person, day)) STRICT, WITHOUT ROWID;
+` },
+  // How much a person's files may take. Without a row, as much as there is.
+  { name: "file-limits", sql: `
+CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
+` },
 ]
 
 /** Each space.db */
@@ -443,5 +451,78 @@ CREATE TRIGGER skills_out AFTER DELETE ON skills BEGIN INSERT INTO gone_skills (
 CREATE TRIGGER bots_skills BEFORE DELETE ON bots BEGIN
   DELETE FROM skills WHERE origin = 'bot' AND bot = OLD.id AND NOT EXISTS (SELECT 1 FROM skill_bots WHERE skill = skills.id AND bot <> OLD.id);
 END;
+` },
+  // What an answer asked of the web, saved before it is asked. `text`: what was sent of a search, null once that was forgotten, or the name of a
+  // page. `done`: whether there was an answer. `long`: that, as long as it is kept.
+  { name: "web", sql: `
+CREATE TABLE web (
+  nr INTEGER PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('search', 'page')),
+  text TEXT, address TEXT, long TEXT REFERENCES long ON DELETE SET NULL, done INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX web_message ON web (message);
+CREATE INDEX web_long ON web (long);
+` },
+  // Whether a bot may search the web and open addresses.
+  { name: "web-bots", sql: `ALTER TABLE bots ADD COLUMN web INTEGER NOT NULL DEFAULT 1` },
+  // A person's files. The bytes are in the folder `files` beside this database, under `disk`, a name that the server makes. What the person and
+  // the app call one is only ever text. `type`: told by its bytes, so null until they are there. `has`: how many arrived, and `last`: when the last
+  // did. `small_of`: the picture that this is the model's copy of. `sent`: it was in a message once. `file_bots`: who it was given to.
+  // In `message_files`, without `file` it was deleted. `told`: what went to the model of it with the message, which stays the same. `went` and `whole`:
+  // how many tokens of how many, if the model couldn't read on by itself.
+  { name: "files", sql: `
+CREATE TABLE files (
+  id TEXT PRIMARY KEY, disk TEXT NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT,
+  size INTEGER NOT NULL, has INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL,
+  small_of TEXT REFERENCES files ON DELETE CASCADE, sent INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('arriving', 'reading', 'ready', 'failed')), problem TEXT
+) STRICT;
+CREATE INDEX files_small_of ON files (small_of) WHERE small_of IS NOT NULL;
+CREATE INDEX files_created ON files (created);
+CREATE TABLE message_files (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, told TEXT, went INTEGER, whole INTEGER,
+  PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX message_files_file ON message_files (file);
+CREATE INDEX message_files_untold ON message_files (message) WHERE told IS NULL;
+CREATE TABLE file_bots (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, PRIMARY KEY (file, bot)) STRICT;
+CREATE INDEX file_bots_bot ON file_bots (bot);
+ALTER TABLE long ADD COLUMN file TEXT REFERENCES files ON DELETE CASCADE;
+CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
+` },
+  // Tasks: chats that belong to another chat, `parent`, and go with it. A table that others point to can't be made anew without
+  // losing what points there, so the two columns whose values are fixed are.
+  // `card`: what kind of thing Fenir itself says in a message, as JSON. `wakes`: it is there for the bot, which answers it as it does a person.
+  // `tasks`: `asked`: the messages of the person that it came from, as JSON. `why` and `until`: what it waits for. `most`: tokens.
+  // `was`: how it had come out before someone wrote to it again, as JSON.
+  // `began`: the `created` of the message that it works on since it began, or was taken up again. The goal is the chat's first message.
+  // `together`: tasks that a bot started for one thing. `id`: the answer that did. `next`: what the bot does once all of them have ended. `told`: when it was told.
+  { name: "tasks", sql: `
+DROP INDEX bot_chat;
+DROP INDEX chats_active;
+ALTER TABLE chats ADD COLUMN sort TEXT NOT NULL DEFAULT 'session' CHECK (sort IN ('bot-chat', 'session', 'task'));
+UPDATE chats SET sort = kind;
+ALTER TABLE chats DROP COLUMN kind;
+ALTER TABLE chats RENAME COLUMN sort TO kind;
+ALTER TABLE chats ADD COLUMN parent TEXT REFERENCES chats ON DELETE CASCADE;
+CREATE UNIQUE INDEX bot_chat ON chats (bot) WHERE kind = 'bot-chat';
+CREATE INDEX chats_active ON chats (active) WHERE kind = 'session';
+CREATE INDEX chats_tasks ON chats (active) WHERE kind = 'task';
+CREATE INDEX chats_parent ON chats (parent) WHERE parent IS NOT NULL;
+ALTER TABLE messages ADD COLUMN by_whom TEXT NOT NULL DEFAULT 'person' CHECK (by_whom IN ('person', 'model', 'fenir'));
+UPDATE messages SET by_whom = sender;
+ALTER TABLE messages DROP COLUMN sender;
+ALTER TABLE messages RENAME COLUMN by_whom TO sender;
+ALTER TABLE messages ADD COLUMN card TEXT;
+ALTER TABLE messages ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE together (id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, next TEXT NOT NULL, told INTEGER) STRICT;
+CREATE TABLE tasks (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE REFERENCES chats ON DELETE CASCADE, asked TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'waiting', 'done', 'partly', 'failed', 'stopped')),
+  why TEXT, was TEXT, until INTEGER, most INTEGER NOT NULL, began INTEGER NOT NULL, ended INTEGER, together TEXT REFERENCES together
+) STRICT;
+CREATE INDEX messages_wakes ON messages (chat) WHERE wakes = 1;
+CREATE INDEX tasks_together ON tasks (together) WHERE together IS NOT NULL;
+CREATE INDEX tasks_open ON tasks (state) WHERE state IN ('queued', 'running', 'waiting');
 ` },
 ]

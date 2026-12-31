@@ -207,9 +207,11 @@ A page goes through `long/html.ts` in A5's separate process.
 
 - A PDF at an address goes through C2's reader once that is there. Until then it is refused with the reason.
 - Pages belong to the chat. A page is opened once in an answer. In a later answer it is opened anew if the bot asks for the address, and not if it asks for its code.
-- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself. So its answer counts only if it says which address it ended at and B1 allows that one too. That keeps a page from inside the home from the bot, but Firecrawl has asked for it by then. So the owner also has to confirm, when setting the address, that Firecrawl runs where it can't reach the home. What it gives counts as outside like any page.
+- What an address gives is read by its type: HTML by A5, text, JSON and XML as they are. Anything else is refused with its type.
+- What an answer asked of the web is saved before it is asked, in the table `web`. `Did` in B4 is made from that.
+- The owner's own Firecrawl comes with the settings, in B4.
 
-- [ ] 50 real sites of different kinds, saved as files in the tests where their terms allow it: at least 80% give their main text. The list and what failed are in the pull request. If it is fewer, tell Eric before adding Parallel's page reader.
+- [x] 87 real sites of different kinds, asked for from a cloud computer: 60 of the 64 that answered give their main text. The list and what failed are in the pull request. Three whose terms allow it are in `packages/server/test/pages/`. Another 23 turned the cloud computer away, which says nothing about a computer at home.
 
 ## B3: Searching
 
@@ -222,12 +224,14 @@ A page goes through `long/html.ts` in A5's separate process.
 | Sent | `objective`: the goal. `search_queries`: the words, as a list. Without a key, from a chat's second search on, `session_id` as Parallel's last good answer without a key in that chat gave it. If a search with it is refused, the next one goes without. With a key never, since the tool doesn't have it then and refuses what it doesn't know. Not `client_model` | The first of the words |
 
 - **Tried on 2026-12-30** at that address without an account, two searches of 0.35 seconds each:
+  - Later the same day a `tools/call` alone was answered as well, without the two messages before it. So a search is one request.
   - `initialize`, `notifications/initialized` and `tools/call`, with the `mcp-session-id` header that the first one gave. That is another ID than `session_id`. `notifications/initialized` got an empty 202. The search came as an event stream (`text/event-stream`). [MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) also allows plain JSON, other messages before the answer, and one event over several `data:` lines. So the answer is the message with the request's `id`, however it comes.
   - `{"objective": "Find how long to boil an egg", "search_queries": ["boil egg time minutes"]}` gave 10 results. Both arguments are required, and any that the tool doesn't know is refused.
   - `structuredContent` is `{ search_id, results, warnings, metadata, session_id }`, and the same as JSON text is in `content`. A result is `{ url, title, publish_date, excerpts }`. `publish_date` was null once, and by their schema `title` can be too. Then the host in its address takes its place. `excerpts` is a list of texts.
   - The first search leaves `session_id` out, since Parallel says not to make one up. Sent back with the second, it was accepted.
   - Wrong arguments come back with status 200, `isError: true` and the reason as text. So the status alone doesn't say that a search worked.
   - The free limit, reached the same day from a cloud computer whose address others share: status 429, `retry-after: 503` in seconds, and `{"error": {"code": -32000, "message": "You've hit the free-tier rate limit for Parallel MCP. …"}}` as plain JSON, without the request's `id`.
+  - A wrong key: status 401 and `{"code": 16, "message": "Invalid API key (C.1)"}`.
 - Parallel takes a goal in a sentence and one to three searches of 3 to 6 words, without quotation marks. It calls sending the same question as both the most common mistake. So **`search_web({ goal, words })`** asks the model for the two apart. It gives up to 8 results with title, address and passage, 2,000 tokens in all. The whole result is kept as `long`.
 - Its description tells the bot that shape: the goal in a sentence, one to three searches of 3 to 6 words without quotation marks, the best one first, since SearXNG gets only that. And to leave out names and private details.
 - A search ends after 10 seconds. The bot is told that no answer came and that it may have counted.
@@ -235,9 +239,9 @@ A page goes through `long/html.ts` in A5's separate process.
 - Results stay with the person who asked. **None are shared or reused between people**: [Parallel's terms](https://parallel.ai/customer-terms) forbid it. The same terms seem to allow keeping them for that person, but aren't clear. Eric asks Parallel before Fenir is released. If they say no, Tavily takes its place, whose terms allow it.
 - The address of SearXNG and of Firecrawl is the owner's setting and may be inside the home. No model can name or change it, and a redirect from it is refused.
 
-- [ ] Both against recorded answers: results, one without a title, none, a refusal, one of the `session_id`, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
-- [ ] The owner adds a key in the middle of a chat, and takes it away again: the next search works each time.
-- [ ] Beside the bot's words, what is sent holds no name, address or ID of a person, a chat or the household. The test reads the whole request.
+- [x] Both against recorded answers: results, one without a title, none, a refusal, one of the `session_id`, a limit, an answer that isn't JSON, and one that never comes. Parallel's as an event stream in each form above and as plain JSON.
+- [x] The owner adds a key in the middle of a chat, and takes it away again: the next search works each time.
+- [x] Beside the bot's words, what is sent holds no name, address or ID of a person, a chat or the household. The test reads the whole request.
 
 ## B4: Settings, limits and routes
 
@@ -247,6 +251,7 @@ A page goes through `long/html.ts` in A5's separate process.
 | `PUT /v1/web` | The owner turns search on or off, or sets the service, the key, the addresses, and a limit for each person. It is tried before it is saved. A key is sealed as others are and never given back |
 | `PATCH /v1/bots/:bot` `{ web }` | Whether this bot may use the web, for searching and for opening addresses, also ones that the person wrote. On at first |
 
+- **The owner's own Firecrawl, if its address is set:** only for a page that gives almost no text, and only after B1 has checked the address. Firecrawl follows redirects by itself. So its answer counts only if it says which address it ended at and B1 allows that one too. That keeps a page from inside the home from the bot, but Firecrawl has asked for it by then. So the owner also has to confirm, when setting the address, that Firecrawl runs where it can't reach the home. What it gives counts as outside like any page.
 - **Search is off until the owner turns it on**, with one tap, in the set-up or later. Before that they read that Parallel gets the search words and may train its models on them.
 - Every change counts from the next request on. Turning it off ends the searches that are running.
 - Counts for each person and day are on the server without words. There is no limit unless the owner sets one.
@@ -254,9 +259,9 @@ A page goes through `long/html.ts` in A5's separate process.
 
 **Behaviors:** `web.search`: "A bot can search the web, and the person sees what it searched for and which pages it read." `web.read`: "A bot reads a page that the person links to or a search found, and never opens an address inside the home." `web.outside`: "What a bot read on the web or in a file can't make it save or forget anything without the person." All joined.
 
-- [ ] A gate case for each route, and one person's searches and pages are nowhere in another's.
-- [ ] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.
-- [ ] On, off, another service and a new key, each while an answer is being written.
+- [x] A gate case for each route, and one person's searches and pages are nowhere in another's.
+- [x] A bot that may not use the web gets a link from the person: nothing is opened, and it says why.
+- [x] On, off, another service and a new key, each while an answer is being written.
 
 ---
 
@@ -287,25 +292,27 @@ C adds `file` to `long`, which goes with its file. `long.bot` holds one bot. A f
 | `GET /v1/files?words=&before=` | A page of the person's files, the newest first, or what matches |
 | `GET /v1/files/:file/content` | The file. Always as a download, with `nosniff` and a policy that lets it run nothing |
 | `DELETE /v1/files/:file` | Deletes it with its text. Chats show that it is gone |
+| `GET /v1/space` | How much a person's files take, and their limit. The owner gets everyone's, and nothing else of them |
+| `PUT /v1/space` `{ person, limit }` | Only for the owner. `limit` in bytes, or null for none |
 
 - `POST /v1/chats/:chat/messages` takes `files`, at most 10. With one, the text may be empty. The same message ID with other files is refused, as one with another text is. `routes.ts` reads only JSON today, so a route can say that it takes bytes.
 - On disk a file has a random name from the server, in the person's own folder. The app's ID and the person's name for it are only in the database. The kind is told by its bytes, not its name.
-- 25 MB each. A limit on space for each person can be set, and there is none at first.
+- 25 MB each. The rows, the reading and every way of deleting are in `packages/server/src/kept/`. A limit on space for each person can be set, and there is none at first.
 - A message can be sent while its files still arrive. It shows at once and waits for them, and the chat says so.
-- **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it.
+- **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it, with `POST /v1/chats/:chat/again`. What they say after such a message waits with it while a file is on its way, and goes on without one that failed.
 - After 10 minutes without a byte the chat says that the file is still on the device it comes from. After a day it has failed.
 - Files that were never sent (`sent`) are deleted after a day. One that was kept when its chat was deleted stays. Bytes without a row are deleted at a start.
 - `DELETE /v1/chats/:chat` deletes its files too, but not one that another chat has, and none with `files=keep`. `GET /v1/chats/:chat` says which there are.
 - **Every way of deleting goes through one function** that finds the files before the messages go: the route, with and without `forget=true`, a bot, and a person. A deleted bot takes the files that no other bot has.
 - Forgetting changes no file. `places` (B3 in stage-3.md) lists the files that say the same, and the dialog links to them.
 
-- [ ] The connection breaks at every piece, the server stops at every piece, and two devices send the same one: the file is whole, and there once.
-- [ ] Names and IDs such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
-- [ ] A message that waits for a file, with the server stopped before, during and after the last byte: answered once. The same with a file that fails, is deleted, or never goes on.
-- [ ] A chat is deleted with `files=keep`, and a day passes: the files are there.
-- [ ] An HTML and an SVG file with a script: opening the download runs nothing in Fenir.
-- [ ] Another person's file by its ID, in every route and in a message: not found. A gate case for each.
-- [ ] A bot, a chat and a person are deleted: no bytes of their files are left on disk.
+- [x] The connection breaks at every piece, the server stops at every piece, and two devices send the same one: the file is whole, and there once.
+- [x] Names and IDs such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
+- [x] A message that waits for a file, with the server stopped before, during and after the last byte: answered once. The same with a file that fails, is deleted, or never goes on.
+- [x] A chat is deleted with `files=keep`, and a day passes: the files are there.
+- [x] An HTML and an SVG file with a script: opening the download runs nothing in Fenir.
+- [x] Another person's file by its ID, in every route and in a message: not found. A gate case for each.
+- [x] A bot and a chat are deleted: no bytes of their files are left on disk. (No route deletes a person yet. Their files are in the folder of their space, so they go with that.)
 
 ## C2: From a file to text
 
@@ -321,6 +328,7 @@ Each is read in A5's separate process.
 
 - One file is read at a time for each person, and two in the whole household. Another person's chat doesn't notice.
 - With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
+- A bot finds a file in another of its chats by its code or by its name: `read` takes both, and names the newest files when there is none like it.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
 - The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.
 

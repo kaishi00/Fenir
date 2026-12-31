@@ -58,7 +58,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     const n = notice(db, d.notice), t = targets.find(a.person, d.device)
     if (!n) return
     if (!t || !signedIn(a.person, t)) return over(db, d)
-    const words = n.why === "answered" ? n.text : n.problem ?? ""
+    const words = n.why === "answered" ? n.text : n.problem ?? n.text // what came of a task has no problem
     const result = await send(t, { id: n.id, chat: n.chat, at: n.at, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(nameDrawings(words)) : null }, n.created + policy.lastsMs)
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)

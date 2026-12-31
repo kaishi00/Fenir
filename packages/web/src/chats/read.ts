@@ -41,7 +41,7 @@ export function useReading(flow: RefObject<HTMLElement | null>, id: string): voi
       if (!c || !area || area.closest("[inert]") /* something covers it */ || !isUnread(a, c) || document.visibilityState !== "visible" || !document.hasFocus() || Date.now() - last >= thereMs) return
       const from = readUpTo(a, c), { top, bottom } = area.getBoundingClientRect()
       const m = messagesIn(a, id).findLast((m) => {
-        if (m.from !== "model" || m.state === "writing" || m.created <= from || refused.has(m.id)) return false
+        if (m.from === "person" || (m.from === "model" && m.state === "writing") || m.created <= from || refused.has(m.id)) return false
         const row = area.querySelector(`[data-row="${CSS.escape(m.id)}"]`)?.getBoundingClientRect()
         return !!row && row.bottom > top && row.top < bottom
       })

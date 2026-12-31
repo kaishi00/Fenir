@@ -63,7 +63,8 @@
        "shape": "wolf",
        "color": "blue"
       },
-      "notices": true
+      "notices": true,
+      "web": true
      }
     ]
    }
@@ -396,7 +397,19 @@
     {
      "update": {
       "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "skills"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "web"
      }
     },
     {
@@ -619,7 +632,19 @@
     {
      "update": {
       "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "skills"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "web"
      }
     },
     {

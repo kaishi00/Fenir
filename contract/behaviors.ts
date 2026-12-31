@@ -84,10 +84,20 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
   },
+  "web.search": {
+    promise: "A bot can search the web, and the person sees what it searched for and which pages it read.",
+    joined: true,
+    open: "A test with the real app is missing, since the app doesn't show it yet.",
+  },
   "web.read": {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
     joined: true,
-    open: "Bots can't open addresses yet. What they will do it with is there and tested by itself.",
+    open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
+  },
+  "web.outside": {
+    promise: "What a bot read on the web or in a file can't make it save or forget anything without the person.",
+    joined: true,
+    open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",
@@ -96,6 +106,24 @@ export const behaviors: Record<string, Behavior> = {
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],
+  },
+  "task.run": {
+    promise: "A bot does long work in a task of its own, up to four of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+  },
+  "task.steer": {
+    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped never by itself.",
+  },
+  "task.together": {
+    promise: "When a bot starts several tasks for one thing, it goes on once, when all of them have ended.",
+  },
+  "task.wait": {
+    promise: "A task that can't go on says why: it has used up its tokens, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
+  },
+  "task.long": {
+    promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
+  },
+  "task.recover": {
+    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again.",
   },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
@@ -176,6 +204,16 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server", "Mac"],
     open: "One person signed in to their real plan on a Linux server, from their own browser, and it answered (2026-12-30). A second person signed in to the same plan: both answered at once, and signing one out left the other signed in. Two different plans at once weren't tried, nor any on a Mac. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
   },
+  "file.add": {
+    promise: "A person can add a file to a message, and it arrives whole after a lost connection.",
+    joined: true,
+    open: "The server keeps it whole and answers once it is there. No screen adds one yet, so no test joins the two.",
+  },
+  "file.read": {
+    promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
+    joined: true,
+    open: "Text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
+  },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
@@ -198,5 +236,27 @@ export const behaviors: Record<string, Behavior> = {
   },
   "memory.meaning": {
     promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
+  },
+  "browser.box": {
+    promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
+    real: ["Linux", "Mac", "Windows"],
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+  },
+  "browser.use": {
+    promise: "A bot reads a page as text and acts on what it read. If the page has become another one since, nothing happens and it reads again. Its sign-ins and open pages are there again after a stop.",
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+  },
+  "browser.takeover": {
+    promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
+    real: ["Phone"],
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+  },
+  "browser.secrets": {
+    promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
+    joined: true,
+    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
   },
 }
