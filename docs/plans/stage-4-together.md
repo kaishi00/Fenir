@@ -91,11 +91,13 @@ export function settle(db: Db, chat: string, came: Task["state"] | "deleted", no
 - It may open the addresses that the tasks whose results it has could open (`known` in `web/addresses.ts`), so it can go on with a page that the one before it found.
 - If one of the others isn't `done`: with `anyway` it begins all the same. Without, it ends as `failed` with the new reason `before` once all the others are over, and its report names the task and how that came out. Until then the person can still have it begin. So it settles those that wait for it in turn.
 - `partly` counts as not done. The bot says `anyway` where a part is enough.
+- **One that had ended and is taken up again** opens the waits for it again, for those that still wait to begin (`waitAgain`). So they get its new result, or the old one if it only answered a question. One that has its turn already keeps what it has.
 - The next one to run is the oldest that has run before, then the oldest. So one that waited goes ahead of those that were started after it, not of older ones.
 
 - [x] Three in one answer, the third after the first two: it begins once, with both results, and the bot answers exactly twice.
 - [x] The one it waits for ends in the same moment, and the server is killed around that and three other moments: it begins once.
 - [x] Failed, stopped, partly done and deleted, each with and without `anyway`, and over two levels.
+- [x] One is done again while another still waits for it and a third: that begins with the new result.
 - [x] No request is made for a task while it waits. The stand-in counts them.
 
 ## 1.3 When a group is at rest

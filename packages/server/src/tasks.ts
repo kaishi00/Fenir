@@ -13,7 +13,7 @@ import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
-import { atLimit, beforeIt, begun, groupOf, groupRow, historyOf, ready, repair, roomIn, settle, toTell, waitFor, waitNoMore } from "./together.ts"
+import { atLimit, beforeIt, begun, groupOf, groupRow, historyOf, ready, repair, roomIn, settle, toTell, waitAgain, waitFor, waitNoMore } from "./together.ts"
 import { usedIn } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { mostPages } from "./web/pages.ts"
@@ -107,8 +107,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function hold(db: Db, t: Row): void {
     const g = usedIn(db, t.chat) < t.most ? atLimit(db, t.chat) : undefined
     if (!g) return waits(db, t.chat, "limit")
-    put(db, t.chat, "waiting", "limit")
-    if (!db.prepare("UPDATE together SET asked = 1 WHERE id = ? AND asked = 0").run(g.id).changes) return
+    const first = db.prepare("UPDATE together SET asked = 1 WHERE id = ? AND asked = 0").run(g.id).changes > 0
+    if (t.why !== "limit") put(db, t.chat, "waiting", "limit") // else every app would get it again each time that `next` looks
+    if (!first) return
     note(db, fenirSays(db, g.chat, { kind: "limit", group: g.id } satisfies Card, { now: now(), text: "The tasks for this have used all the tokens that they may use together. They go on once they may use more." }).id, "failed", now())
   }
   const isFull = (db: Db, t: Row) => usedIn(db, t.chat) >= t.most || atLimit(db, t.chat) !== undefined
@@ -117,8 +118,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     AND (sender = 'person' OR card ->> 'kind' = 'told') LIMIT 1`).get({ 1: chat, 2: began }) !== undefined
   /** Something new to do: it gets its turn, unless it has used up its tokens. */
   function takeUp(db: Db, t: Row, created: number): void {
-    if (!isOpen(t)) db.prepare("UPDATE tasks SET began = ?, was = ? WHERE chat = ?").run(created, JSON.stringify({ state: t.state, why: t.why }), t.chat)
-    else if (t.why === "person") db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(created, t.chat)
+    if (!isOpen(t)) {
+      db.prepare("UPDATE tasks SET began = ?, was = ? WHERE chat = ?").run(created, JSON.stringify({ state: t.state, why: t.why }), t.chat)
+      for (const chat of waitAgain(db, t.chat)) touch(db, chat)
+    } else if (t.why === "person") db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(created, t.chat)
     if (!begun(db, t.chat)) db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(created, t.chat) // it reads that when it begins
     if (t.state === "running" || t.state === "queued" || t.why === "others" || t.why === "approval") return // it reads that once it goes on
     if (isFull(db, t)) (t.why === "limit" ? put(db, t.chat, "waiting", "limit") : hold(db, t)) // one that waited for that had said so

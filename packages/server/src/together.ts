@@ -51,6 +51,9 @@ export function settle(db: Db, chat: string, came: Task["state"] | "deleted", no
   }
   return db.prepare("UPDATE waits SET over = ?, came = ? WHERE of = ? AND over IS NULL RETURNING chat, kind, anyway, message").all(now, came, chat) as Waited[]
 }
+/** One that had ended is at work again. Whoever still waits for others to begin waits for its new result too. Gives those. That closes no circle: one that ended waits for nothing. */
+export const waitAgain = (db: Db, chat: string): string[] => db.prepare(`UPDATE waits SET over = NULL, came = NULL WHERE of = ? AND kind = 'start' AND came IS NOT NULL
+  AND EXISTS (SELECT 1 FROM tasks WHERE chat = waits.chat AND state = 'waiting' AND why = 'others') RETURNING chat`).all(chat).map((w) => w.chat as string)
 /** It waits no longer for what it was to begin after, whatever comes of that. */
 export const waitNoMore = (db: Db, chat: string, now: number): void => { db.prepare("UPDATE waits SET over = ? WHERE chat = ? AND kind = 'start' AND over IS NULL").run(now, chat) }
 
