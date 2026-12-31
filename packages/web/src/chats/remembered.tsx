@@ -1,6 +1,7 @@
 // What was remembered, under the message it comes from, and the form that everything to remember is written in.
 import { most, type Bot, type Did, type Memory, type Source } from "@fenir/protocol"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { copy } from "../copy.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
@@ -30,7 +31,7 @@ export const From = ({ of: s }: { of: Source }) => s.kind === "page" ? <>from <a
 export function Remembered({ bot, memory, text, undone, source, now }: { bot: string; memory: string; text: string | null; undone: boolean; source?: Source | undefined; now?: string | undefined }) {
   const [writes, setWrites] = useState(false), [sent, setSent] = useState<string>(), [saved, setSaved] = useState<string>(), change = useChange(sent), right = now ?? saved
   useEffect(() => (sent === undefined ? undefined : onSaved((id, m) => { if (id === sent) setSaved(m.text) })), [sent])
-  const close = () => { setWrites(false); requestAnimationFrame(() => line.current?.focus({ preventScroll: true })) }
+  const close = () => { flushSync(() => setWrites(false)); requestAnimationFrame(() => line.current?.focus({ preventScroll: true })) }
   const [here, setHere] = useState<"undoing" | "undone">(), [problem, setProblem] = useState(""), line = useRef<HTMLParagraphElement>(null), gone = undone || here === "undone", words = useRef(text)
   if (text !== null) words.current = text // it goes from the server with the undo
   useLayoutEffect(() => { if (here === "undone") { rise(line.current); if (document.activeElement === document.body) line.current?.focus({ preventScroll: true }) } }, [here])
@@ -100,7 +101,7 @@ export function useMessageMenu({ bot, chat, message, text, whose }: { bot: strin
   }
   /** Before the menu opens, which can end what was marked. */
   const mark = (e: React.SyntheticEvent) => { if (!(e.target as Element).closest(".menu")) marked.current = pick() }
-  const marked = useRef(""), close = () => { setWrites(undefined); requestAnimationFrame(() => from.current?.querySelector("button")?.focus({ preventScroll: true })) }
+  const marked = useRef(""), close = () => { flushSync(() => setWrites(undefined)); requestAnimationFrame(() => from.current?.querySelector("button")?.focus({ preventScroll: true })) }
   const menu = bot === undefined ? null : <span className="message-menu" ref={from} onPointerDownCapture={mark} onKeyDownCapture={mark}>
     <Pop button={<Icon name="more" size={18} />} label={`More for ${whose}`} side={whose === "your message" ? "right" : "left"} kind="menu" look="little" inside={(shut) => <div role="menu" aria-label={`More for ${whose}`} onKeyDown={(e) => through(e, ".pick", "", () => {})}>
       <button type="button" className="pick" role="menuitem" onClick={() => { shut(false); setSaved(undefined); setSent(undefined); setWrites(marked.current) }}><Icon name="keep" />Remember this</button>

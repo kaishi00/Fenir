@@ -2,6 +2,7 @@
 // ones, and in a task itself one line says what it is doing and what it needs.
 import { list, object, parseChat, parseNext, type Bot, type Chat, type Task } from "@fenir/protocol"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { newId } from "../ids.ts"
 import { rise } from "../motion.ts"
@@ -68,7 +69,7 @@ export function Tasks({ chat, bot }: { chat: Chat; bot: Bot }) {
   const find = words.trim(), found = useFound(bot.id, find), here = all.filter((c) => fits(find, `${c.title} ${c.task.goal} ${c.task.last ?? ""}`)).map((c) => c.id)
   const shown = find ? all.filter((c) => found?.all.includes(c.id) || here.includes(c.id)) : all, open = shown.filter(isOpen), ended = shown.filter((c) => !isOpen(c))
   const rows = (some: Has[]) => <ul className="rows tasks">{some.map((c) => <TaskRow key={c.id} chat={c} bot={bot} here={c.id === chat.id} />)}</ul>
-  const shut = () => { setAdds(false); requestAnimationFrame(() => adder.current?.focus()) }
+  const shut = () => { flushSync(() => setAdds(false)); requestAnimationFrame(() => adder.current?.focus()) }
   return <div className="about">
     <div className="known-top">
       <div className="find"><Icon name="look" size={18} /><input className="input" type="search" aria-label={`Search ${bot.name}’s tasks`} placeholder="Search" value={words} autoComplete="off" onChange={(e) => setWords(e.target.value)} /></div>
