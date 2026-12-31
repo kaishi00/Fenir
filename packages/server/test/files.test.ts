@@ -7,7 +7,8 @@ import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { largestFile, parseFile, parseFiles, parseSpaces, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
-import { shares } from "../src/kept/told.ts"
+import { picturesWith } from "../src/kept/rows.ts"
+import { handOn, shares } from "../src/kept/told.ts"
 import { bare, typeOf } from "../src/kept/types.ts"
 import { zipped } from "../src/zip.ts"
 import { app, model, type Device } from "./app.ts"
@@ -340,14 +341,14 @@ describe("a picture", { tags: ["file.read"] }, () => {
   const standing = model
   async function gallery(t: TestContext, o: Parameters<typeof home>[1] = {}) {
     const h = await home(t, { more: [{ id: "blind", name: "Blind", sees: false, efforts: [] }, { id: "seeing", name: "Seeing", sees: true, efforts: [] }], ...o })
-    const copy = async (of: string, bytes: Buffer, id: string = randomUUID()) => { const r = await h.a.call(h.ana, "POST", "/v1/files", { id, name: "copy", size: bytes.length, smallOf: of }); let last = r; for (let at = 0; last.status === 200 && at < bytes.length; at += 2 ** 20) last = await h.put(id, at, bytes.subarray(at, at + 2 ** 20)); return last }
+    const copy = async (of: string, bytes: Buffer, id: string = randomUUID(), d: Device = h.ana) => { const r = await h.a.call(d, "POST", "/v1/files", { id, name: "copy", size: bytes.length, smallOf: of }); let last = r; for (let at = 0; last.status === 200 && at < bytes.length; at += 2 ** 20) last = await h.put(id, at, bytes.subarray(at, at + 2 ** 20), d); return last }
     /** The picture and its copy, as an app sends them. */
-    async function picture(name: string, bytes: Buffer = heic, small = jpeg(1600, 1200)): Promise<string> {
-      const { id } = await h.begin(name, bytes.length)
-      await h.put(id, 0, bytes)
-      const r = await copy(id, small)
+    async function picture(name: string, bytes: Buffer = heic, small = jpeg(1600, 1200), d: Device = h.ana): Promise<string> {
+      const { id } = await h.begin(name, bytes.length, undefined, d)
+      await h.put(id, 0, bytes, d)
+      const r = await copy(id, small, undefined, d)
       assert.equal(r.status, 200, JSON.stringify(r.body))
-      await h.over(id)
+      await h.over(id, d)
       return id
     }
     const use = (chat: string, model: string) => h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: standing.account, model } })
@@ -438,14 +439,77 @@ describe("a picture", { tags: ["file.read"] }, () => {
       assert.ok(!JSON.stringify(p.asked.at(-1)!.body).includes(data))
     }
   })
-  test("a task that a bot starts hears that a picture came along, and gets none", async (t) => {
-    const h = await gallery(t, { tools: [work] }), chat = await h.open(), id = await h.picture("cat.jpg", jpeg(400, 300))
-    h.a.ai.next.push({ name: "start_task", input: { title: "Cat", goal: "say Fine" } })
-    await h.send(chat, "Whose is it?", [id])
-    const asked = () => h.a.ai.asked.findIndex((r) => r.system.includes("# The task"))
-    await until("the task", () => asked() >= 0)
-    assert.match(h.a.ai.asked[asked()]!.system, /With it came the picture "cat\.jpg", which you can't see here\]/)
-    assert.deepEqual(h.a.ai.pictures[asked()], [])
+  /** The bot starts a task for what is sent, and gives what the task's model got: its first request, and the pictures in it. */
+  async function started(h: Awaited<ReturnType<typeof gallery>>, chat: string, files: string[], goal = "say Fine", d: Device = h.ana) {
+    const db = h.a.db(d), tasks = () => db.prepare("SELECT id FROM chats WHERE kind = 'task' AND parent = ?").all(chat).map((c) => c.id as string), had = tasks(), title = `Task ${randomUUID()}`
+    h.a.ai.next.push({ name: "start_task", input: { title, goal: `${goal} (${title})` } })
+    await h.send(chat, "Whose is it?", files, undefined, d)
+    const at = () => h.a.ai.asked.findIndex((r) => r.system.includes("# The task") && r.system.includes(title))
+    await until("the task", () => at() >= 0)
+    const id = tasks().find((x) => !had.includes(x))!
+    await h.a.answered(d, id)
+    return { id, system: h.a.ai.asked[at()]!.system, got: h.a.ai.notes[at()]!.join("\n"), sees: h.a.ai.pictures[at()]! }
+  }
+  test("a task that a bot starts gets the pictures of the message that it was started for", async (t) => {
+    const h = await gallery(t, { tools: [work] }), chat = await h.open(), small = jpeg(400, 300), id = await h.picture("cat.jpg", heic, small), text = await h.add("trip.txt", "The train leaves at 9:12."), old = await h.picture("old.jpg")
+    await h.send(chat, "Another one", [old]); await h.a.answered(h.ana, chat)
+    const first = await started(h, chat, [text, id])
+    assert.match(first.system, /With it came the file "trip\.txt", f-[0-9a-f]{8}\]\n\[With it came the picture "cat\.jpg"\]/)
+    assert.equal(first.got.match(/<from-file>/g)!.length, 1) // it reads the text itself
+    assert.match(first.got, /<from-file>\n"cat\.jpg": a picture\.\n<\/from-file>/)
+    assert.equal(first.sees.length, 1)
+    // What is in it can be a stranger's, for the task too.
+    assert.deepEqual(h.a.db(h.ana).prepare("SELECT outside > 0 AS marked FROM messages WHERE chat = ?").all(first.id).map((m) => m.marked), [1, 1])
+    // Nobody finds it twice. It is the chat's, and goes with that, not with the task.
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/chats/${first.id}`)).files, [])
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${first.id}`)
+    assert.equal((await h.get(id)).state, "ready")
+    await h.use(chat, "blind")
+    const blind = await started(h, chat, [id])
+    assert.deepEqual(blind.sees, [])
+    assert.match(blind.got, /You can't see the pictures that came with this message/)
+    // Once the person deletes it, the task has it no more.
+    await h.use(chat, "seeing")
+    const last = await started(h, chat, [id])
+    assert.equal(last.sees.length, 1)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    await h.send(last.id, "say And now?", [])
+    await until("its answer", () => h.a.ai.notes.at(-1)!.join().includes("the person deleted it"))
+    assert.deepEqual(h.sees(), [])
+  })
+  test("a task gets no picture of another person, another bot or another chat", async (t) => {
+    const h = await gallery(t, { tools: [work] }), ben = h.a.person("Ben", "member"), his = h.a.bot(ben, "Fern"), other = h.a.bot(h.ana, "Moss")
+    const all = [[h.ana, h.bot.id, 401], [h.ana, h.bot.id, 402], [h.ana, other.id, 403], [ben, his.id, 404]] as const
+    const runs = []
+    for (const [d, bot, wide] of all) {
+      const chat = await h.open(d, bot)
+      runs.push({ d, chat, wide, id: await h.picture(`${wide}.jpg`, heic, jpeg(wide, 300), d) })
+    }
+    for (const r of runs) {
+      const { sees, got, system } = await started(h, r.chat, [r.id], "say Fine", r.d)
+      assert.equal(sees.length, 1)
+      assert.deepEqual([...new Set((got + system).match(/\d+\.jpg/g))], [`${r.wide}.jpg`])
+    }
+  })
+  test("a forget takes a picture from the bot's tasks too, wherever it was asked, and gives it back", { tags: ["memory.forget"] }, async (t) => {
+    const h = await gallery(t, { tools: [work] }), chat = await h.open(), id = await h.picture("letter.jpg")
+    const { id: task } = await started(h, chat, [id], "say It is about your appendectomy"), again = async (text: string) => { await h.send(task, `say ${text}`, []); await until("its answer", async () => (await h.a.messages(h.ana, task)).at(-1)!.from === "model" && (await h.a.answered(h.ana, task)).text.includes(text)) }
+    await again("Before")
+    assert.equal(h.sees().length, 1)
+    const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Had an appendectomy" })
+    const { forget } = await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    await again("After")
+    assert.deepEqual(h.sees(), [])
+    await h.a.send(h.ana, chat, "Hello"); await h.a.answered(h.ana, chat)
+    assert.deepEqual(h.sees(), [])
+    // One that starts for the same message now gets none either, until it is taken back.
+    const db = h.a.db(h.ana), from = db.prepare("SELECT message FROM message_files WHERE file = ? ORDER BY rowid").get(id)!.message as string, { id: later } = await started(h, chat, [])
+    const begins = db.prepare("SELECT id FROM messages WHERE chat = ? ORDER BY created").get(later)!.id as string, shown = () => picturesWith(db)(begins).length
+    handOn(db, chat, [from], begins)
+    assert.equal(shown(), 0)
+    await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/forgets/${forget}/undo`)
+    await again("Then")
+    assert.deepEqual([h.sees().length, shown()], [1, 1])
   })
   test("a copy that is none is refused, and the picture says so", async (t) => {
     const h = await gallery(t), begin = async () => { const { id } = await h.begin("a.heic", heic.length); await h.put(id, 0, heic); return id }

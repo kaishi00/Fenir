@@ -46,7 +46,7 @@ export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: s
   return [
     {
       name: "start_task", there,
-      description: "Starts work that takes many steps, beside this chat. It runs by itself, sees nothing of this chat but the goal and the person's last words, and what comes of it arrives here. Use it when they ask for something that takes long. Answer short questions yourself.",
+      description: "Starts work that takes many steps, beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and the files with them, and what comes of it arrives here. Use it when they ask for something that takes long. Answer short questions yourself.",
       input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all that it needs to know, and how to tell that it is done"), then: words("If you need what comes of it, or of several that you start now: what you do here once all of them have ended") }, required: ["title", "goal"] },
       async run(a, chat, input) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID()

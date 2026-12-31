@@ -95,8 +95,8 @@ test("text, data and pages without a type are read, and anything else is refused
 
 test("a PDF is read with its pages, also a large one and one that nobody says is a PDF", { tags: ["web.read", "file.read"] }, async (t) => {
   const pages = Array.from({ length: 40 }, (_, i) => page(`Chapter ${i + 1}`, "The lantern stood near the river.", ...(i === 29 ? ["The key is under the blue tile."] : []), ...Array<string>(6).fill("A window, a copper pot and a basket.")))
-  const h = await home(t, { "/book.pdf": (_, r) => r.setHeader("content-type", "application/pdf").end(pdf(pages, { fill: 6 * 2 ** 20 })), "/book": (_, r) => r.end(pdf(pages, { fill: 6 * 2 ** 20 })) }), chat = await h.open()
-  for (const what of ["/book.pdf", "/book"].map((x) => h.base + x)) {
+  const h = await home(t, { "/book.pdf": (_, r) => r.setHeader("content-type", "application/pdf").end(pdf(pages, { fill: 6 * 2 ** 20 })), "/book": (_, r) => r.end(pdf(pages, { fill: 6 * 2 ** 20 })), "/bits": (_, r) => { const all = pdf(pages, { fill: 6 * 2 ** 20 }); r.write(all.subarray(0, 2)); setTimeout(() => r.end(all.subarray(2)), 50) } }), chat = await h.open()
+  for (const what of ["/book.pdf", "/book", "/bits"].map((x) => h.base + x)) {
     const said = await h.read(chat, `Where is the key in ${what} ?`, { what, words: "blue tile" })
     assert.match(said.text, /page 30\]\nChapter 30\n[^]*under the blue tile/)
     assert.deepEqual(h.web(said)!.pages.map((p) => p.address), [what])
