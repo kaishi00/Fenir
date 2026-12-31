@@ -41,10 +41,9 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   let line = Promise.resolve()
 
   async function sendOutput(id: string): Promise<void> {
-    const at = new URL(`/v1/runner/spaces/${records.command(id).space}/commands/${id}/output`, url)
     for (let tries = 0; !o.closing.aborted; tries++) {
       try {
-        const { text, gap = {} } = await wholeOutput(records, id)
+        const { text, gap = {} } = await wholeOutput(records, id), at = new URL(`/v1/runner/spaces/${records.command(id).space}/commands/${id}/output`, url)
         for (const [name, n] of Object.entries(gap)) at.searchParams.set(name, String(n))
         const r = await fetch(at, {
           method: "PUT", redirect: "error", signal: AbortSignal.any([o.closing, AbortSignal.timeout(sendMs)]),

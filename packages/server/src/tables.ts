@@ -644,6 +644,27 @@ ALTER TABLE files ADD COLUMN maker TEXT REFERENCES bots ON DELETE SET NULL;
 CREATE INDEX files_made ON files (made) WHERE made IS NOT NULL;
 CREATE INDEX files_first ON files (first) WHERE first IS NOT NULL;
 ` },
+  // What a bot may do with commands, null as long as nobody chose: 'off', 'contained', 'ask' or 'trusted'.
+  // Where a chat's command came from: `part` is the call in the answer `message`.
+  // `later`: what is done after a yes, as JSON, and `part`: the call that asked. A question that has them can still be answered after a restart.
+  // `goes`: it has something that was forgotten, and loses its text once it has ended or was answered.
+  { name: "runs", sql: `
+ALTER TABLE bots ADD COLUMN commands TEXT CHECK (commands IN ('off', 'contained', 'ask', 'trusted'));
+ALTER TABLE commands ADD COLUMN message TEXT REFERENCES messages ON DELETE SET NULL;
+ALTER TABLE commands ADD COLUMN part INTEGER;
+ALTER TABLE commands ADD COLUMN goes INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX commands_message ON commands (message) WHERE message IS NOT NULL;
+ALTER TABLE approvals RENAME TO approvals_before;
+DROP INDEX approvals_message;
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, of TEXT NOT NULL, value TEXT NOT NULL, title TEXT NOT NULL,
+  may TEXT NOT NULL, answer TEXT CHECK (answer IN ('once', 'chat', 'always', 'happened', 'again', 'declined', 'withdrawn')), at INTEGER, part INTEGER, later TEXT,
+  goes INTEGER NOT NULL DEFAULT 0
+) STRICT;
+INSERT INTO approvals SELECT *, NULL, NULL, 0 FROM approvals_before;
+DROP TABLE approvals_before;
+CREATE INDEX approvals_message ON approvals (message);
+` },
   // Deleted chats whose commands left files on a computer that hasn't removed them yet.
   { name: "gone-jobs", sql: `CREATE TABLE gone_jobs (job TEXT NOT NULL, runner TEXT NOT NULL, PRIMARY KEY (job, runner)) STRICT, WITHOUT ROWID;` },
 ]

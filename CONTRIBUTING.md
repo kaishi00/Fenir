@@ -33,7 +33,8 @@ what it is for.
   everything else, in the app and on the server, and long work never runs where
   it holds up a click, an answer or another person.
 - **Context is a cost.** Whatever goes into every request is paid for on every
-  turn. A personal chat carries no coding tools and no other thread's work.
+  turn. A personal chat carries no tools that are only for coding and no other thread's
+  work. Where a bot may run commands, that is one small tool.
 - **One file knows the model library.** Only the engine's adapter imports
   `pi-ai`.
 

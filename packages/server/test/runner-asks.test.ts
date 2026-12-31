@@ -142,7 +142,10 @@ test("a computer that stood still for a while keeps its connection, since what c
   const h = await home(t, async (_, __, { signal }) => { await once(signal, "abort"); ended++ }, { aliveMs: 100 }), asked = h.ask(0)
   asked.catch(() => {})
   await until("the start", () => h.end.busy())
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+  const still = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  still(1500)
+  await pause(600)
+  still(500) // and again, just before the next look
   await pause(300)
   assert.deepEqual([ended, h.runnerAsks.connected(h.runner)], [0, true])
 })

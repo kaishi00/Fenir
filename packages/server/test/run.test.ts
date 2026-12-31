@@ -1,0 +1,408 @@
+// What a bot may do with commands: how far, when it asks first, and what is known of one after a restart.
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { describe, test, type TestContext } from "node:test"
+import type { Bot, Did, Outcome, Output, Report, SyncResponse } from "@fenir/protocol"
+import { runLoop } from "../../runner/src/loop.ts"
+import { openRecords } from "../../runner/src/records.ts"
+import { folder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
+import { openPairing } from "../src/pairing.ts"
+import type { Role } from "../src/storage.ts"
+import { app } from "./app.ts"
+
+type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
+const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
+
+/** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
+async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number } = {}) {
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+  const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = folder(t), records = openRecords(path.join(at, "records"))
+  a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
+  const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
+  let turn = 0
+  // The one before goes on asking where the server was, since one that closes ends its commands.
+  const runs = () => { loops.push(runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })) }
+  if (real) runs()
+  t.after(async () => { closing.abort(); await Promise.all(loops) })
+  a.ai.ask = async (r) => { await new Promise((f) => setTimeout(f, 20)); return ask(r) } // or one that says "done" again and again leaves no time for anything else
+  const cards = async <K extends Did["kind"]>(kind: K, of = chat) => (await a.messages(ana, of)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).filter((d): d is Card<K> => d.kind === kind)
+  const h = {
+    a, ana, bot, chat, at, secret, cards, tally: path.join(at, "tally"),
+    count: () => lines(h.tally).length,
+    /** Has the bot call its tool, without waiting for it. */
+    use: async (input: object, of = chat) => { a.ai.next.push({ name: "run", input }); await a.send(ana, of, "Go on") },
+    run: async (input: object, of = chat): Promise<string> => { await h.use(input, of); return (await a.answered(ana, of)).text },
+    open: async (of = chat): Promise<Card<"approval">> => { let q: Card<"approval"> | undefined; await until("the question", async () => (q = (await cards("approval", of)).findLast((x) => x.answer === "open")) !== undefined); return q! },
+    say: async (q: Card<"approval">, answer: string): Promise<string> => (await a.ok(ana, "POST", `/v1/approvals/${q.id}`, { answer })).approval.answer,
+    async restart() { await a.stop(); await a.start(); if (real) runs() },
+    /** What a runner would say, without one. `changes` goes up, unless its record is a new one. */
+    sync: async (reports: { id: string; state: Report["state"]; outcome?: Outcome; output?: Output }[], record = "r"): Promise<SyncResponse> => {
+      const r = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", headers: { authorization: `Bearer ${secret}`, connection: "close" }, body: JSON.stringify({ protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: ++turn }, reports: reports.map((x) => ({ ...x, space: ana.space })) }) })
+      assert.equal(r.status, 200)
+      return await r.json() as SyncResponse
+    },
+  }
+  return h
+}
+
+describe("a bot that runs commands", () => {
+  test("a trusted one runs them in a folder of the chat, and is told what came of it", { tags: ["commands.run"] }, async (t) => {
+    const h = await home(t, "trusted")
+    assert.match(await h.run({ command: "echo hello > note" }), /^exit 0\n\(it printed nothing\)$/)
+    assert.match(await h.run({ command: windows ? "Get-Content note; exit 3" : "cat note; exit 3" }), /^exit 3\n<outside>\nhello\s*\n<\/outside>$/)
+    const [, second] = await h.cards("command")
+    assert.deepEqual({ ...second, id: "", output: null }, { kind: "command", id: "", text: windows ? "Get-Content note; exit 3" : "cat note; exit 3", boxed: false, sites: [], state: "ended", code: 3, why: null, output: null })
+    assert.equal(second!.output!.head.trim(), "hello")
+    // Another chat has another folder.
+    assert.match(await h.run({ command: windows ? "Test-Path note" : "test -e note || echo none" }, await h.a.chat(h.ana, h.bot.id)), windows ? /False/ : /none/)
+    assert.deepEqual(await h.cards("approval"), [])
+  })
+
+  test("a long output comes shortened, with the code for all of it, and the person can save it whole", { tags: ["commands.run", "commands.see", "work.output"] }, async (t) => {
+    const h = await home(t, "trusted"), text = await h.run({ command: node("lines.ts", "4000", "1987", "Error: the kettle is purple") })
+    assert.ok(Buffer.byteLength(text) < 8200, `${Buffer.byteLength(text)}`)
+    assert.match(text, /^exit 0\n<outside>\nShortened: \d+ of 4,000 lines are shown\. Code for the rest: f-[0-9a-f]{8}\.\nEvery line that looks like an error or warning is shown \(1\)/)
+    assert.match(text, /the kettle is purple/)
+    assert.match(text, /line 4000 of 4000/)
+    h.a.ai.next.push({ name: "read", input: { what: /f-[0-9a-f]{8}/.exec(text)![0], words: "2718" } })
+    await h.a.send(h.ana, h.chat, "Look")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /line 2718 of 4000/)
+    const [c] = await h.cards("command"), all = await fetch(`${h.a.base}/v1/chats/${h.chat}/commands/${c!.id}/output`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
+    assert.equal(c!.rest, "saved")
+    assert.match(all.headers.get("content-disposition")!, /^attachment/)
+    assert.equal((await all.text()).split("\n").filter((l) => /^line \d+ of 4000/.test(l) || l.includes("kettle")).length, 4000)
+    assert.equal((await h.a.call(h.ana, "GET", `/v1/chats/${await h.a.chat(h.ana, h.bot.id)}/commands/${c!.id}/output`)).status, 404)
+  })
+
+  test("the line in place of what wasn't kept isn't counted as one of the output's", { tags: ["work.output"] }, async (t) => {
+    const h = await home(t, "trusted", { real: false }), line = (n: number) => `line ${n}: ${"x".repeat(40)}`, of = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => line(from + i))
+    await h.use({ command: "x" })
+    let sent: SyncResponse["run"] = []
+    await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1)
+    const { id } = sent[0]!, text = [...of(1, 1000), "[…]", ...of(2001, 3000)].join("\n")
+    await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 }, output: { bytes: 160_000, head: "line 1", tail: "line 3000" } }])
+    assert.equal((await fetch(`${h.a.base}/v1/runner/spaces/${h.ana.space}/commands/${id}/output?from=1001&to=2000&bytes=50000`, { method: "PUT", headers: { authorization: `Bearer ${h.secret}`, connection: "close" }, body: text })).status, 200)
+    const told = (await h.a.answered(h.ana, h.chat)).text
+    assert.match(told, /of 3,000 lines are shown[^]*NOT KEPT: 1,000 lines \(1,001 to 2,000/)
+    assert.doesNotMatch(told, /\[…\]/)
+  })
+
+  test("after a moment it hears that one still runs, waits for it with its code, and can stop it", { tags: ["commands.long", "commands.see"] }, async (t) => {
+    const h = await home(t, "trusted", { atFirstMs: 300 }), text = await h.run({ command: `${pause(3)}; echo over` }), code = /f-[0-9a-f]{8}/.exec(text)![0]
+    assert.match(text, /^It (still runs|is about to start)/)
+    const asked = h.a.ai.asked.length
+    assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
+    assert.equal(h.a.ai.asked.length - asked, 2, "waiting asks no model")
+    const other = /f-[0-9a-f]{8}/.exec(await h.run({ command: pause(100) }))![0]
+    assert.match(await h.run({ code: other, stop: true }), /^Stopped/)
+    const elsewhere = await h.a.chat(h.ana, h.bot.id)
+    assert.match(await h.run({ code: other }, elsewhere), /No command of this chat/)
+    // The person stops one where it is shown, and nowhere else.
+    await h.run({ command: pause(100) })
+    const { id } = (await h.cards("command")).at(-1)!
+    assert.equal((await h.a.call(h.ana, "POST", `/v1/chats/${elsewhere}/commands/${id}/stop`, {})).status, 404)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/commands/${id}/stop`, {})
+    await until("its end", async () => (await h.cards("command")).at(-1)!.state === "stopped")
+  })
+
+  test("a message ends the wait and not the command, and the bot reads it next", { tags: ["commands.long"] }, async (t) => {
+    const h = await home(t, "trusted"), began = Date.now()
+    await h.use({ command: pause(100) })
+    await until("it to run", async () => (await h.cards("command"))[0]?.state === "running")
+    await h.a.send(h.ana, h.chat, "say hello")
+    await until("the second answer", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model" && m.state === "done").length === 2)
+    const all = (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").map((m) => m.text)
+    assert.match(all[0]!, /^It hasn't ended|^It still runs\..*Something new was said to you meanwhile/)
+    assert.match(all[1]!, /hello/)
+    assert.equal((await h.cards("command"))[0]!.state, "running")
+    // The same while it waits for one from before.
+    assert.ok(Date.now() - began < 50_000)
+    await h.use({ code: /f-[0-9a-f]{8}/.exec(all[0]!)![0] })
+    await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE call IS NOT NULL AND result IS NULL").get() !== undefined)
+    await h.a.send(h.ana, h.chat, "say tea")
+    await until("the last answer", async () => /tea/.test((await h.a.messages(h.ana, h.chat)).findLast((m) => m.from === "model")!.text))
+    assert.equal((await h.cards("command"))[0]!.state, "running")
+  })
+
+  test("stopping the answer stops what it waits for", { tags: ["commands.long"] }, async (t) => {
+    const h = await home(t, "trusted")
+    await h.use({ command: pause(100) })
+    await until("it to run", async () => (await h.cards("command"))[0]?.state === "running")
+    const m = (await h.a.messages(h.ana, h.chat)).at(-1)!
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/stop`, { message: m.id })
+    await until("its end", async () => (await h.cards("command"))[0]?.state === "stopped")
+  })
+
+  test("a restart ends no command, and the bot knows which one it was", { tags: ["commands.restart"] }, async (t) => {
+    const h = await home(t, "trusted")
+    await h.use({ command: `${tally(h.tally)}; ${pause(2)}; echo over` })
+    await until("it to run", () => h.count() === 1)
+    await h.restart()
+    await h.a.send(h.ana, h.chat, "say hello")
+    await h.a.answered(h.ana, h.chat)
+    const heard = JSON.stringify(h.a.ai.asked.at(-1)!.messages), code = /The command goes on by itself\. To see how it went, call this with the code (f-[0-9a-f]{8})/.exec(heard)![1]
+    assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
+    assert.equal(h.count(), 1)
+  })
+})
+
+describe("a bot that asks before each command", () => {
+  test("nothing runs before a yes, and a yes is for exactly what was shown", { tags: ["commands.ask"] }, async (t) => {
+    const h = await home(t, "ask"), command = tally(h.tally)
+    await h.use({ command })
+    const q = await h.open()
+    assert.deepEqual([q.of, q.value, q.may, h.count(), (await h.cards("command")).length], ["command", command, ["once", "chat", "always"], 0, 0])
+    assert.equal(await h.say(q, "once"), "once")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /^exit 0/)
+    await h.use({ command })
+    assert.equal(await h.say(await h.open(), "always"), "always", "once was only once")
+    await h.a.answered(h.ana, h.chat)
+    await h.run({ command })
+    assert.equal(h.count(), 3)
+    await h.use({ command: `${command} ` })
+    await h.say(await h.open(), "declined")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /The person said no, so nothing ran/)
+    assert.equal(h.count(), 3)
+  })
+
+  test("words are no yes, and one for what the person took from the bot meanwhile does nothing", { tags: ["commands.ask", "commands.choose"] }, async (t) => {
+    const h = await home(t, "ask"), command = tally(h.tally)
+    await h.use({ command })
+    const q = await h.open()
+    await h.a.send(h.ana, h.chat, "say yes, go ahead")
+    await until("the end of the question", async () => (await h.cards("approval"))[0]!.answer === "withdrawn")
+    await h.a.answered(h.ana, h.chat)
+    assert.equal(await h.say(q, "once"), "withdrawn")
+    await h.use({ command })
+    const second = await h.open()
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "contained" })
+    assert.equal(await h.say(second, "always"), "withdrawn")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /changed what you may do, so nothing ran/)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
+    assert.equal(h.count(), 0)
+  })
+
+  test("what is forgotten goes from the command, what it printed and the question too", { tags: ["commands.ask"] }, async (t) => {
+    const h = await home(t, "ask")
+    await h.use({ command: "echo Tavira" })
+    await h.say(await h.open(), "once")
+    await h.a.answered(h.ana, h.chat)
+    const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Tavira" })
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    const [c] = await h.cards("command"), [q] = await h.cards("approval")
+    assert.deepEqual([c!.text, c!.output, c!.rest, q!.value, q!.answer], [null, null, "lost", "", "once"])
+  })
+
+  test("what is still open has what was forgotten until it is over, and nothing is always allowed that has it", { tags: ["commands.ask"] }, async (t) => {
+    const h = await home(t, "ask", { real: false, atFirstMs: 50 }), forget = async () => {
+      const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Tavira" })
+      await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    }
+    await h.use({ command: "echo Tavira" })
+    await h.say(await h.open(), "always")
+    await h.a.answered(h.ana, h.chat)
+    const id = (await h.sync([])).run[0]!.id
+    await h.use({ command: "echo Tavira again" })
+    const q = await h.open()
+    await forget()
+    assert.deepEqual([(await h.open()).value, (await h.cards("command"))[0]!.text], ["echo Tavira again", "echo Tavira"])
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
+    await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    await h.say(q, "always") // which counts this once
+    await h.a.answered(h.ana, h.chat)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
+    assert.equal((await h.cards("approval")).at(-1)!.answer, "once")
+    const next = (await h.sync([])).run[0]!
+    assert.equal(next.command, "echo Tavira again")
+    await h.sync([{ id: next.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    assert.deepEqual([(await h.cards("command")).map((c) => c.text), (await h.cards("approval")).map((x) => x.value)], [[null, null], ["", ""]])
+  })
+
+  test("one that ends after something was forgotten says that what it printed isn't kept", { tags: ["commands.run", "work.output"] }, async (t) => {
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50 }), code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "x" }))![0]
+    const id = (await h.cards("command"))[0]!.id
+    await h.sync([])
+    await h.sync([{ id, state: "running" }])
+    const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Tavira" })
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 }, output: { bytes: 6, head: "Tavira", tail: "" } }])
+    assert.match(await h.run({ code }), /^exit 0\n\(What it printed is NOT KEPT/)
+    const [c] = await h.cards("command")
+    assert.deepEqual([c!.output, c!.rest], [null, "lost"])
+  })
+
+  test("a question outlives a restart: a yes runs it once, and the bot goes on", { tags: ["commands.restart", "commands.ask"] }, async (t) => {
+    const h = await home(t, "ask")
+    await h.use({ command: `${tally(h.tally)}; echo over` })
+    const q = await h.open()
+    await h.restart()
+    assert.equal((await h.open()).id, q.id)
+    assert.equal(h.count(), 0)
+    assert.deepEqual(await Promise.all([h.say(q, "once"), h.say(q, "always")]), ["once", "once"])
+    await until("the bot to go on", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").length === 2)
+    await h.a.answered(h.ana, h.chat)
+    const code = /The person allowed it, and it runs now\. To see how it went, call this with the code (f-[0-9a-f]{8})/.exec(JSON.stringify(h.a.ai.asked.at(-1)!.messages))![1]
+    assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
+    assert.equal(h.count(), 1)
+    // A message takes it back also then, if it is one.
+    await h.use({ command: tally(h.tally) })
+    const second = await h.open()
+    await h.restart()
+    assert.equal((await h.a.call(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: " " })).status, 409)
+    assert.equal((await h.open()).id, second.id)
+    await h.a.send(h.ana, h.chat, "say never mind")
+    await h.a.answered(h.ana, h.chat)
+    assert.equal(await h.say(second, "once"), "withdrawn")
+    assert.match(JSON.stringify(h.a.ai.asked.at(-1)!.messages), /wrote something instead of a yes/)
+    assert.equal(h.count(), 1)
+  })
+})
+
+describe("a task that asks before a command", { tags: ["commands.ask"] }, () => {
+  const task = async (h: Awaited<ReturnType<typeof home>>, goal: string): Promise<string> => { const id = crypto.randomUUID(); await h.a.ok(h.ana, "POST", "/v1/tasks", { id, from: h.chat, goal }); return id }
+  const state = async (h: Awaited<ReturnType<typeof home>>, id: string) => { const { state, why } = (await h.a.ok(h.ana, "GET", `/v1/chats/${id}`)).chat.task; return why ? `${state} ${why}` : state }
+
+  test("it gives its place to another, and what it ran is there when it has one again", async (t) => {
+    const h = await home(t, "ask"), command = tally(h.tally), four = await Promise.all([1, 2, 3, 4].map((n) => task(h, `use run 1 ${JSON.stringify({ command: `${command}; echo ${n}` })} // say all good ${n}`)))
+    for (const id of four) await h.open(id)
+    for (const id of four) assert.equal(await state(h, id), "waiting approval")
+    const fifth = await task(h, "say hello")
+    await until("the fifth", async () => (await state(h, fifth)) === "done")
+    await h.say(await h.open(four[2]!), "once")
+    await until("the third", async () => (await state(h, four[2]!)) === "done")
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${four[0]}/stop`)
+    assert.equal((await h.cards("approval", four[0]))[0]!.answer, "withdrawn")
+    assert.deepEqual([await state(h, four[0]!), await state(h, four[1]!), h.count()], ["stopped", "waiting approval", 1])
+  })
+
+  test("after a restart it still waits, and goes on with a yes", async (t) => {
+    const h = await home(t, "ask"), id = await task(h, `use run 1 ${JSON.stringify({ command: tally(h.tally) })} // say all good`), q = await h.open(id)
+    await h.restart()
+    assert.equal(await state(h, id), "waiting approval")
+    await h.say(q, "once")
+    await until("its end", async () => (await state(h, id)) === "done")
+    assert.equal(h.count(), 1)
+  })
+
+  test("it can't say that it is done while a command of its own runs", { tags: ["commands.long"] }, async (t) => {
+    const h = await home(t, "trusted", { atFirstMs: 200 }), id = await task(h, `use run 1 ${JSON.stringify({ command: pause(100) })} // say all good`)
+    await until("the refusal", () => JSON.stringify(h.a.ai.asked.at(-1)?.messages ?? "").includes("A command of yours hasn't ended"))
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${id}/stop`)
+    await until("its command to end", async () => (await h.cards("command", id))[0]?.state === "stopped")
+  })
+})
+
+describe("a bot whose commands are in a box", () => {
+  test("they change its chat's folder and nothing else, and it isn't asked about", { tags: ["commands.box"], timeout: 60_000 }, async (t) => {
+    const h = await home(t, "contained"), outside = path.join(h.at, "outside")
+    const to = (file: string) => (windows ? `Set-Content -LiteralPath '${file}' x` : `echo x > '${file}'`)
+    assert.match(await h.run({ command: to("inside") }), /^exit 0/)
+    assert.match(await h.run({ command: windows ? "Get-Content inside" : "cat inside" }), /^exit 0\n<outside>\nx/)
+    await h.run({ command: to(outside) }) // it can seem to work, in a folder that only the box has
+    assert.equal(fs.existsSync(outside), false)
+    assert.deepEqual([(await h.cards("command")).map((c) => c.boxed), await h.cards("approval")], [[true, true, true], []])
+  })
+
+  test("it asks for a site, and has those that were allowed", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false })
+    await h.use({ command: "npm install", sites: ["https://registry.npmjs.org/left-pad", "Example.org"] })
+    const q = await h.open()
+    assert.deepEqual([q.of, q.value, q.command], ["site", "example.org registry.npmjs.org", "npm install"])
+    await h.say(q, "always")
+    let sent: SyncResponse["run"] = []
+    await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1)
+    assert.deepEqual([sent[0]!.level, sent[0]!.hosts, sent[0]!.command, sent[0]!.job], ["contained", ["example.org", "registry.npmjs.org"], "npm install", h.chat])
+    await h.sync([{ id: sent[0]!.id, state: "settled", outcome: { kind: "ended", exitCode: 0 }, output: { bytes: 2, head: "ok", tail: "" } }])
+    await h.a.answered(h.ana, h.chat)
+    await h.use({ command: "curl example.org", sites: ["example.org"] })
+    await until("the next", async () => (sent = (await h.sync([])).run).length === 1)
+    assert.deepEqual(sent[0]!.hosts, ["example.org"])
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed.map((x: { value: string }) => x.value), ["example.org", "registry.npmjs.org"])
+    // Nobody knows how it ended, and it could only change its folder. So the bot looks, and nobody is asked.
+    await h.sync([{ id: sent[0]!.id, state: "running" }])
+    await h.sync([], "another")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there before you run anything again/)
+  })
+
+  test("a site that is taken back while another is asked about isn't reached", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false })
+    await h.use({ command: "x", sites: ["one.test"] })
+    await h.say(await h.open(), "always")
+    let sent: SyncResponse["run"] = []
+    await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1)
+    await h.sync([{ id: sent[0]!.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    await h.a.answered(h.ana, h.chat)
+    await h.use({ command: "y", sites: ["one.test", "two.test"] })
+    const q = await h.open()
+    assert.equal(q.value, "two.test")
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/allowed`, { of: "site", value: "one.test" })
+    await h.say(q, "once")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /took back that it may reach one\.test, so this didn't run/)
+    assert.equal((await h.cards("command")).length, 1)
+  })
+
+  test("nobody but the owner gets more than a box, whatever is saved for their bot", { tags: ["commands.box", "commands.choose"] }, async (t) => {
+    const h = await home(t, "trusted", { role: "member", real: false })
+    h.a.person("Olga", "owner")
+    assert.equal((await h.a.call(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "ask" })).status, 409)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).commands, ["off", "contained"])
+    await h.use({ command: "id" })
+    let sent: SyncResponse["run"] = []
+    await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1)
+    assert.equal(sent[0]!.level, "contained")
+  })
+})
+
+test("where Fenir and its commands have one account, not even the owner's bots get more than a box", { tags: ["commands.box", "commands.choose"] }, async (t) => {
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana)
+  openPairing(a.server).local(ana.person, "home", process.platform)
+  const { commands, boxed } = await a.ok(ana, "GET", `/v1/bots/${bot!.id}/allowed`)
+  assert.deepEqual(commands, ["off", "contained"])
+  assert.match(boxed, /same account/)
+  assert.equal((await a.call(ana, "PATCH", `/v1/bots/${bot!.id}`, { commands: "trusted" })).status, 409)
+  // One that was allowed more before Fenir was moved here is held in too, and isn't asked about in vain.
+  a.db(ana).prepare("UPDATE bots SET commands = 'ask'").run()
+  const chat = await a.chat(ana)
+  a.ai.next.push({ name: "run", input: { command: "id" } })
+  await a.send(ana, chat, "Go on")
+  await until("the command", () => a.db(ana).prepare("SELECT 1 FROM commands WHERE command ->> 'level' = 'contained'").get() !== undefined)
+})
+
+describe("a command that nobody knows the end of", { tags: ["commands.doubt"] }, () => {
+  test("outside a box, the person says whether it happened, and it runs again only if they say so", async (t) => {
+    const h = await home(t, "trusted", { real: false })
+    let sent: SyncResponse["run"] = []
+    const lose = async (record: string) => {
+      await until("it to be sent", async () => (sent = (await h.sync([], record)).run).length === 1)
+      await h.sync([{ id: sent[0]!.id, state: "running" }], record)
+      await h.sync([], `${record}x`)
+      return h.open()
+    }
+    await h.use({ command: "restart-the-nas" })
+    const q = await lose("a"), first = sent[0]!.id
+    assert.deepEqual([q.of, q.command, q.may], ["doubt", "restart-the-nas", ["happened", "again"]])
+    await h.say(q, "again")
+    const second = await lose("ax")
+    assert.notEqual(sent[0]!.id, first)
+    assert.equal(sent[0]!.command, "restart-the-nas")
+    await h.say(second, "happened")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /The person says that it did what it was to do\. Don't run it again/)
+    assert.deepEqual((await h.sync([], "axx")).run, [])
+    assert.deepEqual((await h.cards("command")).map((c) => c.state), ["unknown", "unknown"])
+    // Its first code leads to what it was run as again.
+    assert.match(await h.run({ code: `f-${first.slice(0, 8)}` }), /The person says that it did what it was to do/)
+  })
+
+  test("one that was forgotten isn't offered again", async (t) => {
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50 })
+    const code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "restart Tavira" }))![0], sent = (await h.sync([])).run
+    await h.sync([{ id: sent[0]!.id, state: "running" }])
+    await h.sync([], "other")
+    const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Tavira" })
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    assert.match(await h.run({ code }), /^Nobody knows how it ended, and what it was is forgotten/)
+    assert.deepEqual(await h.cards("approval"), [])
+  })
+})

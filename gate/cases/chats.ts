@@ -125,6 +125,29 @@ export const cases: Cases = {
     assert.equal((await last()).state, "writing")
     assert.equal((await h.ok(ana.key, "POST", `/v1/chats/${ana.chat}/stop`, { message: id })).message.state, "stopped")
   },
+  "chat-command-stop": async (h) => {
+    const { ana } = h.people
+    await others(h, async (me, them) => {
+      await h.same(me.key, "POST", `/v1/chats/${them.chat}/commands/${them.running}/stop`, `/v1/chats/${h.madeUp}/commands/${h.madeUp}/stop`, {})
+      // Theirs through a chat of one's own.
+      await h.same(me.key, "POST", `/v1/chats/${me.chat}/commands/${them.running}/stop`, `/v1/chats/${me.chat}/commands/${h.madeUp}/stop`, {})
+      assert.deepEqual((await h.sync(them, [...h.open.get(them.name)!, { id: h.madeUp, space: "nowhere", state: "running" }])).stop, [])
+    })
+    await closed(h, "POST", `/commands/${ana.running}/stop`, {})
+  },
+  "chat-command-output": async (h) => {
+    const { ana } = h.people
+    for (const p of own(h)) {
+      const db = h.server.space(h.server.access(p.id, p.space))
+      db.prepare("INSERT INTO long (id, kind, bot, chat, name, created, whole) SELECT ?1, 'output', bot, id, 'x', 1, 1 FROM chats WHERE id = ?2").run(p.done, p.chat)
+      db.prepare("INSERT INTO pieces (long, at, text) VALUES (?, 1, ?)").run(p.done, "all of it")
+    }
+    await others(h, async (me, them) => {
+      for (const chat of [them.chat, me.chat]) await h.same(me.key, "GET", `/v1/chats/${chat}/commands/${them.done}/output`, `/v1/chats/${chat === me.chat ? chat : h.madeUp}/commands/${h.madeUp}/output`)
+      assert.equal((await fetch(`${h.base}/v1/chats/${me.chat}/commands/${me.done}/output`, { headers: { authorization: `Bearer ${me.key}` } })).status, 200)
+    })
+    await closed(h, "GET", `/commands/${ana.done}/output`)
+  },
   "chat-again": async (h) => {
     const { ana } = h.people
     await h.ok(ana.key, "PATCH", `/v1/chats/${ana.chat}`, { model: { account: "stand-in", model: "stand-in" } })

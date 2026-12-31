@@ -9,12 +9,14 @@ export function forgetMade(db: Db, message: string): void {
   const gone = db.prepare("SELECT d.value ->> 'id' AS id FROM messages m, json_each(m.did) d WHERE m.id = ? AND m.did IS NOT NULL AND d.value ->> 'kind' = 'made' AND NOT EXISTS (SELECT 1 FROM files WHERE id = d.value ->> 'id')").all(message).map((r) => `Made: ${codeOf(r.id as string)},`)
   if (!gone.length) return
   const turns: { nr: number; text: string; calls: ToolCall[]; changed: boolean }[] = []
-  for (const p of db.prepare("SELECT nr, text, call, name, input, result FROM parts WHERE message = ? ORDER BY nr").all(message) as { nr: number; text: string; call: string | null; name: string; input: string; result: string | null }[]) {
+  const parts = db.prepare("SELECT nr, text, call, name, input, result FROM parts WHERE message = ? ORDER BY nr").all(message) as { nr: number; text: string; call: string | null; name: string; input: string; result: string | null }[]
+  // One whose call has no result was made just as the answer was stopped, by the first such call.
+  const unsaid = gone.filter((g) => !parts.some((p) => p.result?.startsWith(g)))
+  for (const p of parts) {
     if (p.call === null) { turns.push({ nr: p.nr, text: p.text, calls: [], changed: false }); continue }
     const turn = turns.at(-1)!, input = JSON.parse(p.input) as ToolCall["input"], call = { id: p.call, name: p.name, input }
     turn.calls.push(call)
-    // One without a result was stopped just as its file was there.
-    if (p.name !== "make_file" || !(p.result === null || gone.some((g) => p.result!.startsWith(g)))) continue
+    if (p.name !== "make_file" || !(p.result === null ? unsaid.shift() : gone.some((g) => p.result!.startsWith(g)))) continue
     call.input = { ...input, content: instead }
     turn.changed = true
     db.prepare("UPDATE parts SET input = ?, result = ? WHERE message = ? AND nr = ?").run(JSON.stringify(call.input), p.result === null ? null : instead, message, p.nr)
