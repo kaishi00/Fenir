@@ -218,6 +218,8 @@ importers:
 
   packages/protocol: {}
 
+  packages/relay: {}
+
   packages/runner:
     dependencies:
       '@anthropic-ai/sandbox-runtime':
