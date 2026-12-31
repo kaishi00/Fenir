@@ -94,6 +94,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
   },
+  "chat.time": {
+    promise: "A bot knows the day, the time and the time zone where the person is whenever it begins to answer or goes on with a task, and when something was sent earlier than that. It asks nobody for it.",
+  },
   "chat.steer": {
     promise: "What a person writes while their bot is working is in its very next request, and nothing the bot did is cut off or lost.",
     joined: true,

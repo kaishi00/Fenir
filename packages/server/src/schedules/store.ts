@@ -144,7 +144,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(id)) return false
     // It is given what the last one had said, with that one's mark, see context.ts.
     const last = db.prepare("SELECT task, delivered FROM comings WHERE schedule = ? AND due < ? AND task IS NOT NULL AND how IN ('done', 'partly') ORDER BY due DESC LIMIT 1").get(r.id, due) as { task: string; delivered: number } | undefined, marked = last !== undefined && isMarked(db, last.task, 0, last.delivered)
-    tasks.startIn(db, a, { id, from, goal: r.words, title: job!.title, outside: r.outside > 0 || marked, model, day: dateIn(at, zoneOf(db, r)) })
+    tasks.startIn(db, a, { id, from, goal: r.words, title: job!.title, outside: r.outside > 0 || marked, model })
     db.prepare("UPDATE comings SET task = ?, reaches = ?, act = ?, tell = ?, tried = ? WHERE schedule = ? AND due = ?").run(id, job!.to, job!.act, job!.tell, Number(tried), r.id, due)
     if (!model) tasks.hold(db, id, "Its bot has no model. Choose one here, then write to go on.")
     else if (!job!.model && isPlan(model.account)) tasks.hold(db, id, "Its bot uses a plan now, and a scheduled task uses a plan only if you pick that for it. Pick it in the scheduled task for the next times. Write here to have this one done with it.")
@@ -155,7 +155,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   function come(a: Access, db: Db, r: Row, at: number): void {
     const { job } = valuesOf(r)
     const say = (due: number, more: number, again: boolean) => {
-      const zone = zoneOf(db, r), { id } = fenirSays(db, chatOf(db, r), { kind: "reminder", schedule: r.id, due, zone, more, done: null, again }, { now: at, text: r.words, outside: r.outside > 0, day: dateIn(at, zone) })
+      const zone = zoneOf(db, r), { id } = fenirSays(db, chatOf(db, r), { kind: "reminder", schedule: r.id, due, zone, more, done: null, again }, { now: at, text: r.words, outside: r.outside > 0 })
       // What it says may have been forgotten since it was set. The person still gets it, and no model does.
       for (const forget of forgetsOf(db, r.id)) db.prepare("INSERT INTO hidden (message, start, length, forget) VALUES (?, 0, ?, ?)").run(id, r.words.length, forget)
       noteReminder(db, id, r.id, at)
@@ -202,7 +202,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (counts && c.tell === "once" && state === "done") db.prepare("UPDATE schedules SET state = 'over', next = NULL, again = NULL, was = NULL, wants = NULL, version = version + 1 WHERE id = ?").run(c.schedule)
     if (!good || c.reaches === "inbox") here(stops ? `It failed ${mostFails} times in a row, so it is paused. Look at what went wrong above, and turn it on again under Coming up.` : undefined)
     const to = c.reaches === "chat" ? c.chat ?? botChat(db, c.bot) : botChat(db, c.bot), acts = good && c.act !== null && !isHidden(db, c.schedule)
-    if (acts) set("acted = ?").run(fenirSays(db, botChat(db, c.bot), { kind: "result", schedule: c.schedule, for: c.bot, act: c.act, ...came }, { now: at, text, wakes: true, outside: 2, day: dateIn(at, ownZone(db) ?? "UTC") }).id, chat) // whoever wrote what is in it, it is never the person
+    if (acts) set("acted = ?").run(fenirSays(db, botChat(db, c.bot), { kind: "result", schedule: c.schedule, for: c.bot, act: c.act, ...came }, { now: at, text, wakes: true, outside: 2 }).id, chat) // whoever wrote what is in it, it is never the person
     if ((c.reaches === "chat" || c.reaches === "bot-chat") && !(acts && to === botChat(db, c.bot))) { const { id } = fenirSays(db, to, { kind: "task", ...came }, { now: at, text, outside }); if (good) note(db, id, "done", at) }
     if (good && c.reaches === "history") readTo(db, chat)
     showAgain(db, c.schedule)
