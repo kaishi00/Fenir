@@ -94,7 +94,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
     return {
       kind: "command", id, text: c.command, boxed: c.level === "contained", sites: c.hosts, state: end?.kind ?? (v.state === "running" ? "running" : "waiting"),
       code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}),
-      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
+      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : end?.kind === "stopped" && end.by === "disk" ? "There was no room left for its files. Its output says how to make some." : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
     }
   })
 
@@ -151,7 +151,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
     const code = codeOf(id), end = v.outcome, boxed = (JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command).level === "contained"
     if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
-    const how = end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : "Stopped. What it had done stays.")
+    const how = end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
       : `Nobody knows how it ended, because ${lostBy[end.why]}.${boxed ? " It could change nothing but the folder of this chat, so look there before you run anything again." : ""}`
     if (v.whole === "coming") v = await wait((x) => x.whole !== "coming", comingMs)
     const all = v.whole === "saved" ? await long().shortened(a, chat, id, mostShown) : undefined

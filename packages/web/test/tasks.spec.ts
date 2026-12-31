@@ -224,3 +224,18 @@ test("what a deleted task left behind is said where the person is then", { tag: 
   await button(page, "Close").click()
   await expect(page.getByText("The memory can’t be reached.")).toHaveCount(0)
 })
+
+test("a number that changes again while the app asks for it isn't missed", { tag: "@task.start" }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await theTasks(page).click()
+  await expect(button(page, "1 at once, change")).toBeVisible()
+  let asked = 0, go = () => {}
+  const held = new Promise<void>((r) => (go = r))
+  await page.route("**/v1/tasks?*", async (r) => { const n = ++asked === 1 ? 6 : 8, x = await (await r.fetch()).json(); if (n === 6) await held; await r.fulfill({ json: { ...x, atOnce: n } }) })
+  server.tell({ kind: "changed", what: "tasks" })
+  await expect.poll(() => asked).toBe(1)
+  server.tell({ kind: "changed", what: "tasks" })
+  await page.waitForTimeout(100) // it has arrived
+  go()
+  await expect(button(page, "8 at once, change")).toBeVisible()
+})
