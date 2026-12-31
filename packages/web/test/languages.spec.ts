@@ -21,7 +21,7 @@ function wordsIn(language: Made): Record<string, string> {
     p.type === TYPE.literal ? { ...p, value: made[language](p.value) }
       : p.type === TYPE.tag ? { ...p, children: go(p.children) }
       : p.type === TYPE.plural || p.type === TYPE.select ? { ...p, options: Object.fromEntries(Object.entries(p.options).map(([k, o]) => [k, { ...o, value: go(o.value) }])) } as MessageFormatElement : p)
-  return Object.fromEntries(web.map((text) => [text, printAST(go(parse(text)))]))
+  return Object.fromEntries(web.map((text) => [text, printAST(go(parse(text.split(" // ")[0]!)))]))
 }
 async function speaks(page: Page, language: Made): Promise<void> {
   const words = wordsIn(language)

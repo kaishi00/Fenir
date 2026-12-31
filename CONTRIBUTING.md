@@ -51,6 +51,8 @@ can't.
   {# files}}", { n })` from `packages/web/src/words.ts`, `rich` for one with bold
   parts or links, `number(n)`, and `chats/when.ts` for dates. Never put a
   sentence together from pieces. The format is ICU's.
+- **A text of one word says what it is:** `say("Open", "a task's state")`. On a
+  button it is another text, with a translation of its own.
 - **On the server** a text for a person is a plain string, or `saying("… {name}",
   { name })` with values. It is translated only where a request is answered, so
   models always get the English one and their requests stay the same.

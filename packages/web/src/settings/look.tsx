@@ -24,7 +24,7 @@ export function LookPage() {
   return <div className="look" ref={page}>
     <section className="part">
       <p className="muted">{say("Only you see this. Everyone here picks their own.")}</p>
-      <div className="schemes" role="radiogroup" aria-label={say("Colors")} ref={tiles} onKeyDown={arrows}>
+      <div className="schemes" role="radiogroup" aria-label={say("Colors", "of the app")} ref={tiles} onKeyDown={arrows}>
         {[...Object.keys(schemes), ownScheme].map((name) => {
           const chosen = now.scheme === name
           return <button key={name} className="pick" role="radio" aria-checked={chosen} tabIndex={chosen ? 0 : -1} {...(chosen ? { "data-chosen": "" } : {})} onClick={() => set({ scheme: name })}>
@@ -38,8 +38,8 @@ export function LookPage() {
       </div>}
     </section>
     <section className="part" data-glide="more">
-      <div className="option"><h2>{say("Brightness")}</h2><Choice label={say("Brightness")} all={[["auto", say("Like my device")], ["dark", say("Dark")], ["light", say("Light")]]} chosen={now.brightness} onChoose={(brightness) => set({ brightness })} /></div>
-      <div className="option"><h2>{say("Corners")}</h2><Choice label={say("Corners")} all={[["cut", say("Cut")], ["round", say("Round")], ["square", say("Square")]]} chosen={now.corners} onChoose={(corners) => set({ corners })} /></div>
+      <div className="option"><h2>{say("Brightness", "whether the app is light or dark")}</h2><Choice label={say("Brightness", "whether the app is light or dark")} all={[["auto", say("Like my device")], ["dark", say("Dark", "how bright the app is")], ["light", say("Light", "how bright the app is")]]} chosen={now.brightness} onChoose={(brightness) => set({ brightness })} /></div>
+      <div className="option"><h2>{say("Corners", "of what is drawn in the app")}</h2><Choice label={say("Corners", "of what is drawn in the app")} all={[["cut", say("Cut", "the shape of corners")], ["round", say("Round", "the shape of corners")], ["square", say("Square", "the shape of corners")]]} chosen={now.corners} onChoose={(corners) => set({ corners })} /></div>
     </section>
     <LanguageChoice />
     <section className="part" data-glide="share">

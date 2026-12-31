@@ -78,7 +78,7 @@ function KeyForm({ provider, name, back, onDone }: Form<Account> & { provider: A
   const [key, setKey] = useState(""), add = useAdd(({ key }) => ({ key })), input = useRef<HTMLInputElement>(null)
   const { busy, problem, send } = useSend(() => add({ kind: "key", provider, key: key.trim() }), onDone)
   return <form onSubmit={(e) => { if (key.trim()) send(e); else { e.preventDefault(); input.current?.focus() } }}>
-    <Field label={say("Key")} ref={input} value={key} onChange={setKey} {...secret} />
+    <Field label={say("Key", "a secret text from a model provider")} ref={input} value={key} onChange={setKey} {...secret} />
     <p className="problem" role="alert">{problem}</p>
     <Submit busy={busy ? say("Trying it at {name}", { name }) : undefined} beside={busy ? null : back}>{say("Try this key")}</Submit>
   </form>
@@ -98,7 +98,7 @@ export function AddressForm({ now: latest, back, onDone }: Form<Account> & { now
     return accountIn(await ask("PUT", `/v1/accounts/${now.id}`, { ...differs, ...(names.join() === (now.models ?? []).join() ? {} : { models: names.length ? names : null }) }))
   }, onDone)
   return <form onSubmit={(e) => { if (address.trim()) send(e); else { e.preventDefault(); input.current?.focus() } }}>
-    <Field label={say("Address")} ref={input} value={address} onChange={setAddress} placeholder="http://homeserver:11434" inputMode="url" dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+    <Field label={say("Address", "of a server with models")} ref={input} value={address} onChange={setAddress} placeholder="http://homeserver:11434" inputMode="url" dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} />
     <div className="option"><span className="small muted">{say("How it talks")}</span><Choice label={say("How it talks")} all={styles()} chosen={style} onChoose={setStyle} /></div>
     <Field label={now?.key != null ? now.key ? say("Key, if it’s a new one. Now it ends in {key}", { key: now.key }) : say("Key, if it’s a new one. The one it has is too short to show any of it") : say("Key, if it needs one")} value={key} onChange={(k) => { setKey(k); setBare(false) }} {...secret} />
     {now?.key != null && <div><button type="button" className="text-button" aria-pressed={bare} onClick={() => { setBare(!bare); setKey("") }}>{bare ? say("It will be used without a key. Keep the key") : say("Use it without a key")}</button></div>}
@@ -156,7 +156,7 @@ function ClaudeForm({ back, onDone }: Form<undefined>) {
     <div className="says" role="log" aria-label={say("What Claude Code says")} tabIndex={0}>{now.said.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? <a key={i} ref={i === 1 ? link : undefined} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</div>
     {now.open && <Field label={say("Type to Claude Code")} ref={input} value={line} onChange={setLine} autoComplete="off" autoCapitalize="none" spellCheck={false} />}
     <p className="problem" role="alert">{type.problem || start.problem}</p>
-    {now.open ? <Submit busy={type.busy ? say("Waiting for Claude Code") : start.busy ? say("Starting again") : undefined} beside={!busy && <>{again}{back}</>}>{say("Send")}</Submit>
+    {now.open ? <Submit busy={type.busy ? say("Waiting for Claude Code") : start.busy ? say("Starting again") : undefined} beside={!busy && <>{again}{back}</>}>{say("Send", "a button that sends a code")}</Submit>
       : <Submit busy={start.busy ? say("Starting Claude Code") : undefined} beside={start.busy ? null : back}>{say("Start again")}</Submit>}
   </form>
 }
@@ -183,6 +183,6 @@ function PlanForm({ back, onDone }: Form<undefined>) {
         <Field label={say("The address you ended up at")} ref={input} value={address} onChange={setAddress} placeholder="http://localhost:1455/…" inputMode="url" dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} /></li>
     </ol>
     <p className="problem" role="alert">{finish.problem}</p>
-    <Submit busy={finish.busy ? say("Finishing") : undefined} beside={!finish.busy && <button type="button" className="text-button" onClick={() => { setUrl(""); setAddress("") }}>{say("Start again")}</button>}>{say("Finish")}</Submit>
+    <Submit busy={finish.busy ? say("Finishing", "while an account is added") : undefined} beside={!finish.busy && <button type="button" className="text-button" onClick={() => { setUrl(""); setAddress("") }}>{say("Start again")}</button>}>{say("Finish", "a button that adds an account")}</Submit>
   </form>
 }

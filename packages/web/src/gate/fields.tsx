@@ -16,7 +16,7 @@ export function Password({ label, onChange, value, ref, fresh = false }: Input &
     <label htmlFor={id}>{label}</label>
     <div className="password">
       <input className="input" id={id} {...(ref ? { ref } : {})} type={shown ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={fresh ? "new-password" : "current-password"} autoCapitalize="none" spellCheck={false} {...(fresh ? { "aria-describedby": `${id}-long` } : {})} />
-      <button type="button" className="text-button" aria-label={shown ? say("Hide the password") : say("Show the password")} onClick={() => show(!shown)}>{shown ? say("Hide") : say("Show")}</button>
+      <button type="button" className="text-button" aria-label={shown ? say("Hide the password") : say("Show the password")} onClick={() => show(!shown)}>{shown ? say("Hide", "a button beside a password") : say("Show", "a button beside a password")}</button>
     </div>
     {fresh && <>
       <div className="ribbon" aria-hidden="true"><i style={{ width: `${Math.min(100, (n / shortest) * 100)}%` }} /></div>

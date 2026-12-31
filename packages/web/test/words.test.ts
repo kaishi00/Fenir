@@ -31,6 +31,9 @@ test("a text in its own language, with the plurals of that one", { tags: ["app.l
   const files = "{n, plural, one {# file} other {# files}}", pl = writer("pl", { [files]: "{n, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}", "Send": "Wyślij" })
   assert.deepEqual([1, 3, 5, 22].map((n) => pl.say(files, { n })), ["1 plik", "3 pliki", "5 plików", "22 pliki"])
   assert.equal(pl.say("Send"), "Wyślij")
+  // One word with two meanings is two texts. Where one isn't translated yet it's English, never the other one's.
+  const de = writer("de", { "Open // a button that opens a file": "Öffnen", "Open // a task's state": "Offen", "Open": "Falsch" })
+  assert.deepEqual(["a button that opens a file", "a task's state", "of a shop"].map((is) => de.say("Open", is)), ["Öffnen", "Offen", "Open"])
   assert.equal(writer("ja", { [files]: "{n, plural, other {#件のファイル}}" }).say(files, { n: 1 }), "1件のファイル")
   // One that is missing or broken is in English, with English plurals.
   assert.equal(pl.say("Don’t {what}", { what: "stop" }), "Don’t stop")

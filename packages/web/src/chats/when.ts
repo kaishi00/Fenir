@@ -6,8 +6,8 @@ export const sameDay = (a: number, b: number): boolean => day(a) === day(b)
 /** Today, Yesterday, Monday, December 14. `short`: Dec 14. */
 export function dayOf(at: number, short = false, now = Date.now()): string {
   const days = Math.round((day(now) - day(at)) / 86_400_000), d = new Date(at)
-  if (days <= 0) return say("Today")
-  if (days === 1) return say("Yesterday")
+  if (days <= 0) return say("Today", "the day, on its own")
+  if (days === 1) return say("Yesterday", "the day, on its own")
   if (days < 7) return d.toLocaleDateString(localeNow(), { weekday: "long" })
   return d.toLocaleDateString(localeNow(), { month: short ? "short" : "long", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) })
 }
@@ -20,8 +20,8 @@ export const timeIn = (at: number, zone: string): string => new Date(at).toLocal
 /** Today, Tomorrow, or Friday, January 8. */
 export function comingDay(at: number, zone: string, now = Date.now()): string {
   const day = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: zone }), on = day(at), of = Date.parse(`${day(now)}T12:00Z`)
-  if (on === day(now)) return say("Today")
-  if (on === new Date(of + 86_400_000).toISOString().slice(0, 10)) return say("Tomorrow")
+  if (on === day(now)) return say("Today", "the day, on its own")
+  if (on === new Date(of + 86_400_000).toISOString().slice(0, 10)) return say("Tomorrow", "the day, on its own")
   return new Date(at).toLocaleDateString(localeNow(), { timeZone: zone, weekday: "long", month: "long", day: "numeric", ...(on.slice(0, 4) === day(now).slice(0, 4) ? {} : { year: "numeric" }) })
 }
 /** Where this device is. */

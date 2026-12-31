@@ -23,8 +23,8 @@ export function localeFor(language: string, device: readonly string[]): string {
 }
 export const localeNow = (): string => locale
 
-/** A text for people. `text`: the whole English one, never put together from pieces. */
-export const say = (text: string, values?: Values): string => own.say(text, values)
+/** A text for people. `text`: the whole English one, never put together from pieces. A single word says what it is: say("Open", "a task's state"). */
+export const say = (text: string, more?: Values | string): string => own.say(text, more)
 /** The same with tags: rich("<b>{name}</b> is in.", { name, b: (inside) => <b>{inside}</b> }). */
 export function rich(text: string, values: Values & Record<string, unknown>): ReactNode {
   const given = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "function" ? (inside: ReactNode[]) => v(createElement(Fragment, null, ...inside)) : v]))

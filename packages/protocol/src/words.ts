@@ -19,6 +19,9 @@ export function bestOf(wanted: readonly string[], there: readonly string[]): str
 const fromRight = new Set(["Arab", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm", "Rohg"])
 export const directionOf = (language: string): "ltr" | "rtl" => (fromRight.has(scriptOf(language)?.split("-")[1] ?? "") ? "rtl" : "ltr")
 
+/** One word means different things: "Open" on a button and as a task's state. So it says what it is, and has a translation of its own for each. */
+export const entry = (text: string, about?: string): string => (about ? `${text} // ${about}` : text)
+
 /** Writes in one language. `locale`: how it writes dates and numbers, such as en-GB. */
 export function writer(locale: string, words: Words = {}) {
   const made = new Map<string, IntlMessageFormat[]>(), turned = directionOf(locale) === "rtl"
@@ -42,7 +45,8 @@ export function writer(locale: string, words: Words = {}) {
     try { return own!.format(given as Record<string, never>) } catch (e) { if (!english) throw e; return english.format(given as Record<string, never>) }
   }
   return {
-    say: (text: string, values?: Values): string => (/[{<]/.test(text) ? String(parts(text, values)) : words[text] || text),
+    /** With values, or with what a single word is: say("Open", "a task's state"). */
+    say: (text: string, more?: Values | string): string => (typeof more === "string" ? words[entry(text, more)] || text : /[{<]/.test(text) ? String(parts(text, more)) : words[text] || text),
     /** With tags: `values` has a function for each, which gets what is inside. */
     parts,
   }

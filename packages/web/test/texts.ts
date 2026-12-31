@@ -2,6 +2,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { parse, TYPE, type MessageFormatElement } from "@formatjs/icu-messageformat-parser"
+import { entry } from "@fenir/protocol"
 import { parseSync } from "vite"
 
 const root = path.join(import.meta.dirname, "../../..")
@@ -39,12 +40,14 @@ function look(file: string, server: boolean, found: Found): void {
     if (text === undefined && server && n.type === "Identifier") return // whoever gives it is looked at
     if (text === undefined) return wrong(call, "say() needs the whole text, written right there. Give what changes as a value: say(\"{n} of {all}\", { n, all })")
     try { needs(text) } catch (e) { return wrong(call, `this text can't be read: ${(e as Error).message}`) }
-    const given = call.arguments[1]
+    const given = call.arguments[1], about = server ? undefined : plain(given)
+    if (about === undefined && /^\P{L}*[\p{L}’'-]+\P{L}*$/u.test(text)) wrong(call, `one word can mean several things. Say what it is, for whoever translates it: say(${JSON.stringify(text)}, "a button that …")`)
     if (!server && given?.type === "ObjectExpression" && given.properties.every((p: Node) => p.type === "Property")) {
       const has = given.properties.map((p: Node) => p.key.name ?? p.key.value).sort().join(), want = [...new Set(needs(text).map((x) => x.replace(/[<>]/g, "")))].sort().join()
       if (has !== want) wrong(call, `the text names ${want || "nothing"}, and it is given ${has || "nothing"}`)
     }
-    found.texts.set(text, (found.texts.get(text) ?? new Set()).add(server ? "server" : "web"))
+    const is = entry(text, about)
+    found.texts.set(is, (found.texts.get(is) ?? new Set()).add(server ? "server" : "web"))
   }
   function go(n: Node, inside: boolean): void {
     if (n.type.startsWith("TS")) { if (n.expression) go(n.expression, inside); return }
