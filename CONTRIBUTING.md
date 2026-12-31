@@ -34,7 +34,10 @@ what it is for.
   it holds up a click, an answer or another person.
 - **Context is a cost.** Whatever goes into every request is paid for on every
   turn. A personal chat carries no tools that are only for coding and no other thread's
-  work. Where a bot may run commands, that is one small tool.
+  work. Where a bot may run commands, that is one small tool. What a provider
+  has read before costs far less, so each request starts with all of the one
+  before it. `packages/server/test/cache.test.ts` fails if a provider would find
+  less than 95% of that again, and a new provider needs a case there.
 - **One file knows the model library.** Only the engine's adapter imports
   `pi-ai`.
 

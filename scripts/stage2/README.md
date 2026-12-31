@@ -37,6 +37,7 @@ On the computer the server runs on:
     export FENIR_NAME="Ana" FENIR_OTHER="Ben"   # the owner and the second person
     read -rs FENIR_PASSWORD; read -rs FENIR_OTHER_PASSWORD; export FENIR_PASSWORD FENIR_OTHER_PASSWORD
     node scripts/stage2/run-all.ts models
+    node scripts/stage2/run-all.ts cache
     node scripts/stage2/run-all.ts together --dir ~/fenir-stage2 --log ~/fenir-stage2.log
     node scripts/stage2/run-all.ts reconnect
     node scripts/stage2/run-all.ts mobile
@@ -45,6 +46,11 @@ On the computer the server runs on:
 
 `--model <part of a name>` picks another model than the first of each account,
 such as a cheaper one.
+
+`cache` writes four messages in a chat with each account, about 27,000 tokens,
+and fails if less than 60% of the last three was reused. Run it too after a
+change to what a request holds, and after an update of `pi-ai`. A model at an
+address of one's own may keep nothing. Then it shows nothing, and isn't saved.
 
 `reconnect`, `mobile` and `notified` say what to do on the phone, and ask what it
 showed. For `notified`, the phone has to use the `https://` address, and the
