@@ -129,6 +129,8 @@ export function onGoneBot(f: (bot: string) => void): void {
   })
 }
 
+/** What didn't go away with something that was deleted. */
+export const left = store("")
 /** What came over the connection, in order. Several at once are one drawing. */
 export function take(updates: { place?: string; update: Update }[]): void {
   change((a) => {
@@ -166,8 +168,8 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     let { data } = a
     if (first && !a.listed) {
       const oldest = next === null ? 0 : Math.min(...chats.filter((c) => c.kind === "session").map((c) => c.active)), has = new Set(chats.map((c) => c.id))
-      // The first page has all open tasks, and none that has ended.
-      const stay = (c: Chat) => c.kind === "task" ? has.has(c.id) || c.id === shown.chat || c.task?.ended != null : has.has(c.id) || c.id === shown.chat || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
+      // The first page has all open tasks, and none that has ended. So one that was open here has ended or is gone, and is asked for by itself.
+      const stay = (c: Chat) => c.kind === "task" || has.has(c.id) || c.id === shown.chat || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
       const kept = Object.values(data.chats).filter(stay)
       if (kept.length !== Object.keys(data.chats).length) data = { ...data, chats: Object.fromEntries(kept.map((c) => [c.id, c])) }
     }

@@ -631,11 +631,45 @@
     {
      "place": "place-15",
      "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 18,
+       "title": "Compare boilers",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604020000,
+       "active": 1767604020000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say The first one is cheaper to run.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 28,
+        "ended": null,
+        "last": "The first one is cheaper to run."
+       }
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-3",
-       "n": 19,
+       "n": 20,
        "created": 1767604020001,
        "text": "The first one is cheaper to run.",
        "from": "model",
@@ -656,14 +690,14 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-17",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "task",
-       "n": 20,
+       "n": 21,
        "title": "Compare boilers",
        "model": {
         "account": "stand-in",
@@ -690,14 +724,14 @@
      }
     },
     {
-     "place": "place-17",
+     "place": "place-18",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 21,
+       "n": 22,
        "title": "say I can look into that",
        "model": {
         "account": "stand-in",
@@ -713,13 +747,13 @@
      }
     },
     {
-     "place": "place-18",
+     "place": "place-19",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-2",
-       "n": 22,
+       "n": 23,
        "created": 1767604020000,
        "text": "The first one is cheaper to run.",
        "from": "fenir",
@@ -752,7 +786,7 @@
      "id": "chat-4",
      "bot": "bot-1",
      "kind": "task",
-     "n": 27,
+     "n": 28,
      "title": "Read the lease",
      "model": {
       "account": "stand-in",
@@ -781,14 +815,14 @@
   {
    "updates": [
     {
-     "place": "place-19",
+     "place": "place-20",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 24,
+       "n": 25,
        "title": "Read the lease",
        "model": {
         "account": "stand-in",
@@ -815,13 +849,13 @@
      }
     },
     {
-     "place": "place-20",
+     "place": "place-21",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-4",
-       "n": 25,
+       "n": 26,
        "created": 1767604080000,
        "text": "fail",
        "from": "fenir",
@@ -832,14 +866,14 @@
      }
     },
     {
-     "place": "place-21",
+     "place": "place-22",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 26,
+       "n": 27,
        "title": "Read the lease",
        "model": {
         "account": "stand-in",
@@ -866,14 +900,14 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-23",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 27,
+       "n": 28,
        "title": "Read the lease",
        "model": {
         "account": "stand-in",
@@ -900,13 +934,13 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-24",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-4",
-       "n": 28,
+       "n": 29,
        "created": 1767604080001,
        "text": "",
        "from": "model",
@@ -919,13 +953,13 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-25",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-4",
-       "n": 30,
+       "n": 31,
        "created": 1767604080001,
        "text": "",
        "from": "model",
@@ -943,14 +977,14 @@
      }
     },
     {
-     "place": "place-25",
+     "place": "place-26",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 31,
+       "n": 32,
        "title": "Read the lease",
        "model": {
         "account": "stand-in",
@@ -977,14 +1011,14 @@
      }
     },
     {
-     "place": "place-26",
+     "place": "place-27",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 32,
+       "n": 33,
        "title": "say I can look into that",
        "model": {
         "account": "stand-in",
@@ -1000,13 +1034,13 @@
      }
     },
     {
-     "place": "place-27",
+     "place": "place-28",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-2",
-       "n": 33,
+       "n": 34,
        "created": 1767604080000,
        "text": "The stand-in failed, as it was asked to.",
        "from": "fenir",
@@ -1039,7 +1073,7 @@
      "id": "chat-5",
      "bot": "bot-1",
      "kind": "task",
-     "n": 38,
+     "n": 39,
      "title": "Find a plumber",
      "model": {
       "account": "stand-in",
@@ -1068,14 +1102,14 @@
   {
    "updates": [
     {
-     "place": "place-28",
+     "place": "place-29",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-5",
        "bot": "bot-1",
        "kind": "task",
-       "n": 35,
+       "n": 36,
        "title": "Find a plumber",
        "model": {
         "account": "stand-in",
@@ -1102,13 +1136,13 @@
      }
     },
     {
-     "place": "place-29",
+     "place": "place-30",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-9",
        "chat": "chat-5",
-       "n": 36,
+       "n": 37,
        "created": 1767604140000,
        "text": "ask Which day suits you?",
        "from": "fenir",
@@ -1119,14 +1153,14 @@
      }
     },
     {
-     "place": "place-30",
+     "place": "place-31",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-5",
        "bot": "bot-1",
        "kind": "task",
-       "n": 37,
+       "n": 38,
        "title": "Find a plumber",
        "model": {
         "account": "stand-in",
@@ -1153,14 +1187,14 @@
      }
     },
     {
-     "place": "place-31",
+     "place": "place-32",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-5",
        "bot": "bot-1",
        "kind": "task",
-       "n": 38,
+       "n": 39,
        "title": "Find a plumber",
        "model": {
         "account": "stand-in",
@@ -1187,13 +1221,13 @@
      }
     },
     {
-     "place": "place-32",
+     "place": "place-33",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-10",
        "chat": "chat-5",
-       "n": 39,
+       "n": 40,
        "created": 1767604140001,
        "text": "",
        "from": "model",
@@ -1206,14 +1240,14 @@
      }
     },
     {
-     "place": "place-33",
+     "place": "place-34",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-5",
        "bot": "bot-1",
        "kind": "task",
-       "n": 40,
+       "n": 41,
        "title": "Find a plumber",
        "model": {
         "account": "stand-in",
@@ -1276,13 +1310,47 @@
      }
     },
     {
-     "place": "place-34",
+     "place": "place-35",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-5",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 42,
+       "title": "Find a plumber",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604140000,
+       "active": 1767604140000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "ask Which day suits you?",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 25,
+        "ended": null,
+        "last": "Which day suits you?"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-36",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-10",
        "chat": "chat-5",
-       "n": 42,
+       "n": 44,
        "created": 1767604140001,
        "text": "Which day suits you?",
        "from": "model",
@@ -1303,14 +1371,14 @@
      }
     },
     {
-     "place": "place-35",
+     "place": "place-37",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-5",
        "bot": "bot-1",
        "kind": "task",
-       "n": 43,
+       "n": 45,
        "title": "Find a plumber",
        "model": {
         "account": "stand-in",
@@ -1337,14 +1405,14 @@
      }
     },
     {
-     "place": "place-36",
+     "place": "place-38",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 44,
+       "n": 46,
        "title": "say I can look into that",
        "model": {
         "account": "stand-in",
@@ -1360,13 +1428,13 @@
      }
     },
     {
-     "place": "place-37",
+     "place": "place-39",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-11",
        "chat": "chat-2",
-       "n": 45,
+       "n": 47,
        "created": 1767604140000,
        "text": "Which day suits you?",
        "from": "fenir",
@@ -1400,7 +1468,7 @@
      "id": "chat-6",
      "bot": "bot-1",
      "kind": "task",
-     "n": 50,
+     "n": 52,
      "title": "Go through the photos",
      "model": {
       "account": "stand-in",
@@ -1429,14 +1497,14 @@
   {
    "updates": [
     {
-     "place": "place-38",
+     "place": "place-40",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-6",
        "bot": "bot-1",
        "kind": "task",
-       "n": 47,
+       "n": 49,
        "title": "Go through the photos",
        "model": {
         "account": "stand-in",
@@ -1463,13 +1531,13 @@
      }
     },
     {
-     "place": "place-39",
+     "place": "place-41",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-12",
        "chat": "chat-6",
-       "n": 48,
+       "n": 50,
        "created": 1767604200000,
        "text": "say There are 40 of them.",
        "from": "fenir",
@@ -1480,14 +1548,14 @@
      }
     },
     {
-     "place": "place-40",
+     "place": "place-42",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-6",
        "bot": "bot-1",
        "kind": "task",
-       "n": 49,
+       "n": 51,
        "title": "Go through the photos",
        "model": {
         "account": "stand-in",
@@ -1514,14 +1582,14 @@
      }
     },
     {
-     "place": "place-41",
+     "place": "place-43",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-6",
        "bot": "bot-1",
        "kind": "task",
-       "n": 50,
+       "n": 52,
        "title": "Go through the photos",
        "model": {
         "account": "stand-in",
@@ -1548,13 +1616,13 @@
      }
     },
     {
-     "place": "place-42",
+     "place": "place-44",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-13",
        "chat": "chat-6",
-       "n": 51,
+       "n": 53,
        "created": 1767604200001,
        "text": "",
        "from": "model",
@@ -1567,14 +1635,14 @@
      }
     },
     {
-     "place": "place-43",
+     "place": "place-45",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-6",
        "bot": "bot-1",
        "kind": "task",
-       "n": 52,
+       "n": 54,
        "title": "Go through the photos",
        "model": {
         "account": "stand-in",
@@ -1646,13 +1714,47 @@
      }
     },
     {
-     "place": "place-44",
+     "place": "place-46",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-6",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 55,
+       "title": "Go through the photos",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604200000,
+       "active": 1767604200000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say There are 40 of them.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 1000,
+        "used": 26,
+        "ended": null,
+        "last": "There are 40 of them."
+       }
+      }
+     }
+    },
+    {
+     "place": "place-47",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-13",
        "chat": "chat-6",
-       "n": 54,
+       "n": 57,
        "created": 1767604200001,
        "text": "There are 40 of them.",
        "from": "model",
@@ -1673,14 +1775,14 @@
      }
     },
     {
-     "place": "place-45",
+     "place": "place-48",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-6",
        "bot": "bot-1",
        "kind": "task",
-       "n": 55,
+       "n": 58,
        "title": "Go through the photos",
        "model": {
         "account": "stand-in",
@@ -1707,14 +1809,14 @@
      }
     },
     {
-     "place": "place-46",
+     "place": "place-49",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 56,
+       "n": 59,
        "title": "say I can look into that",
        "model": {
         "account": "stand-in",
@@ -1730,13 +1832,13 @@
      }
     },
     {
-     "place": "place-47",
+     "place": "place-50",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-14",
        "chat": "chat-2",
-       "n": 57,
+       "n": 60,
        "created": 1767604200000,
        "text": "There are 40 of them.",
        "from": "fenir",
@@ -1766,7 +1868,7 @@
      "id": "chat-6",
      "bot": "bot-1",
      "kind": "task",
-     "n": 58,
+     "n": 61,
      "title": "Go through the photos",
      "model": {
       "account": "stand-in",
@@ -1795,14 +1897,14 @@
   {
    "updates": [
     {
-     "place": "place-48",
+     "place": "place-51",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-6",
        "bot": "bot-1",
        "kind": "task",
-       "n": 58,
+       "n": 61,
        "title": "Go through the photos",
        "model": {
         "account": "stand-in",
@@ -1860,7 +1962,7 @@
      "id": "chat-7",
      "bot": "bot-1",
      "kind": "task",
-     "n": 63,
+     "n": 66,
      "title": "Plan a week in Portugal",
      "model": {
       "account": "stand-in",
@@ -1889,14 +1991,20 @@
   {
    "updates": [
     {
-     "place": "place-49",
+     "update": {
+      "kind": "changed",
+      "what": "tasks"
+     }
+    },
+    {
+     "place": "place-52",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-7",
        "bot": "bot-1",
        "kind": "task",
-       "n": 60,
+       "n": 63,
        "title": "Plan a week in Portugal",
        "model": {
         "account": "stand-in",
@@ -1923,13 +2031,13 @@
      }
     },
     {
-     "place": "place-50",
+     "place": "place-53",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-15",
        "chat": "chat-7",
-       "n": 61,
+       "n": 64,
        "created": 1767604380000,
        "text": "hang",
        "from": "fenir",
@@ -1940,14 +2048,14 @@
      }
     },
     {
-     "place": "place-51",
+     "place": "place-54",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-7",
        "bot": "bot-1",
        "kind": "task",
-       "n": 62,
+       "n": 65,
        "title": "Plan a week in Portugal",
        "model": {
         "account": "stand-in",
@@ -1974,14 +2082,14 @@
      }
     },
     {
-     "place": "place-52",
+     "place": "place-55",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-7",
        "bot": "bot-1",
        "kind": "task",
-       "n": 63,
+       "n": 66,
        "title": "Plan a week in Portugal",
        "model": {
         "account": "stand-in",
@@ -2008,13 +2116,13 @@
      }
     },
     {
-     "place": "place-53",
+     "place": "place-56",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-16",
        "chat": "chat-7",
-       "n": 64,
+       "n": 67,
        "created": 1767604380001,
        "text": "",
        "from": "model",
@@ -2045,7 +2153,7 @@
      "id": "chat-8",
      "bot": "bot-1",
      "kind": "task",
-     "n": 66,
+     "n": 69,
      "title": "Sort the garage list",
      "model": {
       "account": "stand-in",
@@ -2074,14 +2182,14 @@
   {
    "updates": [
     {
-     "place": "place-54",
+     "place": "place-57",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-8",
        "bot": "bot-1",
        "kind": "task",
-       "n": 66,
+       "n": 69,
        "title": "Sort the garage list",
        "model": {
         "account": "stand-in",
@@ -2108,13 +2216,13 @@
      }
     },
     {
-     "place": "place-55",
+     "place": "place-58",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-17",
        "chat": "chat-8",
-       "n": 67,
+       "n": 70,
        "created": 1767604440000,
        "text": "say Sorted",
        "from": "fenir",
@@ -2138,7 +2246,7 @@
       "id": "chat-8",
       "bot": "bot-1",
       "kind": "task",
-      "n": 66,
+      "n": 69,
       "title": "Sort the garage list",
       "model": {
        "account": "stand-in",
@@ -2166,7 +2274,7 @@
       "id": "chat-7",
       "bot": "bot-1",
       "kind": "task",
-      "n": 63,
+      "n": 66,
       "title": "Plan a week in Portugal",
       "model": {
        "account": "stand-in",
@@ -2194,7 +2302,7 @@
       "id": "chat-6",
       "bot": "bot-1",
       "kind": "task",
-      "n": 58,
+      "n": 61,
       "title": "Go through the photos",
       "model": {
        "account": "stand-in",
@@ -2222,7 +2330,7 @@
       "id": "chat-5",
       "bot": "bot-1",
       "kind": "task",
-      "n": 43,
+      "n": 45,
       "title": "Find a plumber",
       "model": {
        "account": "stand-in",
@@ -2250,7 +2358,7 @@
       "id": "chat-4",
       "bot": "bot-1",
       "kind": "task",
-      "n": 31,
+      "n": 32,
       "title": "Read the lease",
       "model": {
        "account": "stand-in",
@@ -2278,7 +2386,7 @@
       "id": "chat-3",
       "bot": "bot-1",
       "kind": "task",
-      "n": 20,
+      "n": 21,
       "title": "Compare boilers",
       "model": {
        "account": "stand-in",
@@ -2318,7 +2426,7 @@
      "id": "chat-7",
      "bot": "bot-1",
      "kind": "task",
-     "n": 70,
+     "n": 73,
      "title": "Plan a week in Portugal",
      "model": {
       "account": "stand-in",
@@ -2347,13 +2455,13 @@
   {
    "updates": [
     {
-     "place": "place-56",
+     "place": "place-59",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-16",
        "chat": "chat-7",
-       "n": 69,
+       "n": 72,
        "created": 1767604380001,
        "text": "",
        "from": "model",
@@ -2370,14 +2478,14 @@
      }
     },
     {
-     "place": "place-57",
+     "place": "place-60",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-7",
        "bot": "bot-1",
        "kind": "task",
-       "n": 70,
+       "n": 73,
        "title": "Plan a week in Portugal",
        "model": {
         "account": "stand-in",
@@ -2404,14 +2512,14 @@
      }
     },
     {
-     "place": "place-58",
+     "place": "place-61",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-8",
        "bot": "bot-1",
        "kind": "task",
-       "n": 71,
+       "n": 74,
        "title": "Sort the garage list",
        "model": {
         "account": "stand-in",
@@ -2438,14 +2546,14 @@
      }
     },
     {
-     "place": "place-59",
+     "place": "place-62",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-8",
        "bot": "bot-1",
        "kind": "task",
-       "n": 72,
+       "n": 75,
        "title": "Sort the garage list",
        "model": {
         "account": "stand-in",
@@ -2472,13 +2580,13 @@
      }
     },
     {
-     "place": "place-60",
+     "place": "place-63",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-18",
        "chat": "chat-8",
-       "n": 73,
+       "n": 76,
        "created": 1767604560000,
        "text": "",
        "from": "model",
@@ -2491,14 +2599,14 @@
      }
     },
     {
-     "place": "place-61",
+     "place": "place-64",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-8",
        "bot": "bot-1",
        "kind": "task",
-       "n": 74,
+       "n": 77,
        "title": "Sort the garage list",
        "model": {
         "account": "stand-in",
@@ -2543,13 +2651,47 @@
      }
     },
     {
-     "place": "place-62",
+     "place": "place-65",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-8",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 78,
+       "title": "Sort the garage list",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767604440000,
+       "active": 1767604440000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-2",
+        "goal": "say Sorted",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 22,
+        "ended": null,
+        "last": "Sorted"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-66",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-18",
        "chat": "chat-8",
-       "n": 76,
+       "n": 80,
        "created": 1767604560000,
        "text": "Sorted",
        "from": "model",
@@ -2570,14 +2712,14 @@
      }
     },
     {
-     "place": "place-63",
+     "place": "place-67",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-8",
        "bot": "bot-1",
        "kind": "task",
-       "n": 77,
+       "n": 81,
        "title": "Sort the garage list",
        "model": {
         "account": "stand-in",
@@ -2604,14 +2746,14 @@
      }
     },
     {
-     "place": "place-64",
+     "place": "place-68",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 78,
+       "n": 82,
        "title": "say I can look into that",
        "model": {
         "account": "stand-in",
@@ -2627,13 +2769,13 @@
      }
     },
     {
-     "place": "place-65",
+     "place": "place-69",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-19",
        "chat": "chat-2",
-       "n": 79,
+       "n": 83,
        "created": 1767604560000,
        "text": "Sorted",
        "from": "fenir",
@@ -2671,7 +2813,7 @@
      {
       "id": "message-4",
       "chat": "chat-3",
-      "n": 19,
+      "n": 20,
       "created": 1767604020001,
       "text": "The first one is cheaper to run.",
       "from": "model",
@@ -2704,7 +2846,7 @@
      {
       "id": "message-6",
       "chat": "chat-4",
-      "n": 25,
+      "n": 26,
       "created": 1767604080000,
       "text": "fail",
       "from": "fenir",
@@ -2715,7 +2857,7 @@
      {
       "id": "message-7",
       "chat": "chat-4",
-      "n": 30,
+      "n": 31,
       "created": 1767604080001,
       "text": "",
       "from": "model",
@@ -2745,7 +2887,7 @@
      {
       "id": "message-9",
       "chat": "chat-5",
-      "n": 36,
+      "n": 37,
       "created": 1767604140000,
       "text": "ask Which day suits you?",
       "from": "fenir",
@@ -2756,7 +2898,7 @@
      {
       "id": "message-10",
       "chat": "chat-5",
-      "n": 42,
+      "n": 44,
       "created": 1767604140001,
       "text": "Which day suits you?",
       "from": "model",
@@ -2789,7 +2931,7 @@
      {
       "id": "message-12",
       "chat": "chat-6",
-      "n": 48,
+      "n": 50,
       "created": 1767604200000,
       "text": "say There are 40 of them.",
       "from": "fenir",
@@ -2800,7 +2942,7 @@
      {
       "id": "message-13",
       "chat": "chat-6",
-      "n": 54,
+      "n": 57,
       "created": 1767604200001,
       "text": "There are 40 of them.",
       "from": "model",
@@ -2833,7 +2975,7 @@
      {
       "id": "message-15",
       "chat": "chat-7",
-      "n": 61,
+      "n": 64,
       "created": 1767604380000,
       "text": "hang",
       "from": "fenir",
@@ -2844,7 +2986,7 @@
      {
       "id": "message-16",
       "chat": "chat-7",
-      "n": 69,
+      "n": 72,
       "created": 1767604380001,
       "text": "",
       "from": "model",
@@ -2873,7 +3015,7 @@
      {
       "id": "message-17",
       "chat": "chat-8",
-      "n": 67,
+      "n": 70,
       "created": 1767604440000,
       "text": "say Sorted",
       "from": "fenir",
@@ -2884,7 +3026,7 @@
      {
       "id": "message-18",
       "chat": "chat-8",
-      "n": 76,
+      "n": 80,
       "created": 1767604560000,
       "text": "Sorted",
       "from": "model",
@@ -2918,7 +3060,7 @@
       "id": "chat-8",
       "bot": "bot-1",
       "kind": "task",
-      "n": 77,
+      "n": 81,
       "title": "Sort the garage list",
       "model": {
        "account": "stand-in",
@@ -2946,7 +3088,7 @@
       "id": "chat-7",
       "bot": "bot-1",
       "kind": "task",
-      "n": 70,
+      "n": 73,
       "title": "Plan a week in Portugal",
       "model": {
        "account": "stand-in",
@@ -2974,7 +3116,7 @@
       "id": "chat-6",
       "bot": "bot-1",
       "kind": "task",
-      "n": 58,
+      "n": 61,
       "title": "Go through the photos",
       "model": {
        "account": "stand-in",
@@ -3002,7 +3144,7 @@
       "id": "chat-5",
       "bot": "bot-1",
       "kind": "task",
-      "n": 43,
+      "n": 45,
       "title": "Find a plumber",
       "model": {
        "account": "stand-in",
@@ -3030,7 +3172,7 @@
       "id": "chat-4",
       "bot": "bot-1",
       "kind": "task",
-      "n": 31,
+      "n": 32,
       "title": "Read the lease",
       "model": {
        "account": "stand-in",
@@ -3058,7 +3200,7 @@
       "id": "chat-3",
       "bot": "bot-1",
       "kind": "task",
-      "n": 20,
+      "n": 21,
       "title": "Compare boilers",
       "model": {
        "account": "stand-in",
@@ -3113,7 +3255,7 @@
       "id": "chat-5",
       "bot": "bot-1",
       "kind": "task",
-      "n": 43,
+      "n": 45,
       "title": "Find a plumber",
       "model": {
        "account": "stand-in",
@@ -3141,7 +3283,7 @@
       "id": "chat-2",
       "bot": "bot-1",
       "kind": "session",
-      "n": 78,
+      "n": 82,
       "title": "say I can look into that",
       "model": {
        "account": "stand-in",

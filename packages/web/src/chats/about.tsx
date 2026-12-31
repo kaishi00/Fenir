@@ -15,7 +15,7 @@ import { plain } from "./split.ts"
 import { Download } from "./memory.tsx"
 import { ModelMenu } from "./model.tsx"
 import { Slide } from "./slide.tsx"
-import { app, askMine, Over, putChat, sessions, take } from "./state.ts"
+import { app, askMine, left, Over, putChat, sessions, take } from "./state.ts"
 import { AboutTask, isTask } from "./tasks.tsx"
 import { costs, Fate, hints, LongText, tokensIn } from "./texts.tsx"
 
@@ -23,7 +23,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
   return <div className="about">
     <Who key={bot.id} bot={bot} />
-    {isTask(chat) && <AboutTask chat={chat} />}
+    {isTask(chat) && <AboutTask key={`task ${chat.id}`} chat={chat} />}
     {chat.kind !== "bot-chat" && <Session key={chat.id} chat={chat} bot={bot} />}
     <Texts key={`texts ${bot.id}`} bot={bot} />
     <Web key={`web ${bot.id}`} bot={bot} />
@@ -172,7 +172,9 @@ function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     setSaying("Deleting")
     setProblem("")
     try {
-      await askMine("DELETE", `/v1/chats/${chat.id}${also || keeps ? `?${[also && "forget=true", keeps && "files=keep"].filter(Boolean).join("&")}` : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      const x = await askMine("DELETE", `/v1/chats/${chat.id}${also || keeps ? `?${[also && "forget=true", keeps && "files=keep"].filter(Boolean).join("&")}` : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      const { problem: still } = (x ?? {}) as { problem?: unknown }
+      if (typeof still === "string") left.set(`The ${what} is deleted, but maybe not everything that ${name} remembers from it. ${still}`)
       const at = place.get()
       if (at.id === "chat" && at.chat === chat.id) go(chat.task ? { id: "chat", chat: chat.task.from } : { id: "home" })
       take([{ update: { kind: "gone", chat: chat.id } }])

@@ -7,13 +7,13 @@ import type { Came, Card, Choice, Did, State, Task } from "@fenir/protocol"
 import { cells, choiceOf, type Chosen } from "./bots.ts"
 import { cutOff, fenirSays, nextN, owed, showAgain, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
-import { addedTo, joined, turnsOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
 import { usedIn } from "./tokens.ts"
+import { lastWords, turnsOf } from "./turns.ts"
 import { mostPages } from "./web/pages.ts"
 
 /** That many of one person's run at once, unless they say otherwise. The others wait for their turn. */
@@ -51,7 +51,7 @@ const waitsFor: Record<"limit" | "model" | "stopped-twice", string> = {
   "stopped-twice": "Fenir stopped twice while this was in the same step, so it doesn't try that again by itself. It goes on when you write to it.",
 }
 
-export function openTasks(server: Server, chats: Chats, now: () => number = Date.now) {
+export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}) {
   /** Set once there is something that answers. */
   let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
@@ -169,11 +169,6 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (last?.name !== endTool || last.result === null || last.failed || !rowOf(db, chat)) return undefined
     const { how, left } = JSON.parse(last.input as string) as Said
     return { how, left: how === "partly" ? left : null }
-  }
-  /** Its last words, without what it said beside its steps. */
-  function lastWords(db: Db, message: string, text: string): string {
-    const turns = turnsOf(db, message), before = joined(turns)
-    return (before && text.startsWith(before) ? addedTo(before, text) : before ? "" : text) || turns.findLast((x) => x) || text
   }
   const wasAsked = (db: Db, chat: string, since: number) => db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created > ? AND sender = 'fenir' AND card ->> 'kind' = 'how'").get(chat, since)!.at !== null
 
@@ -326,6 +321,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     allow(a: Access, n: number): void {
       const db = chats.open(a)
       transaction(db, () => { db.exec("DELETE FROM tasks_at_once"); db.prepare("INSERT INTO tasks_at_once (n) VALUES (?)").run(n) })
+      changed(a.person)
       next(a)
     },
     limit(a: Access, chat: string, most: number): void {

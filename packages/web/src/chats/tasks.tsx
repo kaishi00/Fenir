@@ -1,17 +1,18 @@
 // A bot's tasks: work it does by itself, each in a chat of its own. Beside a chat they are a list, on Home the open
 // ones, and in a task itself one line says what it is doing and what it needs.
-import { list, object, parseChat, type Bot, type Chat, type Task } from "@fenir/protocol"
+import { list, object, parseChat, parseNext, type Bot, type Chat, type Task } from "@fenir/protocol"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
+import { newId } from "../ids.ts"
 import { rise } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { Sign, taskSays, useDoing } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
-import { moreTasks, tasks as load, taskPages } from "./load.ts"
+import { allAtOnce, moreTasks, tasks as load, taskPages } from "./load.ts"
 import { plain } from "./split.ts"
 import { fits, Menu } from "./menu.tsx"
-import { app, askMine, Over, putChat } from "./state.ts"
+import { app, askMine, messagesIn, Over, putChat, waitsFor } from "./state.ts"
 import { dayOf, timeOf } from "./when.ts"
 
 type Has = Chat & { task: Task }
@@ -65,7 +66,7 @@ export function Tasks({ chat, bot }: { chat: Chat; bot: Bot }) {
   const all = useTasks(bot.id), page = useStore(taskPages, (p) => p[bot.id]), told = useStore(line, (l) => l.told), [words, setWords] = useState(""), [adds, setAdds] = useState(false), [getting, setGetting] = useState(false), adder = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (!page) void load(bot.id) }, [bot.id, !page])
   const find = words.trim(), found = useFound(bot.id, find), here = all.filter((c) => fits(find, `${c.title} ${c.task.goal} ${c.task.last ?? ""}`)).map((c) => c.id)
-  const shown = find ? all.filter((c) => (found ? found.includes(c.id) : here.includes(c.id))) : all, open = shown.filter(isOpen), ended = shown.filter((c) => !isOpen(c))
+  const shown = find ? all.filter((c) => found?.all.includes(c.id) || here.includes(c.id)) : all, open = shown.filter(isOpen), ended = shown.filter((c) => !isOpen(c))
   const rows = (some: Has[]) => <ul className="rows tasks">{some.map((c) => <TaskRow key={c.id} chat={c} bot={bot} here={c.id === chat.id} />)}</ul>
   const shut = () => { setAdds(false); requestAnimationFrame(() => adder.current?.focus()) }
   return <div className="about">
@@ -77,38 +78,42 @@ export function Tasks({ chat, bot }: { chat: Chat; bot: Bot }) {
     {open.length > 0 && <section><h3 className="label">Open</h3>{rows(open)}</section>}
     {ended.length > 0 && <section><h3 className="label">Finished</h3>{rows(ended)}</section>}
     {!shown.length && <p className="muted" role="status">{find ? (found || told ? `No task about “${find}”.` : "Searching") : page ? `None yet. ${bot.name} starts one when you ask for something that takes longer, and you can go on talking meanwhile.` : told ? "They haven’t been loaded on this device yet. They come when the connection is back." : "Loading"}</p>}
-    {!find && page?.next && <div><button type="button" className="button" aria-disabled={getting} onClick={() => { if (!getting) { setGetting(true); void moreTasks(bot.id).finally(() => setGetting(false)) } }}>{getting ? "Loading" : "Show older ones"}</button></div>}
+    {(find ? found?.next : page?.next) && <div><button type="button" className="button" aria-disabled={getting} onClick={() => { if (!getting) { setGetting(true); void (find ? found!.more() : moreTasks(bot.id)).finally(() => setGetting(false)) } }}>{getting ? "Loading" : "Show older ones"}</button></div>}
     {page && <AtOnce n={page.atOnce} />}
   </div>
 }
-/** What the server finds, also in what was said in them. Undefined until it has answered for these words. */
-function useFound(bot: string, words: string): string[] | undefined {
-  const [found, setFound] = useState<{ words: string; all: string[] }>()
+type Found = { words: string; all: string[]; next: string | null }
+/** What the server finds, also in what was said in them, a page at a time. Undefined until it has answered for these words. Without a connection, what is here is looked through, and the server once it is back. */
+function useFound(bot: string, words: string): Found & { more: () => Promise<void> } | undefined {
+  const [found, setFound] = useState<Found>(), on = useStore(line, (l) => l.on), has = found?.words === words, now = useRef(words)
+  now.current = words
+  async function page(before?: string): Promise<void> {
+    try {
+      const x = await askMine("GET", `/v1/tasks?bot=${bot}&words=${encodeURIComponent(words)}${before === undefined ? "" : `&before=${before}`}`), some = list(object(x, "answer").tasks, "tasks", parseChat), next = parseNext(x)
+      for (const c of some) putChat(c)
+      if (now.current === words) setFound((f) => ({ words, next, all: [...(before !== undefined && f?.words === words ? f.all : []), ...some.map((c) => c.id)] }))
+    } catch { /* it is asked again with the connection, or at a press */ }
+  }
   useEffect(() => {
-    if (!words) return
-    let mine = true
-    const t = setTimeout(() => void askMine("GET", `/v1/tasks?bot=${bot}&words=${encodeURIComponent(words)}`).then((x) => {
-      const all = list(object(x, "answer").tasks, "tasks", parseChat)
-      for (const c of all) putChat(c)
-      if (mine) setFound({ words, all: all.map((c) => c.id) })
-    }).catch(() => {}), 200) // without a connection, what is here is looked through
-    return () => { mine = false; clearTimeout(t) }
-  }, [bot, words])
-  return found?.words === words ? found.all : undefined
+    if (!words || has) return
+    const t = setTimeout(() => void page(), 200)
+    return () => clearTimeout(t)
+  }, [bot, words, on, has])
+  return has ? { ...found, more: () => page(found.next!) } : undefined
 }
 
 const steps = [1, 2, 3, 4, 6, 8, 12, 16]
 function AtOnce({ n }: { n: number }) {
   const { problem, ask } = useAsk()
-  const choose = (to: number) => void ask("saving", async () => { await askMine("PUT", "/v1/tasks/at-once", { n: to }); taskPages.set(Object.fromEntries(Object.entries(taskPages.get()).map(([b, p]) => [b, { ...p, atOnce: to }]))) })
+  const choose = (to: number) => void ask("saving", async () => { await askMine("PUT", "/v1/tasks/at-once", { n: to }); allAtOnce(to) })
   return <section className="at-once"><div className="small muted">Of all your tasks, this many run at once. The others wait for their turn.</div>
     <Menu side="right" label={`${n} at once, change`} button={<><b>{n} at once</b><Icon name="down" size={15} /></>} items={steps.map((x) => ({ id: String(x), name: String(x) }))} chosen={String(n)} onChoose={(x) => choose(Number(x))} />
     <p className="problem small" role="alert">{problem}</p></section>
 }
 
 /** What a person starts themselves. The ID is made once, so that asking again after no answer starts no second one. */
-function Start({ from, bot, onClose }: { from: string; bot: Bot; onClose: () => void }) {
-  const [goal, setGoal] = useState(""), [task, setTask] = useState(() => crypto.randomUUID()), { busy, problem, ask } = useAsk(), id = useId(), box = useRef<HTMLFormElement>(null), input = useRef<HTMLTextAreaElement>(null)
+function Start({ from: here, bot, onClose }: { from: string; bot: Bot; onClose: () => void }) {
+  const [from] = useState(here), [goal, setGoal] = useState(""), [task, setTask] = useState(newId), { busy, problem, ask } = useAsk(), id = useId(), box = useRef<HTMLFormElement>(null), input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { rise(box.current); input.current?.focus() }, [])
   async function start(e?: React.FormEvent) {
     e?.preventDefault()
@@ -116,7 +121,7 @@ function Start({ from, bot, onClose }: { from: string; bot: Bot; onClose: () => 
   }
   return <form className="fact" ref={box} onSubmit={(e) => void start(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose() } }}>
     <label htmlFor={id} className="label">What {bot.name} should do</label>
-    <textarea id={id} ref={input} className="input" rows={3} maxLength={8000} value={goal} placeholder="Find a week in Portugal in May that fits our budget" aria-describedby={`${id}more`} onChange={(e) => { setGoal(e.target.value); if (!busy) setTask(crypto.randomUUID()) }} />
+    <textarea id={id} ref={input} className="input" rows={3} maxLength={8000} readOnly={!!busy} value={goal} placeholder="Find a week in Portugal in May that fits our budget" aria-describedby={`${id}more`} onChange={(e) => { setGoal(e.target.value); setTask(newId()) }} />
     <p className="small muted" id={`${id}more`}>It gets only what you write here, and none of this chat.</p>
     <div className="buttons"><button className="button first" aria-disabled={!goal.trim() || !!busy}>{busy ? "Starting" : "Start"}</button><button type="button" className="button quiet-button" onClick={onClose}>Cancel</button></div>
     <p className="problem small" role="alert">{problem}</p>
@@ -126,9 +131,9 @@ function Start({ from, bot, onClose }: { from: string; bot: Bot; onClose: () => 
 const stopIt = (chat: string) => askMine("POST", `/v1/tasks/${chat}/stop`), more = 2_000_000
 /** In a task, above the box to write in: what it is doing and what it needs. */
 export function TaskLine({ chat }: { chat: Has }) {
-  const { task: t } = chat, now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot])
-  const says = t.state === "queued" ? `It begins when another one is finished.${page ? ` ${page.atOnce} run at once.` : ""}`
-    : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "limit" ? `It has used the ${many(t.most)} tokens that it may use.` : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
+  const { task: t } = chat, now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot]), files = useStore(app, (a) => waitsFor(messagesIn(a, chat.id)) > 0)
+  const says = t.state === "queued" ? files ? "It begins once its files are here." : `It begins when another one is finished.${page ? ` ${page.atOnce} run at once.` : ""}`
+    : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "approval" ? "It asked something above, and goes on when you answer." : t.why === "limit" ? `It has used the ${many(t.most)} tokens that it may use.` : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
       : t.state === "stopped" ? "It goes on only if you write to it." : t.state === "partly" && t.why === "unsaid" ? "It ended without saying whether all of it is done." : ""
   return <div className="task-line"><p role="status"><span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>{says && <span className="small muted">{says}</span>}</p>
     <div className="buttons">

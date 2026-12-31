@@ -12,7 +12,7 @@ import { Make } from "../chats/make.tsx"
 import { WhatItRemembers } from "../chats/memory.tsx"
 import { New } from "../chats/new.tsx"
 import { ComingUp } from "../chats/reminders.tsx"
-import { app, chatIn } from "../chats/state.ts"
+import { app, chatIn, left } from "../chats/state.ts"
 import { isOpen, needsYou, Tasks, useTasks } from "../chats/tasks.tsx"
 import { Files } from "../files/page.tsx"
 import { Icon } from "../icon.tsx"
@@ -51,7 +51,7 @@ export function Frame({ me }: { me: Me }) {
       if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyB") return
       e.preventDefault()
       const p = panels.get()
-      resize(e.altKey ? { open: p.open ? "" : "profile" } : { collapsed: !p.collapsed })
+      resize(e.altKey ? { open: p.open === "profile" ? "" : "profile" } : { collapsed: !p.collapsed })
     }
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
@@ -68,7 +68,7 @@ export function Frame({ me }: { me: Me }) {
       <div className="scroll" ref={page} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": "Chat" } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/new.*/, "/new")}>
         {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "files" ? <Files me={me} /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : now.id === "soon" ? <ComingUp /> : <div className="as-page"><Beside now={now} /></div>}
       </div></div>
-      <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
+      <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told /><Left />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
     <Side open={about ? open : ""} browser={`${bot?.name}’s browser`} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
@@ -121,6 +121,12 @@ function Told() {
     return () => clearTimeout(t)
   }, [told])
   return <div role="status">{told ? <p className="told small muted" ref={said}><b>No connection to Fenir.</b> You can read everything here. What you write goes out when it’s back.</p> : back ? <p className="told small muted"><b>Connected again.</b></p> : null}</div>
+}
+
+/** What a person should still know of something that is gone, wherever they are by now. */
+function Left() {
+  const words = useStore(left, (l) => l)
+  return <div role="alert">{words && <p className="told small">{words} <button type="button" className="text-button" onClick={() => left.set("")}>Close</button></p>}</div>
 }
 
 /** The panel at the right. It slides in from the edge while the page makes room, and slides out the same way. */

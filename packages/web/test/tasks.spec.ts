@@ -103,3 +103,97 @@ test("what was loaded of them is there without a connection", { tag: "@app.slow-
   await theTasks(page).click()
   await expect(panel(page).getByRole("link", { name: /Compare boilers/ })).toBeVisible()
 })
+
+test("a search goes on page by page, and looks at everything once the connection is back", { tag: ["@task.find", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("tasks", { ...beside, most: 1 }), rows = panel(page).getByRole("link")
+  await theTasks(page).click()
+  await expect(button(page, "Show older ones")).toBeVisible()
+  await page.getByRole("searchbox").fill("e")
+  const before = await rows.count()
+  await button(page, "Show older ones").click()
+  await expect.poll(() => server.asked.filter((a) => /words=e&before=/.test(a)).length).toBe(1)
+  expect(await rows.count()).toBeGreaterThanOrEqual(before)
+  await page.route("**/v1/tasks?*", (r) => r.abort())
+  server.down = true
+  await expect(page.getByText("No connection to Fenir.")).toBeVisible()
+  await page.getByRole("searchbox").fill("walnuts")
+  await expect(panel(page).getByText("No task about “walnuts”.")).toBeVisible()
+  await page.unroute("**/v1/tasks?*")
+  server.down = false
+  await expect.poll(() => server.asked.filter((a) => a.includes("words=walnuts")).length).toBe(1)
+})
+
+test("another device's number shows here, and one that ended or went meanwhile isn't open here any more", { tag: ["@task.find", "@task.start"] }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await theTasks(page).click()
+  await expect(button(page, "1 at once, change")).toBeVisible()
+  await page.route("**/v1/tasks?*", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, atOnce: 6 } }) })
+  server.tell({ kind: "changed", what: "tasks" })
+  await expect(button(page, "6 at once, change")).toBeVisible()
+  // The list comes anew without two that were open, and nobody said why.
+  const row = (name: RegExp) => panel(page).getByRole("link", { name }), id = async (name: RegExp) => (await row(name).getAttribute("href"))!.split("/").at(-1)!, [ended, went] = [await id(/Plan a week/), await id(/Sort the garage/)]
+  await page.route((u) => u.pathname === "/v1/chats", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, chats: x.chats.filter((c: { id: string }) => c.id !== ended && c.id !== went) } }) })
+  await page.route((u) => u.pathname === `/v1/chats/${ended}`, async (r) => { const { chat } = await (await r.fetch()).json(); await r.fulfill({ json: { chat: { ...chat, n: chat.n + 1, doing: "nothing", task: { ...chat.task, state: "done", ended: 1767604500000, last: "Go in May" } } } }) })
+  await page.route((u) => u.pathname === `/v1/chats/${went}`, (r) => r.fulfill({ status: 404, json: { error: "Not found" } }))
+  server.tell({ kind: "start" })
+  await expect(row(/Plan a week/)).toContainText("Go in May")
+  await expect(row(/Sort the garage/)).toHaveCount(0)
+})
+
+test("one that waits for a file says that, and not that others go first", { tag: "@task.wait" }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  await theTasks(page).click()
+  await panel(page).getByRole("link", { name: /Sort the garage/ }).click()
+  await expect(page.getByText(/It begins when another one is finished/)).toBeVisible()
+  const chat = new URL(page.url()).pathname.split("/").at(-1)!
+  server.tell({ kind: "message", message: { id: "message-91", chat, n: 9100, created: 1767604500000, text: "This too", from: "person", files: [{ id: "file-91", name: "garage.txt", type: "text/plain", size: 10, state: "arriving" }] } } as never)
+  await expect(page.getByText("It begins once its files are here.")).toBeVisible()
+})
+
+test("one that asked for permission says so, not that something went wrong", { tag: "@task.wait" }, async ({ page, open }) => {
+  const asks = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "approval" } : x)) as ReturnType<typeof recording>
+  await open(asks, beside)
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link", { name: /Find a plumber/ })).toContainText("Asks you")
+  await panel(page).getByRole("link", { name: /Find a plumber/ }).click()
+  await expect(page.getByText("It asked something above, and goes on when you answer.")).toBeVisible()
+  await expect(page.getByText("stopped twice")).toHaveCount(0)
+})
+
+test("one is started for the chat where it was written, also from a page without HTTPS", { tag: "@task.start" }, async ({ page, open }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, "randomUUID", { value: undefined }))
+  await open("tasks", beside)
+  let from = ""
+  await page.route("**/v1/tasks", (r) => { if (r.request().method() !== "POST") return r.fallback(); from = r.request().postDataJSON().from; return r.fulfill({ status: 409, json: { error: "Choose a model first." } }) })
+  await theTasks(page).click()
+  await button(page, "New task").click()
+  await page.getByLabel("What Fenir should do").fill("Find a week in Portugal")
+  if (test.info().project.name !== "phone") { // there the panel closes with the chat
+    await page.evaluate(() => { history.pushState(null, "", "/chat/chat-1"); dispatchEvent(new PopStateEvent("popstate")) })
+    await expect(page).toHaveURL(/chat-1$/)
+  }
+  await button(page, "Start").click()
+  await expect(problem(page)).toHaveText("Choose a model first.")
+  expect(from).toBe("chat-2")
+})
+
+test("a long title and large text leave room for both, and its keys open the profile from the tasks", { tag: "@task.find" }, async ({ page, open }) => {
+  await open("tasks", beside)
+  await theTasks(page).click()
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%" })
+  for (const b of await panel(page).locator(".rows b").all()) expect((await b.boundingBox())!.width).toBeGreaterThan(100)
+  await page.keyboard.press("Control+Alt+b")
+  await expect(page.getByRole("complementary").getByRole("heading", { name: "What it was asked to do" }).or(page.getByRole("complementary").getByLabel("Name"))).toBeVisible()
+})
+
+test("what a deleted task left behind is said where the person is then", { tag: "@task.find" }, async ({ page, open }) => {
+  await open("tasks", { ...beside, path: "/chat/chat-3" })
+  await page.route((u) => u.pathname === "/v1/chats/chat-3", (r) => (r.request().method() === "DELETE" ? r.fulfill({ json: { problem: "The memory can’t be reached." } }) : r.fallback()))
+  await button(page, "Profile").click()
+  await button(page, "Delete this task").click()
+  await button(page, "Delete").click()
+  await expect(page).toHaveURL(/chat-2$/)
+  await expect(page.getByText("The memory can’t be reached.")).toBeVisible()
+  await button(page, "Close").click()
+  await expect(page.getByText("The memory can’t be reached.")).toHaveCount(0)
+})

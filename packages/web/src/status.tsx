@@ -24,7 +24,7 @@ const idle: State = { doing: "idle", words: "" }, states = {
 export function taskSays({ state, why }: Task): State {
   if (state === "queued") return { doing: "queued", words: "Waits its turn" }
   if (state === "running") return { doing: "working", words: "Working" }
-  if (state === "waiting") return why === "model" ? { doing: "waiting", words: "Waits for its model" } : { doing: "attention", words: why === "limit" ? "Out of tokens" : "Needs you" }
+  if (state === "waiting") return why === "model" ? { doing: "waiting", words: "Waits for its model" } : { doing: "attention", words: why === "limit" ? "Out of tokens" : why === "approval" ? "Asks you" : "Needs you" }
   if (state === "failed") return { doing: "failed", words: "Failed" }
   if (state === "stopped") return { doing: "stopped", words: "Stopped" }
   return { doing: "done", words: state === "partly" ? "Partly done" : "Done" }

@@ -11,6 +11,7 @@ import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
 import { requestsOf, usedIn } from "./tokens.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
+import { lastWords } from "./turns.ts"
 
 /** What an answer says that was cut off by a stop of the server. */
 export const cutOff = "Fenir stopped while this was being written."
@@ -135,8 +136,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
   function taskOf(db: Db, chat: string, from: string): Task {
     const t = db.prepare("SELECT state, why, until, most, ended FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last">
     const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
-    // Without what it said beside its steps before that.
-    const last = m ? String(db.prepare("SELECT text FROM parts WHERE message = ? AND call IS NULL AND trim(text) <> '' ORDER BY nr DESC LIMIT 1").get(m.id as string)?.text ?? m.text).trim() : ""
+    const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
     return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join("") }
   }
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {

@@ -451,8 +451,13 @@
 .rows.tasks a { grid-template-columns: 16px minmax(0, max-content) minmax(0, 1fr) auto; }
 .rows.tasks a[data-here] { background: var(--raised); }
 .rows.tasks .when { font-weight: 400; color: var(--muted); }
-.about .rows.tasks .last { display: block; }
-.about .rows.tasks a { padding: 9px 14px; }
+.about .rows.tasks .last:not(:empty) { display: block; }
+/* A long title, or large text, puts what it is doing under it. */
+.about .rows.tasks a { display: flex; flex-wrap: wrap; padding: 9px 14px 9px 42px; }
+.about .rows.tasks a > :first-child { flex: none; width: 16px; margin-left: -28px; }
+.about .rows.tasks b { flex: 1 1 7em; }
+.about .rows.tasks .whose { display: none; }
+.about .rows.tasks .last { flex: 0 0 100%; min-width: 0; }
 .at-once { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .at-once .problem { grid-column: 1 / -1; }
 .task-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 4px 12px; }
