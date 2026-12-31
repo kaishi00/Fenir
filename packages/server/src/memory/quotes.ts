@@ -24,4 +24,16 @@ export function copied(text: string, words: string): boolean {
  */
 const wish = new RegExp(`(?<!${letter})(remember(?!s|ed|ing)|memori[sz]e|keep in mind|merk[e]? (dir|es|das|euch)|behalte|onthoud|recuerda|recuérda|acuérdate|memoriza|souviens|retiens|mémorise|lembre|lembra|ricorda|ricordati|zapamiętaj|запомни|запомните|запам.ятай|kom ihåg|husk at|muista|hatırla|aklında tut|ingatlah|ingat bahwa|nhớ|تذكر|याद रख|记住|記住|记下|記下|覚えて|기억해)`, "u")
 const whether = /(^|[^\p{L}])(do|did|does|don't|didn't|can't) (you|i|we) (still )?(even )?remember/u
-export const asksToRemember = (words: string): boolean => wish.test(loose(words)) && !whether.test(loose(words))
+const asksToRemember = (words: string): boolean => wish.test(loose(words)) && !whether.test(loose(words))
+/** Words for how it is asked and where it stands, which say nothing about what to remember. */
+const nothing = new Set("page pages site website article link file document pdf text read look open check tell remember person user http https www com org net html htm seite artikel datei lies lesen merke merken página artículo archivo lee leer article fichier lis lire pagina articolo leggi".split(" "))
+const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) > 4 && a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) === b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)))
+/**
+ * Whether these words of a message ask to remember this fact: "remember when the festival is" does for the day of the festival,
+ * and for nothing else that a page says. What it is about can also stand in the rest of the message.
+ */
+export function asksFor(message: string, words: string, fact: string): boolean {
+  if (!asksToRemember(words)) return false
+  const about = wordsOf(loose(message).replace(wish, " ")).filter((w) => !nothing.has(w))
+  return wordsOf(loose(fact)).some((f) => about.some((w) => alike(w, f)))
+}

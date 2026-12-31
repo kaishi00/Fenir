@@ -3,7 +3,7 @@
 // has. A memory is never changed: a correction is a new one, and the old one
 // becomes its history.
 import { randomUUID } from "node:crypto"
-import { isId, most, writtenFor, type ForgetPlaces, type Memory as Remembered } from "@fenir/protocol"
+import { isId, most, writtenFor, type ForgetPlaces, type Memory as Remembered, type Source } from "@fenir/protocol"
 import { showAgain, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
@@ -35,6 +35,8 @@ export type NewMemory = {
   basis: "said" | "noticed"
   chat?: string; message?: string; quote?: string
   about?: number; applies?: string
+  /** The page or file that says it, if the person didn't. */
+  source?: Source
   /** When it matters though nobody mentions it, empty if it doesn't. Without this the reader looks at it later. `serious`: leaving it out could do harm. */
   matters?: string; serious?: boolean
 }
@@ -76,7 +78,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
 
   /** The memory that an app's ID stands for. */
   const meant = (db: Db, id: string): string => (db.prepare("SELECT memory FROM asked_as WHERE id = ?").get(id)?.memory ?? id) as string
-  const same = (there: MemoryRow, text: string, m: NewMemory) => there.text === text && there.applies === (m.applies ?? null) && there.about === (m.about ?? null)
+  const same = (there: Omit<MemoryRow, "source">, text: string, m: NewMemory) => there.text === text && there.applies === (m.applies ?? null) && there.about === (m.about ?? null)
 
   function check(db: Db, bot: string, m: NewMemory, change?: string): string {
     const line = (t: string) => t.normalize("NFC").replace(/\s+/g, " ").trim(), text = line(m.text)
@@ -101,15 +103,15 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const { replaced_by: _, ...row } = there
       return rowOf(row)
     }
-    const from = [m.basis, m.chat ?? null, m.message ?? null, m.quote ?? null] as const
+    const from = [m.basis, m.chat ?? null, m.message ?? null, m.quote ?? null, m.source === undefined ? null : JSON.stringify(m.source)] as const
     const known = db.prepare(`SELECT nr, ${columns} FROM memories WHERE bot = ? AND text = ? AND about IS ? AND applies IS ? AND replaced_by IS NULL`).get(bot, text, m.about ?? null, m.applies ?? null) as Kept | undefined
     if (known) {
       if (m.id !== undefined) db.prepare("INSERT INTO asked_as (id, memory) VALUES (?, ?)").run(m.id, known.id)
       if (m.matters) scope(db, bot, known.id, m.matters, m.serious ?? false, true)
       if (known.basis === "said" || m.basis === "noticed") return rowOf(known)
-      return rowOf(db.prepare(`UPDATE memories SET basis = ?, chat = ?, message = ?, quote = ? WHERE nr = ? RETURNING nr, ${columns}`).get(...from, known.nr) as Kept)
+      return rowOf(db.prepare(`UPDATE memories SET basis = ?, chat = ?, message = ?, quote = ?, source = ? WHERE nr = ? RETURNING nr, ${columns}`).get(...from, known.nr) as Kept)
     }
-    return rowOf(db.prepare(`INSERT INTO memories (id, bot, text, basis, chat, message, quote, created, about, applies, matters, serious) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING nr, ${columns}`)
+    return rowOf(db.prepare(`INSERT INTO memories (id, bot, text, basis, chat, message, quote, source, created, about, applies, matters, serious) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING nr, ${columns}`)
       .get(m.id ?? randomUUID(), bot, text, ...from, now(), m.about ?? null, m.applies ?? null, m.matters ?? null, Number(m.serious ?? false)) as Kept)
   }
   /** When it matters. Its numbers are worked out anew with that. `again`: also if that was said before. */
@@ -223,7 +225,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
   }
   /** What one replaced, and what that had replaced, the last first. */
   const replacedBy = (db: Db, id: string): Replaced[] => db.prepare(`WITH RECURSIVE old (id) AS (SELECT id FROM memories WHERE replaced_by = ?1 UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id)
-    SELECT ${columns}, replaced, change FROM memories WHERE id IN old ORDER BY replaced DESC, nr DESC`).all({ 1: id }).map((r) => ({ ...r }) as Replaced)
+    SELECT ${columns}, replaced, change FROM memories WHERE id IN old ORDER BY replaced DESC, nr DESC`).all({ 1: id }).map((r) => rowOf(r as Kept) as Replaced)
 
   return {
     /** Which of these IDs of another memory were forgotten. */
@@ -437,9 +439,11 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
     /** The same of any memory, with the codes that only a tool's result has. */
     sent(a: Access, chat: string, start: number): ReturnType<typeof sentIn> { return sentIn(chats.open(a), chats.get(a, chat).id, start) },
     /** One of the person's own, whichever bot has it. */
-    look(a: Access, id: string): { text: string | null; undone: boolean } {
+    look(a: Access, id: string): { text: string | null; undone: boolean; source?: Source; now?: string } {
       const db = chats.open(a)
-      return { text: (db.prepare("SELECT text FROM memories WHERE id = ?").get(id)?.text ?? null) as string | null, undone: db.prepare("SELECT 1 FROM forgotten WHERE id = ? AND undone = 1").get(id) !== undefined }
+      const m = db.prepare("SELECT text, source FROM memories WHERE id = ?").get(id) as { text: string; source: string | null } | undefined
+      const now = m?.source == null ? undefined : db.prepare("WITH RECURSIVE next (id) AS (SELECT replaced_by FROM memories WHERE id = ?1 UNION SELECT m.replaced_by FROM memories m JOIN next ON m.id = next.id) SELECT text FROM memories WHERE id IN next AND replaced_by IS NULL").get({ 1: id })?.text as string | undefined
+      return { text: m?.text ?? null, ...(m?.source == null ? {} : { source: JSON.parse(m.source) as Source }), ...(now === undefined ? {} : { now }), undone: db.prepare("SELECT 1 FROM forgotten WHERE id = ? AND undone = 1").get(id) !== undefined }
     },
     async close(): Promise<void> {
       for (const t of timers.values()) clearTimeout(t)

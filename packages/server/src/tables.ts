@@ -528,4 +528,6 @@ CREATE INDEX tasks_open ON tasks (state) WHERE state IN ('queued', 'running', 'w
   // When a memory matters though a request doesn't mention it: kinds of requests and a few questions. Empty for an ordinary fact, null until
   // that was looked at. `serious`: leaving it out could do harm.
   { name: "matters", sql: `ALTER TABLE memories ADD COLUMN matters TEXT; ALTER TABLE memories ADD COLUMN serious INTEGER NOT NULL DEFAULT 0` },
+  // The page or file that a fact is from, if the person asked to remember what that says. Null: from what they said themselves. In `given`: such a one.
+  { name: "source", sql: "ALTER TABLE memories ADD COLUMN source TEXT; ALTER TABLE given ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;" },
 ]

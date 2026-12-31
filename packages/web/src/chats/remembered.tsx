@@ -1,5 +1,5 @@
 // What was remembered, under the message it comes from, and the form that everything to remember is written in.
-import { most, type Bot, type Did, type Memory } from "@fenir/protocol"
+import { most, type Bot, type Did, type Memory, type Source } from "@fenir/protocol"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { copy } from "../copy.ts"
 import { Icon } from "../icon.tsx"
@@ -23,8 +23,14 @@ export function Fact({ label, text: first, save, onSave, onClose }: { label: str
   </form>
 }
 
-/** With Undo, for a moment or for as long as it is there. */
-export function Remembered({ bot, memory, text, undone }: { bot: string; memory: string; text: string | null; undone: boolean }) {
+/** Where a fact is from that the person didn't say. */
+export const From = ({ of: s }: { of: Source }) => s.kind === "page" ? <>from <a href={s.address} target="_blank" rel="noreferrer noopener" title={s.name}>{new URL(s.address).host}</a></> : s.kind === "file" ? <>from the file {s.name}</> : <>from something it read</>
+
+/** With Undo, for a moment or for as long as it is there. One from a page or a file can be put right here too. */
+export function Remembered({ bot, memory, text, undone, source, now }: { bot: string; memory: string; text: string | null; undone: boolean; source?: Source | undefined; now?: string | undefined }) {
+  const [writes, setWrites] = useState(false), [sent, setSent] = useState<string>(), [saved, setSaved] = useState<string>(), change = useChange(sent), right = now ?? saved
+  useEffect(() => (sent === undefined ? undefined : onSaved((id, m) => { if (id === sent) setSaved(m.text) })), [sent])
+  const close = () => { setWrites(false); requestAnimationFrame(() => line.current?.focus({ preventScroll: true })) }
   const [here, setHere] = useState<"undoing" | "undone">(), [problem, setProblem] = useState(""), line = useRef<HTMLParagraphElement>(null), gone = undone || here === "undone", words = useRef(text)
   if (text !== null) words.current = text // it goes from the server with the undo
   useLayoutEffect(() => { if (here === "undone") { rise(line.current); if (document.activeElement === document.body) line.current?.focus({ preventScroll: true }) } }, [here])
@@ -41,10 +47,14 @@ export function Remembered({ bot, memory, text, undone }: { bot: string; memory:
   return <div role="status"><p className="remembered small muted" ref={line} tabIndex={-1}><Icon name="keep" size={16} />
     {gone ? <span>{words.current === null ? "Something was remembered here, and you took it back." : <>Not remembered: <del>{words.current}</del></>}</span>
       : text === null ? <span>What was remembered here was forgotten.</span>
-      : <><span>Remembered: <b>{text}</b></span><button type="button" className="text-button" aria-label={`Undo: ${text}`} aria-disabled={!!here} onClick={() => void back()}>{here ? "Undoing" : "Undo"}</button></>}</p>
+      : right !== undefined || change ? <><span>Remembered: {change?.how === "refused" ? <b>{text}</b> : <><del>{text}</del> <b>{change?.text ?? right}</b></>}</span>
+        {change?.how === "saving" && <span>Saving</span>}{change?.how === "waits" && <span>To correct when the connection is back</span>}
+        {change?.how === "refused" && <><span className="problem">{change.why}</span><button type="button" className="text-button" onClick={() => { letGoOfChange(change.id); setSent(undefined) }}>Let go of it</button></>}</>
+      : <><span>Remembered: <b>{text}</b>{source && <>, <From of={source} /></>}</span>{source && <button type="button" className="text-button" aria-label={`Correct: ${text}`} onClick={() => setWrites(true)}>Correct</button>}<button type="button" className="text-button" aria-label={`Undo: ${text}`} aria-disabled={!!here} onClick={() => void back()}>{here ? "Undoing" : "Undo"}</button></>}</p>
+    {writes && text !== null && <Fact label="What is right" text={text} save="Save" onClose={close} onSave={(t) => { if (t.trim() !== text) setSent(remember({ bot, text: t, old: memory })); close() }} />}
     {problem && <p className="problem small" role="alert">{problem}</p>}</div>
 }
-export const RememberedBy = ({ of: d, bot }: { of: Extract<Did, { kind: "remembered" }>; bot: Bot | undefined }) => bot && <Remembered bot={bot.id} memory={d.memory} text={d.text} undone={d.undone} />
+export const RememberedBy = ({ of: d, bot }: { of: Extract<Did, { kind: "remembered" }>; bot: Bot | undefined }) => bot && <Remembered bot={bot.id} memory={d.memory} text={d.text} undone={d.undone} source={d.source} now={d.now} />
 
 /** That something was forgotten, with Undo as long as that works. `text`: on the memory page, where one still knows what it was. */
 export function Forgot({ bot, forget, count, until, undone, text }: { bot: Bot; forget: string; count?: number; until: number | null; undone: boolean; text?: string }) {

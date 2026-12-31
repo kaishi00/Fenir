@@ -23,6 +23,24 @@ test("what a bot remembered stands under its answer, and one press takes it back
   expect(server.unknown).toEqual([])
 })
 
+test("a fact from a page says so at the answer and among the memories, and is put right there", { tag: "@memory.source" }, async ({ page, open }) => {
+  const source = { kind: "page", name: "Schools in Boston", address: "https://boston.example/schools" }
+  const of = JSON.parse(JSON.stringify(recording("memory")), (_, v) => ((v?.kind === "remembered" || v?.basis) && v.text === "Teaches maths" ? { ...v, source } : v))
+  const right = { id: "memory-right", text: "Teaches physics" }, memory = { ...right, basis: "said", chat: null, message: null, created: Date.now(), about: null, applies: null, history: [] }
+  of.steps.push({ ask: { method: "PATCH", path: "/v1/bots/bot-1/memory/memory-2", body: right }, status: 200, answer: { memory } })
+  const server = await open(of, { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }), last = answers(page).last()
+  await expect(last).toContainText("Remembered: Teaches maths, from boston.example")
+  await expect(last.getByRole("link", { name: "boston.example" })).toHaveAttribute("href", source.address)
+  await expect(answers(page).first()).not.toContainText("from")
+  await button(page, "Correct: Teaches maths").click()
+  await expect(page.getByLabel("What is right")).toHaveValue("Teaches maths")
+  await page.getByLabel("What is right").fill("Teaches physics")
+  await button(page, "Save").click()
+  await expect.poll(() => server.asked.filter((a) => a.startsWith("PATCH")).length).toBe(1)
+  await expect(last).toContainText("Teaches physics")
+  await expect(button(page, "Correct: Teaches maths")).toHaveCount(0)
+})
+
 test("restrictions that had no room beside a message are counted under the answer, with the way to all of them", { tag: "@memory.limits" }, async ({ page, open }) => {
   const of = JSON.parse(JSON.stringify(recording("memory")), (_, v) => (v?.kind === "remembered" && v.text === "Teaches maths" ? { kind: "left-out", count: 3 } : v))
   await open(of, { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" })

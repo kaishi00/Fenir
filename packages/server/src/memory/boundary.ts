@@ -11,6 +11,7 @@ import { NotFound, type Access } from "../storage.ts"
 import type { Limits } from "./given.ts"
 import type { Added, Found, Looked, Memory, NewMemory, Replaced } from "./store.ts"
 import type { MemoryRow } from "./rank.ts"
+import { isSource } from "./source.ts"
 import { looksSecret } from "./secrets.ts"
 
 /** How long an answer waits for what is remembered about it. Then it begins without that. */
@@ -55,7 +56,7 @@ function checked(of: string, m: Theirs | undefined): MemoryRow | undefined {
   if (applies !== null && (!text(applies, most.memory) || secret(applies))) return undefined // without it, it would hold always
   return {
     id: m.id, text: m.text, basis: m.basis === "said" ? "said" : "noticed", chat: named(m.chat), message: named(m.message), quote: text(m.quote, longestQuote) ? m.quote : null,
-    created: time(m.created) ? m.created : 0, about: time(m.about) ? m.about : null, applies,
+    created: time(m.created) ? m.created : 0, about: time(m.about) ? m.about : null, applies, ...(isSource(m.source) ? { source: m.source } : {}),
   }
 }
 
@@ -105,7 +106,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       return { memory: there, known: true }
     }
     if (own.forgot(of.a, of.bot) !== forgot) throw new Refused("Not saved: something was forgotten in the meantime.") // it may be about that
-    const memory: MemoryRow = { id: m.id ?? randomUUID(), text: clean, basis: m.basis, chat: m.chat ?? null, message: m.message ?? null, quote: m.quote ?? null, created: now(), about: m.about ?? null, applies: m.applies ?? null }
+    const memory: MemoryRow = { id: m.id ?? randomUUID(), text: clean, basis: m.basis, chat: m.chat ?? null, message: m.message ?? null, quote: m.quote ?? null, created: now(), about: m.about ?? null, applies: m.applies ?? null, ...(m.source === undefined ? {} : { source: m.source }) }
     await ask(answersMs, (signal) => o.save(nameOf(of), memory, signal), "The memory didn't answer. It isn't known whether this was saved.")
     changed(of.a.person)
     return { memory, known: false }

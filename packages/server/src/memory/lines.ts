@@ -3,6 +3,7 @@
 import { dayIn } from "../days.ts"
 import type { Db } from "../storage.ts"
 import type { MemoryRow } from "./rank.ts"
+import { sourceLine } from "./source.ts"
 
 /** On one line, and without the tags that Fenir's own words are in. */
 export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*from-fenir)/gi, "(").replace(/\s+/g, " ").trim()
@@ -17,7 +18,7 @@ const dayOf = (at: number) => dayIn("UTC", at)
 /** Such as "- [m-1a2b3c4d] Prefers Muse. Only for: casual chat (2026-12-30)". `old`: what it replaced. */
 export function memoryLine(m: MemoryRow, old: { text: string }[] = []): string {
   const replaced = old.map((o) => `"${plain(o.text)}"`).join(" and ")
-  return `- [${codeOf("m", m.id)}] ${plain(m.text)}${m.applies ? `. Only for: ${plain(m.applies)}` : ""} (${m.basis === "said" ? "" : "noticed "}${dayOf(m.about ?? m.created)})${replaced ? `. Replaces ${replaced}` : ""}`
+  return `- [${codeOf("m", m.id)}] ${plain(m.text)}${m.applies ? `. Only for: ${plain(m.applies)}` : ""} (${m.basis === "said" || m.source ? "" : "noticed "}${dayOf(m.about ?? m.created)}${m.source ? `, ${sourceLine(m.source)}` : ""})${replaced ? `. Replaces ${replaced}` : ""}`
 }
 /** `day`: where the person was. */
 export type OldMessage = { message: string; from: "person" | "model"; created: number; day?: string | null; text: string; now?: MemoryRow }
