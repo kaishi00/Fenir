@@ -34,6 +34,10 @@ export const cases: Cases = {
       assert.deepEqual([file.name, file.has, file.chats], ["x", 0, []])
       await h.ok(me.key, "DELETE", `/v1/files/${them.file}`)
     })
+    // Nobody gives another's picture a copy, or hears that it is there.
+    await others(h, async (me, them) => {
+      for (const f of [them.file, them.arriving]) for (const smallOf of [f, h.madeUp]) assert.equal((await h.call(me.key, "POST", "/v1/files", { id: randomUUID(), ...body, smallOf })).status, 404)
+    })
     assert.equal(await all(h), before)
   },
   "file": (h) => closed(h, "GET"),

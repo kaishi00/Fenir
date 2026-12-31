@@ -147,7 +147,7 @@ describe("a chat that is too long", () => {
   })
 
   test("where a Bot Chat's requests begin stays with the model that read them", async (t) => {
-    const a = await app(t, { reads: noSummary }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, db = a.server.space(a.server.access(ana.person, ana.space))
+    const a = await app(t, { reads: noSummary, small: 1550 }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, db = a.server.space(a.server.access(ana.person, ana.space))
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small })
     let last = await talk(a, ana, chat, 1, 1, 16)
     for (let n = 2; !last.since; n++) last = await talk(a, ana, chat, n, n, 16)
