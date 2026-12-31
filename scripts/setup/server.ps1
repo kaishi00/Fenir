@@ -36,6 +36,8 @@ function Install-Fenir {
   $rights.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$identity)")
   Set-Acl $data $rights
 
+  # If this doesn't work out, what was there before starts again.
+  trap { Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Out-Null; break }
   # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
   Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
   function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
@@ -51,10 +53,22 @@ function Install-Fenir {
   $secret = & $run (Join-Path $app 'packages\server\src\main.ts') local-runner local --dir $data
   if ($LASTEXITCODE -or -not $secret) { throw "The server couldn't make a secret for the runner." }
   $local = Join-Path $theirs '.fenir\local'
+  # What runs as the owner could have made one of these lead elsewhere, where only an administrator may write.
+  foreach ($part in (Split-Path $local), $local, (Join-Path $local 'identity.json')) {
+    if ((Get-Item -Force $part -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$part is a link to another place. Remove it, then run this again." }
+  }
   New-Item -ItemType Directory -Force $local | Out-Null
   [IO.File]::WriteAllText((Join-Path $local 'identity.json'), (ConvertTo-Json -Compress @{ address = $at; secret = "$secret"; server = $data }))
 
+  # Which runner contains commands here (packages/runner/src/containment.ts). If it was Fenir's own for another owner, it is this one's turn.
+  $first = Join-Path $env:ProgramData 'fenir-runner.json'
+  if (Test-Path $first) {
+    $was = Get-Content -Raw $first | ConvertFrom-Json
+    if ($was.user -ne $Owner -and "$($was.runner)".EndsWith('\.fenir\local', 'OrdinalIgnoreCase')) { Remove-Item -Force $first }
+  }
+
   $log = Join-Path $data 'server.log'
+  $before = Join-Path $data 'server.before.log' # what the one before it said last
   $web = Join-Path $app 'packages\web\dist'
   $shows = if (Test-Path (Join-Path $web 'index.html')) { " --web `"$web`"" } else { '' }
   # A task isn't started again when its program ends, so both are asked for every minute, which does nothing while they run.
@@ -79,11 +93,12 @@ function Install-Fenir {
   <Actions Context="it"><Exec><Command>$(& $x $program)</Command><Arguments>$(& $x $arguments)</Arguments><WorkingDirectory>$(& $x $folder)</WorkingDirectory></Exec></Actions>
 </Task>
 "@ | Out-Null
-    Start-ScheduledTask -TaskPath '\Fenir\' -TaskName $name
+    # The runner's can't start while its owner isn't signed in. It does when they are.
+    Start-ScheduledTask -TaskPath '\Fenir\' -TaskName $name -ErrorAction $(if ($name -eq 'Runner') { 'SilentlyContinue' } else { 'Stop' })
   }
   $system = Join-Path $env:SystemRoot 'System32'
   Add-Task 'Server' '<UserId>S-1-5-19</UserId><ProcessTokenSidType>Unrestricted</ProcessTokenSidType>' '<BootTrigger />' "$system\cmd.exe" `
-    "/d /s /c `"`"$run`" `"$app\packages\server\src\main.ts`" serve --dir `"$data`"$shows > `"$log`" 2>&1`"" $app
+    "/d /s /c `"move /y `"$log`" `"$before`" >nul 2>&1 & `"$run`" `"$app\packages\server\src\main.ts`" serve --dir `"$data`"$shows > `"$log`" 2>&1`"" $app
   # Without a window.
   Add-Task 'Runner' "<UserId>$Owner</UserId><LogonType>InteractiveToken</LogonType>" "<LogonTrigger><UserId>$Owner</UserId></LogonTrigger>" "$system\conhost.exe" `
     "--headless `"$run`" `"$app\packages\runner\src\main.ts`" run --dir `"$local`"" $theirs
@@ -118,9 +133,8 @@ if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') }
 if (-not $Owner) { $Owner = $who.User.Value }
 if ($admin) { Install-Fenir } else {
   $Said = [IO.Path]::GetTempFileName()
-  $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Owner $Owner -Node `"$Node`" -Said `"$Said`""
-  $lines = Get-Content $Said
-  Remove-Item $Said
+  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Owner $Owner -Node `"$Node`" -Said `"$Said`""
+    $lines = Get-Content $Said } finally { Remove-Item $Said }
   if ($asked.ExitCode) { throw "$lines" }
   $lines
 }
