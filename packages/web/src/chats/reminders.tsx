@@ -33,7 +33,7 @@ export function Work({ of: s, bot }: { of: Set; bot: string }) {
   const models = useStore(app, (a) => a.models), { job } = s
   if (!job) return null
   const from = job.model && models?.models.find((m) => same(m.ref, job.model))
-  return <>{s.words.length > 240 ? <details><summary>What it does</summary><p className="does">{s.words}</p></details> : <p className="does">{s.words}</p>}
+  return <>{s.words.length > 240 ? <details><summary>What it does</summary><p className="does-what">{s.words}</p></details> : <p className="does-what">{s.words}</p>}
     <p className="small muted">{goes[job.to]} {job.act ? `Then ${bot} acts on it: ${job.act}` : "Nothing else happens with it."}{hears[job.tell]}</p>
     {job.model && <p className="small muted">{nameOf(models, job.model)} does it{from && `, from ${accountOf(from)}`}.</p>}</>
 }

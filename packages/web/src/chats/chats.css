@@ -495,7 +495,7 @@
 .goal { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Scheduled tasks and Inbox. */
-.does { white-space: pre-wrap; overflow-wrap: anywhere; }
+.does-what { white-space: pre-wrap; overflow-wrap: anywhere; }
 .reminder summary, .suggested summary { cursor: pointer; color: var(--muted); width: max-content; }
 .as-label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
 .buttons a.text-button, .label-row a.text-button { display: inline-flex; align-items: center; text-decoration: none; }
