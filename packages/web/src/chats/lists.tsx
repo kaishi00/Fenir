@@ -62,7 +62,7 @@ export function Beside({ now }: { now: Place }) {
   </>
 }
 function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
-  const unread = useDoing(chat.id).doing === "done"
+  const unread = useDoing(chat.id).doing === "unread"
   return <li data-glide={chat.id}><a className={unread ? "pick unread" : "pick"} title={`${titleOf(chat, bot)}, with ${bot?.name ?? "Fenir"}`} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">With {bot?.name}: </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
 }
 

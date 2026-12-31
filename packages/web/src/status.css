@@ -39,7 +39,11 @@
 .sign[data-s=failed] .l:nth-child(1) { --tw:13;--th:2.25;--ta:45deg;--to:1 }
 .sign[data-s=failed] .l:nth-child(2) { --tw:13;--th:2.25;--ta:-45deg;--to:1 }
 
-/* it's finished */
+/* there is something new to read */
+.sign[data-s=unread] { color:var(--turn-text) }
+.sign[data-s=unread] .l:nth-child(1) { --tw:8;--th:8;--tq:4;--to:1 }
+
+/* it's finished, which says nothing about whether anybody has read it */
 .sign[data-s=done] { color:var(--ink) }
 .sign[data-s=done] .l { --th:2.25 }
 .sign[data-s=done] .l:nth-child(1) { --tw:5.6;--tx:4.4;--ty:10;--ta:45deg;--to:1 }
