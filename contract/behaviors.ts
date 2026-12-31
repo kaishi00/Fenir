@@ -228,7 +228,7 @@ export const behaviors: Record<string, Behavior> = {
   "file.read": {
     promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
     joined: true,
-    open: "Text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
+    open: "PDF, Word, Excel, pictures, text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
   },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",

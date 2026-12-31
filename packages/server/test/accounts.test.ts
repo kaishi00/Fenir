@@ -178,7 +178,7 @@ describe("accounts", { tags: ["models.custom"] }, () => {
     const [one, two] = await Promise.all([a.ok(ana, "POST", "/v1/accounts", given), a.ok(ana, "POST", "/v1/accounts", given)]) // sent again, since no answer had come
     assert.deepEqual(one, two)
     assert.deepEqual(await accounts(a, ana), [{ id, kind: "address", provider: "openai", name: "Home server", address: p.address, key: "abcd", models: null, pending: null, share: null }])
-    assert.deepEqual((await list(a, ana)).models.at(-1), { ref: { account: id, model: "large" }, name: "Large", accountName: "Home server", from: null, context: 200_000, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true, effort: null, fast: null, tools: true })
+    assert.deepEqual((await list(a, ana)).models.at(-1), { ref: { account: id, model: "large" }, name: "Large", accountName: "Home server", from: null, context: 200_000, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true, effort: null, fast: null, tools: true, sees: null })
 
     const c = await chat(a, ana, id)
     await a.send(ana, c, "say Hello")

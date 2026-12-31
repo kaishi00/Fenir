@@ -17,7 +17,7 @@ export async function rig(t: TestContext) {
   let key = ""
   const live: { server?: ChildProcess; runner?: ChildProcess } = {}
   const killed = new Set<string>()
-  let port = 0
+  let port = 0, shut: Promise<unknown> | undefined
   let log = ""
 
   const line = { cut: false, open: new Set<net.Socket>() }
@@ -50,13 +50,14 @@ export async function rig(t: TestContext) {
     tally: path.join(dir, "tally"),
     log: () => log,
     startServer: () => start("server", ["serve", "--dir", serverDir, "--port", String(port), "--no-downloads", "--no-runner", "--gone-after", "4"], process.env),
-    startRunner: (point?: Point) => start("runner", ["run", "--dir", runnerDir], pausing(point)),
+    /** The server hears of a shutdown a moment before the runner has ended, and two can't use one folder. */
+    async startRunner(point?: Point) { await shut; return start("runner", ["run", "--dir", runnerDir], pausing(point)) },
     killServer: () => kill(live.server!),
     killRunner: () => kill(live.runner!),
     async shutRunner() {
-      const closed = once(live.runner!, "close")
+      shut = once(live.runner!, "close")
       live.runner!.send("shutdown")
-      await closed
+      await shut
     },
     cut() { line.cut = true; for (const s of line.open) s.destroy() },
     mend() { line.cut = false },

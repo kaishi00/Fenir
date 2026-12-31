@@ -162,7 +162,7 @@ CREATE TABLE pieces (
 - **Node's own permissions do this**, network included. `long-apart.test.ts` tries 17 ways out on Linux, Mac and Windows in every CI run, and the same tries work out in a process without them.
 - **What they don't do:** they hold against a reader that is led astray, not against someone who gets to run machine code in the process through a fault in Node itself. Node says that these permissions aren't meant for that. So readers stay plain JavaScript: no native modules and no WebAssembly.
 - The process looks at its own memory 50 times a second. So it can go over 512 MB for a moment before it ends.
-- **For B and C:** `readApart(reader, bytes, about, signal)`. A reader is one file that exports `read`. One that needs a package, as C2's PDFs do, also needs the folder of that package allowed. Sites say `charset` in their `Content-Type`, and it goes in `about`.
+- **For B and C:** `readApart(reader, bytes, about, signal)`. A reader is one file that exports `read`. One that needs a package or another file of ours gives `{ file, library, with }`, as in `kept/types.ts`, and can read those too. Sites say `charset` in their `Content-Type`, and it goes in `about`.
 
 `long/html.ts` is our own reader for web pages, without a package: headings, paragraphs, lists, tables, code and links. Without scripts, styles, menus and what is hidden. A link is written with its whole address, and `links` lists each once. What only a style sheet hides isn't known to be hidden. Tried on five real pages on 2026-12-30: all gave their main text, but Wikipedia's list of languages came along, since its page doesn't say that it is a menu. B2's 50 sites are the place to tune that.
 
@@ -205,7 +205,7 @@ CREATE TABLE pieces (
 
 A page goes through `long/html.ts` in A5's separate process.
 
-- A PDF at an address goes through C2's reader once that is there. Until then it is refused with the reason.
+- A PDF at an address goes through C2's reader, and can have up to 25 MB, as a file. Any other page can have 5 MB.
 - Pages belong to the chat. A page is opened once in an answer. In a later answer it is opened anew if the bot asks for the address, and not if it asks for its code.
 - What an address gives is read by its type: HTML by A5, text, JSON and XML as they are. Anything else is refused with its type.
 - What an answer asked of the web is saved before it is asked, in the table `web`. `Did` in B4 is made from that.
@@ -332,19 +332,20 @@ Each is read in A5's separate process.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
 - The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.
 
-- [ ] A PDF of 300 pages with one fact in the middle, a password, a broken one, one with a script, and one that takes forever.
-- [ ] A `.docx` that unpacks to 10 GB, and one that points to a file on the server or to an address: nothing is opened.
-- [ ] While 25 MB are read, another person's message is answered as fast as without it. Measured, with the number in the pull request.
+- [x] A PDF of 300 pages with one fact in the middle, a password, a broken one, one with a script, and one that takes forever.
+- [x] A `.docx` that unpacks to 10 GB, and one that points to a file on the server or to an address: nothing is opened.
+- [x] While 25 MB are read, another person's message is answered as fast as without it. Measured, with the number in the pull request.
 
 ## C3: Pictures
 
 - `Message` from the person in `packages/engine` gets `pictures?: { type: string; data: string }[]`. Only `pi.ts` knows how a provider wants them.
 - The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it as a file of its own that names the original (`small_of`). The picture is ready when both are there whole. The copy isn't in a message's `files`, the Files page or a dialog, counts for no limit, and goes with its original. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
-- `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
-- Whether Claude Code takes pictures through its input is tried with A1. If it doesn't, `sees` is false there.
+- The server takes out whatever else is written in the copy, such as where it was taken. `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
+- Claude Code passes on pictures from its input: tried on 2026-12-30 with version 2.1.358 against a stand-in for Anthropic's service. What a real plan answers to one isn't tried yet.
+- Where nobody says whether a model can see, as at an address of someone's own, it gets the picture. If it refuses, the person is told, and it gets none from then on, as with tools.
 - A picture's tokens are in the estimate, and what the provider counts corrects it.
 
-- [ ] A chat with a picture goes on with a model that can't see, and back.
+- [x] A chat with a picture goes on with a model that can't see, and back.
 - [ ] A HEIC photo from an iPhone. If the browser can't read it, the person is told, and nothing is sent.
 
 **Behaviors:** `file.add`: "A person can add a file to a message, and it arrives whole after a lost connection." `file.read`: "A bot can read a file it was given in all of that bot's chats, and no other bot can." Both joined.
