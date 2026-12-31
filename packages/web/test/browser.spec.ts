@@ -188,6 +188,20 @@ test("what a bot may do is asked for again when it didn't come", async ({ page, 
   await expect(problem).toHaveCount(0)
 })
 
+test("what a bot may do is what the last answer says, also when an older one comes after it", async ({ page, open }) => {
+  const s = await switched(page, open), late = Promise.withResolvers<void>(), has = (values: string[]) => ({ json: { browser: true, commands: ["off", "contained"], allowed: values.map((value) => ({ of: "command", value })) } })
+  let n = 0, came = false
+  await page.route("**/v1/bots/*/allowed", async (r) => { if (++n > 1) return r.fulfill(has(["pwd"])); await late.promise; await r.fulfill(has(["ls"])); came = true })
+  await button(page, "Profile").click()
+  await expect.poll(() => n).toBe(1)
+  s.tell({ kind: "bot", bot: { ...s.kiki, n: s.kiki.n + 2000, browser: true, commands: "contained" } })
+  await expect(button(page, "Ask again before pwd")).toBeVisible()
+  late.resolve()
+  await expect.poll(() => came).toBe(true)
+  await page.waitForTimeout(200)
+  await expect(button(page, "Ask again before pwd")).toBeVisible()
+})
+
 test("a command is shown as it is, with how it went and what it printed, and one that runs can be stopped", { tag: "@commands.see" }, async ({ page, open }) => {
   const s = await switched(page, open), stops: string[] = []
   await page.route("**/commands/*/stop", (r) => { stops.push(new URL(r.request().url()).pathname); return r.fulfill({ json: {} }) })
