@@ -97,7 +97,7 @@ export async function household(t: TestContext) {
   /** What each person's devices were told, by the name in their address. */
   const told: Captured[] = [], post = carrier((s) => { told.push({ person: s.to.slice(3), from: "a notification", text: JSON.stringify(s.told) }); return "handed-over" })
   // The computers here report once and not all the time, so none counts as gone while a slow run lasts.
-  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000,  people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt })
+  const searching = await services(t), house = openPeople(server), runnerAsks = openRunnerAsks(server), web = serve(server, { goneAfterMs: 3_600_000, people: house, runnerAsks, standin: canned, providers: home.providers, claude, transports: [post], settleMs: 50, meaning: await meaningStandIn(t), parallelAt: searching.parallelAt })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   t.after(() => { web.closeAllConnections(); web.close(); server.close() })
@@ -188,6 +188,8 @@ export async function household(t: TestContext) {
   const { runner: local, secret: localSecret } = openPairing(server).local(people.ana.id, mark("ana", "Fenir's own computer"), "linux")
   // The one that works for Ben and Gia there, started by the system, so its secret was handed to it.
   const sharedSecret = openPairing(server).handOver("household"), { runner: shared } = openPairing(server).local(people.ana.id, "Fenir's own computer", "linux", "household")
+  // They were heard of, as real ones always are before they are asked for anything. The server lets go of a connection from one that wasn't.
+  server.db.prepare("UPDATE runners SET seen = ? WHERE id IN (?, ?)").run(Date.now(), local, shared)
   // Ana lets others use ChatGPT plans of their own. She and Ben are signed in to theirs, and Gia
   // isn't. The tokens end far in the future, so nothing asks to renew them.
   await ok(people.ana.key, "PUT", "/v1/chatgpt/others", { on: true })
