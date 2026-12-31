@@ -7,7 +7,7 @@ import type { File } from "../zip.ts"
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 const yes = (x: unknown, what: string): boolean => (typeof x === "boolean" ? x : bad(what))
-const bytes = (x: unknown, what: string): Buffer => { const t = text(x, what); return t.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(t) ? Buffer.from(t, "base64") : bad(what) }
+const bytes = (x: unknown, what: string): Buffer => { const t = text(x, what).replace(/\s+/g, ""); return t.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(t) ? Buffer.from(t, "base64") : bad(what) }
 /** What a skill with all its files takes as JSON. */
 const largest = Math.ceil(most.bytes / 3) * 4 + (1 << 20)
 

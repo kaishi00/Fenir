@@ -6,7 +6,7 @@ import type { Tool } from "../answers.ts"
 import { showAgain, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import type { Meaning } from "../memory/meaning.ts"
-import { forgotIn } from "../memory/readable.ts"
+import { forgotIn, readable } from "../memory/readable.ts"
 import { looksSecret } from "../memory/secrets.ts"
 import { given } from "../memory/tools.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
@@ -36,10 +36,10 @@ const tool = {
 
 /** Whether something that is being answered asks for it, or else what was answered last. Several can wait for one answer, and more can have come since that began. */
 export const learnsNow = (db: Db, chat: string): boolean => {
-  const asked = db.prepare(`WITH before AS (SELECT text, sender, wakes, created FROM messages WHERE chat = ?1 AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15)),
+  const asked = db.prepare(`WITH before AS (SELECT id, text, sender, wakes, created FROM messages WHERE chat = ?1 AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15)),
     last AS (SELECT max(created) AS at FROM before WHERE sender = 'person' OR wakes = 1)
-    SELECT text FROM before, last WHERE sender = 'person' AND created <= at AND created > coalesce((SELECT max(created) FROM before, last WHERE sender = 'model' AND created < at), -1)`).all({ 1: chat }) as { text: string }[]
-  return asked.some((m) => learns(m.text) || asksForSkill(m.text))
+    SELECT id, text FROM before, last WHERE sender = 'person' AND created <= at AND created > coalesce((SELECT max(created) FROM before, last WHERE sender = 'model' AND created < at), -1)`).all({ 1: chat }) as { id: string; text: string }[], clean = readable(db)
+  return asked.map((m) => clean(m.id, m.text)).some((t) => learns(t) || asksForSkill(t)) // as the request has it
 }
 
 /** Saves of a bot, by the ID that its answer shows. What a card holds goes once it is answered. */
