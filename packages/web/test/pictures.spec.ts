@@ -118,6 +118,12 @@ test("a browser that writes no WebP, as Safari, makes one that every other can p
 test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, open, browserName }) => {
   await open("own-bots", kiko)
   const s = await start(page)
+  // Safari opens an MP4 as a picture too. So here every browser does.
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode, wide = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth")!
+    HTMLImageElement.prototype.decode = function () { return decode.call(this).catch(() => {}) }
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { get() { return wide.get!.call(this) || 160 } })
+  })
   await pick(page, at(browserName === "webkit" ? "video.mp4" : "video.webm")) // the Chromium that tests use has no MP4
   await expect(page.getByRole("slider", { name: "Length" })).toHaveValue("10")
   await page.getByRole("slider", { name: "Length" }).fill("2")
@@ -125,7 +131,8 @@ test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, 
   await expect(page.getByRole("slider", { name: "Begins at" })).toHaveAttribute("aria-valuetext", "7 s")
   await button(page, "Use it").click()
   await expect.poll(() => s.given.length, { timeout: 15_000 }).toBe(1)
-  expect(await inside(page, s.given[0]!.moving)).toMatchObject({ n: 30, wide: 256 })
+  const n = browserName === "webkit" ? 15 : 30 // Safari writes no WebP, and a PNG gets fewer
+  expect(await inside(page, s.given[0]!.moving)).toMatchObject({ n, wide: 256 })
   // Each picture in it is another moment. One that a browser drew too early would be the one before again.
   const kinds = await page.evaluate(async (all) => {
     const data = Uint8Array.from(atob(all), (c) => c.charCodeAt(0)), d = new ImageDecoder({ data, type: data[0] === 0x89 ? "image/png" : "image/webp" }), c = document.createElement("canvas").getContext("2d")!, seen = new Set<string>()
@@ -133,7 +140,7 @@ test("of a video one chooses the part", { tag: "@bot.picture" }, async ({ page, 
     for (let i = 0; i < d.tracks.selectedTrack!.frameCount; i++) { const { image } = await d.decode({ frameIndex: i }); c.drawImage(image, 0, 0, 300, 150); seen.add(c.canvas.toDataURL()); image.close() }
     return seen.size
   }, s.given[0]!.moving.toString("base64"))
-  expect(kinds).toBeGreaterThan(24)
+  expect(kinds).toBeGreaterThan(n * .8)
 })
 
 test("what can’t be opened says so, and one can leave without choosing", { tag: "@bot.picture" }, async ({ page, open }) => {

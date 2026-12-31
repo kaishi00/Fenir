@@ -82,8 +82,11 @@ async function next(): Promise<void> {
   const [key, w] = [...wanted].find(([, x]) => x.kind === "still") ?? [...wanted][0] ?? []
   if (!w || !key) return
   const mine = whose, stop = going = new AbortController()
+  // One signal for both. Safari doesn't stop a fetch for one made with AbortSignal.any.
+  let late = false
+  const timer = setTimeout(() => { late = true; stop.abort() }, 300_000)
   try {
-    const r = await fetch(`/v1/bots/${w.bot}/picture/${w.id}${w.kind === "moving" ? "?moving=true" : ""}`, { priority: "low", signal: AbortSignal.any([stop.signal, AbortSignal.timeout(300_000)]) } as RequestInit)
+    const r = await fetch(`/v1/bots/${w.bot}/picture/${w.id}${w.kind === "moving" ? "?moving=true" : ""}`, { priority: "low", signal: stop.signal } as RequestInit)
     if (!r.ok) throw new Error()
     const blob = await r.blob()
     if (mine !== whose) return
@@ -91,7 +94,7 @@ async function next(): Promise<void> {
     write({ [w.id]: blobs[w.id] })
     wanted.delete(key)
     tidy()
-  } catch { if (!stop.signal.aborted) { wanted.delete(key); failed.add(key) } } finally { if (going === stop) going = undefined; if (mine === whose) void next() }
+  } catch { if (late || !stop.signal.aborted) { wanted.delete(key); failed.add(key) } } finally { clearTimeout(timer); if (going === stop) going = undefined; if (mine === whose) void next() }
 }
 // Whoever opens a chat waits for that. Its messages get the whole connection, and this begins again after them.
 loading.on(() => { if (loading.get().length) going?.abort(); else void next() })

@@ -60,9 +60,18 @@ async function film(url: string): Promise<HTMLVideoElement> {
 }
 const seek = (v: HTMLVideoElement, to: number) => says(v, "seeked", () => { v.currentTime = to })
 
+/** Its first bytes, a letter each. */
+const begins = async (file: Blob) => { const b = String.fromCharCode(...new Uint8Array(await file.slice(0, 32).arrayBuffer())); return (from: number, to: number) => b.slice(from, to) }
+/** Whether it is a video. Asked first, because Safari also opens an MP4 as a picture that stands still. */
+async function isVideo(file: Blob): Promise<boolean> {
+  const at = await begins(file)
+  // An MP4 or MOV. HEIC and AVIF begin the same way, and are pictures.
+  if (at(4, 8) === "ftyp") return !/^(avi[fs]|he[iv][cxms]|mif1|msf1)$/.test(at(8, 12))
+  return /^(moov|mdat|wide)$/.test(at(4, 8)) || at(0, 4) === "\x1a\x45\xdf\xa3" // an old MOV, or WebM
+}
 /** What a picture is that can move, by its first bytes. */
 async function movable(file: Blob): Promise<string | undefined> {
-  const b = new Uint8Array(await file.slice(0, 32).arrayBuffer()), at = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to))
+  const at = await begins(file)
   return /^GIF8[79]a/.test(at(0, 6)) ? "image/gif" : at(1, 4) === "PNG" ? "image/png" : at(8, 12) === "WEBP" ? "image/webp" : at(4, 12) === "ftypavis" ? "image/avif" : undefined
 }
 /** One after the other, with how long each shows, in milliseconds. Each is gone once the next is asked for. */
@@ -103,9 +112,9 @@ async function moves(file: Blob, type: string): Promise<boolean> {
 export async function open(file: Blob): Promise<Source> {
   const url = URL.createObjectURL(file), all = [url], close = () => { for (const u of all) URL.revokeObjectURL(u) }
   try {
-    const i = new Image()
-    i.src = url
-    if (await i.decode().then(() => i.naturalWidth > 0, () => false)) {
+    const i = new Image(), video = await isVideo(file)
+    if (!video) i.src = url
+    if (!video && await i.decode().then(() => i.naturalWidth > 0, () => false)) {
       const size = { file, url, wide: i.naturalWidth, high: i.naturalHeight, seconds: 0, close }, type = await movable(file)
       if (!type || !await moves(file, type)) return { kind: "still", ...size }
       const by = Math.min(1, 1024 / Math.max(size.wide, size.high)), d = canvas(Math.max(1, Math.round(size.wide * by)), Math.max(1, Math.round(size.high * by)))
