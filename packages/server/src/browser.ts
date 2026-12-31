@@ -3,7 +3,7 @@
 // it is comes from the access and the chat, never from who asks.
 import { setTimeout as pause } from "node:timers/promises"
 import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
-import type { Act, Done, Input, Picture, Shot } from "@fenir/browser"
+import type { Act, Done, Given, Input, Picture, Shot } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
@@ -15,6 +15,8 @@ const mostText = 1 << 16
 /** With a picture in it. One is mostly a tenth of this. */
 const mostPicture = 1 << 22
 const startMs = 30_000
+/** How much of a file goes to the runner at once. */
+const pieceBytes = 1 << 19
 
 function parseDone(x: unknown): Done {
   const d = object(x, "done"), page = d.page === undefined ? undefined : object(d.page, "page")
@@ -22,6 +24,7 @@ function parseDone(x: unknown): Done {
     done: oneOf(d.done, "done", ["yes", "no", "unknown"]), ...(d.why === undefined ? {} : { why: text(d.why, "why") }), ...(d.waits === true ? { waits: true } : {}),
     ...(page ? { page: { number: integer(page.number, "number"), text: text(page.text, "text") } } : {}),
     ...(d.files === undefined ? {} : { files: list(d.files, "files", (x) => { const f = object(x, "file"); return { id: text(f.id, "id"), name: text(f.name, "name"), size: integer(f.size, "size") } }) }),
+    ...(d.site === undefined ? {} : { site: text(d.site, "site") }),
     ...(d.picture === undefined ? {} : { picture: parseShot(d.picture) }),
   }
 }
@@ -105,6 +108,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
         pieces.push(piece)
       } })
       return { data: Buffer.concat(pieces), secrets: list(secrets, "secrets", (s) => text(s, "secret")) }
+    },
+    /** Brings a file to where the browser is, for the `attach` that comes next. */
+    async give(a: Access, chat: string, { data, ...file }: Omit<Given, "size"> & { data: Buffer }, signal?: AbortSignal): Promise<void> {
+      for (let from = 0; from < data.length; from += pieceBytes) await ask(a, { do: "give", bot: botOf(a, chat), chat, file: { ...file, size: data.length }, from, data: data.toString("base64", from, from + pieceBytes) }, { signal })
     },
     /** The person has it from now on, and nothing of the bot's goes on. */
     takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },

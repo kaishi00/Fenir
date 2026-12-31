@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Locator, type Page } from "./box.ts"
+import { startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page } from "./box.ts"
 import { openKept, type Kept as KeptTabs } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -24,16 +24,20 @@ export type Act = { page?: number } & (
   | { do: "back" }
   | { do: "tab"; tab: number }
   | { do: "close"; tab: number }
+  /** `file`: the ID of one that `give` brought. Without it nothing happens, and the answer says which `site` would get it. With it, only that `site` does. */
+  | { do: "attach"; ref: string; file?: string; site?: string }
   /** A picture of what is on the screen. */
   | { do: "look" }
 )
 /** What the bot is given of a page. `number` is its page number. */
 export type Seen = { number: number; text: string }
 /** `unknown`: it may have happened or not, and nothing repeats it. `why` is for the bot. `waits`: the person still has the browser. `files`: what the page offered and nobody took yet. */
-export type Done = { done: "yes" | "no" | "unknown"; why?: string; waits?: true; page?: Seen; files?: Got[]; picture?: Shot }
+export type Done = { done: "yes" | "no" | "unknown"; why?: string; waits?: true; page?: Seen; files?: Got[]; site?: string; picture?: Shot }
 /** `jpeg` in base64. What the bot must not read is painted over in it. */
 export type Shot = { jpeg: string; width: number; height: number }
 export type Got = { id: string; name: string; size: number }
+/** One that is there for the bot to give to a page. */
+export type Given = { id: string; name: string; type: string; size: number }
 /** What a person does to the page in front. Places are in the page's own pixels. */
 export type Input =
   | { do: "move" | "down" | "up"; x: number; y: number; clicks?: number }
@@ -72,11 +76,19 @@ type Chat = {
   under: Map<Promise<unknown>, Page>
   /** What the page offered, by ID: here, and on its way. */
   files: Map<string, Omit<Got, "id"> & { download: Download }>; coming: Map<Download, { name: string; done: Promise<void> }>
+  /** What was brought to give to a page, the last one only. */
+  given: (Given & { parts: Buffer[]; has: number }) | undefined; choosing: boolean
   gone: boolean
 }
 type Browser = { bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
 
 export type Kept = { bot: string; chats: string[] }
+
+/** Whose page a frame shows. One without an address of its own belongs to the page around it. */
+function siteOf(frame: Frame | null): string | undefined {
+  for (let f = frame; f; f = f.parentFrame()) if (/^https?:/.test(f.url())) return URL.parse(f.url())?.host
+  return undefined
+}
 
 const botId = /^[\w-]{1,64}$/
 const mostTabs = 8
@@ -162,7 +174,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function chatOf(b: Browser, id: string): Chat {
     return b.chats.getOrInsertComputed(id, () => {
       const k = b.kept.get(id)
-      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), files: new Map(), coming: new Map(), last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
+      return { id, tabs: [], at: 0, page: k?.page ?? 0, turn: k?.turn ?? "bot", taken: 0, back: Promise.withResolvers(), acting: undefined, stop: undefined, queue: Promise.resolve(), typed: "", watchers: new Set(), files: new Map(), coming: new Map(), given: undefined, choosing: false, last: undefined, casting: undefined, notes: [], touched: false, open: undefined, opening: false, read: undefined, using: 0, under: new Map(), gone: false }
     })
   }
   /** What a page offered counts for a while too, since it is lost when the browser stops. */
@@ -206,7 +218,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       tab.at = at
       show(c)
     })
-    page.on("filechooser", () => { if (c.turn === "bot") c.notes.push("The page asks for a file. You can't give it one.") })
+    page.on("filechooser", () => { if (c.turn === "bot" && !c.choosing) c.notes.push("The page asks for a file. `attach` gives it one, with the reference of what you pressed.") })
     page.on("download", (d) => load(b, c, d))
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return void d.accept().catch(() => {})
@@ -260,6 +272,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function dropFiles(c: Chat): Promise<void> {
     const all = [...c.coming.keys(), ...[...c.files.values()].map((f) => f.download)]
     c.files.clear()
+    c.given = undefined
     for (const d of all) { await Promise.race([d.cancel().catch(() => {}), pause(1000)]); await Promise.race([d.delete().catch(() => {}), pause(1000)]) }
   }
   /** Gives what the bot must not read, which can be in there too. */
@@ -281,6 +294,16 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       await f.download.delete().catch(() => {})
       return secretsOf(bot).all()
     })
+  }
+
+  /** Brings one for the bot to give to a page, in order. Only the last one is kept, and only in memory. */
+  function give(bot: string, chat: string, file: Given, from: number, data: Buffer): void {
+    const c = chatOf(browserOf(bot), chat)
+    if (from === 0) c.given = { ...file, parts: [], has: 0 }
+    const g = c.given
+    if (g?.id !== file.id || g.has !== from || from + data.length > g.size || g.size > mostFile) throw new NoBrowser("This file didn't arrive whole.")
+    g.parts.push(data)
+    g.has += data.length
   }
 
   /** A tab was closed. */
@@ -511,7 +534,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     } finally { page.off("request", begin); page.off("requestfinished", end); page.off("requestfailed", end) }
   }
 
-  async function perform(b: Browser, c: Chat, context: BrowserContext, a: Act, signal: AbortSignal): Promise<Pick<Done, "done" | "why">> {
+  async function perform(b: Browser, c: Chat, context: BrowserContext, a: Act, signal: AbortSignal): Promise<Pick<Done, "done" | "why" | "site">> {
     const no = (why: string) => ({ done: "no" as const, why }), yes = { done: "yes" as const }
     if (signal.aborted) return no("This was stopped.")
     if (a.do === "open") {
@@ -543,11 +566,18 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       return yes
     }
     const options = { timeout: actMs, signal }
-    let acted = false
+    let acted = false, elsewhere = false
     try {
       // The model made it up. Waiting for it to turn up helps nobody.
       if ("ref" in a && !await page.locator(`aria-ref=${a.ref}`).count()) return no("There is nothing called that on this page.")
       if (signal.aborted) return no("This was stopped.")
+      if (a.do === "attach") {
+        const site = siteOf(await (await page.locator(`aria-ref=${a.ref}`).elementHandle(options))?.ownerFrame() ?? null)
+        if (!site) return no("This isn't a page of a site, so it gets no file.")
+        if (a.file === undefined) return { ...yes, site }
+        if (site !== a.site) return no("This was not done, because another site is there now.")
+        if (c.given?.id !== a.file || c.given.has !== c.given.size) return no("This was not done, because the file didn't arrive.")
+      }
       await settle(page, async () => {
         switch (a.do) {
           case "click": return page.locator(`aria-ref=${a.ref}`).click(options)
@@ -558,12 +588,29 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
             return
           }
           case "choose": return page.locator(`aria-ref=${a.ref}`).selectOption({ label: a.option }, options)
+          case "attach": {
+            const { parts, name, type } = c.given!, at = page.locator(`aria-ref=${a.ref}`), file = { name, mimeType: type, buffer: Buffer.concat(parts) }
+            c.given = undefined
+            if (await at.evaluate((e) => (e as { type?: string }).type === "file", undefined, options)) { acted = true; return at.setInputFiles(file, options) }
+            // Most pages hide that field, and have something to press instead.
+            c.choosing = true
+            try {
+              const asks = page.waitForEvent("filechooser", options)
+              asks.catch(() => {})
+              await at.click(options)
+              acted = true
+              const chooser = await asks
+              if (siteOf(await chooser.element().ownerFrame()) !== a.site) { elsewhere = true; return }
+              await chooser.setFiles(file, options)
+            } finally { c.choosing = false }
+            return
+          }
           case "key": acted = true; return page.keyboard.press(a.key)
           case "scroll": return page.mouse.wheel(0, a.to === "down" ? 640 : -640)
           case "back": acted = true; return page.goBack({ waitUntil: "domcontentloaded", ...options })
         }
       }, signal)
-      return yes
+      return elsewhere ? no("The page got no file, because what asked for it belongs to another site. It was pressed, though.") : yes
     } catch (e) { return wentWrong(e, acted) }
   }
 
@@ -609,7 +656,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (had === "person" || c.turn === "person" || c.taken !== before) return afterPerson(notDone)
       const why = refused(a) ?? (a.do !== "open" && !has(b, c) ? "No page is open." : undefined)
       if (why) return { done: "no", why }
-      const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why" | "picture"> & { page?: Seen }> => {
+      const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why" | "picture" | "site"> & { page?: Seen }> => {
         const context = await got()
         // Starting takes a while, and the person can take over in it.
         if (c.taken !== before) return notDone
@@ -644,7 +691,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (result.page) return result
       // Outside of what a takeover waits for.
       if (c.taken !== before) return afterPerson(result as { done: Done["done"]; why: string })
-      if (signal?.aborted) return result
+      if (signal?.aborted || result.site) return result
       await arrived(c, signal)
       const seen: { page?: Seen } = await looked({ after: true }), who = c.turn as Chat["turn"]
       // They can have taken it since, and keep it.
@@ -851,7 +898,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   idle.unref()
 
   return {
-    act, takeOver, handBack, input, watch, take,
+    act, takeOver, handBack, input, watch, take, give,
     /** Who has the browser in a chat, also when it isn't running. */
     turn: (bot: string, chat: string) => chatOf(browserOf(bot), chat).turn,
     /** The bots that have a profile here, each with the chats that had pages open. */

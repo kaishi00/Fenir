@@ -45,6 +45,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued"
       await seen
       signal.throwIfAborted()
     })
+    case "give": return browsers.give(m.bot, m.chat, m.file, m.from, Buffer.from(m.data, "base64"))
     case "running": return browsers.running()
     case "spare": return browsers.spare(m.ms)
     case "kept": return browsers.kept()

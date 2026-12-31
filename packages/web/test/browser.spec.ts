@@ -150,6 +150,20 @@ test("what a bot asks first waits for a press, and says afterwards what was answ
   expect(sent).toEqual([{ answer: "chat" }, { answer: "chat" }])
 })
 
+test("before a site gets a file that the person didn't name, the card says which file and which site", { tag: "@browser.attach" }, async ({ page, open }) => {
+  const s = await switched(page, open), file = { ...question, of: "file" as const, value: "forms.test 11111111-1111-4111-8111-111111111111 tax 2026.pdf", title: "Kiki wants to give forms.test the file “tax 2026.pdf”.", may: ["chat" as const] }
+  s.did([file], true)
+  const card = page.getByRole("group", { name: "Kiki asks first" })
+  await expect(card).toContainText("forms.test the file “tax 2026.pdf”")
+  await expect(card).toContainText("You didn’t send or name this file here, so it asks. Your yes counts for this file and this site, in this chat.")
+  await expect(card.getByRole("button")).toHaveText(["Give it the file", "Don’t give it"])
+  s.did([{ ...file, answer: "declined" }], false)
+  await expect(page.getByText("You said no, so the site didn’t get it.")).toBeVisible()
+  await page.route("**/v1/bots/*/allowed", (r) => r.fulfill({ json: { browser: true, commands: ["off"], allowed: [{ of: "file", value: file.value, chat: true }] } }))
+  await button(page, "Profile").click()
+  await expect(button(page, "Ask again before “tax 2026.pdf” to forms.test")).toBeVisible()
+})
+
 test("what a bot may always do is asked about again once that is taken back", async ({ page, open }) => {
   await switched(page, open, ["ls", "git status"])
   await button(page, "Profile").click()

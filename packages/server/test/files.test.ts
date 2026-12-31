@@ -8,6 +8,7 @@ import { describe, test, type TestContext } from "node:test"
 import { largestFile, parseFile, parseFiles, parseSpaces, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
+import { names } from "../src/kept/store.ts"
 import { handOn, shares, tell } from "../src/kept/told.ts"
 import { bare, typeOf } from "../src/kept/types.ts"
 import { zipped } from "../src/zip.ts"
@@ -808,4 +809,13 @@ describe("tasks and files", { tags: ["task.run", "file.add"] }, () => {
     await h.a.ok(h.ana, "DELETE", `/v1/chats/${h.chat}`)
     assert.deepEqual([(await h.a.call(h.ana, "GET", `/v1/files/${file}`)).status, h.onDisk()], [404, []])
   })
+})
+
+test("only a file's whole name or its code in what the person wrote names it", { tags: ["browser.attach"] }, () => {
+  const codes = ["f-0a1b2c3d"], is = (text: string, name = "tax (2026)+a.pdf") => names(text, name, codes)
+  for (const yes of ["Send them Tax (2026)+a.pdf.", "tax (2026)+a.pdf", "“tax (2026)+a.pdf”, please", "Use f-0a1b2c3d", "[f-0a1b2c3d]"]) assert.ok(is(yes), yes)
+  for (const no of ["", "Send them my tax", "tax (2026)+a", "my-tax (2026)+a.pdf", "tax (2026)+a.pdf.exe", "tax (2026)+a.pdfx", "tax 2026a.pdf", "f-0a1b2c3d4"]) assert.ok(!is(no), no)
+  assert.ok(is("Schick Zürich.pdf hin".normalize("NFD"), "Zürich.pdf"))
+  // A page can call its file anything, and these are in almost every message.
+  for (const name of ["please", "the", ".the", "a."]) assert.ok(!is("please use the . a.", name), name)
 })

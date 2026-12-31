@@ -58,6 +58,11 @@ function named(name: string): string {
   return `${letters.slice(0, longestName - end.length - 1).join("")}…${end}`
 }
 
+/** Whether a text has this file's whole name in it, or its code. A name without a dot could be any word, and a page can choose it, so that one isn't enough. */
+export function names(text: string, name: string, codes: string[]): boolean {
+  const flat = (x: string) => x.normalize("NFC").toLowerCase(), exact = (x: string) => flat(x).replace(/[\\.*+?^${}()|[\]]/g, "\\$&"), wanted = [...codes, ...(/[^.]\.[^.]+$/.test(name) ? [name] : [])]
+  return new RegExp(`(?<![\\p{L}\\p{N}_.-])(?:${wanted.map(exact).join("|")})(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, "u").test(flat(text))
+}
 /** Takes these out of what was read of a file. A part at a time, since a long text takes a while and others wait for the server too. */
 async function without(file: string, secrets: string[], signal: AbortSignal): Promise<void> {
   const s = openSecrets(), next = `${file}.next`, to = await fs.promises.open(next, "w", 0o600), some = 1 << 16
@@ -280,11 +285,15 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     chats.saved(a.space)
     tell(a.person)
   }
-  /** The newest version of a file that this bot made. */
-  function madeBy(db: Db, bot: string, what: string): Row & { first: string } {
+  /** The files that this bot has with this code or name, the newest first. */
+  function filesOf(db: Db, bot: string, what: string): Row[] {
     const start = idOf(what), low = (x: string) => short(x, 1000).toLowerCase()
     const all = db.prepare("SELECT f.* FROM files f JOIN file_bots b ON b.file = f.id WHERE b.bot = ? AND b.given = 1 AND f.small_of IS NULL ORDER BY f.rowid DESC").all(bot) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE bot = ? AND kind = 'file'").all(bot).map((l) => [l.file, l.id as string]))
-    const same = all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start))), mine = same.find((f) => f.maker === bot)
+    return all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start)))
+  }
+  /** The newest version of a file that this bot made. */
+  function madeBy(db: Db, bot: string, what: string): Row & { first: string } {
+    const same = filesOf(db, bot, what), all = db.prepare("SELECT f.* FROM files f JOIN file_bots b ON b.file = f.id WHERE b.bot = ? AND b.given = 1 AND f.maker = ?1 ORDER BY f.rowid DESC").all(bot) as Row[], mine = same.find((f) => f.maker === bot)
     if (!mine) throw new Refused(same.length ? "You didn't make this file, so it stays as it is. Make a new one without `replaces`, under another name." : `You made no file with this code.${all.some((f) => f.maker === bot) ? ` Yours are:\n${all.filter((f) => f.maker === bot).slice(0, 10).map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
     return all.find((f) => f.first === mine.first) as Row & { first: string }
   }
@@ -449,6 +458,18 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const picture = isPicture(type)
       if (!picture && !await readable(a, bot, { id, name: as }, linesOf(textAt(a, disk)))) reads = false
       return `Downloaded: ${codeOf(id)}, "${short(as, 200)}", ${data.length} bytes. The person sees it below your answer. ${picture ? "It is a picture, which you can't see." : reads ? "`read` gives you what is in it." : "You can't read what is in it."}`
+    },
+    /** A file that this chat's bot was given, or made, or got from a page: by its code or its name, the newest. `named`: the person sent it or wrote its name here, or where they asked for this task. Only what they wrote themselves counts. */
+    forPage(a: Access, chat: string, what: string): { id: string; name: string; type: string; named: boolean; data(): Promise<Buffer> } {
+      const db = chats.open(a), { bot } = chats.get(a, chat), f = filesOf(db, bot, what)[0]
+      if (!f) throw new Refused("You have no file with this code or name.")
+      if (f.state === "failed" || f.state === "arriving") throw new Refused("This file isn't here.")
+      const theirs = db.prepare("SELECT id, text FROM messages WHERE sender = 'person' AND (chat = ?1 OR id IN (SELECT value FROM tasks, json_each(tasks.asked) WHERE tasks.chat = ?1))").all(chat) as { id: string; text: string }[]
+      const sent = db.prepare("SELECT 1 FROM message_files WHERE message = ? AND file = ?"), long = db.prepare("SELECT id FROM long WHERE bot = ? AND file = ?").get(bot, f.id)?.id as string | undefined
+      return {
+        id: f.id, name: f.name, type: f.type ?? "application/octet-stream", named: theirs.some((m) => sent.get(m.id, f.id) || names(m.text, f.name, [codeOf(f.id), ...(long ? [codeOf(long)] : [])])),
+        data: () => fs.promises.readFile(at(a, f.disk)),
+      }
     },
     remove(a: Access, id: string): void {
       const db = chats.open(a)

@@ -111,6 +111,8 @@ const levels: Record<Bot["commands"], { name: string; more: (bot: string) => str
   ask: { name: "Ask first", more: (b) => `They can do all that your own account on that computer can. ${b} shows you each one before it runs.` },
   trusted: { name: "Never ask", more: (b) => `They can do all that your own account on that computer can, and ${b} runs them without asking.` },
 }
+/** What it does without asking, in words. A file's value is its site, its ID and its name. */
+const called = (s: { of: string; value: string }) => { const [site, , ...name] = s.value.split(" "); return s.of === "file" ? `“${name.join(" ")}” to ${site}` : s.value }
 /** Whether it has a browser of its own, what it may do with commands, and what it does without asking. */
 function Browses({ bot }: { bot: Bot }) {
   const id = useId(), { value, edit } = useEdit(`${bot.id} browser`), on = value === "true", runs = useEdit(`${bot.id} commands`), [has, setHas] = useState<Allowed>(), [problem, setProblem] = useState(""), [lost, setLost] = useState<string>(), [asking, setAsking] = useState(false), [taking, setTaking] = useState<string>()
@@ -137,7 +139,7 @@ function Browses({ bot }: { bot: Bot }) {
     {has.boxed !== undefined && <p className="small muted">{has.boxed}</p>}
     {runs.edit?.why && <p className="problem small" role="alert">{runs.edit.why}</p>}
   </section>}
-  {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={`${s.of} ${s.value}`}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : s.value}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${s.value}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === s.value ? "Saving" : "Ask again"}</button></li>)}</ul>
+  {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={`${s.of} ${s.value}`}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : called(s)}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${called(s)}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === s.value ? "Saving" : "Ask again"}</button></li>)}</ul>
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
 }

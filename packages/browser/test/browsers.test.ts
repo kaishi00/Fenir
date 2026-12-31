@@ -478,9 +478,32 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     assert.deepEqual([d.files, /März/.test(d.page!.text), fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads"))], [undefined, false, []])
   })
 
-  test("a page that asks for a file gets none, and the bot hears of it", async (t) => {
+  const give = async (b: import("../src/index.ts").Browsers) => { for (let from = 0; from < report.length; from += 1 << 19) await b.give("nova", "c1", { id: "f1", name: "Zürich.pdf", type: "application/pdf", size: report.length }, from, report.subarray(from, from + (1 << 19))) }
+  for (const [how, line] of [["field", /Your paper/], ["button that opens one", /Pick one/]] as const) test(`a file is given to a page by its ${how}`, { tags: ["browser.attach"] }, async (t) => {
+    const p = await person(t, files), b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), n = page!.number, at = { do: "attach", ref: ref(page!.text, line), page: n } as const
+    // First only which site it would be. Nothing is pressed for that.
+    const would = await b.act("nova", "c1", at)
+    assert.deepEqual(would, { done: "yes", site: "site.test" })
+    assert.match((await b.act("nova", "c1", { ...at, file: "f1", site: "site.test" })).why!, /didn't arrive/)
+    await give(b)
+    assert.match((await b.act("nova", "c1", { ...at, file: "f1", site: "other.test" })).why!, /another site/)
+    // Not by a number from before, as with everything else.
+    assert.equal((await b.act("nova", "c1", { ...at, page: n - 1, file: "f1", site: "site.test" })).done, "no")
+    const d = await b.act("nova", "c1", { ...at, file: "f1", site: "site.test" })
+    assert.equal(d.done, "yes", d.why)
+    const sent = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Send/), page: n })
+    assert.match(sent.page!.text, /Got all of Zürich\.pdf/)
+  })
+
+  test("the site that gets a file is the one whose part of the page asks for it", { tags: ["browser.attach"] }, async (t) => {
+    const p = await person(t, (q, r) => r.setHeader("content-type", "text/html").end(q.headers.host === "other.test" ? "<input type=file aria-label='Your paper'>" : "<h1>Shop</h1><iframe src='http://other.test/'></iframe><iframe srcdoc=\"<input type=file aria-label='Own paper'>\"></iframe>"))
+    const b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" }), site = async (line: RegExp) => (await b.act("nova", "c1", { do: "attach", ref: ref(page!.text, line), page: page!.number })).site
+    assert.deepEqual([await site(/Your paper/), await site(/Own paper/)], ["other.test", "site.test"])
+  })
+
+  test("a bot that presses what asks for a file hears how to give it one", { tags: ["browser.attach"] }, async (t) => {
     const p = await person(t, files), b = p.browsers, { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    assert.match((await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Pick one/), page: page!.number })).page!.text, /asks for a file\. You can't give it one/)
+    assert.match((await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Pick one/), page: page!.number })).page!.text, /asks for a file\. `attach` gives it one/)
   })
 })
 

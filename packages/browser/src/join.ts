@@ -2,7 +2,7 @@
 // they were here.
 import type { Readable, Writable } from "node:stream"
 import { NoBrowser, type Place } from "./place.ts"
-import type { Act, Done, Input, Kept, Picture } from "./browsers.ts"
+import type { Act, Done, Given, Input, Kept, Picture } from "./browsers.ts"
 import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 /** Without its number, which `ask` gives it. */
@@ -78,6 +78,8 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),
     /** One that the page offered, piece by piece. It is gone from there afterwards. Gives what the bot must not read in it. */
     take: (bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>, signal?: AbortSignal) => ask<string[]>({ do: "take", bot, chat, id }, signal, undefined, piece),
+    /** Brings a file for the bot to give to a page, in order. */
+    give: (bot: string, chat: string, file: Given, from: number, data: Buffer) => ask<null>({ do: "give", bot, chat, file, from, data: data.toString("base64") }).then(() => {}),
     turn: (bot: string, chat: string) => ask<"bot" | "person">({ do: "turn", bot, chat }),
     kept: () => ask<Kept[]>({ do: "kept" }),
     running: () => ask<string[]>({ do: "running" }),

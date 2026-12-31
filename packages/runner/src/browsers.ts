@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url"
 import { joinBrowsers, type JoinedBrowsers } from "@fenir/browser/join"
 import { NoBrowser } from "@fenir/browser/place"
 import { openHome, openWayOut } from "@fenir/home"
-import { isId, list, object, text } from "@fenir/protocol"
+import { integer, isId, list, object, text } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
 import { takeShare } from "./share.ts"
 
@@ -115,6 +115,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
         case "watch": return await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
         case "takeOver": case "handBack": case "turn": case "dropChat": return await b[w.do](bot(), chat())
         case "take": return await b.take(bot(), chat(), text(w.id, "id"), (p) => part(p.toString("base64")), signal)
+        case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
         case "dropBot": return await b.dropBot(bot())
         case "kept": return await b.kept()
         default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
