@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.84",
+    "@fenir/home": "workspace:*",
     "@fenir/protocol": "workspace:*"
   }
 }

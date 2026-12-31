@@ -51,6 +51,16 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Linux", "Mac", "Windows"],
     open: "Not seen on a freshly set up computer yet.",
   },
+  "work.household": {
+    promise: "On the computer Fenir is installed on, everyone but the owner can run commands too, always contained, under an account that can read neither the household's data nor the owner's files, and nothing for it runs while nobody needs it.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "Only the installation on Linux has it, and it wasn't seen on a real computer yet.",
+  },
+  "work.home-closed": {
+    promise: "What a member's or a guest's command opens on Fenir's own computer is outside the home, whatever name or address it uses.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "Only on Linux yet, and not seen on a real home network.",
+  },
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
   },

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
+import type { SyncResponse } from "@fenir/protocol"
 import { others, type Cases, type Household } from "../household.ts"
 
 /** The addresses that everyone asks for in the marker search. */
 export const reads = (h: Household): string[] => {
-  const ids = [h.shared, ...Object.values(h.people).flatMap((p) => [p.done, p.running])]
+  const ids = [...Object.values(h.people).flatMap((p) => [p.done, p.running])]
   return h.spaces.flatMap((s) => ids.map((id) => `/v1/spaces/${s}/commands/${id}`))
 }
 
@@ -16,29 +17,41 @@ export const cases: Cases = {
       assert.deepEqual(theirs, { status: 404, body: { error: "not found" } }, `${me.name} used ${them.name}'s computer`)
       assert.deepEqual(await h.call(me.key, "POST", at, h.command(h.madeUp, "echo x")), theirs)
     })
-    // Fenir's own computer works for Ana alone, named or not.
-    const { runner: _, ...unnamed } = h.command("", "echo x")
+    // On Fenir's own computer there are two runners. Ana's never gets anyone else's command, and the household's never gets hers.
+    const { runner: _, ...unnamed } = h.command("", "echo x"), sent = new Map<string, string>()
+    const told = async (secret: string, reports: unknown[]) => await h.ok(secret, "POST", "/v1/runner/sync", { protocol: 1, record: { id: "record-shared", changes: 1 }, turn: { start: "t", n: sent.size + reports.length }, reports }) as SyncResponse
     for (const who of [h.people.ben, h.people.gia]) {
       const at = `/v1/spaces/${who.space}/commands`
-      assert.equal((await h.call(who.key, "POST", at, unnamed)).status, 409)
+      sent.set(who.space, (await h.ok(who.key, "POST", at, unnamed)).id)
       assert.deepEqual(await h.call(who.key, "POST", at, h.command(h.local, "echo x")), { status: 404, body: { error: "not found" } })
+      assert.equal((await h.call(who.key, "POST", at, { ...unnamed, level: "trusted" })).status, 409)
     }
+    const { ana: owner } = h.people, hers = (await h.ok(owner.key, "POST", `/v1/spaces/${owner.space}/commands`, unnamed)).id
+    assert.deepEqual(await h.call(owner.key, "POST", `/v1/spaces/${owner.space}/commands`, h.command(h.shared, "echo x")), { status: 404, body: { error: "not found" } })
+    const got = await told(h.sharedSecret, [])
+    assert.deepEqual(got.run.map((c) => [c.space, c.id]).sort(), [...sent].sort())
+    // It can't say anything about a command of hers.
+    assert.deepEqual((await told(h.sharedSecret, [{ id: hers, space: owner.space, state: "running" }])).notFound, [hers])
+    assert.equal((await h.ok(owner.key, "GET", `/v1/spaces/${owner.space}/commands/${hers}`)).state, "queued")
     assert.equal((await h.call(h.people.ben.key, "POST", `/v1/spaces/${h.project}/commands`, unnamed)).status, 409)
-    // In the project Ben may use Ana's computer, but only contained.
+    // A project they share opens nobody's computer to the other, nor their own to it.
     const { ben, ana } = h.people
-    for (const level of ["ask", "trusted"])
-      assert.equal((await h.call(ben.key, "POST", `/v1/spaces/${h.project}/commands`, { ...h.command(ana.runner, "echo x"), level })).status, 409)
+    for (const who of [ana, ben]) for (const on of [ana, ben]) assert.equal((await h.call(who.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(on.runner, "echo x"))).status, 404)
+    // On a computer of their own, a member and a guest are held in all the same, and can't open a way into the home.
+    for (const who of [h.people.ben, h.people.gia]) {
+      const own = h.command(who.runner, "echo x")
+      for (const more of [{ level: "ask" }, { level: "trusted" }, { hosts: ["127.0.0.1"] }, { hosts: ["*"] }, { hosts: ["nas"] }, { timeoutMs: 24 * 3600_000 }])
+        assert.equal((await h.call(who.key, "POST", `/v1/spaces/${who.space}/commands`, { ...own, ...more })).status, 409, JSON.stringify(more))
+    }
   },
   "command": async (h) => {
     await others(h, async (me, them) => {
       await h.same(me.key, "GET", `/v1/spaces/${them.space}/commands/${them.done}`, `/v1/spaces/${h.madeUp}/commands/${h.madeUp}`)
       await h.same(me.key, "GET", `/v1/spaces/${me.space}/commands/${them.done}`, `/v1/spaces/${me.space}/commands/${h.madeUp}`)
     })
-    // Sharing a project shows Ben the project's commands, not Ana's own on the same computer.
     const { ana, ben, gia } = h.people
-    await h.ok(ben.key, "GET", `/v1/spaces/${h.project}/commands/${h.shared}`)
     await h.same(ben.key, "GET", `/v1/spaces/${h.project}/commands/${ana.done}`, `/v1/spaces/${h.project}/commands/${h.madeUp}`)
-    await h.same(gia.key, "GET", `/v1/spaces/${h.project}/commands/${h.shared}`, `/v1/spaces/${h.madeUp}/commands/${h.shared}`)
+    await h.same(gia.key, "GET", `/v1/spaces/${h.project}/commands/${ana.done}`, `/v1/spaces/${h.madeUp}/commands/${ana.done}`)
   },
   "command-stop": (h) => others(h, async (me, them) => {
     await h.same(me.key, "POST", `/v1/spaces/${them.space}/commands/${them.running}/stop`, `/v1/spaces/${h.madeUp}/commands/${h.madeUp}/stop`)

@@ -6,7 +6,7 @@ import https from "node:https"
 import net from "node:net"
 import zlib from "node:zlib"
 import { Refused } from "../commands.ts"
-import type { Home } from "../home.ts"
+import type { Home } from "@fenir/home"
 
 /** `address`: where it was in the end. `type`: as the site says, or empty. */
 export type Opened = { address: string; type: string; charset?: string; bytes: Buffer<ArrayBuffer> }
