@@ -235,6 +235,58 @@ describe("Queue", { tags: ["chat.queue"] }, () => {
   })
 })
 
+describe("a task that waits", () => {
+  const begin = async (s: Awaited<ReturnType<typeof setup>>, goal: string, more: object = {}): Promise<string> => (await s.a.ok(s.ana, "POST", "/v1/tasks", { id: randomUUID(), from: s.chat, goal, ...more })).chat.id
+  const why = (s: Awaited<ReturnType<typeof setup>>, task: string, is: string) => until(`it to wait for ${is}`, async () => { const { task: x } = await s.get(task); return x!.state === "waiting" && x!.why === is })
+
+  test("what was queued goes in once the task asks the person something", { tags: ["chat.queue"] }, async (t) => {
+    const s = await setup(t), task = await begin(s, "use note 1 x // ask Which one?")
+    await until("the step", () => s.calls.length === 1)
+    await s.send("say The blue one", { how: "queue" }, randomUUID(), task)
+    await s.next()
+    await until("its end", async () => (await s.get(task)).task!.state === "done")
+    assert.deepEqual([(await s.all(task)).slice(-2), await s.waits(task)], [["say The blue one", "done: The blue one"], []])
+  })
+  test("one that was held goes in with Send while the task asks", { tags: ["chat.queue"] }, async (t) => {
+    const s = await setup(t), task = await begin(s, "ask Which one?"), id = randomUUID()
+    await why(s, task, "person")
+    // As after a restart in the moment between the question and what waited for it.
+    s.a.db(s.ana).prepare("INSERT INTO waiting (id, chat, text, zone, how, held, created) VALUES (?, ?, 'say The red one', 'UTC', 'queue', 1, 1)").run(id, task)
+    await s.a.ok(s.ana, "PATCH", `/v1/chats/${task}/waiting/${id}`, { how: "queue" })
+    await until("its end", async () => (await s.get(task)).task!.state === "done")
+    assert.equal((await s.all(task)).at(-1), "done: The red one")
+  })
+  test("a steer whose file comes after the answer ended still goes in", { tags: ["chat.steer"] }, async (t) => {
+    const s = await setup(t), task = await begin(s, "use note 60 step %n // say Done", { most: 1000 }), file = randomUUID(), bytes = Buffer.from("Two liters of milk")
+    await until("the step", () => s.calls.length === 1)
+    await s.a.ok(s.ana, "POST", "/v1/files", { id: file, name: "milk.txt", size: bytes.length })
+    await s.send("say With a file", { files: [file] }, randomUUID(), task)
+    await s.send("say Later", { how: "queue" }, randomUUID(), task)
+    let over = false
+    const steps = (async () => { while (!over) { await s.next().catch(() => {}); await new Promise((r) => setTimeout(r, 5)) } })()
+    await why(s, task, "limit")
+    assert.deepEqual(await s.waits(task), ["say With a file", "say Later"])
+    assert.equal((await fetch(`${s.a.base}/v1/files/${file}/bytes?at=0`, { method: "PUT", headers: { connection: "close", authorization: `Bearer ${s.ana.secret}` }, body: bytes })).status, 200)
+    await until("it is in the chat", async () => (await s.all(task)).includes("say With a file"))
+    assert.deepEqual(await s.waits(task), ["say Later"], "the task isn't done")
+    await s.a.ok(s.ana, "PATCH", `/v1/tasks/${task}`, { most: 1_000_000 })
+    await until("both", async () => (await s.all(task)).at(-1) === "done: Later")
+    over = true
+    void steps
+  })
+  test("an interrupt that names the part before reaches the one that is being written", { tags: ["chat.interrupt"] }, async (t) => {
+    const s = await setup(t), task = await begin(s, "use note 60 step %n // say Done", { most: 1000 })
+    while ((await s.get(task)).task!.state !== "waiting") { const n = s.calls.length; if (n) await s.next(); await until("another step, or its end", async () => s.calls.length > n || (await s.get(task)).task!.state === "waiting") }
+    const before = (await s.a.messages(s.ana, task)).findLast((m) => m.from === "model")!.id
+    await s.a.ok(s.ana, "PATCH", `/v1/tasks/${task}`, { most: 1_000_000 })
+    const now = await s.writing(task)
+    assert.notEqual(now, before)
+    await s.send("say Leave it", { how: "interrupt", answer: before }, randomUUID(), task)
+    await until("the answer", async () => (await s.all(task)).includes("done: Leave it"))
+    assert.equal((await s.a.messages(s.ana, task)).find((m) => m.id === now)!.from === "model" && ((await s.a.messages(s.ana, task)).find((m) => m.id === now) as { state: string }).state, "stopped")
+  })
+})
+
 describe("with files", () => {
   async function withFiles(t: TestContext) {
     const s = await setup(t)

@@ -198,11 +198,14 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     for (const then of all) then()
     if (all.length) ends.now(a, chat)
   }
-  /** Lets in the next message that waited for the bot to be done, if it is. */
+  /** Whether the bot has work in this chat that a queued message waits for. A task that asked the person something waits for what they say, so that goes in. */
+  const busy = (db: Db, a: Access, chat: string) => (tasks.is(db, chat) ? tasks.works(db, chat) && !tasks.asks(db, chat) : running.has(key(a.space, chat)) || owed(db, chat))
+  /** Lets in the next message that waited for the bot to be done, if it is. Into a task that isn't, only what steers and has its files by now. */
   function letIn(db: Db, a: Access, chat: string): void {
     if (!waitingIn(db, chat).some((w) => !w.held)) return
-    if (tasks.is(db, chat) ? tasks.works(db, chat) : owed(db, chat)) return
-    goIn(db, a, chat, takeNext)
+    const task = tasks.is(db, chat)
+    if (!task && owed(db, chat)) return
+    goIn(db, a, chat, task && busy(db, a, chat) ? takeSteers : takeNext)
     chats.saved(a.space)
   }
 
@@ -288,10 +291,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     r.stop.abort()
   }
 
-  /** Whether an interrupt means the answer that is being written: the one that it names, or what that became when the person steered. */
+  /** Whether an interrupt means the answer that is being written: the one that it names, or what that became when the person steered or a task went on in a new one. */
   function means(db: Db, a: Access, chat: string, named: string): boolean {
     const b = running.get(key(a.space, chat))?.writing
-    return !!b && (b.message === named || db.prepare("SELECT 1 FROM messages x WHERE x.id = ?1 AND x.chat = ?2 AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = ?2 AND sender = 'model' AND id <> ?3 AND created >= x.created AND state <> 'steered')").get({ 1: named, 2: chat, 3: b.message }) !== undefined)
+    return !!b && (b.message === named || db.prepare(`SELECT 1 FROM messages x WHERE x.id = ?1 AND x.chat = ?2 AND NOT EXISTS (SELECT 1 FROM messages m WHERE chat = ?2 AND sender = 'model' AND id <> ?3 AND created >= x.created AND state <> 'steered'
+      AND coalesce((SELECT card ->> 'kind' FROM messages WHERE chat = ?2 AND created > m.created ORDER BY created LIMIT 1), '') <> 'part')`).get({ 1: named, 2: chat, 3: b.message }) !== undefined)
   }
   /** Something the person said was saved while the bot may be working. `named`: the answer that ends for it. */
   function heardNow(db: Db, a: Access, chat: string, named?: string): void {
@@ -481,7 +485,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         const ref = chats.modelOf(a, chat)
         if (!ref) throw new Refused("Choose a model first.")
         // One that steers doesn't hold up what is under way for a file that is still coming.
-        if ((how === "queue" && (kind === "task" ? tasks.works(db, chat) && !tasks.asks(db, chat) : running.has(at) || owed(db, chat))) || (how === "steer" && running.has(at) && arrives(db, chat, files))) {
+        if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, files))) {
           add(db, chat, { id, text, zone, how, now: now() })
           attached = kept?.attach(db, a, id, chats.get(a, chat).bot, files, true)
           return
@@ -512,7 +516,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         }
         const left = goodFilesIn(db, id)
         if (!w.text.trim() && !left.length) throw new Refused("None of its files came. Add them again.")
-        if ((how === "queue" && (kind === "task" ? tasks.works(db, chat) : running.has(at) || owed(db, chat))) || (how === "steer" && running.has(at) && arrives(db, chat, left))) return letGo(db, chat, id, how)
+        if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, left))) return letGo(db, chat, id, how)
         said = true
         attached = say(db, a, chat, take(db, chat, id)!)
         readTo(db, chat)
@@ -532,7 +536,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const db = chats.open(a)
       chats.get(a, chat)
       if (db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ?").get(id, chat)) throw new Refused("This message is in the chat already.")
-      if (transaction(db, () => takeBack(db, chat, id))) chats.saved(a.space)
+      if (transaction(db, () => takeBack(db, chat, id, now()))) chats.saved(a.space)
       else if (knownWaiting(db, id)?.chat !== chat) throw new NotFound()
       return chats.get(a, chat)
     },
@@ -540,7 +544,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     look(a: Access, chat: string): void {
       const db = chats.open(a), r = running.get(key(a.space, chat))
       if (r && !closed && readyToSteer(db, chat).length) { r.news.abort(); ends.now(a, chat) } // it goes in at the next step
-      if (!closed && tasks.is(db, chat)) return tasks.next(a)
+      if (!closed && tasks.is(db, chat)) {
+        if (!r) letIn(db, a, chat) // its answer ended before the file came
+        return tasks.next(a)
+      }
       if (!closed && !running.has(key(a.space, chat)) && waiting(db, chat) && chats.modelOf(a, chat)) void answerAll(db, a, chat)
     },
     /**

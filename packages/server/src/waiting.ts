@@ -52,10 +52,13 @@ export function takeSteers(db: Db, chat: string): Kept[] {
   holdBroken(db, chat)
   return readyToSteer(db, chat).map((id) => take(db, chat, id)!)
 }
-/** Taken back. Its ID stays, so that a device that didn't hear whether it had arrived can't send it again. */
-export function takeBack(db: Db, chat: string, id: string): boolean {
+/** Taken back. Its ID stays, so that a device that didn't hear whether it had arrived can't send it again. Its files are kept for another day, since they can be in a message box now. */
+export function takeBack(db: Db, chat: string, id: string, now: number): boolean {
   const gone = db.prepare("UPDATE waiting SET text = NULL WHERE id = ? AND chat = ? AND text IS NOT NULL").run(id, chat).changes > 0
-  if (gone) touch(db, chat)
+  if (gone) {
+    db.prepare("UPDATE files SET last = ? WHERE state <> 'arriving' AND id IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE w.id = ?)").run(now, id)
+    touch(db, chat)
+  }
   return gone
 }
 /** From here on they go only when the person says so. */

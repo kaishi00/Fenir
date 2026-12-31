@@ -25,7 +25,7 @@ A message says what it does while the bot is working. All three are one rule for
 | `queue` | It waits until the bot is done. If it is done already, the message just goes in |
 
 - **What waits is no message yet.** It is in the table `waiting` (`waiting.ts`), and an app gets it as `chat.waiting`. So nothing that reads a chat can come upon it too early. `created` and its place in the chat come when it goes in.
-- **`letIn` in `answers.ts` lets in the next one,** each time nothing is left to answer. In a task that is when the task has ended, so its goal comes first.
+- **`letIn` in `answers.ts` lets in the next one,** each time nothing is left to answer. In a task that is when the task has ended, so its goal comes first, or when it asks the person something, since it waits for what they say.
 - **Held:** after a stop, a failure or a start of the server they stay, and go only when the person says so (`PATCH /v1/chats/:chat/waiting/:message` with `queue`). The same address changes one to `steer` or `interrupt`, and `DELETE` takes it back. Its ID stays taken, so that a device that didn't hear of it can't send it again.
 - **`Tool.run` gets a signal `news`:** the person wrote something, so a tool that only waits can end early. Others leave it alone.
 - **It costs no request a token more.**

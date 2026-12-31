@@ -236,7 +236,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (f.last < now() - day) fail(a, f.id, "Not all of it arrived. Add the file again.")
       else if (!stalled.has(`${a.space}/${f.id}`)) { stalled.add(`${a.space}/${f.id}`); changed(a, f.id) }
     }
-    const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND created < ? AND id NOT IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file IS NOT NULL AND w.text IS NOT NULL)").all(now() - day).map((r) => r.id as string)
+    const old = db.prepare("SELECT id FROM files WHERE sent = 0 AND small_of IS NULL AND last < ? AND id NOT IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file IS NOT NULL AND w.text IS NOT NULL)").all(now() - day).map((r) => r.id as string)
     if (old.length) transaction(db, () => remove(db, a, old))()
   }
   /** Those who were here. `chats.open` would make the first bot of anyone else. */
