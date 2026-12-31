@@ -696,4 +696,6 @@ ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
 ` },
+  // Whether a person stopped it, also where that left it as it was before they had it go on.
+  { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
 ]

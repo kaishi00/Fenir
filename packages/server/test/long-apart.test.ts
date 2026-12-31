@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import dgram from "node:dgram"
+import { once } from "node:events"
 import fs from "node:fs"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
@@ -16,12 +17,23 @@ test("a reader gets at no file, address, database or program", async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner"), database = a.server.fileOf(a.server.access(ana.person, ana.space)), file = path.join(path.dirname(database), "secret.txt")
   fs.writeFileSync(file, "secret")
   let came = 0
-  const server = http.createServer((_, r) => { r.end("x") }).on("connection", () => { came++ })
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
-  t.after(() => server.close())
-  const { port } = server.address() as AddressInfo, heard = dgram.createSocket("udp4").on("message", () => { came++ })
-  await new Promise<void>((r) => heard.bind(port, "127.0.0.1", r))
-  t.after(() => heard.close())
+  // One port for both. Windows can give one for TCP that it keeps to itself for UDP, and then another one is tried.
+  const both = async (left = 20): Promise<number> => {
+    const server = http.createServer((_, r) => { r.end("x") }).on("connection", () => { came++ }), heard = dgram.createSocket("udp4").on("message", () => { came++ })
+    server.listen(0, "127.0.0.1")
+    await once(server, "listening")
+    const { port } = server.address() as AddressInfo
+    heard.bind(port, "127.0.0.1")
+    try { await once(heard, "listening") } catch (e) {
+      server.close()
+      heard.close()
+      if (!left) throw e
+      return both(left - 1)
+    }
+    t.after(() => { server.close(); heard.close() })
+    return port
+  }
+  const port = await both()
   process.env.FENIR_TEST_SECRET = "secret"
   t.after(() => { delete process.env.FENIR_TEST_SECRET })
 
