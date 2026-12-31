@@ -10,7 +10,7 @@ import { app, asMe, onGoneBot, Over, putBots } from "./state.ts"
 
 /** `was`: what the server had when it began. `how`: still being written, on its way, or waiting for the connection. `why`: what the server had against it. */
 export type Edit = { was: string; text: string; how: "written" | "saving" | "waits"; why?: string }
-export type Field = "name" | "face" | "personality" | "instructions" | "notices" | "browser"
+export type Field = "name" | "face" | "personality" | "instructions" | "notices" | "browser" | "web"
 /** What is changed: "profile", or a field of one bot. "new" is a bot that isn't made yet, and never goes out by itself. */
 export type Key = "profile" | "new" | `${string} ${Field}`
 type All = Record<string, Edit>
@@ -34,7 +34,7 @@ export const endEdits = (): void => { edits.set({}); running.clear(); clearTimeo
 export const faceIn = (x: string): Look | null => { const [shape, color] = x.split(" "), s = shapes.find((s) => s === shape), c = faceColors.find((c) => c === color); return s && c ? { shape: s, color: c } : null }
 export const faceAs = (f: Look | null): string => (f ? `${f.shape} ${f.color}` : "")
 const parts = (key: Key) => key.split(" ") as [string, Field]
-const inBot = (b: Bot, f: Field): string => (f === "face" ? faceAs(b.face) : f === "notices" || f === "browser" ? String(b[f]) : b[f])
+const inBot = (b: Bot, f: Field): string => (f === "face" ? faceAs(b.face) : f === "notices" || f === "browser" || f === "web" ? String(b[f]) : b[f])
 /** What the server had last. Undefined if that hasn't come yet. */
 function saved(key: Key, bots: Record<string, Bot>): string | undefined {
   if (key === "new") return ""
@@ -48,7 +48,7 @@ const now = (key: Key) => saved(key, app.get().data.bots)
 async function send(key: Key, { text: to, was }: Edit, ask: ReturnType<typeof asMe>): Promise<string> {
   if (key === "profile") { const now = text(object(await ask("PUT", "/v1/profile", { text: to, was }), "answer").text, "text"); put("profile", () => now); refresh("profile"); return now }
   const [bot, field] = parts(key), isText = field === "personality" || field === "instructions"
-  const value = field === "face" ? faceIn(to) : field === "notices" || field === "browser" ? to === "true" : to
+  const value = field === "face" ? faceIn(to) : field === "notices" || field === "browser" || field === "web" ? to === "true" : to
   const b = parseBot((await ask("PATCH", `/v1/bots/${bot}`, { [field]: value, ...(isText ? { was: { [field]: was } } : {}) }) as { bot: unknown }).bot)
   putBots([b])
   return inBot(b, field)

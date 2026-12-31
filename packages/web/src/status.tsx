@@ -6,7 +6,7 @@ import { useStore } from "./store.ts"
 import { line } from "./chats/connection.ts"
 import { app, chatIn, isUnread, type App } from "./chats/state.ts"
 
-export type Doing = "idle" | "queued" | "thinking" | "writing" | "done" | "failed" | "stopped" | "disconnected" | "attention"
+export type Doing = "idle" | "queued" | "thinking" | "working" | "writing" | "done" | "failed" | "stopped" | "disconnected" | "attention"
 export type State = { doing: Doing; words: string }
 
 const idle: State = { doing: "idle", words: "" }, states = {
@@ -31,7 +31,7 @@ export function stateOf(a: App, chat: string, told: boolean): State {
   if (c.ended === "interrupted") return states.cut
   return c.ended === "done" || c.ended === "too-long" ? states.done : idle // whoever stopped it knows
 }
-const moves = (d: Doing) => d === "thinking" || d === "writing"
+const moves = (d: Doing) => d === "thinking" || d === "working" || d === "writing"
 /** One kind of work can follow another in a blink, so each stays long enough to be seen. Whatever isn't work shows at once. */
 export function useSteady(next: State): State {
   const [shown, show] = useState(next), since = useRef(0)

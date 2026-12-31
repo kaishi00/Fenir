@@ -43,6 +43,25 @@ test("a bot reads a page that the person links to, goes on to where it leads, an
   assert.equal(h.asked.length, 2)
 })
 
+test("the person sees which site is being read while it is, and no longer once it was, also if that failed", { tags: ["web.read"] }, async (t) => {
+  const go: (() => void)[] = [], waits: Page = (_, r) => { go.push(() => r.writeHead(200, { "content-type": "text/html" }).end("<title>Garden</title><p>Beans.")) }
+  const h = await home(t, { "/": waits, "/gone": (_, r) => { go.push(() => r.writeHead(404).end()) } }), chat = await h.open(), site = new URL(h.base).host
+  h.a.ai.next.push({ name: "read", input: { what: `${h.base}/` } }, { name: "read", input: { what: `${h.base}/gone` } })
+  const f = h.a.follow(h.ana, { state: await h.a.fresh(h.ana) }), now = () => { const m = f.state.messages[chat]?.at(-1); return m?.from === "model" ? h.web(m) : undefined }
+  await f.has("start")
+  await h.a.send(h.ana, chat, `Read ${h.base}/ and ${h.base}/gone`)
+  await until("the first one", () => now()?.now !== undefined && go.length === 1)
+  assert.deepEqual(now(), { kind: "web", searches: [], pages: [], now: { site } })
+  go[0]!()
+  await until("the second one", () => now()?.pages.length === 1 && now()?.now !== undefined && go.length === 2)
+  go[1]!()
+  const m = await h.a.answered(h.ana, chat), read = { kind: "web" as const, searches: [], pages: [{ title: "Garden", address: `${h.base}/` }] }
+  assert.deepEqual(h.web(m), read)
+  await until("the end", () => f.state.messages[chat]!.at(-1)!.text !== "")
+  assert.ok(f.got.some((u) => u.kind === "message" && u.message.from === "model" && u.message.state === "writing" && u.message.did?.length === 1 && !("now" in u.message.did[0]!)), "nothing is waited for once the last one failed")
+  assert.deepEqual(now(), read)
+})
+
 test("a page is opened once in an answer, anew in a later one, and not at all by its code", { tags: ["web.read"] }, async (t) => {
   let n = 0
   const h = await home(t, { "/news": (_, r) => { r.setHeader("content-type", "text/html").end(`<h1>News ${++n}</h1><p>${"Something happened. ".repeat(800)}<p>A zebra came.`) } }), chat = await h.open(), what = `${h.base}/news`

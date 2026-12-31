@@ -1,16 +1,18 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
 import type { Bot, Count, Message, Models } from "@fenir/protocol"
-import { memo, useLayoutEffect, useRef, useState } from "react"
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { move, rise, spring } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { useStore } from "../store.ts"
-import { Sign, useSteady, type Doing } from "../status.tsx"
+import { Sign, useSteady, type Doing, type State } from "../status.tsx"
 import { Icon } from "../icon.tsx"
 import { Approval } from "./approval.tsx"
+import { Asks } from "./asks.tsx"
 import { Face } from "./bot.tsx"
 import { openBrowser } from "./browser.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
+import { Looked } from "./looked.tsx"
 import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
 import { Came, SetBy } from "./reminders.tsx"
@@ -71,9 +73,11 @@ const ends: Partial<Record<Answer["state"], { sign: Doing; title: (empty: boolea
 }
 
 const now = { doing: { doing: "thinking", words: "thinking" }, writes: { doing: "writing", words: "writing" }, asks: { doing: "attention", words: "waiting for your answer" }, lost: { doing: "disconnected", words: "" } } as const
-function Now({ lost, asks, wrote, model }: { lost: boolean; asks: boolean; wrote: boolean; model: string }) {
-  const s = useSteady(lost ? now.lost : asks ? now.asks : wrote ? now.writes : now.doing)
-  return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : `${model} is ${s.words}`}</p>
+/** `site`: what it is reading, null while it searches the web, and undefined while it does neither. */
+function Now({ lost, asks, wrote, model, site }: { lost: boolean; asks: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
+  const web = useMemo((): State | undefined => (site === undefined ? undefined : { doing: "working", words: site === null ? "Searching the web" : `Reading ${site}` }), [site])
+  const s = useSteady(lost ? now.lost : asks ? now.asks : web ?? (wrote ? now.writes : now.doing))
+  return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
 }
 
 function Again({ of: m }: { of: Message }) {
@@ -109,7 +113,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
 /** `task`: whether it is in one, which goes on when someone writes to it. Not known until the chat is loaded. */
 export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; task: boolean | undefined }) {
   const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
-  const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], count = tokens(m.count)
+  const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], web = m.did?.find((d) => d.kind === "web"), count = tokens(m.count)
   useLayoutEffect(() => {
     if (!came.current) return
     move(all.current!.querySelector(".face"), [{ transform: "scale(.3)", opacity: 0 }, { transform: "none", opacity: 1 }], 320, { easing: spring, delay: 120 })
@@ -120,8 +124,9 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
   return <article className="reply" ref={all} aria-busy={writing}>
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
-    {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} />}
-    {m.did?.map((d) => d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={openBrowser}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} />}
+    {web && !writing && <Looked of={web} />}
+    {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={openBrowser}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.map((d) => d.kind === "left-out" && bot && <p key="left-out" className="small muted">{d.count === 1 ? "One important restriction" : `${d.count} important restrictions`} of yours didn’t fit beside this message, so {bot.name} may not have kept to {d.count === 1 ? "it" : "them"}. <a className="text-button" {...linkTo({ id: "memory", bot: bot.id })}>See what it remembers</a></p>)}
     {m.did?.map((d) => d.kind === "schedule" && <SetBy key={d.schedule.id} of={d.schedule} bot={bot} />)}
     {m.did?.map((d) => d.kind === "task" && <p key={d.task} className="small muted">{became[d.state]} <a className="text-button" {...linkTo({ id: "chat", chat: d.task })}>{d.title}</a></p>)}

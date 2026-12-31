@@ -14,6 +14,7 @@ import { openPeople } from "../packages/server/src/people.ts"
 import type { Tool } from "../packages/server/src/answers.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer } from "../packages/server/src/storage.ts"
+import { services } from "../packages/server/test/search-services.ts"
 import { standin, summary } from "../packages/server/test/standin.ts"
 import type { Recording, Step } from "./recording.ts"
 
@@ -41,7 +42,10 @@ async function house(dir: string, can: string[]) {
   const summaries: ((text: string) => void)[] = []
   const ai = standin({ small: 4140, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
+  // What is searched with, and one site.
+  const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"
+  internet.page = "<title>Beans in the garden</title><h1>Beans</h1><p>Sow them from the middle of May."
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, parallelAt: internet.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(internet.base).port) }, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -62,6 +66,9 @@ async function house(dir: string, can: string[]) {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
     if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, tidy(v, typeof v === "object" ? (single[k] ?? k) : kind, k)]))
     if (typeof x !== "string") return x
+    if (/\bm-[0-9a-f]{8}\b/.test(x)) return x.replace(/\bm-[0-9a-f]{8}\b/g, "m-1a2b3c4d")
+    if (x.includes(internet.base)) return x.replaceAll(internet.base, site)
+    if (x === new URL(internet.base).host) return new URL(site).host
     if (x.startsWith(home.address)) return x.replace(home.address, "http://homeserver:11434/v1")
     if (key === "code" && x !== "WRONG-CODE") return name(x, "code")
     return isId(x) ? name(x, key === "id" ? kind : key) : x
@@ -130,7 +137,7 @@ async function house(dir: string, can: string[]) {
     }
   }
   return {
-    server, people, browser, clock,
+    server, people, browser, clock, internet, ai,
     /** A model service of their own. */
     home,
     /** Lets so many minutes go by. */
@@ -155,6 +162,7 @@ async function house(dir: string, can: string[]) {
       web.close()
       await closed
       server.close()
+      for (const end of ends) end()
       await home.close()
     },
   }
@@ -202,6 +210,8 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", "/v1/set-up", { ...by("Ana"), code: h.people.setUpCode() })
     await ana.ask("GET", "/v1/house")
     await ana.ask("GET", "/v1/me")
+    await ana.ask("GET", "/v1/web")
+    await ana.ask("PUT", "/v1/web", { on: true })
     await opened(ana)
     await ana.ask("GET", "/v1/people")
   },
@@ -775,9 +785,41 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/bots")
     await ana.ask("GET", "/v1/chats")
   },
+  "web": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], set = async (body: object) => { await ana.ask("PUT", "/v1/web", body); await ana.updates(changed("web")) }, one = await chat(ana, fenir), page = `${h.internet.base}/app`
+    const does = async (text: string) => { await say(ana, one, text); await ana.updates(done); return (await ana.ask("GET", `${one}/messages`)).messages.at(-1).did.at(-1) }
+    const search = `use search_web 1 ${JSON.stringify({ goal: "Find out when to sow beans outdoors", words: ["sow beans outdoors month", "bean sowing calendar"] })}`, remember = (o: object) => `use search_memory 1 {"words":"beans"} // use remember 1 ${JSON.stringify(o)}`
+    await ana.ask("GET", "/v1/people")
+    await ana.ask("GET", "/v1/web")
+    await set({ on: true })
+    await set({ key: "a-key-for-parallel" })
+    await set({ limit: 20 })
+    await set({ searxng: `${h.internet.base}/searx`, service: "searxng" })
+    await ana.ask("PUT", "/v1/web", { firecrawl: `${h.internet.base}/draw`, outside: false })
+    await set({ firecrawl: `${h.internet.base}/draw`, outside: true })
+    await set({ home: ["203.0.113.0/24"], was: [] })
+    await ana.ask("PUT", "/v1/web", { home: ["203.0.113.0/24", "my router"], was: ["203.0.113.0/24"] })
+    await set({ service: "parallel" })
+    for (const web of [false, true]) { await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { web }); await ana.updates(kind("bot")) }
+    await does(`${search} / I’ll look. // use read 1 ${JSON.stringify({ what: page })} // say From the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)`)
+    await ana.ask("GET", "/v1/web")
+    // Which "that" is meant could come from the page, so the person says.
+    const means = (text: string, o: object, then: string) => { h.ai.means[text] = `${remember(o)} // say ${then}`; return does(text) }
+    const beans = await means("Remember that", { text: "Sows beans in the middle of May", quote: "Remember that" }, "Shall I keep that?")
+    await ana.ask("POST", `/v1/asks/${beans.id}`, { answer: "done" })
+    await ana.updates(changed("memory"))
+    const { memories: [{ id }] } = await ana.ask("GET", `/v1/bots/${fenir.id}/memory`), code = `m-${id.slice(0, 8)}`
+    const june = await means("Please remember this", { text: "Sows beans in June", quote: "Please remember this", replaces: [code] }, "Shall I change it?")
+    await ana.ask("POST", `/v1/asks/${june.id}`, { answer: "declined" })
+    await ana.updates(kind("message"))
+    const gone = await means("Please forget that", { forget: [code], quote: "Please forget that" }, "Shall I forget it?")
+    await ana.ask("POST", `/v1/asks/${gone.id}`, { answer: "done" })
+    await ana.updates(changed("memory"))
+    await ana.ask("GET", `${one}/messages`)
+  },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], reminders: ["reminder"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

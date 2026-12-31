@@ -12,6 +12,8 @@ test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { ta
   await ana.getByLabel("Choose a password").fill("Ana's own password")
   await ana.getByRole("button", { name: "Continue" }).click()
   await ana.getByRole("button", { name: "Later" }).click()
+  await expect(ana.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+  await ana.getByRole("button", { name: "Later" }).click()
   await home(ana, "Ana")
 
   await ana.getByRole("link", { name: /Settings$/ }).click()
