@@ -43,6 +43,7 @@ export type End = { state: State; text: string; problem?: string | undefined; un
 export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | undefined; asked?: string[]; outside?: boolean; next?: { together: string; what: string } | undefined }
 
 const isOpen = (t: Row) => t.state === "queued" || t.state === "running" || t.state === "waiting"
+const isHeld = (t: Row) => t.state === "stopped" || t.why === "stopped-twice"
 const rowOf = (db: Db, chat: string) => db.prepare("SELECT chat, state, why, was, until, most, began, ended FROM tasks WHERE chat = ?").get(chat) as Row | undefined
 const lastDay = (db: Db, chat: string) => db.prepare("SELECT day FROM messages WHERE chat = ? AND day IS NOT NULL ORDER BY created DESC LIMIT 1").get(chat)?.day as string | undefined
 /** What the person is told of one that waits. */
@@ -315,16 +316,19 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       chats.saved(a.space)
       next(a)
     },
-    /** Its bot passes something on, which counts like what the person writes to it. `from`: the chat where it does. `asked`: the person had just written there. */
-    tell(a: Access, chat: string, text: string, o: { from: string; outside: boolean; asked: boolean }): void {
+    /** Whether it was stopped, so that only the person can have it go on: they write to it, or ask for exactly that somewhere else. */
+    isHeld: (a: Access, chat: string): boolean => isHeld(find(a, chat)),
+    /**
+     * Its bot passes something on, which counts like what the person writes to it. `from`: the chat where it does. `yes`: the person wants it to go on, though it was stopped.
+     * In a transaction. Gives what to do once that is saved.
+     */
+    tell(a: Access, chat: string, text: string, o: { from: string; outside: boolean; yes?: true }): () => void {
       const t = find(a, chat), db = chats.open(a)
       if (!text.trim()) throw new Refused("Say what to pass on.")
-      if (!o.asked && (t.state === "stopped" || t.why === "stopped-twice")) throw new Refused("It was stopped, and goes on only if the person wants that. Ask them.")
+      if (!o.yes && isHeld(t)) throw new Refused("It was stopped, and goes on only if the person wants that. Ask them.")
       if (!isOpen(t)) room(db)
-      transaction(db, () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created))
-      chats.saved(a.space)
-      answers?.heard(a, chat)
-      next(a)
+      takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created)
+      return () => { chats.saved(a.space); answers?.heard(a, chat); next(a) }
     },
     /** What it did stays, and a message goes on with it. */
     stop(a: Access, chat: string): void {
