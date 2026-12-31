@@ -367,6 +367,13 @@ export const behaviors: Record<string, Behavior> = {
     promise: "What a page offers a bot for download is a file below its answer, which its person opens or saves.",
     joined: true,
   },
+  "browser.attach": {
+    promise: "A bot gives a page a file that its person sent or named in the chat, and asks them before it gives a page any other.",
+    joined: true,
+  },
+  "browser.turns": {
+    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
+  },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
     real: ["Phone"],

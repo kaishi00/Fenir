@@ -3,7 +3,7 @@
 // it is comes from the access and the chat, never from who asks.
 import { setTimeout as pause } from "node:timers/promises"
 import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
-import type { Act, Done, Input, Picture, Shot } from "@fenir/browser"
+import type { Act, Done, Given, Input, Picture, Shot } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import type { RunnerAsks } from "./runner-asks.ts"
@@ -15,6 +15,8 @@ const mostText = 1 << 16
 /** With a picture in it. One is mostly a tenth of this. */
 const mostPicture = 1 << 22
 const startMs = 30_000
+/** How much of a file goes to the runner at once. */
+const pieceBytes = 1 << 19
 
 function parseDone(x: unknown): Done {
   const d = object(x, "done"), page = d.page === undefined ? undefined : object(d.page, "page")
@@ -22,6 +24,7 @@ function parseDone(x: unknown): Done {
     done: oneOf(d.done, "done", ["yes", "no", "unknown"]), ...(d.why === undefined ? {} : { why: text(d.why, "why") }), ...(d.waits === true ? { waits: true } : {}),
     ...(page ? { page: { number: integer(page.number, "number"), text: text(page.text, "text") } } : {}),
     ...(d.files === undefined ? {} : { files: list(d.files, "files", (x) => { const f = object(x, "file"); return { id: text(f.id, "id"), name: text(f.name, "name"), size: integer(f.size, "size") } }) }),
+    ...(d.site === undefined ? {} : { site: text(d.site, "site") }),
     ...(d.picture === undefined ? {} : { picture: parseShot(d.picture) }),
   }
 }
@@ -35,7 +38,7 @@ function parsePicture(x: unknown): Picture {
   if (jpeg && !(jpeg[0] === 0xff && jpeg[1] === 0xd8)) throw new Error("Not a valid message: jpeg")
   return {
     ...(jpeg ? { jpeg } : {}), width: integer(p.width, "width", 1, 10_000), height: integer(p.height, "height", 1, 10_000), address: text(p.address, "address").slice(0, 2000), title: text(p.title, "title").slice(0, 300),
-    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }), ...(p.words === undefined ? {} : { words: text(p.words, "words") }),
+    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }), ...(p.words === undefined ? {} : { words: text(p.words, "words") }), ...(p.queued === true ? { queued: true } : {}),
   }
 }
 
@@ -93,8 +96,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   }
 
   return {
-    /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. */
-    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, most: act.do === "look" ? mostPicture : mostText })),
+    /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. `queued`: told when it waits because as many browsers run already as may, and when it doesn't anymore. */
+    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal, queued?: (is: boolean) => void): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, part: (p) => queued?.(object(p, "part").queued === true), most: act.do === "look" ? mostPicture : mostText })),
     /** One that a page offered, whole. It is gone from there afterwards. `secrets`: what the bot must not read, which can be in it too. */
     async take(a: Access, chat: string, file: string, signal?: AbortSignal): Promise<{ data: Buffer; secrets: string[] }> {
       const pieces: Buffer[] = []
@@ -106,6 +109,12 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
       } })
       return { data: Buffer.concat(pieces), secrets: list(secrets, "secrets", (s) => text(s, "secret")) }
     },
+    /** Brings a file to where the browser is, for the `attach` that comes next. */
+    async give(a: Access, chat: string, { data, ...file }: Omit<Given, "size"> & { data: Buffer }, signal?: AbortSignal): Promise<void> {
+      for (let from = 0; from === 0 || from < data.length; from += pieceBytes) await ask(a, { do: "give", bot: botOf(a, chat), chat, file: { ...file, size: data.length }, from, data: data.toString("base64", from, from + pieceBytes) }, { signal })
+    },
+    /** Keeps it from being stopped until `signal`, while the person is asked something. If that can't be, it can stop as at any other time. */
+    hold: (a: Access, chat: string, signal: AbortSignal): void => { ask(a, { do: "hold", bot: botOf(a, chat), chat }, { signal }).catch(() => {}) },
     /** The person has it from now on, and nothing of the bot's goes on. */
     takeOver: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "takeOver", bot: uses(a, chat), chat }) },
     handBack: async (a: Access, chat: string): Promise<void> => { await ask(a, { do: "handBack", bot: botOf(a, chat), chat }) },

@@ -179,7 +179,7 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
-const approvable = ["command", "site", "doubt", "resume"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
+const approvable = ["command", "site", "doubt", "resume", "file"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
 /** The kinds of yes. The last two are answers about a command that nobody knows the end of: it did what it was to do, or it didn't and may run once more. */
 export const yeses = ["once", "chat", "always", "happened", "again"] as const
 export type Did =
@@ -187,9 +187,9 @@ export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean; source?: Source; now?: string }
   | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
-  /** It used its browser. */
-  | { kind: "browsed" }
-  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. "doubt": nobody knows how a command ended. `command`: the one that those two are about. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. */
+  /** It used its browser. `queued`: it waits for one, because as many run already as may. */
+  | { kind: "browsed"; queued?: true }
+  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. A "file" goes to a page: `value` has the site, the file's ID and its name. "doubt": nobody knows how a command ended. `command`: the one that those two are about. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. */
   | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
   | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
@@ -344,8 +344,9 @@ export function parseDid(x: unknown): Did | undefined {
     case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true, ...(d.source === undefined ? {} : { source: parseSource(d.source) }), ...(d.now === undefined ? {} : { now: text(d.now, "now") }) }
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
-    case "searched": case "browsed": return { kind: d.kind }
-    case "approval": return {
+    case "searched": return { kind: d.kind }
+    case "browsed": return { kind: d.kind, ...(d.queued === true ? { queued: true } : {}) }
+    case "approval": return !approvable.some((of) => of === text(d.of, "of")) ? undefined : {
       kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
       ...(d.command === undefined ? {} : { command: text(d.command, "command") }),
       answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),

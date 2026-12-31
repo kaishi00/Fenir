@@ -26,8 +26,8 @@ async function setup(t: TestContext, does: (act: Act) => Promise<Done> | Done = 
   let tool!: Tool
   const a = await app(t, { more, tools: () => {
     // The server isn't there yet when its tools are asked for.
-    const late = { open: (x) => a.server.space(x) } as Pick<Chats, "open"> as Chats
-    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no }, { platform: () => here.platform }, no)]
+    const late = { open: (x) => a.server.space(x), showsDid: () => {} } as Pick<Chats, "open" | "showsDid"> as Chats
+    return [tool = browserTool(late, { act: async (_, __, act) => { acts.push(act); return does(act) }, take: no, give: no, hold: no }, { platform: () => here.platform }, no, no)]
   } })
   const ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const use = async (input: object) => {
@@ -47,7 +47,7 @@ test("what a model asks for is one action, or it hears how to ask", { tags: ["br
 })
 
 test("what each action doesn't read says nothing about what is asked for, also of one that isn't there", { tags: ["work.loops"] }, () => {
-  const { aside } = browserTool({} as Chats, { act: no, take: no }, { platform: () => "linux" }, no)
+  const { aside } = browserTool({ showsDid: () => {} } as unknown as Chats, { act: no, take: no, give: no, hold: no }, { platform: () => "linux" }, no, no)
   assert.deepEqual([aside!({ do: "click", ref: "e1", page: 2, why: "x" }), aside!({ do: "look", ref: "e1" }), aside!({ do: "constructor", ref: "e1" })], [["page", "why"], ["ref"], ["ref"]])
 })
 
@@ -95,6 +95,25 @@ describe("a bot with a browser", () => {
     assert.match(last().result, /^It isn't known whether this happened/)
     // What a page says is from outside, so what the bot does next with memory asks first.
     assert.ok(a.db(ana).prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0").get(chat))
+  })
+
+  test("an answer that waits for a browser says so, until it has one", { tags: ["browser.turns"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), free = Promise.withResolvers<void>()
+    const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what, { part }) => {
+      if ((what as { do: string }).do === "kept") return []
+      await part({ queued: true })
+      await free.promise
+      return { done: "yes", page }
+    } } })
+    t.after(() => runner.close())
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { browser: true })
+    await a.send(ana, chat, `use browser 1 ${JSON.stringify({ do: "read" })}`)
+    const did = async () => (await a.ok(ana, "GET", `/v1/chats/${chat}/messages`)).messages.at(-1).did
+    await until("word of it", async () => (await did())?.length)
+    assert.deepEqual(await did(), [{ kind: "browsed", queued: true }])
+    free.resolve()
+    assert.deepEqual((await a.answered(ana, chat)).did, [{ kind: "browsed" }])
   })
 
   test("it goes on as long as pages change, and hears it when the same click changes nothing", { tags: ["browser.use", "work.loops"] }, async (t) => {
