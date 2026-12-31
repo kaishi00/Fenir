@@ -41,6 +41,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     const child = spawn(process.execPath, [main, folder, at], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
     child.on("error", () => {})
     if (o.shared && child.pid) takeShare(space, child.pid)
+    // What keeps people apart is the box, which is tried before every start. This only shares out the memory, as for commands.
     const browsers = joinBrowsers(child.stdin!, child.stdout!, async () => undefined)
     const gone = browsers.ended.then(() => {
       all.delete(space)

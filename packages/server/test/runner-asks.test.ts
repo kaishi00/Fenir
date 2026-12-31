@@ -69,6 +69,17 @@ test("parts come in order, each once the last was taken", async (t) => {
   assert.deepEqual(got, [{ i: 0 }, { i: 1 }, { i: 2 }, { i: 3 }])
 })
 
+test("whoever stops taking parts ends only that, and nothing else over the same connection", async (t) => {
+  const h = await home(t, async (_, what, { signal, part }) => { if (what === "act") { await pause(400); return "done" } while (!signal.aborted) await part(1) })
+  const acting = h.ask("act"), stop = new AbortController()
+  const watching = h.ask("watch", { signal: stop.signal, part: () => { if (stop.signal.aborted) throw new Error("Nobody watches") } })
+  await pause(50)
+  stop.abort()
+  await watching.catch((e) => assert.ok(e instanceof OutcomeUnknown))
+  assert.ok(h.runnerAsks.connected(h.runner))
+  assert.equal(await acting, "done")
+})
+
 test("a result that is too long isn't passed on", async (t) => {
   const h = await home(t, async (_, n) => "x".repeat(n as number))
   assert.equal((await h.ask(1000) as string).length, 1000)
