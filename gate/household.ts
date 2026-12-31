@@ -40,6 +40,7 @@ import * as models from "./cases/models.ts"
 import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
 import * as runners from "./cases/runners.ts"
+import * as schedules from "./cases/schedules.ts"
 import * as tasks from "./cases/tasks.ts"
 import * as skills from "./cases/skills.ts"
 import * as tokens from "./cases/tokens.ts"
@@ -76,7 +77,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tasks, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, tasks, schedules, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -88,6 +89,9 @@ export async function household(t: TestContext) {
   const canned = standin(), home = await provider()
   t.after(() => home.close())
   const server = openServer(path.join(folder(t), "server"))
+  // Nothing here cuts the power, and waiting for the disk after every step took much of the gate's time.
+  const quick = (db: { exec(sql: string): void }) => db.exec("PRAGMA synchronous = OFF")
+  quick(server.db)
   // Claude Code's stand-in, which says whose sign-in it was given.
   const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
   /** What each person's devices were told, by the name in their address. */
@@ -163,6 +167,7 @@ export async function household(t: TestContext) {
   async function person(name: string, role: Role): Promise<Person> {
     const id = server.addPerson(name, role)
     const p = { name, role, id, space: server.personalSpace(id) } as Person
+    quick(server.space(server.access(id, p.space)))
     again(p)
     const { code } = await ok(p.key, "POST", "/v1/runners/code")
     who.set(code, name)

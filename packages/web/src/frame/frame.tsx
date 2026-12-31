@@ -11,6 +11,7 @@ import { loading } from "../chats/load.ts"
 import { Make } from "../chats/make.tsx"
 import { WhatItRemembers } from "../chats/memory.tsx"
 import { New } from "../chats/new.tsx"
+import { ComingUp } from "../chats/reminders.tsx"
 import { app, chatIn } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
@@ -62,7 +63,7 @@ export function Frame({ me }: { me: Me }) {
     <main className="page" data-page={now.id} inert={covered}>
       <header className="top"><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about ? shows : undefined} /></div></header>
       <div className="scroll" ref={page} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": "Chat" } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/new.*/, "/new")}>
-        {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : <div className="as-page"><Beside now={now} /></div>}
+        {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : now.id === "soon" ? <ComingUp /> : <div className="as-page"><Beside now={now} /></div>}
       </div></div>
       <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
@@ -79,6 +80,7 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
   if (now.id === "chats") return <h1>Chats</h1>
   const back = <a className="tool back" title="Chats" {...linkTo({ id: "chats" })}><Icon name="back" /><span className="unseen">Back to the chats</span></a>
   if (now.id === "new" || now.id === "bot") return <>{back}<h1>New {now.id === "bot" ? "bot" : "session"}</h1></>
+  if (now.id === "soon") return <><a className="tool back always" title="Home" {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">Back to Home</span></a><h1>Coming up</h1></>
   if (now.id === "memory") return <><a className="tool back always" title={of?.name ?? "Chats"} {...linkTo(of ? { id: "chat", chat: of.chat } : { id: "chats" })}><Icon name="back" /><span className="unseen">Back to {of?.name ?? "the chats"}</span></a>{of && <Face bot={of} />}<h1 className="cut">What {of?.name ?? "it"} remembers</h1></>
   return <>{back}{chat && <Face bot={bot} />}<h1 className="cut">{chat ? titleOf(chat, bot) : "Chat"}</h1>
     {slow ? <span className="small muted slow" role="status">Updating</span> : chat?.kind === "session" && <span className="small muted with">with {bot?.name}</span>}
@@ -160,6 +162,6 @@ function Bar({ now, covered }: { now: Place; covered: boolean }) {
   const bar = useRef<HTMLElement>(null)
   useGlide(bar)
   return <nav className="bar" aria-label="Main" inert={covered} ref={bar}>
-    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" || now.id === "bot" || now.id === "memory" ? "chats" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
+    {places.map((p) => <a key={p.id} {...linkTo({ id: p.id })} {...((now.id === "chat" || now.id === "new" || now.id === "bot" || now.id === "memory" ? "chats" : now.id === "soon" ? "home" : now.id) === p.id ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><Icon name={p.icon} />{p.name}</a>)}
   </nav>
 }

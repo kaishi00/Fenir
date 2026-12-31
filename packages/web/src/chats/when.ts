@@ -12,3 +12,17 @@ export function dayOf(at: number, short = false, now = Date.now()): string {
 export const timeOf = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
 /** Also for a day that is still to come: Friday, January 2. */
 export const dateOf = (at: number): string => new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
+/** As a clock in that time zone shows it: Friday, January 8 at 3:00 PM. */
+export const momentIn = (at: number, zone: string): string => new Date(at).toLocaleString("en-US", { timeZone: zone, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })
+export const timeIn = (at: number, zone: string): string => new Date(at).toLocaleTimeString([], { timeZone: zone, hour: "numeric", minute: "2-digit" })
+/** Today, Tomorrow, or Friday, January 8. */
+export function comingDay(at: number, zone: string, now = Date.now()): string {
+  const day = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: zone }), on = day(at), of = Date.parse(`${day(now)}T12:00Z`)
+  if (on === day(now)) return "Today"
+  if (on === new Date(of + 86_400_000).toISOString().slice(0, 10)) return "Tomorrow"
+  return new Date(at).toLocaleDateString("en-US", { timeZone: zone, weekday: "long", month: "long", day: "numeric", ...(on.slice(0, 4) === day(now).slice(0, 4) ? {} : { year: "numeric" }) })
+}
+/** Where this device is. */
+export const zoneHere = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
+/** New York time, for America/New_York. */
+export const zoneName = (zone: string): string => zone === "UTC" ? zone : `${zone.split("/").at(-1)!.replaceAll("_", " ")} time`

@@ -183,6 +183,7 @@ settings:
 
 overrides:
   zod: 4.6.7
+  pdfjs-dist>@napi-rs/canvas: '-'
 
 importers:
 
@@ -246,6 +247,9 @@ importers:
       '@fenir/protocol':
         specifier: workspace:*
         version: link:../protocol
+      pdfjs-dist:
+        specifier: 6.5.438
+        version: 6.5.438
 
   packages/web:
     dependencies:
@@ -1003,6 +1007,10 @@ packages:
 
   partial-json@0.1.7:
     resolution: {integrity: sha512-Njv/59hHaokb/hRUjce3Hdv12wd60MtM9Z5Olmn+nehe0QDAsRtRbJPvJ0Z91TusF0SuZRIvnM+S4l6EIP8leA==}
+
+  pdfjs-dist@6.5.438:
+    resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
+    engines: {node: '>=22.13.0 || >=24'}
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -1804,6 +1812,8 @@ snapshots:
       retry: 0.13.1
 
   partial-json@0.1.7: {}
+
+  pdfjs-dist@6.5.438: {}
 
   picocolors@1.1.1: {}
 

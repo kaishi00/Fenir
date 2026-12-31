@@ -8,6 +8,7 @@ import type { Did, Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { known } from "../src/web/addresses.ts"
 import { app, type Device } from "./app.ts"
+import { page, pdf } from "./made.ts"
 
 type Page = string | http.RequestListener
 async function home(t: TestContext, pages: Record<string, Page> = {}, o: Parameters<typeof app>[1] = {}) {
@@ -62,15 +63,25 @@ test("text, data and pages without a type are read, and anything else is refused
   const as = (type: string | undefined, body: string | Buffer): http.RequestListener => (_, r) => { if (type) r.setHeader("content-type", type); r.end(body) }
   const h = await home(t, {
     "/a.txt": as("text/plain; charset=iso-8859-1", Buffer.from("caf\xe9", "latin1")), "/b.json": as("application/json", '{"beans": 3}'), "/feed": as("application/rss+xml", "<rss>Beans</rss>"), "/none": as(undefined, " <p>Bare <b>page"), "/words": as(undefined, "1 < 2"),
-    "/x.pdf": as("application/pdf", "%PDF"), "/zeros": as("text/plain", "a\0b"), "/empty": "<script>show()</script>",
+    "/x.zip": as("application/zip", "PK"), "/broken.pdf": as("application/pdf", "%PDF-1.4"), "/zeros": as("text/plain", "a\0b"), "/empty": "<script>show()</script>",
   }), chat = await h.open(), all = Object.keys(h.pages).map((x) => h.base + x)
   await h.say(chat, all.join(" "))
   const got: Record<string, string> = {}
   for (const what of all) got[what.slice(h.base.length)] = (await h.read(chat, "Go on", { what })).text.replace(/^<outside>\n[^]*?\n\n|\n<\/outside>$/g, "")
   assert.deepEqual(got, {
-    "/a.txt": "café", "/b.json": '{"beans": 3}', "/feed": "<rss>Beans</rss>", "/none": "Bare page", "/words": "1 < 2", "/x.pdf": "What is at this address can't be read. It is of the type application/pdf.",
+    "/a.txt": "café", "/b.json": '{"beans": 3}', "/feed": "<rss>Beans</rss>", "/none": "Bare page", "/words": "1 < 2", "/x.zip": "What is at this address can't be read. It is of the type application/zip.", "/broken.pdf": "This PDF is damaged and can't be read.",
     "/zeros": "What is at this address isn't text.", "/empty": "There is no text on this page. Some pages show theirs only in a browser.",
   })
+})
+
+test("a PDF is read with its pages, also a large one and one that nobody says is a PDF", { tags: ["web.read", "file.read"] }, async (t) => {
+  const pages = Array.from({ length: 40 }, (_, i) => page(`Chapter ${i + 1}`, "The lantern stood near the river.", ...(i === 29 ? ["The key is under the blue tile."] : []), ...Array<string>(6).fill("A window, a copper pot and a basket.")))
+  const h = await home(t, { "/book.pdf": (_, r) => r.setHeader("content-type", "application/pdf").end(pdf(pages, { fill: 6 * 2 ** 20 })), "/book": (_, r) => r.end(pdf(pages, { fill: 6 * 2 ** 20 })) }), chat = await h.open()
+  for (const what of ["/book.pdf", "/book"].map((x) => h.base + x)) {
+    const said = await h.read(chat, `Where is the key in ${what} ?`, { what, words: "blue tile" })
+    assert.match(said.text, /page 30\]\nChapter 30\n[^]*under the blue tile/)
+    assert.deepEqual(h.web(said)!.pages.map((p) => p.address), [what])
+  }
 })
 
 test("one answer opens at most ten addresses, also if they fail", { tags: ["web.read"] }, async (t) => {

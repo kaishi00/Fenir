@@ -1,0 +1,1678 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true,
+      "web": true,
+      "browser": false
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/zone",
+    "body": {
+     "zone": "America/New_York"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\":\"2026-01-06T09:00\",\"repeat\":{\"unit\":\"day\"},\"quote\":\"Remind me every day at 9\"} / Remind me every day at 9 to water the tomatoes. // say It’s set."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767604080000,
+     "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\":\"2026-01-06T09:00\",\"repeat\":{\"unit\":\"day\"},\"quote\":\"Remind me every day at 9\"} / Remind me every day at 9 to water the tomatoes. // say It’s set.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767604080000,
+       "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\":\"2026-01-06T09:00\",\"repeat\":{\"unit\":\"day\"},\"quote\":\"Remind me every day at 9\"} / Remind me every day at 9 to water the tomatoes. // say It’s set.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767604080001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Remind me every day at 9 to water the tomatoes."
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 9,
+       "created": 1767604080001,
+       "text": "Remind me every day at 9 to water the tomatoes.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "Water the tomatoes",
+          "at": "2026-01-06T09:00",
+          "zone": "America/New_York",
+          "repeat": {
+           "unit": "day",
+           "every": 1
+          },
+          "missed": "once",
+          "id": "schedule-1",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": true,
+          "state": "on",
+          "version": 1,
+          "next": 1767708000000,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 47,
+      "text": "\n\nIt’s "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 54,
+      "text": "set."
+     }
+    },
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604080000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 0,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 11,
+       "created": 1767604080001,
+       "text": "Remind me every day at 9 to water the tomatoes.\n\nIt’s set.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 8,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "Water the tomatoes",
+          "at": "2026-01-06T09:00",
+          "zone": "America/New_York",
+          "repeat": {
+           "unit": "day",
+           "every": 1
+          },
+          "missed": "once",
+          "id": "schedule-1",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": true,
+          "state": "on",
+          "version": 1,
+          "next": 1767708000000,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604080000,
+      "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\":\"2026-01-06T09:00\",\"repeat\":{\"unit\":\"day\"},\"quote\":\"Remind me every day at 9\"} / Remind me every day at 9 to water the tomatoes. // say It’s set.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767604080001,
+      "text": "Remind me every day at 9 to water the tomatoes.\n\nIt’s set.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 8,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "schedule",
+        "schedule": {
+         "words": "Water the tomatoes",
+         "at": "2026-01-06T09:00",
+         "zone": "America/New_York",
+         "repeat": {
+          "unit": "day",
+          "every": 1
+         },
+         "missed": "once",
+         "id": "schedule-1",
+         "bot": "bot-1",
+         "chat": "chat-2",
+         "own": true,
+         "state": "on",
+         "version": 1,
+         "next": 1767708000000,
+         "undo": false,
+         "wants": null,
+         "last": null
+        }
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "Water the tomatoes",
+      "at": "2026-01-06T09:00",
+      "zone": "America/New_York",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": true,
+      "state": "on",
+      "version": 1,
+      "next": 1767708000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Call the dentist\",\"at\":\"2026-01-07T15:00\"} / My tooth hurts again. // say I can remind you to call the dentist."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-3",
+     "chat": "chat-2",
+     "n": 12,
+     "created": 1767604260000,
+     "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Call the dentist\",\"at\":\"2026-01-07T15:00\"} / My tooth hurts again. // say I can remind you to call the dentist.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604260000,
+       "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Call the dentist\",\"at\":\"2026-01-07T15:00\"} / My tooth hurts again. // say I can remind you to call the dentist.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 14,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 15,
+       "created": 1767604260001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 16,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604080001,
+       "answered": 1767604080001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 0,
+      "text": "My tooth hurts again."
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 17,
+       "created": 1767604260001,
+       "text": "My tooth hurts again.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing",
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "Call the dentist",
+          "at": "2026-01-07T15:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "proposed",
+          "version": 1,
+          "next": null,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 21,
+      "text": "\n\nI can"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 28,
+      "text": " remi"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 33,
+      "text": "nd yo"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 38,
+      "text": "u to "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 43,
+      "text": "call "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 48,
+      "text": "the d"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 53,
+      "text": "entis"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-4",
+      "at": 58,
+      "text": "t."
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 18,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604080001,
+       "answered": 1767604260001
+      }
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 19,
+       "created": 1767604260001,
+       "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 15,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "Call the dentist",
+          "at": "2026-01-07T15:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "proposed",
+          "version": 1,
+          "next": null,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767604080000,
+      "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\":\"2026-01-06T09:00\",\"repeat\":{\"unit\":\"day\"},\"quote\":\"Remind me every day at 9\"} / Remind me every day at 9 to water the tomatoes. // say It’s set.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 11,
+      "created": 1767604080001,
+      "text": "Remind me every day at 9 to water the tomatoes.\n\nIt’s set.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 8,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "schedule",
+        "schedule": {
+         "words": "Water the tomatoes",
+         "at": "2026-01-06T09:00",
+         "zone": "America/New_York",
+         "repeat": {
+          "unit": "day",
+          "every": 1
+         },
+         "missed": "once",
+         "id": "schedule-1",
+         "bot": "bot-1",
+         "chat": "chat-2",
+         "own": true,
+         "state": "on",
+         "version": 1,
+         "next": 1767708000000,
+         "undo": false,
+         "wants": null,
+         "last": null
+        }
+       }
+      ]
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604260000,
+      "text": "use reminder 1 {\"do\":\"set\",\"text\":\"Call the dentist\",\"at\":\"2026-01-07T15:00\"} / My tooth hurts again. // say I can remind you to call the dentist.",
+      "from": "person"
+     },
+     {
+      "id": "message-4",
+      "chat": "chat-2",
+      "n": 19,
+      "created": 1767604260001,
+      "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 40,
+        "output": 15,
+        "cached": 0
+       }
+      },
+      "did": [
+       {
+        "kind": "schedule",
+        "schedule": {
+         "words": "Call the dentist",
+         "at": "2026-01-07T15:00",
+         "zone": "America/New_York",
+         "repeat": null,
+         "missed": "once",
+         "id": "schedule-2",
+         "bot": "bot-1",
+         "chat": "chat-2",
+         "own": false,
+         "state": "proposed",
+         "version": 1,
+         "next": null,
+         "undo": false,
+         "wants": null,
+         "last": null
+        }
+       }
+      ]
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "Water the tomatoes",
+      "at": "2026-01-06T09:00",
+      "zone": "America/New_York",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": true,
+      "state": "on",
+      "version": 1,
+      "next": 1767708000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     },
+     {
+      "words": "Call the dentist",
+      "at": "2026-01-07T15:00",
+      "zone": "America/New_York",
+      "repeat": null,
+      "missed": "once",
+      "id": "schedule-2",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": false,
+      "state": "proposed",
+      "version": 1,
+      "next": null,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/schedules/schedule-2/answer",
+    "body": {
+     "answer": "done",
+     "version": 1
+    }
+   },
+   "status": 200,
+   "answer": {
+    "schedule": {
+     "words": "Call the dentist",
+     "at": "2026-01-07T15:00",
+     "zone": "America/New_York",
+     "repeat": null,
+     "missed": "once",
+     "id": "schedule-2",
+     "bot": "bot-1",
+     "chat": "chat-2",
+     "own": false,
+     "state": "on",
+     "version": 2,
+     "next": 1767816000000,
+     "undo": false,
+     "wants": null,
+     "last": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604260001,
+       "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 15,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "Call the dentist",
+          "at": "2026-01-07T15:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "on",
+          "version": 2,
+          "next": 1767816000000,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 21,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604080001,
+       "answered": 1767604260001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "Water the tomatoes",
+      "at": "2026-01-06T09:00",
+      "zone": "America/New_York",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": true,
+      "state": "on",
+      "version": 1,
+      "next": 1767708000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     },
+     {
+      "words": "Call the dentist",
+      "at": "2026-01-07T15:00",
+      "zone": "America/New_York",
+      "repeat": null,
+      "missed": "once",
+      "id": "schedule-2",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": false,
+      "state": "on",
+      "version": 2,
+      "next": 1767816000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/schedules/schedule-2/turn",
+    "body": {
+     "what": "cancel",
+     "version": 2
+    }
+   },
+   "status": 200,
+   "answer": {
+    "schedule": {
+     "words": "Call the dentist",
+     "at": "2026-01-07T15:00",
+     "zone": "America/New_York",
+     "repeat": null,
+     "missed": "once",
+     "id": "schedule-2",
+     "bot": "bot-1",
+     "chat": "chat-2",
+     "own": false,
+     "state": "canceled",
+     "version": 3,
+     "next": null,
+     "undo": false,
+     "wants": null,
+     "last": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-4",
+       "chat": "chat-2",
+       "n": 22,
+       "created": 1767604260001,
+       "text": "My tooth hurts again.\n\nI can remind you to call the dentist.",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 40,
+         "output": 15,
+         "cached": 0
+        }
+       },
+       "did": [
+        {
+         "kind": "schedule",
+         "schedule": {
+          "words": "Call the dentist",
+          "at": "2026-01-07T15:00",
+          "zone": "America/New_York",
+          "repeat": null,
+          "missed": "once",
+          "id": "schedule-2",
+          "bot": "bot-1",
+          "chat": "chat-2",
+          "own": false,
+          "state": "canceled",
+          "version": 3,
+          "next": null,
+          "undo": false,
+          "last": null,
+          "wants": null
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 23,
+       "title": "use reminder 1 {\"do\":\"set\",\"text\":\"Water the tomatoes\",\"at\"…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604080001,
+       "answered": 1767604260001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "Water the tomatoes",
+      "at": "2026-01-06T09:00",
+      "zone": "America/New_York",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": true,
+      "state": "on",
+      "version": 1,
+      "next": 1767708000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/schedules",
+    "body": {
+     "id": "schedule-3",
+     "bot": "bot-1",
+     "words": "Take the bread out",
+     "at": "2026-01-05T09:30",
+     "zone": "UTC",
+     "repeat": null,
+     "missed": "once"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "schedule": {
+     "words": "Take the bread out",
+     "at": "2026-01-05T09:30",
+     "zone": "UTC",
+     "repeat": null,
+     "missed": "once",
+     "id": "schedule-3",
+     "bot": "bot-1",
+     "chat": "chat-1",
+     "own": false,
+     "state": "on",
+     "version": 1,
+     "next": 1767605400000,
+     "undo": false,
+     "wants": null,
+     "last": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "Take the bread out",
+      "at": "2026-01-05T09:30",
+      "zone": "UTC",
+      "repeat": null,
+      "missed": "once",
+      "id": "schedule-3",
+      "bot": "bot-1",
+      "chat": "chat-1",
+      "own": false,
+      "state": "on",
+      "version": 1,
+      "next": 1767605400000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     },
+     {
+      "words": "Water the tomatoes",
+      "at": "2026-01-06T09:00",
+      "zone": "America/New_York",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": true,
+      "state": "on",
+      "version": 1,
+      "next": 1767708000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 24,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767603720000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": 1767606540000
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-1",
+       "n": 25,
+       "created": 1767606540000,
+       "text": "Take the bread out",
+       "from": "fenir",
+       "card": {
+        "kind": "reminder",
+        "schedule": "schedule-3",
+        "due": 1767605400000,
+        "zone": "UTC",
+        "more": 0,
+        "done": null,
+        "again": false
+       }
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "Water the tomatoes",
+      "at": "2026-01-06T09:00",
+      "zone": "America/New_York",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": true,
+      "state": "on",
+      "version": 1,
+      "next": 1767708000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-1/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-5",
+      "chat": "chat-1",
+      "n": 25,
+      "created": 1767606540000,
+      "text": "Take the bread out",
+      "from": "fenir",
+      "card": {
+       "kind": "reminder",
+       "schedule": "schedule-3",
+       "due": 1767605400000,
+       "zone": "UTC",
+       "more": 0,
+       "done": null,
+       "again": false
+      }
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/schedules/schedule-3/done",
+    "body": {
+     "due": 1767605400000
+    }
+   },
+   "status": 200,
+   "answer": {
+    "schedule": {
+     "words": "Take the bread out",
+     "at": "2026-01-05T09:30",
+     "zone": "UTC",
+     "repeat": null,
+     "missed": "once",
+     "id": "schedule-3",
+     "bot": "bot-1",
+     "chat": "chat-1",
+     "own": false,
+     "state": "over",
+     "version": 2,
+     "next": null,
+     "undo": false,
+     "wants": null,
+     "last": {
+      "due": 1767605400000,
+      "state": "came",
+      "more": 0,
+      "done": 1767606720000
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-1",
+       "n": 26,
+       "created": 1767606540000,
+       "text": "Take the bread out",
+       "from": "fenir",
+       "card": {
+        "kind": "reminder",
+        "schedule": "schedule-3",
+        "due": 1767605400000,
+        "zone": "UTC",
+        "more": 0,
+        "done": 1767606720000,
+        "again": false
+       }
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-1",
+       "bot": "bot-1",
+       "kind": "bot-chat",
+       "n": 27,
+       "title": "",
+       "model": null,
+       "created": 1767603720000,
+       "active": 1767603720000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": 1767606540000
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/schedules"
+   },
+   "status": 200,
+   "answer": {
+    "schedules": [
+     {
+      "words": "Water the tomatoes",
+      "at": "2026-01-06T09:00",
+      "zone": "America/New_York",
+      "repeat": {
+       "unit": "day",
+       "every": 1
+      },
+      "missed": "once",
+      "id": "schedule-1",
+      "bot": "bot-1",
+      "chat": "chat-2",
+      "own": true,
+      "state": "on",
+      "version": 1,
+      "next": 1767708000000,
+      "undo": false,
+      "wants": null,
+      "last": null
+     }
+    ],
+    "zone": {
+     "own": "America/New_York",
+     "here": null
+    }
+   }
+  }
+ ]
+}

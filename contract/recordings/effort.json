@@ -161,7 +161,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -182,7 +183,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -197,7 +199,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -221,7 +224,8 @@
        "costs": "price",
        "times": 2.5
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      },
      {
       "ref": {
@@ -245,7 +249,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      },
      {
       "ref": {
@@ -263,7 +268,8 @@
        "costs": "price",
        "times": 1.75
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      }
     ],
     "problems": [],
@@ -619,7 +625,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -640,7 +647,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -655,7 +663,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -679,7 +688,8 @@
        "costs": "price",
        "times": 2.5
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      },
      {
       "ref": {
@@ -703,7 +713,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      },
      {
       "ref": {
@@ -721,7 +732,8 @@
        "costs": "price",
        "times": 1.75
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      }
     ],
     "problems": [],
@@ -1041,7 +1053,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -1062,7 +1075,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -1077,7 +1091,8 @@
       "guessed": false,
       "effort": null,
       "fast": null,
-      "tools": true
+      "tools": true,
+      "sees": null
      },
      {
       "ref": {
@@ -1101,7 +1116,8 @@
        "costs": "price",
        "times": 2.5
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      },
      {
       "ref": {
@@ -1125,7 +1141,8 @@
        "costs": "price",
        "times": 2
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      },
      {
       "ref": {
@@ -1143,7 +1160,8 @@
        "costs": "price",
        "times": 1.75
       },
-      "tools": true
+      "tools": true,
+      "sees": true
      }
     ],
     "problems": [],

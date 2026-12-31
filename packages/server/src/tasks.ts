@@ -77,9 +77,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
   function waits(db: Db, chat: string, why: keyof typeof waitsFor, o: { until?: number | null; problem?: string | undefined } = {}): void {
     put(db, chat, "waiting", why, o.until ?? null)
-    // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile.
-    const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, created FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? ORDER BY created DESC LIMIT 1").get(parent, chat)
-    if (why === "model" && last && (JSON.parse(last.card as string) as { why: string }).why === "model" && !db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? LIMIT 1").get(chat, last.created!)) return
+    // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile, or someone wrote to it.
+    // What came after what it said last is told by the rows, since the two chats' times can't be compared once a clock was set back.
+    const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, rowid AS row FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? ORDER BY rowid DESC LIMIT 1").get(parent, chat)
+    if (why === "model" && last && (JSON.parse(last.card as string) as { why: string }).why === "model"
+      && !db.prepare("SELECT 1 FROM messages m WHERE chat = ? AND rowid > ? AND (sender = 'person' OR card ->> 'kind' = 'told' OR EXISTS (SELECT 1 FROM parts WHERE message = m.id)) LIMIT 1").get(chat, last.row!)) return
     report(db, chat, o.problem ?? waitsFor[why])
   }
   /** What was written to it since what it works on, or since it last went through that. */

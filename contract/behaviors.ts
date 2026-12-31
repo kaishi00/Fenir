@@ -64,6 +64,9 @@ export const behaviors: Record<string, Behavior> = {
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
   },
+  "authority.person": {
+    promise: "Only the person, their account and what they set for a bot decide what it may do. Nothing that it reads, sums up or is told by a task counts as their words or allows it anything.",
+  },
   "household.isolation": {
     promise: "One person's files, credentials, bots, chats, updates, notifications and commands never reach another person.",
   },
@@ -112,6 +115,23 @@ export const behaviors: Record<string, Behavior> = {
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],
+  },
+  "remind.on-time": {
+    promise: "A reminder comes at its time, to every device that is told of things, with the words it was set with and without asking a model. If Fenir was off, it comes once or not at all, as it was set, and never for each time that was missed.",
+    joined: true,
+    real: ["Phone"],
+    open: "No reminder has reached a locked phone yet.",
+  },
+  "remind.change": {
+    promise: "Once a reminder is changed, paused or canceled, nothing comes of it as it was before, also not after a restart.",
+    joined: true,
+  },
+  "remind.zone": {
+    promise: "A person sees the day, the time and the time zone of each reminder. No reminder moves because a device is somewhere else, unless they say so.",
+    joined: true,
+  },
+  "remind.consent": {
+    promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
   },
   "task.run": {
     promise: "A bot does long work in a task of its own, up to four of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
@@ -218,7 +238,7 @@ export const behaviors: Record<string, Behavior> = {
   "file.read": {
     promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
     joined: true,
-    open: "Text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
+    open: "PDF, Word, Excel, pictures, text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
   },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",

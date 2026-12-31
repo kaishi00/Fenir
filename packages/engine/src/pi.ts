@@ -10,7 +10,7 @@ import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, said, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
-import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type SignIns, type Tokens, type ToolCall, type Wait } from "./types.ts"
+import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type Picture, type SignIns, type Tokens, type ToolCall, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
 export { providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
@@ -71,6 +71,8 @@ function cacheOf({ promptCache, cost }: PiModel<Api>): Pick<Model, "cache"> {
   return seconds && cost.input > 0 && cost.cacheRead < cost.input ? { cache: { seconds, cost: cost.cacheRead / cost.input } } : {}
 }
 
+const seesOf = (m: PiModel<Api>): Pick<Model, "sees"> => ({ sees: m.input.includes("image") })
+
 /** One person's ChatGPT plan. */
 export function openChatGPTEngine(signIns: SignIns): Engine {
   const parse = (s: string | undefined) => (s === undefined ? undefined : (JSON.parse(s) as Credential))
@@ -121,7 +123,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
           const known = m.visibility === "list" ? models.getModel(provider, m.slug) : undefined, levels = m.supported_reasoning_levels, effort = effortOf(m.default_reasoning_level)
           if (!known) return []
           const { fast, ...choice } = choices(known, { ...(levels ? { efforts: effortsOf(levels.map((l) => l.effort)) } : {}), ...(effort ? { effort } : {}), ...(fastTier ? { fast: { costs: "plan" } } : {}) })
-          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...cacheOf(known), ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
+          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...seesOf(known), ...cacheOf(known), ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
         })
       } catch (e) {
         signal.throwIfAborted()
@@ -203,7 +205,7 @@ const wordsOf = (m: PiModel<Api>, same: boolean) => Object.fromEntries(efforts.m
 async function atAddress(to: Endpoint, { model: id, effort }: AskRequest): Promise<{ models: Models; model: PiModel<Api> }> {
   const models = createModels({ authContext: none, identity }), openai = to.style === "openai", api = apiOf(to), known = effort ? await knownAt(to, id) : undefined, same = known?.api === api, way = same ? known?.compat : undefined
   const model: PiModel<Api> = {
-    id, name: id, api, provider: to.id, baseUrl: to.address, input: ["text"],
+    id, name: id, api, provider: to.id, baseUrl: to.address, input: ["text", "image"], // whoever asks knows whether to send one
     // Nothing is said of thinking until someone chooses, so it does what it does by itself.
     reasoning: !!effort && (known?.reasoning ?? true), thinkingLevelMap: known ? wordsOf(known, same) : words,
     // Anthropic's format has to say how long an answer may get, and older models take no more than this. Thinking counts too, and those that do it take more.
@@ -238,14 +240,14 @@ function withKey(to: Endpoint, provider: Provider): { models: Models; find(id: s
 
 /** An address of someone's own, or a provider with a key. `knows`: what can be chosen for models of an address and how much fits into them, as far as the library says. Nobody is asked for that. */
 export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: number } = {}): Asker & { knows(all: Model[]): Promise<Model[]> } {
-  const knows = (all: Model[]) => Promise.all(all.map(async (m) => { const known = await knownAt(to, m.id); return known ? { ...m, context: Math.min(m.context ?? Infinity, known.contextWindow), ...cacheOf(known), efforts: choicesAt(to, known) } : m }))
+  const knows = (all: Model[]) => Promise.all(all.map(async (m) => { const known = await knownAt(to, m.id); return known ? { ...m, context: Math.min(m.context ?? Infinity, known.contextWindow), ...seesOf(known), ...cacheOf(known), efforts: choicesAt(to, known) } : m }))
   return {
     knows,
     async models(signal) {
       const all = await listed(to, signal, o.listMs)
       if (!to.provider) return knows(all)
       const { find } = withKey(to, to.provider)
-      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...cacheOf(known), ...choices(known, m) }] : [] })
+      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...seesOf(known), ...cacheOf(known), ...choices(known, m) }] : [] })
     },
     ...(looksUp(to) ? { lookUp: (id: string, signal: AbortSignal) => lookedUp(to, id, signal) } : {}),
     async ask(r) {
@@ -288,7 +290,7 @@ function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>)
 /** One request, and what became of it. */
 async function run(models: Models, model: PiModel<Api>, r: AskRequest, saidCached: () => boolean, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
   const effort = r.effort ?? (model.api === "anthropic-messages" && model.reasoning ? r.usual ?? claudeEffort(model.id) : undefined) // Anthropic's models are told in every message
-  const stream = models.streamSimple(model, context(r, model), {
+  const stream = models.streamSimple(model, await context(r, model), {
     ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0,
     onPayload: (x) => { const given = x as Record<string, any>; return request(model, r, onPayload?.(given) ?? given) },
   }), tell = listener(r, saidCached)
@@ -370,21 +372,32 @@ function listener(r: AskRequest, saidCached: () => boolean): (m: AssistantMessag
   }
 }
 
-function context(r: AskRequest, model: PiModel<Api>): Context {
+async function context(r: AskRequest, model: PiModel<Api>): Promise<Context> {
+  const messages: Context["messages"] = []
+  for (const m of r.messages) messages.push(await message(m, model))
   return {
-    systemPrompt: r.system,
-    messages: r.messages.map((m) => message(m, model)),
+    systemPrompt: r.system, messages,
     tools: r.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.input })),
   }
 }
 
-function message(m: Message, model: PiModel<Api>): Context["messages"][number] {
-  if (m.from === "person") return { role: "user", content: [m.text, m.notes].filter((x) => x).join("\n\n"), timestamp: 0 }
+async function message(m: Message, model: PiModel<Api>): Promise<Context["messages"][number]> {
+  if (m.from === "person") {
+    const text = [m.text, m.notes].filter((x) => x).join("\n\n"), pictures = await picturesOf(m)
+    return { role: "user", content: pictures.length ? [...pictures.map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type })), ...(text ? [{ type: "text" as const, text }] : [])] : text, timestamp: 0 }
+  }
   if (m.from === "model") return "kept" in m ? JSON.parse(m.kept) as AssistantMessage : {
     role: "assistant", content: [{ type: "text", text: m.text }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 0,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, // the library wants one, and sends none of it
   }
   return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }], isError: m.failed ?? false, timestamp: 0 }
+}
+
+/** Those of a message that are still there. */
+export async function picturesOf({ pictures = [] }: { pictures?: Picture[] }): Promise<{ type: string; data: string }[]> {
+  const all: { type: string; data: string }[] = []
+  for (const p of pictures) { const data = await p.read(); if (data !== undefined) all.push({ type: p.type, data }) }
+  return all
 }
 
 function answer(m: AssistantMessage, saidCached: boolean): Answer {

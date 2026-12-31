@@ -8,6 +8,7 @@ import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
 import type { MemoryRow } from "./memory/rank.ts"
+import { ended as forgetEnded } from "./memory/forget.ts"
 import { forgotIn, readable } from "./memory/readable.ts"
 import type { Boundary } from "./memory/boundary.ts"
 import type { Models } from "./models.ts"
@@ -49,13 +50,16 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something when that request was made, and `began`: when the answer began. `looking`: what is remembered about it, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. */
 type Begun = { looking?: () => Promise<MemoryRow[]>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; rounds: number; most?: number; step?: number }
 
+/** Whether a chat has a tool now. Asked when a request is made and again when the tool runs, since the person can have changed it. */
+const has = (a: Access, chat: string, kind: string, t: Tool): boolean => (kind === "task" ? t.work !== undefined : t.work !== "only") && (t.there?.(a, chat) ?? true)
+
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
   const db = chats.open(a), { asked, kind, bot } = db.prepare("SELECT c.kind, c.bot, t.asked FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { kind: string; bot: string; asked: string | null }
-  const mine = tools.filter((t) => (kind === "task" ? t.work : t.work !== "only") && (t.there?.(a, chat) ?? true)), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
+  const mine = tools.filter((t) => has(a, chat, kind, t)), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
   const task = asked === null ? {} : { task: { goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text FROM messages WHERE id = ? AND sender = 'person'").get(id); return m ? [[read(id, m.text as string), ...codesOf(db, id)].filter((x) => x).join("\n")] : [] }) } }
-  return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, tools: able ? mine.map(({ name, description, input }) => ({ name, description, input })) : [] }
+  return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: models.sees(a, ref) === false, tools: able ? mine.map(({ name, description, input }) => ({ name, description, input })) : [] }
 }
 
 export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach">) {
@@ -74,6 +78,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     }
     for (const { id, chat, text } of db.prepare("SELECT id, chat, text FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string }[]) {
       close(db, id, { text, state: "interrupted", problem: cutOff })
+      forgetEnded(db, id)
       if (!tasks.is(db, chat)) note(db, id, "interrupted", now())
       touch(db, chat)
     }
@@ -268,7 +273,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
 
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */
   async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> {
-    try { return await toolOf(c)!.run(a, chat, c.input, signal) } catch (e) {
+    try {
+      const tool = toolOf(c)!
+      if (!has(a, chat, chats.get(a, chat).kind, tool)) throw new Refused(`You can't use ${c.name} here any more.`)
+      return await tool.run(a, chat, c.input, signal)
+    } catch (e) {
       if (signal.aborted) throw e // nobody waits for it any more
       if (e instanceof Refused || e instanceof NotFound) return { text: e.message, failed: true }
       console.error(`A tool failed: ${(e as Error).name}`)
