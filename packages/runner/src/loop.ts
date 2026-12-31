@@ -22,7 +22,7 @@ export class Removed extends Error {
   constructor() { super("The server no longer knows this computer. Pair it again.") }
 }
 
-export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; log(line: string): void }): Promise<void> {
+export async function runLoop(o: { address: string; secret: string; records: Records; closing: AbortSignal; local?: boolean; idleMs?: number; busy?: () => boolean; log(line: string): void }): Promise<void> {
   const { records } = o
   const url = new URL("/v1/runner/sync", checkAddress(o.address))
   const start = randomUUID()
@@ -120,8 +120,10 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     return until(10_000, () => held.every((id) => records.stage(id) === "ended"))
   }
 
-  let failures = 0
-  while (!o.closing.aborted) {
+  let failures = 0, busy = Date.now()
+  // One that is started when it is needed ends after a while with nothing to do. `busy`: whether something else than a command is.
+  const idle = () => o.idleMs !== undefined && !failures && Date.now() - busy > o.idleMs && !o.busy?.() && !records.open().length
+  while (!o.closing.aborted && !idle()) {
     const reports = await survey()
     const news = watch(reports)
     try {
@@ -130,15 +132,17 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
       failures = 0
       news.done()
       await follow(answer)
+      if (reports.length || answer.run.length || o.busy?.()) busy = Date.now()
       await wait(100)
     } catch (e) {
       news.done()
-      if (e instanceof Removed) {
-        if (!o.local) await stopAll("person") // the server's own computer is never removed: another runner took over there
+      // The server's own computer is never removed. Nobody has set Fenir up yet, or it runs nothing there for now.
+      if (e instanceof Removed && !o.local) {
+        await stopAll("person")
         throw e
       }
       if (news.signal.aborted) continue
-      const seconds = Math.min(2 ** failures++, 30)
+      const seconds = Math.min(2 ** failures++, o.local ? 5 : 30) // here the server is back soon, and someone may be setting it up
       o.log(`No answer from the server, trying again in ${seconds} s`)
       for (const end = Date.now() + seconds * 1000; Date.now() < end && !o.closing.aborted;) await wait(100)
     }

@@ -4,7 +4,11 @@
 // full list of commands it hasn't confirmed. A lost connection or a timer
 // changes nothing, so neither can cause a second send.
 import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
 import type { Command, Outcome, Output, Report, SyncRequest, SyncResponse } from "@fenir/protocol"
+import { refusal } from "./limits.ts"
+import { householdWanted } from "./pairing.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
 export type State = "queued" | "sent" | "received" | "running" | "settled"
@@ -29,9 +33,9 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
   return "send" // it never started. The runner starts an ID only once
 }
 
-type Row = { id: string; runner: string; command: string; state: State; stop: number; outcome: string | null; output: string | null }
+type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null }
 
-export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number } = {}) {
+export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; home?: () => string[] } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
   /** A waiting runner still has to be heard from in time. */
   const holdMs = Math.min(longestHoldMs, goneAfterMs / 2)
@@ -51,53 +55,44 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     return r && r.seen !== null && now() - Number(r.seen) < goneAfterMs ? "connected" : "disconnected"
   }
 
-  /** Gives up on a runner's commands in one space. */
-  function abandon(runner: string, space: string): void {
-    const s = server.space(server.runnerAccess(runner, space))
-    transaction(s, () => {
-      for (const { id, state } of s.prepare("SELECT id, state FROM commands WHERE runner = ? AND state <> 'settled'").all(runner) as Row[])
-        settle(s, id, state === "queued" ? { kind: "refused", why: "The computer was removed before this started" } : { kind: "unknown", why: "computer-removed" })
-    })
-  }
+  const kindOf = (runner: string) => db.prepare("SELECT kind FROM runners WHERE id = ?").get(runner)?.kind
+  const isOff = (runner: string) => db.prepare("SELECT 1 FROM runners WHERE id = ? AND kind <> 'remote' AND fingerprint IS NULL").get(runner) !== undefined
 
-  const localOff = (runner: string) => db.prepare("SELECT 1 FROM runners WHERE id = ? AND fingerprint = 'off'").get(runner) !== undefined
-  const isLocal = (runner: string) => db.prepare("SELECT 1 FROM runners WHERE id = ? AND kind = 'local'").get(runner) !== undefined
-
-  /** The computer for a command that names none. */
+  /** The computer for a command that names none: Fenir's own, where the owner and everyone else have a runner each. */
   function place(a: Access): string {
     const role = db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role
-    if (role !== "owner" || server.personalSpace(a.person) !== a.space) throw new Refused("Fenir's own computer runs commands only for its owner, in their own space")
-    const local = db.prepare("SELECT id FROM runners WHERE kind = 'local'").get()
-    if (!local) throw new Refused(withoutLocal)
-    return local.id as string
+    if (server.personalSpace(a.person) !== a.space) throw new Refused("Fenir's own computer runs commands only in a person's own space")
+    const own = db.prepare("SELECT id FROM runners WHERE kind = ?").get(role === "owner" ? "local" : "household")
+    if (!own) throw new Refused(role === "owner" ? withoutLocal : "On Fenir's own computer, only its owner can run commands until Fenir is installed there under an account of its own")
+    return own.id as string
   }
 
-  /** Why this space's commands can't run there, if they can't. */
-  function unusable(runner: string, space: string): string | undefined {
-    // All contained commands on a Windows computer run as one account, whose own folders and settings they share.
-    const { platform, person } = db.prepare("SELECT platform, person FROM runners WHERE id = ?").get(runner)!
-    if (platform === "win32" && db.prepare("SELECT 1 FROM members WHERE space = ? AND person <> ?").get(space, person!))
-      return "A Windows computer can't keep two people's commands apart yet, so a project they share can't use it"
-  }
+  /** The household's runner only runs while someone needs it. The system starts it when this file is there (scripts/setup/server.sh). */
+  const wanted = path.join(server.dir, householdWanted)
+  const want = (runner: string) => { if (kindOf(runner) === "household") fs.writeFileSync(wanted, "") }
 
   return {
     connection,
-    unusable,
+
+    /** The runner on Fenir's own computer that works for this person. It is started if it has to be. */
+    ready(a: Access): string {
+      server.space(a)
+      const runner = place(a)
+      if (isOff(runner)) throw new Refused(withoutLocal)
+      want(runner)
+      return runner
+    },
 
     /** Without a runner, on the server's own computer. */
     queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">): string {
       const s = server.space(a)
-      runner ??= place(a)
-      const { person } = server.runnerAccess(runner, a.space)
-      if (localOff(runner)) throw new Refused(withoutLocal)
-      // Anything less than contained can reach all its owner can, so only they may ask for it, and only for themselves.
-      if (c.level !== "contained" && (a.person !== person || server.personalSpace(person) !== a.space))
-        throw new Refused("Only the computer's owner can run this without containment, in their own space")
-      // The server's data has the same account there, and anything less than contained could read it.
-      if (c.level !== "contained" && isLocal(runner)) throw new Refused("Commands on Fenir's own computer are always contained for now")
-      const why = unusable(runner, a.space)
+      // Named, it is only the owner's to know about.
+      if (runner === undefined ? isOff(runner = place(a)) : isOff(runner) && db.prepare("SELECT 1 FROM runners WHERE id = ? AND person = ?").get(runner, a.person)) throw new Refused(withoutLocal)
+      server.runnerAccess(runner, a.space)
+      const why = refusal(server, a.person, c)
       if (why) throw new Refused(why)
       const command: Command = { ...c, id: randomUUID(), space: a.space }
+      want(runner) // first, so that a command isn't saved if this fails and the person tries again
       s.prepare("INSERT INTO commands (id, runner, person, created, command) VALUES (?, ?, ?, ?, ?)")
         .run(command.id, runner, a.person, now(), JSON.stringify(command))
       wake(runner)
@@ -108,8 +103,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const s = server.space(a)
       const row = find(s, id)
       if (!row) throw new NotFound()
-      if (row.state === "queued") settle(s, id, { kind: "stopped", by: "person" })
-      else if (row.state !== "settled") s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id)
+      if (row.state === "settled") return
+      if (row.state === "queued") return void settle(s, id, { kind: "stopped", by: "person" })
+      s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id)
+      want(row.runner)
       wake(row.runner)
     },
 
@@ -123,14 +120,14 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
         ...(row.outcome ? { outcome: JSON.parse(row.outcome) } : {}),
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
         ...(row.state === "settled" || c === "connected" ? {}
-          : { waiting: started && c === "disconnected" ? "The computer is out of reach. This may still be running." : "This starts when the computer is back." }),
+          : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? "The computer is out of reach. This may still be running." : kindOf(row.runner) === "household" ? "This starts in a moment." : "This starts when the computer is back." }),
       }
     },
 
     /** One answer, without waiting. Everything it says is saved before it returns. */
     sync(runner: string, r: SyncRequest): SyncResponse {
       if (r.closing && r.reports.some((x) => x.state === "running")) throw new Refused("A runner that is closing can't have a command running")
-      const before = db.prepare("SELECT record, changes FROM runners WHERE id = ?").get(runner)
+      const before = db.prepare("SELECT record, changes, kind FROM runners WHERE id = ?").get(runner)
       if (!before) throw new NotFound()
       const record: Seen = before.record === null || (before.record === r.record.id && r.record.changes >= Number(before.changes)) ? "same" : "replaced"
       const answer: SyncResponse = { run: [], stop: [], settled: [], notFound: [] }
@@ -154,8 +151,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 if (row.stop && !report) settle(s, row.id, { kind: "stopped", by: "person" }) // it never got there
                 else if (row.stop) answer.stop.push(row.id)
                 else if (!r.closing) {
+                  // Asked again, since what its person may do can have changed while it waited. One that may have been sent is left to the runner.
+                  const c = JSON.parse(row.command) as Command, why = row.state === "queued" && !report ? refusal(server, row.person, c) : undefined
+                  if (why) { settle(s, row.id, { kind: "refused", why }); break }
                   set(report ? "received" : "sent")
-                  answer.run.push(JSON.parse(row.command))
+                  answer.run.push(before.kind === "household" ? { ...c, home: o.home?.() ?? [] } : c)
                 } else if (report) set("received")
                 break
               case "take":
@@ -181,7 +181,15 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       // Saved last: after a crash halfway, the same comparison is made again.
       db.prepare("UPDATE runners SET record = ?, changes = ?, seen = ?, closed = ? WHERE id = ?")
         .run(r.record.id, r.record.changes, now(), r.closing ? 1 : 0, runner)
+      // One that is closing leaves it there, if something came that it no longer takes.
+      if (!r.closing && kindOf(runner) === "household") fs.rmSync(wanted, { force: true })
       return answer
+    },
+
+    /** After a start: something may have been left with the household's runner, which isn't running then. */
+    lookAgain(): void {
+      const own = db.prepare("SELECT id FROM runners WHERE kind = 'household' AND fingerprint IS NOT NULL").get()?.id as string | undefined
+      if (own && server.runnerSpaces(own).some((space) => server.space(server.runnerAccess(own, space)).prepare("SELECT 1 FROM commands WHERE runner = ? AND state <> 'settled'").get(own))) want(own)
     },
 
     /** `sync`, held until there is something to say. A newer request from the same runner ends it. */
@@ -210,23 +218,16 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       }
     },
 
-    offer(a: Access, runner: string): void {
-      if (isLocal(runner)) throw new Refused("Fenir's own computer works for its owner alone")
-      db.prepare("INSERT OR IGNORE INTO offers (runner, space) VALUES (?, ?)").run(runner, a.space)
-    },
-    withdraw(runner: string, space: string): void {
-      if (!db.prepare("SELECT 1 FROM offers WHERE runner = ? AND space = ?").get(runner, space)) throw new NotFound()
-      abandon(runner, space)
-      db.prepare("DELETE FROM offers WHERE runner = ? AND space = ?").run(runner, space)
-      wake(runner)
-    },
     removeRunner(runner: string): void {
-      if (isLocal(runner)) throw new Refused("Fenir's own computer can't be removed")
-      for (const space of server.runnerSpaces(runner)) abandon(runner, space)
-      transaction(db, () => {
-        db.prepare("DELETE FROM offers WHERE runner = ?").run(runner)
-        db.prepare("UPDATE runners SET fingerprint = NULL WHERE id = ?").run(runner)
-      })
+      if (kindOf(runner) !== "remote") throw new Refused("Fenir's own computer can't be removed")
+      for (const space of server.runnerSpaces(runner)) {
+        const s = server.space(server.runnerAccess(runner, space))
+        transaction(s, () => {
+          for (const { id, state } of s.prepare("SELECT id, state FROM commands WHERE runner = ? AND state <> 'settled'").all(runner) as Row[])
+            settle(s, id, state === "queued" ? { kind: "refused", why: "The computer was removed before this started" } : { kind: "unknown", why: "computer-removed" })
+        })
+      }
+      db.prepare("UPDATE runners SET fingerprint = NULL WHERE id = ?").run(runner)
       wake(runner)
     },
   }

@@ -15,6 +15,8 @@ export type Command = {
   id: string; space: string; job: string
   command: string; shell: "bash" | "powershell"
   level: Level; hosts: string[]; timeoutMs: number
+  /** Networks that are home besides those the runner sees for itself, as Fenir's owner says. */
+  home?: string[]
 }
 export type Outcome =
   | { kind: "ended"; exitCode: number }
@@ -49,6 +51,7 @@ export function parseCommand(x: unknown): Command {
     level: oneOf(c.level, "level", ["contained", "ask", "trusted"]),
     hosts: list(c.hosts, "hosts", (h) => text(h, "host")),
     timeoutMs: integer(c.timeoutMs, "timeoutMs", 1, 2 ** 31 - 1), // the longest a timer can wait, 24 days
+    ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
   }
 }
 

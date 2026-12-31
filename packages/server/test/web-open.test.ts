@@ -5,7 +5,7 @@ import type { AddressInfo, Socket } from "node:net"
 import { test, type TestContext } from "node:test"
 import zlib from "node:zlib"
 import { Refused } from "../src/commands.ts"
-import { openHome } from "../src/home.ts"
+import { openHome } from "@fenir/home"
 import { openOutside } from "../src/web/open.ts"
 
 type Answers = Record<string, http.RequestListener>

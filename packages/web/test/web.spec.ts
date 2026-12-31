@@ -74,6 +74,22 @@ test("whoever isn’t the owner sees who gets the words and how often, and chang
   await expect(page.getByRole("tabpanel").getByRole("button")).toHaveCount(0)
 })
 
+test("while the limit is taken away, it can’t be saved too", { tag: "@web.search" }, async ({ page, open }) => {
+  let sent = 0, go = () => {}
+  const held = new Promise<void>((f) => { go = f })
+  await page.route("**/v1/web", async (r) => { if (r.request().method() !== "PUT") return r.fallback(); sent++; await held; await r.fulfill({ status: 409, json: { error: "This was changed somewhere else." } }) })
+  await open("web", { ...at, after: "PUT /v1/web #7" })
+  await button(page, "Change the limit").click()
+  await button(page, "No limit").click()
+  await expect(button(page, "Taking it away")).toBeVisible()
+  await page.getByLabel("Searches a day for each person").press("Enter")
+  await expect(button(page, "Save the limit")).toHaveCount(0)
+  go()
+  await expect(problem(page).filter({ hasText: "This was changed somewhere else." })).toBeVisible()
+  await expect(button(page, "Save the limit")).toBeVisible()
+  expect(sent).toBe(1)
+})
+
 test("one bot may be kept off the web", { tag: "@web.search" }, async ({ page, open }) => {
   const server = await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/chat/chat-2" })
   await button(page, "Profile").click()

@@ -67,6 +67,15 @@ CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
   { name: "file-limits", sql: `
 CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
 ` },
+  // A computer works for its own person only, and Fenir has one owner.
+  { name: "one-owner", sql: `
+DROP TABLE offers;
+CREATE UNIQUE INDEX people_owner ON people (role) WHERE role = 'owner';
+` },
+  // `kind`: household is the server's own computer again, for everyone but the owner. Its row has the owner's name on it.
+  { name: "runners-household", sql: `
+CREATE UNIQUE INDEX runners_household ON runners (kind) WHERE kind = 'household';
+` },
 ]
 
 /** Each space.db */

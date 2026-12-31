@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=26.15.0" },
+  "engines": { "node": ">=26.15.1" },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
     "fenir-server": "node packages/server/src/main.ts",
