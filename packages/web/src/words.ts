@@ -41,7 +41,8 @@ function put(language: string, words: Words, chosen: string | null): void {
   const root = document.documentElement, dir = directionOf(language)
   root.lang = language
   root.dir = dir
-  kept.set("fenir.page", JSON.stringify({ lang: language, dir })) // for early.js, the next time
+  if (language === "en") kept.drop("fenir.page")
+  else kept.set("fenir.page", JSON.stringify({ lang: language, dir })) // for early.js, the next time
   speaking.set({ language, chosen })
 }
 /** English is there at once. Another one has to come from the server or from what keep.js kept, and nobody waits long for it. */
