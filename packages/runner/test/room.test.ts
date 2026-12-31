@@ -13,9 +13,12 @@ const mb = 1e6, how = { signal: new AbortController().signal, part: async () => 
 test("removing a chat's files leaves another person's alone, whatever is asked for", { tags: ["work.files-go", "household.isolation"] }, async (t) => {
   const c = computer(t), { doing } = openJobs({ dir: c.runner, records: c.records })
   for (const space of ["s-ana", "s-ben"]) fs.writeFileSync(path.join(c.work("j1", space), "x"), space)
+  await doing("s-ana", { do: "clear", job: "j1" }, how)
+  assert.deepEqual(["s-ana", "s-ben"].map((s) => fs.readdirSync(path.join(c.runner, "jobs", s))), [[], ["j1"]])
+  fs.writeFileSync(path.join(c.work("j1", "s-ana"), "x"), "x")
   await doing("s-ana", { do: "drop", job: "j1" }, how)
   assert.deepEqual(["s-ana", "s-ben"].map((s) => fs.readdirSync(path.join(c.runner, "jobs", s))), [[], ["j1"]])
-  for (const job of ["../s-ben", "..", "", "../s-ben/j1"]) await assert.rejects(doing("s-ana", { do: "drop", job }, how))
+  for (const job of ["../s-ben", "..", "", "../s-ben/j1"]) for (const what of ["drop", "clear"]) await assert.rejects(doing("s-ana", { do: what, job }, how))
   assert.equal(fs.readFileSync(path.join(c.work("j1", "s-ben"), "x"), "utf8"), "s-ben")
 })
 

@@ -27,6 +27,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
     <Browses key={`browser ${bot.id}`} bot={bot} />
+    <Left key={`left ${chat.id}`} chat={chat} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />
     <div><a className="button" {...linkTo({ id: "new", bot: bot.id })}><Icon name="plus" size={16} />New session</a></div>
     <Remove key={`remove ${bot.id}`} bot={bot} />
@@ -133,6 +134,31 @@ function Browses({ bot }: { bot: Bot }) {
   {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={`${s.of} ${s.value}`}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : s.value}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${s.value}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === s.value ? "Saving" : "Ask again"}</button></li>)}</ul>
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
+}
+/** What its commands left on the computer they ran on, which can go without the chat. */
+function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
+  const [has, setHas] = useState(false), [step, setStep] = useState<"" | "sure" | "clearing" | "cleared">(""), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), here = chat.n >= 0
+  useEffect(() => { if (here) askMine("GET", `/v1/chats/${chat.id}`).then((x) => setHas(object(x, "answer").ran === true)).catch(() => {}) }, [chat.id, here, chat.n])
+  const back = () => requestAnimationFrame(() => opener.current?.focus())
+  async function clear() {
+    if (step === "clearing") return
+    setStep("clearing")
+    setProblem("")
+    try { await askMine("DELETE", `/v1/chats/${chat.id}/commands/files`); setStep("cleared") } catch (e) {
+      if (e instanceof Over) return
+      setProblem(`${(e as Error).message}${/[.!?]$/.test((e as Error).message) ? "" : "."}${e instanceof NoAnswer ? " Whether they are cleared isn’t known. You can clear them again." : ""}`)
+      setStep("")
+    }
+    back()
+  }
+  if (!has) return null
+  return <section><h2 className="label">Files of commands</h2>
+    <p className="small muted" role="status">{step === "cleared" ? "They are cleared." : `What ${bot.name}’s commands made in this chat is on the computer they ran on.`}</p>
+    {step === "sure" || step === "clearing" ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clear() }} onKeyDown={(e) => { if (e.key === "Escape" && step === "sure") { e.stopPropagation(); setStep(""); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this chat’s commands goes, and can’t be brought back. The chat and what is under Files stay.</span></p>
+      <div className="buttons"><button type="button" className="button" onClick={() => { if (step === "sure") { setStep(""); back() } }}>Keep them</button><button className="button first" aria-disabled={step === "clearing"}>{step === "clearing" ? "Clearing" : "Clear the files"}</button></div></form>
+      : <div><button type="button" className="text-button" ref={opener} onClick={() => { setProblem(""); setStep("sure") }}>Clear the files</button></div>}
+    <p className="problem small" role="alert">{problem}</p>
+  </section>
 }
 type Allowed = { here: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean }[] }
 function Default({ bot }: { bot: Bot }) {

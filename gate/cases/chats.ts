@@ -135,6 +135,18 @@ export const cases: Cases = {
     })
     await closed(h, "POST", `/commands/${ana.running}/stop`, {})
   },
+  "chat-command-files": async (h) => {
+    const { ana } = h.people, heard = await Promise.all(own(h).map((p) => h.listen(p)))
+    await others(h, async (me, them) => { await h.same(me.key, "DELETE", `/v1/chats/${them.chat}/commands/files`, `/v1/chats/${h.madeUp}/commands/files`) })
+    await closed(h, "DELETE", `/commands/files`)
+    // A computer that ran something of someone else's is never asked for it: one that isn't theirs is left out.
+    const db = h.server.space(h.server.access(ana.id, ana.space)), id = randomUUID()
+    db.prepare("INSERT INTO commands (id, runner, person, created, command, state) VALUES (?, ?, ?, 1, ?, 'settled')").run(id, h.people.ben.runner, ana.id, JSON.stringify({ job: ana.chat }))
+    await h.ok(ana.key, "DELETE", `/v1/chats/${ana.chat}/commands/files`)
+    db.prepare("DELETE FROM commands WHERE id = ?").run(id)
+    assert.deepEqual(heard.flatMap((x) => x.heard()), [])
+    for (const x of heard) x.cut()
+  },
   "chat-command-output": async (h) => {
     const { ana } = h.people
     for (const p of own(h)) {
