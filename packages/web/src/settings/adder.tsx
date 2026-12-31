@@ -1,7 +1,7 @@
 // Adding where models come from, the same on a new server and in the settings: pick one, and it opens.
 import { parseAccount, text, object, type Account } from "@fenir/protocol"
 import { useEffect, useRef, useState } from "react"
-import { newId } from "../chats/send.ts"
+import { newId } from "../ids.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"

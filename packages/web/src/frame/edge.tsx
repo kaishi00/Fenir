@@ -47,6 +47,12 @@ function Edge({ name, className, width, least, most, says, grows, to, dropped, s
     dropped(d.was)
   }
   useEffect(() => () => { if (drag.current) document.body.classList.remove("dragging") }, []) // it can go while it is held
+  // What comes to lie under the pointer, such as a link in the list, would be dragged instead.
+  useEffect(() => {
+    const only = (e: DragEvent) => { if (drag.current) e.preventDefault() }
+    addEventListener("dragstart", only)
+    return () => removeEventListener("dragstart", only)
+  }, [])
   const key = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (e.key === "ArrowRight") step(24 * grows)

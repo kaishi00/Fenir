@@ -272,7 +272,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
       const has = f.has + more.length, whole = has === f.size
       if (!db.isOpen || !db.prepare("UPDATE files SET has = ?, last = ?, state = ? WHERE id = ? AND disk = ? AND state = 'arriving'").run(has, now(), whole ? "reading" : "arriving", id, f.disk).changes) { if (db.isOpen) wipe(a, [f.disk]); throw new NotFound() } // it was deleted meanwhile
-      if (stalled.delete(`${a.space}/${id}`) || whole) changed(a, id)
+      const of = f.small_of ?? id
+      if (f.small_of !== null) db.prepare("UPDATE files SET last = ? WHERE id = ?").run(now(), of) // the picture still comes, as long as its copy does
+      if (stalled.delete(`${a.space}/${of}`) || whole) changed(a, of)
       if (whole) read(a, id)
       return shown(db)(any(db, id)!)
     }),
@@ -282,6 +284,13 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const f = get(chats.open(a), id)
       if (f.state === "failed" || f.state === "arriving") throw new Refused("This file isn't here.")
       return { file: at(a, f.disk), name: f.name, size: f.size, type: harmless.has(f.type ?? "") ? f.type! : "application/octet-stream" }
+    },
+    /** Where the small copy of a picture is, for showing it. Browsers can't show every kind, and on a slow connection nobody waits for the large one. */
+    picture(a: Access, id: string): { file: string; size: number } {
+      const db = chats.open(a), f = db.prepare("SELECT disk FROM files WHERE small_of = ? AND state = 'ready'").get(get(db, id).id)
+      if (!f) throw new NotFound()
+      const file = at(a, f.disk as string)
+      return { file, size: fs.statSync(file).size } // smaller than what came, since only the picture itself is kept
     },
     /** A page of them, the newest first. `words`: only those with all of them in their name. */
     list(a: Access, words = "", before?: string): { files: KeptFile[]; next: string | null } {

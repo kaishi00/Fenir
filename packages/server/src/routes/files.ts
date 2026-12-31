@@ -16,18 +16,21 @@ route("file-bytes", "PUT", "/v1/files/:file/bytes", async (c) => {
   const a = account(c), at = /^\d{1,12}$/.test(c.query.get("at") ?? "") ? Number(c.query.get("at")) : bad("at has to be a number")
   return { file: await c.kept.put(a, c.params.file!, at, c.body as Buffer) }
 }, largestPiece, "bytes")
-/** Always to save it, never to open it here: a page or a drawing in it could act as the person. */
-route("file-content", "GET", "/v1/files/:file/content", async (c) => {
-  const f = c.kept.content(account(c), c.params.file!), from = await fs.promises.open(f.file)
+/** The bytes of one. `headers`: what is said of them besides that nothing in them may act here. */
+const bytesOf = async (file: string, size: number, headers: Record<string, string>) => {
+  const from = await fs.promises.open(file)
   return new Stream((res) => {
-    const name = encodeURIComponent(f.name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)
-    res.writeHead(200, {
-      "content-type": f.type, "content-length": f.size, "content-disposition": `attachment; filename*=UTF-8''${name}`, "cache-control": "no-store",
-      "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin",
-    })
+    res.writeHead(200, { "content-length": size, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin", ...headers })
     pipeline(from.createReadStream(), res, () => {}) // whoever left doesn't get the rest
   }, () => void from.close())
+}
+/** Always to save it, never to open it here: a page or a drawing in it could act as the person. */
+route("file-content", "GET", "/v1/files/:file/content", (c) => {
+  const f = c.kept.content(account(c), c.params.file!), name = encodeURIComponent(f.name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)
+  return bytesOf(f.file, f.size, { "content-type": f.type, "content-disposition": `attachment; filename*=UTF-8''${name}` })
 })
+/** A picture as it is shown: small, always a JPEG, and without where it was taken. */
+route("file-picture", "GET", "/v1/files/:file/picture", (c) => { const f = c.kept.picture(account(c), c.params.file!); return bytesOf(f.file, f.size, { "content-type": "image/jpeg", "content-disposition": "attachment" }) })
 route("file-remove", "DELETE", "/v1/files/:file", (c) => { c.kept.remove(account(c), c.params.file!) })
 
 /** How much each person's files take. The owner sees everyone's, and nothing else of them. */
