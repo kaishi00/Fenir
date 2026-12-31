@@ -74,7 +74,10 @@ export type Bot = {
   web: boolean
   /** Whether it may use a browser of its own. */
   browser: boolean
+  /** What it may do with commands. "contained": in a box of its own. "ask": with all that Fenir's owner can, each after a yes. "trusted": the same, without asking. Only the owner's bots can have the last two. */
+  commands: (typeof commandLevels)[number]
 }
+export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
 export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
 export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose", "orchid"] as const
@@ -96,11 +99,11 @@ const doings = ["nothing", "thinking", "writing", "asks"] as const
  * `task`: only for a task, which isn't in the list of sessions.
  */
 export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; task?: Task }
-const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "stopped-twice", "unsaid"] as const
+const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "approval", "stopped-twice", "unsaid"] as const
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
  * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
- * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out.
+ * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `ended`: null while it isn't.
  */
 export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null }
@@ -150,7 +153,9 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
-const approvable = ["command"] as const, yeses = ["once", "chat", "always"] as const
+const approvable = ["command", "site", "doubt"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
+/** The kinds of yes. The last two are answers about a command that nobody knows the end of: it did what it was to do, or it didn't and may run once more. */
+export const yeses = ["once", "chat", "always", "happened", "again"] as const
 export type Did =
   /** `source`: if it is from a page or a file and not from the person. `now`: what they put right about such a one. */
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean; source?: Source; now?: string }
@@ -158,8 +163,10 @@ export type Did =
   | { kind: "searched" }
   /** It used its browser. */
   | { kind: "browsed" }
-  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. */
-  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
+  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. "doubt": nobody knows how a command ended. `command`: the one that those two are about. */
+  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
+  /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
+  | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
   /** It started one. As it is now. */
   | { kind: "task"; task: string; title: string; state: Task["state"] }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
@@ -259,7 +266,7 @@ export function parseBot(x: unknown): Bot {
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
-    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true,
+    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off",
   }
 }
 /** Null for one that only a newer server knows. */
@@ -302,7 +309,16 @@ export function parseDid(x: unknown): Did | undefined {
     case "searched": case "browsed": return { kind: d.kind }
     case "approval": return {
       kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
+      ...(d.command === undefined ? {} : { command: text(d.command, "command") }),
       answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),
+    }
+    case "command": {
+      const o = d.output === null ? null : object(d.output, "output")
+      return {
+        kind: d.kind, id: id(d.id), text: d.text === null ? null : text(d.text, "text"), boxed: d.boxed === true, sites: list(d.sites, "sites", (x) => text(x, "site")), state: oneOf(d.state, "state", commandStates),
+        code: d.code === null ? null : integer(d.code, "code", Number.MIN_SAFE_INTEGER), why: d.why === null ? null : text(d.why, "why"), output: o && { head: text(o.head, "head"), tail: text(o.tail, "tail"), bytes: integer(o.bytes, "bytes") },
+        ...(d.rest === "saved" || d.rest === "lost" ? { rest: d.rest } : {}),
+      }
     }
     case "left-out": return { kind: d.kind, count: integer(d.count, "count") }
     case "schedule": return { kind: d.kind, schedule: parseSchedule(d.schedule) }

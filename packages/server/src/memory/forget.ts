@@ -4,7 +4,7 @@
 // messages stay as they are. No text of what was forgotten is kept, except for a
 // few minutes in the server's memory, so that it can be taken back.
 import { randomUUID } from "node:crypto"
-import { showAgain, touch } from "../chats.ts"
+import { nextN, showAgain, touch } from "../chats.ts"
 import { emptied } from "../kept/told.ts"
 import { askedBefore } from "../outside.ts"
 import type { Db } from "../storage.ts"
@@ -196,13 +196,23 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   // The beginning and the end that are kept with a command itself go too. A whole output that is still on its way isn't taken any more.
   const ends = "((c.output ->> 'head') || char(10) || (c.output ->> 'tail'))", printed = could<Said>(db, `SELECT c.id, ${ends} AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.output IS NOT NULL AND h.bot = ?`, ends, facts, bot), prints = about(db, facts, printed.map((p) => p.text))
   for (const [i, p] of printed.entries()) if (prints[i]) db.prepare("UPDATE commands SET output = NULL, whole = iif(whole = 'shown', 'lost', whole) WHERE id = ?").run(p.id)
-  db.prepare("UPDATE commands SET whole = 'lost' WHERE whole = 'coming' AND chat IN (SELECT id FROM chats WHERE bot = ?)").run(bot)
+  const lost = db.prepare("UPDATE commands SET whole = 'lost' WHERE whole = 'coming' AND chat IN (SELECT id FROM chats WHERE bot = ?) RETURNING id").all(bot).map((c) => c.id as string)
 
   db.prepare("INSERT INTO schedule_forgets (schedule, forget) SELECT value, ? FROM json_each(?)").run(id, JSON.stringify(reminded))
+  // And the command itself. One that waits to be sent, or could be sent again, loses it once it has ended.
+  const ran = could<Said>(db, "SELECT c.id, c.command ->> 'command' AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.command ->> 'command' IS NOT NULL AND h.bot = ?", "c.command", facts, bot), names = about(db, facts, ran.map((c) => c.text)), had = ran.filter((_, i) => names[i])
+  for (const c of had) db.prepare("UPDATE commands SET goes = 1, command = iif(state = 'settled', json_set(command, '$.command', NULL), command) WHERE id = ?").run(c.id)
+  // And what was asked about it, once it is answered.
+  const questions = could<Said>(db, "SELECT x.id, coalesce(x.later ->> 'command', x.value) AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE h.bot = ?", "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
+  for (const q of settled) db.prepare("UPDATE approvals SET goes = 1, value = iif(answer IS NULL, value, ''), later = iif(answer IS NULL, later, NULL) WHERE id = ?").run(q.id)
+  // And what it was always allowed that has it.
+  const always = could<Said>(db, "SELECT g.rowid AS id, g.value AS text FROM allowed g WHERE g.bot = ?", "g.value", facts, bot), allows = about(db, facts, always.map((g) => g.text))
+  for (const [i, g] of always.entries()) if (allows[i]) db.prepare("DELETE FROM allowed WHERE rowid = ?").run(g.id)
+  if (allows.some(Boolean)) db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) // apps show what it may do
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
-  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...webGoes.map((w) => w.message)) // apps have the text of these
+  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...webGoes.map((w) => w.message), ...printed.filter((_, i) => prints[i]).map((p) => p.id), ...goes, ...lost, ...had.map((c) => c.id), ...settled.map((q) => q.id)) // apps have the text of these
   return { id, facts, memories, suggestions, elsewhere, asked: o.asked }
 }
 

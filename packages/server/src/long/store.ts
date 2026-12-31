@@ -16,6 +16,7 @@ import { tidy } from "../web/open.ts"
 import { didOnWeb, writingIn } from "../web/pages.ts"
 import type { Asked, Found } from "./find.ts"
 import { cut, fits } from "./pieces.ts"
+import type { Shorten } from "./worker.ts"
 
 /** Tokens of one result, and of all of them in one answer, which is also at most this part of the model's room. */
 export const mostInResult = 2000, mostInAnswer = 12_000, partOfRoom = 0.25
@@ -57,7 +58,7 @@ function shown(r: Row, what: string, text: string, tokens: number, rest = "Cut h
 
 /** `roomOf`: the tokens that the model of a chat has room for. `open`: opens the page at an address and saves it here, and gives its ID. */
 export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat: string) => number, now: () => number = Date.now, open?: (a: Access, chat: string, address: string, signal: AbortSignal) => Promise<string>) {
-  const threads = openThreads<Asked, Found[]>(new URL("./worker.ts", import.meta.url))
+  const threads = openThreads<Asked | Shorten, Found[] | string | null>(new URL("./worker.ts", import.meta.url))
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
@@ -136,6 +137,25 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     return shown(r, what, text(n * 4 - 500), n)
   }
 
+  /** All that a chat's command printed, a little at a time, for the person. Throws if it isn't here. */
+  function printed(a: Access, chat: string, id: string): Iterable<string> {
+    const db = chats.open(a), r = db.prepare("SELECT gap FROM long WHERE id = ? AND chat = ? AND kind = 'output' AND whole = 1").get(id, chats.get(a, chat).id) as { gap: string | null } | undefined
+    if (!r) throw new NotFound()
+    return (function* () {
+      if (r.gap !== null) yield `${notKept(JSON.parse(r.gap) as Gap)}\n\n`
+      const next = db.prepare("SELECT at, text FROM pieces WHERE long = ? AND at > ? ORDER BY at LIMIT 1")
+      for (let p = next.get(id, 0); p; p = db.isOpen ? next.get(id, p.at!) : undefined) yield p.text as string
+    })()
+  }
+
+  /** What a model gets of an output that was saved for a chat. Undefined if it is gone. */
+  async function shortened(a: Access, chat: string, id: string, bytes: number): Promise<string | undefined> {
+    const there = () => chats.open(a).prepare("SELECT 1 FROM long WHERE id = ? AND chat = ? AND whole = 1").get(id, chat) !== undefined
+    if (!there()) return undefined
+    const text = await threads.ask(server.fileOf(a), { short: id, code: codeOf(id), bytes }) as string | null
+    return text !== null && there() ? text : undefined // it can have been forgotten meanwhile
+  }
+
   const tool: Tool = {
     name: "read", outside: true, work: "too",
     description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
@@ -159,7 +179,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
         return { text: some.length === 1 ? shown(r, where(p, r.pieces), p.text, tokens) : shown(r, `pieces ${p.at} to ${some.at(-1)!.at} of ${r.pieces}`, some.map(as).join("\n\n"), tokens), ...did }
       }
       if (words?.trim()) {
-        const forgot = forgotIn(db, chat), found = await threads.ask(server.fileOf(a), { long: r.id, words, bytes: tokens * 4 - 500 })
+        const forgot = forgotIn(db, chat), found = await threads.ask(server.fileOf(a), { long: r.id, words, bytes: tokens * 4 - 500 }) as Found[]
         if (forgotIn(chats.open(a), chat) !== forgot) throw new Refused("Something was forgotten in the meantime. Try it again.") // that text may be gone
         if (!found.length) return { text: `None of its ${r.pieces} pieces has these words.${r.gap !== null ? ` ${missing(r)}So this doesn't show that they never appeared.` : r.kind === "output" ? " The whole output was searched." : ""}`, ...did }
         return { text: shown(r, `the best of ${r.pieces} pieces for these words${r.gap === null ? "" : ". There may be more in what is missing"}`, found.map((p) => `[${where(p, r.pieces)}]\n${p.text}`).join("\n\n"), tokens), ...did }
@@ -171,6 +191,6 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       return { text: shown(r, `about ${r.tokens} tokens, ${where({ ...first, heading: null }, r.pieces)}`, list + first.text, tokens, "Cut here. Ask for piece 1 to get all of it."), ...did }
     },
   }
-  return { save, tool, room, give, close: threads.close }
+  return { save, printed, shortened, tool, room, give, close: threads.close }
 }
 export type Long = ReturnType<typeof openLong>

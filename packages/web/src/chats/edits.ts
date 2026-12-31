@@ -10,7 +10,7 @@ import { app, asMe, onGoneBot, Over, putBots } from "./state.ts"
 
 /** `was`: what the server had when it began. `how`: still being written, on its way, or waiting for the connection. `why`: what the server had against it. */
 export type Edit = { was: string; text: string; how: "written" | "saving" | "waits"; why?: string }
-export type Field = "name" | "face" | "personality" | "instructions" | "notices" | "browser" | "web"
+export type Field = "name" | "face" | "personality" | "instructions" | "notices" | "browser" | "web" | "commands"
 /** What is changed: "profile", or a field of one bot. "new" is a bot that isn't made yet, and never goes out by itself. */
 export type Key = "profile" | "new" | `${string} ${Field}`
 type All = Record<string, Edit>

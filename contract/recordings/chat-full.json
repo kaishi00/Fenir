@@ -65,7 +65,8 @@
       },
       "notices": true,
       "web": true,
-      "browser": false
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -3330,7 +3331,8 @@
      },
      "notices": true,
      "web": true,
-     "browser": false
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -3358,7 +3360,8 @@
        },
        "notices": true,
        "web": true,
-       "browser": false
+       "browser": false,
+       "commands": "contained"
       }
      }
     }

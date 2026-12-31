@@ -275,6 +275,34 @@ export const behaviors: Record<string, Behavior> = {
   "memory.meaning": {
     promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
   },
+  "commands.run": {
+    promise: "A bot runs commands on Fenir's own computer, in a folder of its chat, and the person sees exactly what ran, how it ended and what it printed. A long output reaches the bot shortened, and says so.",
+  },
+  "commands.long": {
+    promise: "A command that takes long holds up nobody: the bot hears that it still runs, can do something else, and comes back to it. Whoever stops the answer or the task stops it too, and a task isn't done while one runs.",
+  },
+  "commands.restart": {
+    promise: "When the server stops, a bot's commands go on and it can find each of them again. A question about one still waits, and a yes runs it once.",
+    joined: true,
+  },
+  "commands.see": {
+    promise: "Under an answer, a person sees its commands, opens each for all of it, and stops one that runs.",
+    joined: true,
+  },
+  "commands.choose": {
+    promise: "A person chooses for each bot whether its commands are off, in a box, each asked about first, or, for the owner's, never asked about. That counts from its next command on.",
+    joined: true,
+  },
+  "commands.ask": {
+    promise: "A bot that has to ask shows the exact command and runs it only after a press on yes: once, for this chat or always. Nothing written, by the person or on a page, is a yes, and a changed command is asked about again.",
+    joined: true,
+  },
+  "commands.box": {
+    promise: "In its box a bot's command changes only the folder of its chat and reaches only sites that the person allowed. The bots of everyone but the owner have no other way.",
+  },
+  "commands.doubt": {
+    promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],

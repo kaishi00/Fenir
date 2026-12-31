@@ -5,6 +5,7 @@ import { test } from "node:test"
 import type { Bot } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { contextOf } from "../src/context.ts"
+import { openPairing } from "../src/pairing.ts"
 import { estimate } from "../src/tokens.ts"
 import { app, model } from "./app.ts"
 import { openai, says, streams, thought, words } from "./openai.ts"
@@ -118,6 +119,14 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
   assert.equal(sent.length, 6)
   assert.ok(all < 1700, `${all} tokens`)
+  // Where its bot can run commands, it can also start tasks.
+  openPairing(a.server).local(ana.person, "here", "linux")
+  const other = await a.chat(ana, (await a.bots(ana))[0]!.id)
+  await a.send(ana, other, "say Hello")
+  await a.answered(ana, other)
+  const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
+  assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "run"])
+  assert.ok(more < 2200, `${more} tokens`)
 })
 
 test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {

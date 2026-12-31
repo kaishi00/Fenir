@@ -9,14 +9,15 @@ export const question: Question = { kind: "approval", id: "approval-1", of: "com
 
 /** Kiki's Bot Chat, with the browser turned on. `asks`: it waits for a yes in there, or got this answer. */
 export async function switched(page: Page, open: Open, allowed: string[] = []) {
-  await page.route("**/v1/bots/*/allowed", (r) => (r.request().method() === "GET" ? r.fulfill({ json: { browser: true, allowed: allowed.map((value) => ({ of: "command", value, title: value })) } }) : r.fulfill({ json: {} })))
+  await page.route("**/v1/bots/*/allowed", (r) => (r.request().method() === "GET" ? r.fulfill({ json: { browser: true, commands: ["off", "contained", "ask", "trusted"], allowed: allowed.map((value) => ({ of: "command", value, title: value })) } }) : r.fulfill({ json: {} })))
   const s = await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }), has = async <T,>(path: string): Promise<T> => page.evaluate(async (path) => (await fetch(path)).json(), path)
   const kiki = (await has<{ bots: { id: string; name: string }[] }>("/v1/bots")).bots.find((b) => b.name === "Kiki")! as never as Parameters<typeof s.tell>[0] extends { bot: infer B } ? B : any
   const last = (await has<{ messages: Message[] }>("/v1/chats/chat-2/messages")).messages.at(-1)! as Extract<Message, { from: "model" }>
-  s.tell({ kind: "bot", bot: { ...kiki, n: kiki.n + 1000, browser: true } })
+  s.tell({ kind: "bot", bot: { ...kiki, n: kiki.n + 1000, browser: true, commands: "contained" } })
   await expect(button(page, "Kiki’s browser")).toBeVisible()
   let n = last.n + 1000
-  return Object.assign(s, { kiki, asks: (answer: Question["answer"] = "open") => s.tell({ kind: "message", message: { ...last, n: ++n, state: answer === "open" ? "writing" : "done", did: [{ ...question, answer }, { kind: "browsed" }] } }) })
+  const did = (did: NonNullable<typeof last.did>, writes: boolean) => s.tell({ kind: "message", message: { ...last, n: ++n, state: writes ? "writing" : "done", did } })
+  return Object.assign(s, { kiki, did, asks: (answer: Question["answer"] = "open") => did([{ ...question, answer }, { kind: "browsed" }], answer === "open") })
 }
 /** The same, with its page beside the chat. */
 export async function watched(page: Page, open: Open) {

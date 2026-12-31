@@ -191,6 +191,17 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     await h.a.start()
     assert.equal((await h.a.answered(h.ana, chat)).state, "interrupted")
     assert.equal(left().includes("Words of d.md"), false)
+
+    // Of two files, the second was there and the server stopped before its call had a result.
+    h.a.ai.next.push(of("e.md"), of("f.md"))
+    ;[asked, stops] = [2, false]
+    await h.a.send(h.ana, chat, "Make two more")
+    const [e, f] = (await h.a.answered(h.ana, chat)).did as Made[]
+    h.a.db(h.ana).prepare("UPDATE parts SET result = NULL WHERE input LIKE '%Words of f.md%'").run()
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${e!.file}`)
+    assert.deepEqual([left().includes("Words of e.md"), left().includes("Words of f.md")], [false, true])
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${f!.file}`)
+    assert.equal(left().includes("Words of f.md"), false)
   })
 
   test("it goes with its chat, unless the person keeps the files", async (t) => {
