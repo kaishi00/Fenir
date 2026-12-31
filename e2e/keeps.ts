@@ -2,8 +2,8 @@
 // isn't told what it needs finds nothing, though the request begins the same. That fault shows in no answer, only in the count.
 import type { Asked } from "./provider.ts"
 
-/** `chat`: it looks only among the requests that name the same chat. `marks`: it keeps and finds only what ends at a mark. */
-export type Finds = { chat?: true; marks?: true }
+/** `chat`: it looks only among the requests that name the same chat, OpenAI in the body and OpenRouter in a header. `marks`: it keeps and finds only what ends at a mark. */
+export type Finds = { chat?: "key" | "session"; marks?: true }
 export type Read = { input: number; cached: number }
 type Block = { text: string; marked: boolean }
 
@@ -31,7 +31,7 @@ export function keeps(finds: Finds = {}): (r: Pick<Asked, "body" | "session">) =
   const kept = new Map<string, string[][]>()
   return ({ body, session }) => {
     const all = blocksOf(body), texts = all.map((b) => b.text), size = (n: number) => Math.ceil(texts.slice(0, n).join("").length / 4)
-    const chat = finds.chat ? session ?? body.prompt_cache_key : "all"
+    const chat = finds.chat ? (finds.chat === "key" ? body.prompt_cache_key : session) : "all"
     if (chat === undefined) return { input: size(all.length), cached: 0 }
     const ends = finds.marks ? all.flatMap((b, i) => (b.marked ? [i + 1] : [])) : [all.length], before = kept.get(chat) ?? []
     let same = 0

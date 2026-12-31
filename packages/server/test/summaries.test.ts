@@ -284,7 +284,7 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
   test("the request for a summary reuses all of the chat's last one, and only the first answer after it starts over", { tags: ["tokens.reuse"] }, async (t) => {
     const p = await provider({ key: "k" })
     t.after(() => p.close())
-    p.reads = keeps({ chat: true })
+    p.reads = keeps({ chat: "key" })
     p.models = [{ id: "gpt-5.4", context_length: 24_000 }]
     const a = await app(t, { providers: p.providers, readEveryMs: 20, lookAgainMs: 0 }), ana = a.person("Ana", "owner"), id = randomUUID(), chat = await a.chat(ana)
     await a.ok(ana, "POST", "/v1/accounts", { id, kind: "key", provider: "openai", key: "k" })

@@ -58,19 +58,21 @@ test("the checks of keys, addresses and two people at once pass when all is well
 test("the check of what is read again passes when a provider finds the chat, fails when it doesn't, and shows nothing where nobody keeps anything", async (t) => {
   const finds = await provider(), forgets = await provider()
   t.after(() => Promise.all([finds.close(), forgets.close()]))
-  finds.reads = keeps({ chat: true })
-  forgets.reads = keeps({ chat: true, marks: true }) // it is sent no marks, so it never finds anything
+  finds.reads = keeps({ chat: "key" })
+  forgets.reads = keeps({ chat: "session", marks: true }) // it is sent no marks, so it never finds anything
   finds.models = [{ id: "gpt-5.4" }]
   forgets.models = [{ id: "openai/gpt-6.3-astra", context_length: 200_000 }]
   const h = await house(t, "--provider-at", `openai=${finds.providers.openai}`, "--provider-at", `openrouter=${forgets.providers.openrouter}`), ana = await h.owner("Ana"), l = live(ana, ana)
   for (const provider of ["openai", "openrouter"]) await ana.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider, key: "sk-of-ana-0001" })
   await ana.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", name: "Home server", address: forgets.address })
   const all = await accounts(l.owner), of = (name: string) => reuse(l, all.find((a) => a.name === name)!)
-  await Promise.all([
+  const each = [
     of("OpenAI").then((saw) => assert.match(saw, /^gpt-5\.4: \d+ of \d+ tokens \([89]\d%\) reused over 3 more messages$/)),
     assert.rejects(of("OpenRouter"), (e) => e instanceof Broken && /: 0 of \d+ tokens \(0%\)/.test(e.message)),
-    assert.rejects(of("Home server"), (e) => !(e instanceof Broken) && /less than 60%/.test((e as Error).message)),
-  ])
+    assert.rejects(of("Home server"), (e) => !(e instanceof Broken) && /nothing/.test((e as Error).message)),
+  ]
+  await Promise.allSettled(each) // each has a chat to delete
+  await Promise.all(each)
   assert.equal((await ana.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
 })
 

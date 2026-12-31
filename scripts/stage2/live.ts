@@ -76,14 +76,14 @@ export async function reuse(l: Live, a: Account | typeof chatgpt): Promise<strin
       whole(await reply(l, s, chat), a.name)
     }
     const next = parseAsked(await s.api("GET", `/v1/chats/${chat}/requests`)).filter((r) => r.purpose === "chat").reverse().slice(1)
+    needs(next.length === 3, `${model.name} used a tool, so its requests can't be compared`)
     const google = a.kind === "key" && a.provider === "google" // it leaves the number out when it is none
     const all = next.map((r) => { needs(r.count?.kind === "final" && (google || r.count.tokens.cached !== null), `${a.name} doesn't say how much it had read before`); return r.count.tokens })
     const input = all.reduce((n, x) => n + x.input, 0), cached = all.reduce((n, x) => n + (x.cached ?? 0), 0)
     const saw = `${model.ref.model}: ${cached} of ${input} tokens (${Math.floor(cached / input * 100)}%) reused over ${all.length} more messages`
     // At an address of someone's own there may be nothing that keeps it.
-    const enough = all.length === 3 && cached >= leastReused * input, less = `${saw}, which is less than ${leastReused * 100}%`
-    if (a.kind === "address") needs(enough, less)
-    else must(enough, less)
+    needs(a.kind !== "address" || cached, `${a.name} says that it had read nothing before, and not every server keeps it`)
+    must(cached >= leastReused * input, `${saw}, which is less than ${leastReused * 100}%`)
     return saw
   })
 }

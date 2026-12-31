@@ -37,10 +37,10 @@ async function check(t: TestContext, a: App, ana: Device, chats: string[]): Prom
 
 /** Every provider, so that a new one doesn't come without a word on how it finds a chat. */
 const sold: Record<Provider, { model: string; finds: Finds }[]> = {
-  openai: [{ model: "gpt-5.4", finds: { chat: true } }],
+  openai: [{ model: "gpt-5.4", finds: { chat: "key" } }],
   anthropic: [{ model: "claude-sonnet-4-6", finds: { marks: true } }],
   google: [{ model: "gemini-2.5-flash", finds: {} }],
-  openrouter: [{ model: "openai/gpt-6.3-astra", finds: { chat: true } }, { model: "anthropic/claude-sonnet-5.6", finds: { chat: true, marks: true } }],
+  openrouter: [{ model: "openai/gpt-6.3-astra", finds: { chat: "session" } }, { model: "anthropic/claude-sonnet-5.6", finds: { chat: "session", marks: true } }],
 }
 const own = [{ style: "openai", finds: {} }, { style: "anthropic", finds: { marks: true } }] as const
 const cases = [
@@ -61,7 +61,7 @@ for (const { name, model, finds, given } of cases) test(`as a chat goes on, its 
 })
 
 test("as a chat goes on, its provider finds nearly all of it: a ChatGPT plan", { tags: ["tokens.reuse"] }, async (t) => {
-  const reads = keeps({ chat: true })
+  const reads = keeps({ chat: "key" })
   openai(t, { model(body, n) {
     const { input, cached } = reads({ body }), last = body.input.at(-1), uses = last.role === "user" && JSON.stringify(last).includes("use search_memory")
     return says([uses ? call("search_memory", look) : { ...words(`Answer ${n}`), id: `m${n}` }], { input_tokens: input, output_tokens: 5, total_tokens: input + 5, input_tokens_details: { cached_tokens: cached } })
@@ -79,9 +79,11 @@ test("the stand-in finds a chat only as its provider would", () => {
   assert.equal(second({}, { ...one, messages: says("Short") }, { ...two, messages: says("Short", "More") }), 0)
   assert.equal(second({}, one, { ...two, tools: [{ name: "another" }] }), 0)
   assert.equal(second({}, one, { ...two, messages: says(`Now it is 10:01. ${long}`, "More") }), 0)
-  assert.ok(second({ chat: true }, one, two, ["a", "a"]) > 1024)
-  assert.equal(second({ chat: true }, one, two), 0)
-  assert.equal(second({ chat: true }, one, two, ["a", "b"]), 0)
+  assert.ok(second({ chat: "session" }, one, two, ["a", "a"]) > 1024)
+  assert.equal(second({ chat: "session" }, one, two), 0)
+  assert.equal(second({ chat: "session" }, one, two, ["a", "b"]), 0)
+  assert.ok(second({ chat: "key" }, { ...one, prompt_cache_key: "a" }, { ...two, prompt_cache_key: "a" }) > 1024)
+  assert.equal(second({ chat: "key" }, one, two, ["a", "a"]), 0)
   assert.equal(second({ marks: true }, one, two), 0)
   assert.ok(second({ marks: true }, { ...one, messages: [{ role: "user", content: [marked] }] }, { ...two, messages: [{ role: "user", content: long }, { role: "user", content: [{ ...marked, text: "More" }] }] }) > 1024)
 })

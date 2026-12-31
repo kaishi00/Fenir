@@ -40,7 +40,10 @@ try {
     const all = await accounts(owner)
     const plan = parseModels(await owner.api("GET", "/v1/models")).models.some((m) => m.ref.account === chatgpt.id)
     if (plan) await keep(values.results, "Server", titled("A ChatGPT plan"), () => (cache ? reuse : account)(l, chatgpt), () => (cache ? ["tokens.reuse"] : ["chat.reply", "tokens.every-request"]))
-    if (!all.length && !plan) console.log("There is no key or address yet. Add one in Fenir under Settings, Models.")
+    if (!all.length && !plan) {
+      console.log("There is no key or address yet. Add one in Fenir under Settings, Models.")
+      process.exitCode = 1
+    }
     const seen = new Map<string, number>()
     for (const a of all) {
       const what = `${a.kind === "key" ? "A key" : "An address"} for ${names[a.provider]}${a.kind === "key" ? "" : "'s format"}`, nr = (seen.get(what) ?? 0) + 1
