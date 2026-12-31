@@ -61,7 +61,7 @@ ALTER TABLE messages ADD COLUMN did TEXT; -- what its tools did for the person t
 ```
 
 - A tool here is `{ name, description, input, run(a: Access, chat, input): Promise<ToolResult & { did?: DidId }> }`, in the list `tools` that `serve` gives to `answers.ts`. It gets the asking person's `Access` and the chat from the server, never from the model.
-- At most 8 rounds in one answer. Then the model is asked once more and has to answer. It gets the tools in that request too (`answerNow`), since some providers refuse a chat with calls in it without them, and what they have read stays good.
+- No number of rounds ends an answer (Eric, 2026-12-31). What brings nothing new does, see "No limit on rounds" in [stage-4-tasks.md](stage-4-tasks.md), and so does an answer that has taken in two thirds of its model's room. Then the model is asked once more and has to answer. It gets the tools in that request too (`answerNow`), since some providers refuse a chat with calls in it without them, and what they have read stays good.
 - Asking again after an answer that broke off goes on from what its tools gave, so none of them is called a second time for the same question.
 - `Message.count` is the sum of the answer's requests, and its kind is the least certain of them. `requests` keeps each. A look-up that comes later (`tokens.ts`) changes its own request and adds the sum up again, instead of writing its count over it.
 - **The sum is for people, not for sizes.** `sizes` in `context.ts` goes by the last request of an answer alone, since each round's input holds the one before.

@@ -118,19 +118,21 @@ function limitsIn(x: Record<string, unknown>): Limits {
 function taskPage(bot: string, before?: string): Promise<void> {
   return once(`tasks ${bot}`, async () => {
     if (before !== undefined && !taskPages.get()[bot]) return // all of it is loaded anew, so an older try has nothing to go on from
+    if (!Object.keys(taskPages.get()).length) limitsOld = false
     const known = new Set(Object.keys(app.get().data.chats)), below = before === undefined ? Infinity : taskPages.get()[bot]!.below
     const x = object(await askMine("GET", `/v1/tasks?bot=${bot}${before === undefined ? "" : `&before=${before}`}`), "answer"), some = list(x.tasks, "tasks", parseChat), next = parseNext(x)
     putTasks(bot, some, next, below, known)
     taskPages.set({ ...taskPages.get(), [bot]: { next, limits: limitsIn(x), below: some.at(-1)?.active ?? 0 } })
+    if (limitsOld) void limits() // it changed while this was on its way
   }, true)
 }
 /** It was changed on another device. */
 const limits = () => { limitsOld = true; return once("limits", async () => {
   // What changes while it is on its way asks again, or it would be missed.
   while (limitsOld) {
-    limitsOld = false
     const [bot] = Object.keys(taskPages.get())
     if (!bot) return
+    limitsOld = false
     try {
       limitAll(limitsIn(object(await askMine("GET", `/v1/tasks?bot=${bot}`), "answer")))
     } catch (e) { limitsOld = true; throw e }

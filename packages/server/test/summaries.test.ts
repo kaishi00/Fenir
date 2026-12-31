@@ -254,7 +254,7 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     const { a, ana, chat, db } = await setup(t, { tools: [tool] }), { ask } = a.ai
     a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null })
     await talk(a, ana, chat, 1, 3, 900)
-    await a.send(ana, chat, "use look 6 it / Let me see.")
+    await a.send(ana, chat, "use look 6 it %n / Let me see.")
     await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say And then?", how: "queue" })
     await until("both answers", async () => { const all = await a.messages(ana, chat); return all.filter((m) => m.from === "model" && m.state === "done").length === 5 })
     const during = a.ai.asked.filter((r) => r.messages.some((m) => m.from === "tool") && !r.messages.some((m) => "text" in m && m.text === "say And then?"))
@@ -268,7 +268,7 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     const { a, ana, chat, db } = await setup(t, { tools: [tool] }), { ask } = a.ai
     a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null }) // it would say that all of this is 20 tokens
     await talk(a, ana, chat, 1, 3, 900)
-    await a.send(ana, chat, "use look 6 it / Let me see.")
+    await a.send(ana, chat, "use look 6 it %n / Let me see.")
     const m = await a.answered(ana, chat), asked = a.ai.asked.slice(3)
     assert.deepEqual([m.state, m.since, calls.length, asked.length], ["done", undefined, 6, 7])
     const from = asked.findIndex((r) => r.system.includes("<summary>"))
