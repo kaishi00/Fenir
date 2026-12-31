@@ -671,6 +671,31 @@ CREATE INDEX approvals_message ON approvals (message);
   { name: "tasks-at-once", sql: "CREATE TABLE tasks_at_once (n INTEGER NOT NULL) STRICT;" },
   // Whether its bot stopped because the person has its browser, and goes on once it is given back.
   { name: "browser-back", sql: "ALTER TABLE chats ADD COLUMN waits INTEGER NOT NULL DEFAULT 0" },
+  // `waits`: who waits for whom. A row stays when the wait is over. `chat`: the one that waits. `of`: null once that is deleted. `anyway`: it goes on
+  // also if the other isn't done. `message`: the question. `came`: how the other had come out then, or "deleted". Null if it stopped waiting.
+  // `task_states`: every state a task was in, and whose doing that was. `hurry`: its bot wants to know at once if it fails.
+  // `together`: `most`: tokens, of all of them. `asked`: the person was told that they are used up. `repairs`: how often the bot went on without the person. `gone`: tokens of its deleted tasks.
+  { name: "together", sql: `
+CREATE TABLE waits (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, of TEXT REFERENCES chats ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('start', 'question', 'helper')), anyway INTEGER NOT NULL DEFAULT 0, message TEXT REFERENCES messages ON DELETE SET NULL,
+  since INTEGER NOT NULL, over INTEGER, came TEXT
+) STRICT;
+CREATE UNIQUE INDEX waits_open ON waits (chat, of, kind) WHERE over IS NULL;
+CREATE INDEX waits_chat ON waits (chat);
+CREATE INDEX waits_of ON waits (of);
+CREATE INDEX waits_message ON waits (message) WHERE message IS NOT NULL;
+CREATE TABLE task_states (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, at INTEGER NOT NULL,
+  state TEXT NOT NULL, why TEXT, by TEXT NOT NULL CHECK (by IN ('person', 'bot', 'fenir'))
+) STRICT;
+CREATE INDEX task_states_chat ON task_states (chat);
+ALTER TABLE tasks ADD COLUMN hurry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN most INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
+` },
   // What a bot means to come back to. `message`, `start` and `length`: the words that it is about, which stay in their message only. `made`: the answer or the
   // reading that saved it. `earliest`: from when on a look makes sense, `exact` if that was a time and not only a day. `latest`: until when it helps. `next`: when
   // it is looked at. `follow_sources`: messages that its notes came from later. Without one of them, all that came later is gone too, and `began`, as JSON, comes back:
