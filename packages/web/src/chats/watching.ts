@@ -18,7 +18,7 @@ export async function turn(chat: string, to: "bot" | "person"): Promise<void> {
 }
 
 export function useWatching(chat: string) {
-  const [now, set] = useState<Watching>({ lost: false }), [again, setAgain] = useState(0), [doing] = useState(() => ({ view: "", queue: [] as BrowserInput[], going: undefined as Promise<void> | undefined, drawn: "", lost: false }))
+  const [now, set] = useState<Watching>({ lost: false }), [again, setAgain] = useState(0), [doing] = useState(() => ({ view: "", queue: [] as BrowserInput[], going: undefined as Promise<void> | undefined, drawn: "", lost: false, asks: false }))
   useEffect(() => {
     let from: EventSource | undefined
     const open = () => {
@@ -30,9 +30,10 @@ export function useWatching(chat: string) {
         if ("view" in v) { doing.view = v.view; doing.drawn = ""; return }
         const p = v.picture
         mine(chat, p.turn === "person")
-        // Without a picture of its own it doesn't show what is there now, unless there is no page, or one that asks and draws nothing until it is answered.
-        if (p.jpeg || !p.tabs || p.asks !== undefined) doing.lost = false
-        const { lost } = doing
+        // Without a picture of its own it doesn't show what is there now, unless there is no page. One that asks draws nothing until it is answered, and takes that alone.
+        if (p.jpeg || !p.tabs) doing.lost = false
+        doing.asks = p.asks !== undefined
+        const lost = doing.lost && !doing.asks
         // One without a page has no picture either, and what stood there is of another one.
         set(({ problem: _, picture: old, asked, ...w }) => ({ ...w, ...(asked && asked !== p.turn ? { asked } : {}), lost, picture: { ...p, ...(p.jpeg || !p.tabs || old?.tab !== p.tab || !old.jpeg ? {} : { jpeg: old.jpeg }) } }))
         // The same again isn't drawn again, so nothing else would say it.
@@ -42,7 +43,7 @@ export function useWatching(chat: string) {
       e.onerror = () => { if (e.readyState === EventSource.CLOSED) { shut(); set((w) => ({ ...w, problem: "Fenir didn’t answer." })) } else lose() }
     }
     // What is on the screen is old until the next picture is there, and nobody may press on it.
-    const lose = () => { doing.lost = true; set((w) => ({ ...w, lost: true })) }
+    const lose = () => { doing.lost = true; doing.asks = false; set((w) => ({ ...w, lost: true })) }
     const shut = () => { from?.close(); from = undefined }
     // Nobody pays for pictures that nobody sees.
     const look = () => { if (document.visibilityState === "hidden") { shut(); lose() } else open() }
@@ -71,7 +72,7 @@ export function useWatching(chat: string) {
     }
   }
   function act(i: BrowserInput): void {
-    if (doing.lost) return // what is on the screen is old, and says so
+    if (doing.lost && !(doing.asks && i.do === "answer")) return // what is on the screen is old, and says so
     const { queue } = doing, last = queue.at(-1)
     if (i.do === "move" && last?.do === "move") queue.pop()
     if (i.do === "wheel" && last?.do === "wheel") queue[queue.length - 1] = { ...i, by: Math.max(-10_000, Math.min(10_000, last.by + i.by)) }

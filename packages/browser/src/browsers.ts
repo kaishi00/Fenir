@@ -637,11 +637,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const page = c.watchers.size ? front(c)?.page : undefined
     if (c.casting?.page === page) { await c.casting?.ready; return }
     const old = c.casting
-    c.casting = undefined
+    // What the page does while nobody looks isn't in the last picture.
+    c.casting = c.last = undefined
     if (old) { await old.ready; if (!old.page.isClosed()) await old.page.screencast.stop().catch(() => {}) }
     if (!page || c.casting) return
     const ready = page.bringToFront().then(() => page.screencast.start({ quality: 60, onFrame: ({ data, viewportWidth: width, viewportHeight: height }) => {
-      if (front(c)?.page !== page) return
+      if (front(c)?.page !== page || c.casting?.page !== page) return
       c.last = { page, jpeg: data, width, height }
       show(c, true)
     } })).catch(() => {})
