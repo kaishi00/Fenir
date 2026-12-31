@@ -164,7 +164,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     let text = ""
     try {
       const got: Answer | Wait = await models.ask(a, ref, {
-        ...sent, id, about: chat ?? bot!, signal, beside: true,
+        ...sent, id, about: bot === null ? chat! : `bot/${bot}`, signal, beside: true,
         write(piece) { text += piece },
         heard({ id: theirs, tokens: t }) {
           if (!signal.aborted) db.prepare("UPDATE requests SET provider_id = coalesce(?, provider_id), input = coalesce(?, input), output = coalesce(?, output), cached = coalesce(?, cached) WHERE id = ?").run(theirs ?? null, t?.input ?? null, t?.output ?? null, t?.cached ?? null, id)
