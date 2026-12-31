@@ -32,6 +32,19 @@ test("the owner shares a model, sees what each person used, and sets a limit", {
   await expect(row).not.toContainText("At most 20 tokens")
 })
 
+test("the button gets the focus back, also if the next frame comes before the form is gone", async ({ page, open }) => {
+  await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
+  await page.addInitScript(() => { window.requestAnimationFrame = (f) => { queueMicrotask(() => f(performance.now())); return 0 } })
+  await open("sharing", { signedIn: true, after: "POST /v1/accounts", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  await page.getByRole("switch", { name: "Let everyone here use it" }).click()
+  await button(page, "Set a limit for Ben").click()
+  await page.getByLabel("At most this many tokens").fill("20")
+  await page.getByRole("radio", { name: "7 days" }).click()
+  await button(page, "Save the limit").click()
+  await expect(button(page, "Change the limit for Ben")).toBeFocused()
+})
+
 test("a limit that couldn't be saved stays in its form", async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
   await page.route("**/share", (r) => r.abort())

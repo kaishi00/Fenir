@@ -1,6 +1,7 @@
 // Beside a chat: its bot, the bot's model, and what can be done with this session.
 import { commandLevels, integer, list, most, object, parseChat, parseFiles, text, type Bot, type Chat } from "@fenir/protocol"
 import { useEffect, useId, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { go, linkTo, place } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
@@ -91,7 +92,7 @@ function Remove({ bot }: { bot: Bot }) {
       setSaying(false)
     }
   }
-  const keep = () => { setSure(false); setName(""); setProblem(""); requestAnimationFrame(() => opener.current?.focus()) }
+  const keep = () => { flushSync(() => { setSure(false); setName(""); setProblem("") }); requestAnimationFrame(() => opener.current?.focus()) }
   if (only) return <p className="small muted">{bot.name} is your only bot, so it can’t be deleted.</p>
   return <section>
     {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => void remove(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); keep() } }}>
@@ -157,7 +158,7 @@ function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
   const [has, setHas] = useState(false), [asks, setSure] = useState(false), opener = useRef<HTMLButtonElement>(null), here = chat.n >= 0
   const it = useStore(cleaning, (all) => all[chat.id]), now = it?.now === true, sure = asks || now
   useEffect(() => { if (here) askMine("GET", `/v1/chats/${chat.id}`).then((x) => setHas(object(x, "answer").ran === true)).catch(() => {}) }, [chat.id, here, chat.n])
-  const back = () => { setSure(false); requestAnimationFrame(() => opener.current?.focus()) }
+  const back = () => { flushSync(() => setSure(false)); requestAnimationFrame(() => opener.current?.focus()) }
   if (!has) return null
   return <section><h2 className="label">Files of commands</h2>
     <p className="small muted" role="status">{it?.cleared === chat.n ? "They are cleared." : `What ${bot.name}’s commands made in this ${isTask(chat) ? "task" : "chat"} is on the computer they ran on.`}</p>

@@ -21,8 +21,10 @@ Wait-Both
 Get-Ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Wait-Both
 'Both started by themselves, and again after they were ended.'
-# A new code each time the server starts.
+# A new code each time the server starts. The household's machine is made here too.
+$env:HOUSEHOLD = '1'
 Check ([regex]::Match((Get-Content -Raw "$env:ProgramData\Fenir\server.log"), 'Set-up code: (\S+)').Groups[1].Value)
+$env:HOUSEHOLD = ''
 
 # An update that fails halfway says so, and the version before it goes on.
 $main = 'packages\server\src\main.ts'

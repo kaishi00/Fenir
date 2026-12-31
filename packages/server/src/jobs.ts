@@ -48,10 +48,11 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
     }
   })
 
-  /** Where this chat's commands ran, on computers that are still this person's to use. One that was refused or stopped before it started has no output. */
+  /** Where this chat's commands ran, on computers that are still this person's to use. One that was refused or stopped before it started
+   *  never had an output. `whole` stays where one was forgotten. */
   const where = (a: Access, chat: string): string[] => {
     const all = server.space(a).prepare(`SELECT DISTINCT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?
-      AND (state = 'settled' AND output IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE`).all(chat).map((r) => r.runner as string)
+      AND (state = 'settled' AND output IS NULL AND whole IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE`).all(chat).map((r) => r.runner as string)
     return all.filter((r) => server.runnerSpaces(r).includes(a.space))
   }
   return {

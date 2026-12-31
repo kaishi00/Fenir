@@ -16,8 +16,8 @@ type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
-async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = folder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
@@ -74,6 +74,20 @@ describe("a bot that runs commands", () => {
     assert.match(all.headers.get("content-disposition")!, /^attachment/)
     assert.equal((await all.text()).split("\n").filter((l) => /^line \d+ of 4000/.test(l) || l.includes("kettle")).length, 4000)
     assert.equal((await h.a.call(h.ana, "GET", `/v1/chats/${await h.a.chat(h.ana, h.bot.id)}/commands/${c!.id}/output`)).status, 404)
+  })
+
+  test("a chat that is open gets the reason why a command waits when it changes, and the bot is told which shell it has", { tags: ["work.household"] }, async (t) => {
+    let say!: (what?: string) => void
+    const h = await home(t, "contained", { role: "member", real: false, atFirstMs: 50, vm: { onSay: (f) => { say = f } } })
+    await h.run({ command: "echo x" })
+    assert.match(h.a.ai.asked.at(-1)!.tools!.find((x) => x.name === "run")!.description, windows ? /PowerShell/ : /in bash/)
+    const db = h.a.db(h.ana), last = () => Number(db.prepare("SELECT max(n) AS n FROM messages").get()!.n), before = last()
+    assert.equal((await h.cards("command"))[0]!.why, "This starts in a moment.")
+    say("It is being made.")
+    assert.ok(last() > before)
+    assert.equal((await h.cards("command"))[0]!.why, "It is being made.")
+    say()
+    assert.equal((await h.cards("command"))[0]!.why, "This starts in a moment.")
   })
 
   test("the line in place of what wasn't kept isn't counted as one of the output's", { tags: ["work.output"] }, async (t) => {
