@@ -157,11 +157,12 @@ test("a task that begins after another opens what that one found, and one that h
   const reads = (path: string) => `use read 1 {"what":"${(h.base + path).replaceAll("/", "\\u002f")}"}`
   h.a.ai.next.push(
     { name: "start_task", input: { title: "Find it", goal: `${reads("/first")} // say Found it`, then: "Say it" } },
-    { name: "start_task", input: { title: "Read on", goal: reads("/deep"), then: "Say it", after: ["Find it"] } },
+    { name: "start_task", input: { title: "Pass it on", goal: "say It is on the next page", then: "Say it", after: ["Find it"] } },
+    { name: "start_task", input: { title: "Read on", goal: reads("/deep"), then: "Say it", after: ["Pass it on"] } },
   )
   await h.a.send(h.ana, chat, `Read ${h.base}/first`)
   const ended = async (title: string) => (await h.a.messages(h.ana, chat)).find((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === title)?.text
-  await until("the bot, which was told of both", async () => (await h.a.messages(h.ana, chat)).slice(-2).map((m) => (m.from === "fenir" ? m.card?.kind : m.from === "model" && m.state)).join() === "then,done")
+  await until("the bot, which was told of all", async () => (await h.a.messages(h.ana, chat)).slice(-2).map((m) => (m.from === "fenir" ? m.card?.kind : m.from === "model" && m.state)).join() === "then,done")
   assert.match((await ended("Read on"))!, /The well is dry/)
   h.a.ai.next.push({ name: "start_task", input: { title: "Alone", goal: reads("/deep") } })
   await h.a.send(h.ana, chat, "And now by itself")

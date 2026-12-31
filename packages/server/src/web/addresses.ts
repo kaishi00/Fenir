@@ -18,11 +18,13 @@ export function* addressesIn(text: string): Generator<string> {
   }
 }
 
-/** The address in one form if it may be opened in this chat: a task also what the chats that it came from may, those that told it something, and the tasks whose result it has. In a goal that the person wrote it counts as theirs. */
+/** The chats whose addresses a chat may use: its own, and a task also those of the chats that it came from, those that told it something, and the tasks whose result it has, and what those tasks may use. */
+const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
+  UNION SELECT coalesce(m.card ->> 'from', m.card ->> 'task') FROM tasks t JOIN near ON t.chat = near.chat JOIN messages m ON m.chat = t.chat WHERE m.sender = 'fenir') SELECT chat FROM near WHERE chat IS NOT NULL`).all({ 1: chat }).map((r) => r.chat as string)
+
+/** The address in one form if it may be opened in this chat. In a goal that the person wrote it counts as theirs. */
 export function known(db: Db, chat: string, address: string): string | undefined {
-  const others = db.prepare(`WITH RECURSIVE up (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN up ON c.id = up.chat WHERE c.kind = 'task') SELECT chat FROM up WHERE chat <> ?1
-    UNION SELECT coalesce(card ->> 'from', card ->> 'task') AS chat FROM messages WHERE chat = ?1 AND sender = 'fenir' AND EXISTS (SELECT 1 FROM tasks WHERE chat = ?1)`).all({ 1: chat }).map((r) => r.chat as string | null).filter((c) => c !== null)
-  for (const c of [chat, ...others]) { const it = knownIn(db, c, address); if (it) return it }
+  for (const c of near(db, chat)) { const it = knownIn(db, c, address); if (it) return it }
   return undefined
 }
 function knownIn(db: Db, chat: string, address: string): string | undefined {

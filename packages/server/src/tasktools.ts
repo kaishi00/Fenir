@@ -88,7 +88,7 @@ export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: s
         }
         const id = named(db, chat, code), what = text(input, "do") || "look"
         if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
-        if (what === "tell") { tasks.tell(a, id, text(input, "text"), { from: chat, outside: markOf(db, now.id) > 0, ...ledBy(db, chat, now.created) }); return { text: `It has it. ${line(chats.get(a, id))}` } }
+        if (what === "tell") { tasks.tell(a, id, text(input, "text"), { from: chat, outside: markOf(db, now.id) > 0, asked: ledBy(db, chat, now.created).asked }); return { text: `It has it. ${line(chats.get(a, id))}` } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
         if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
         const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()

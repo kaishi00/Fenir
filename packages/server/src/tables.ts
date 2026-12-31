@@ -528,7 +528,7 @@ CREATE INDEX tasks_open ON tasks (state) WHERE state IN ('queued', 'running', 'w
   // `waits`: who waits for whom. A row stays when the wait is over. `chat`: the one that waits. `of`: null once that is deleted. `anyway`: it goes on
   // also if the other isn't done. `message`: the question. `came`: how the other had come out then, or "deleted". Null if it stopped waiting.
   // `task_states`: every state a task was in, and whose doing that was. `hurry`: its bot wants to know at once if it fails.
-  // `together`: `most`: tokens, of all of them. `asked`: the person was told that they are used up. `repairs`: how often the bot went on without the person.
+  // `together`: `most`: tokens, of all of them. `asked`: the person was told that they are used up. `repairs`: how often the bot went on without the person. `gone`: tokens of its deleted tasks.
   { name: "together", sql: `
 CREATE TABLE waits (
   nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, of TEXT REFERENCES chats ON DELETE SET NULL,
@@ -548,5 +548,6 @@ ALTER TABLE tasks ADD COLUMN hurry INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN most INTEGER NOT NULL DEFAULT 4000000;
 ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
 ` },
 ]
