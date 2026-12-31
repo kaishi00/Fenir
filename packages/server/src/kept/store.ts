@@ -223,7 +223,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** The newest version of a file that this bot made. */
   function madeBy(db: Db, bot: string, what: string): Row & { first: string } {
     const start = idOf(what), low = (x: string) => short(x, 1000).toLowerCase()
-    const all = db.prepare("SELECT f.* FROM files f JOIN file_bots b ON b.file = f.id WHERE b.bot = ? AND f.small_of IS NULL ORDER BY f.rowid DESC").all(bot) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE bot = ? AND kind = 'file'").all(bot).map((l) => [l.file, l.id as string]))
+    const all = db.prepare("SELECT f.* FROM files f JOIN file_bots b ON b.file = f.id WHERE b.bot = ? AND b.given = 1 AND f.small_of IS NULL ORDER BY f.rowid DESC").all(bot) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE bot = ? AND kind = 'file'").all(bot).map((l) => [l.file, l.id as string]))
     const same = all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start))), mine = same.find((f) => f.maker === bot)
     if (!mine) throw new Refused(same.length ? "You didn't make this file, so it stays as it is. Make a new one without `replaces`, under another name." : `You made no file with this code.${all.some((f) => f.maker === bot) ? ` Yours are:\n${all.filter((f) => f.maker === bot).slice(0, 10).map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
     return all.find((f) => f.first === mine.first) as Row & { first: string }
@@ -402,7 +402,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (f.state === "failed") throw new Refused(`"${f.name}" can't be sent. ${f.problem}`)
         if (waits) db.prepare("INSERT INTO waiting_files (waiting, nr, file, name) SELECT nr, ?, ?, ? FROM waiting WHERE id = ?").run(nr, id, f.name, message)
         else db.prepare("INSERT INTO message_files (message, nr, file, name) VALUES (?, ?, ?, ?)").run(message, nr, id, f.name)
-        db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?) ON CONFLICT DO NOTHING").run(id, bot)
+        db.prepare("INSERT INTO file_bots (file, bot, given) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET given = max(given, excluded.given)").run(id, bot, Number(!waits))
         if (!waits) db.prepare("UPDATE files SET sent = 1 WHERE id = ?").run(id)
       }
       return () => { for (const id of ids) if (find(db, id)?.state === "ready") read(a, id); if (ids.length) tell(a.person) }

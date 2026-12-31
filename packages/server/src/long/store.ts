@@ -29,8 +29,8 @@ const mostNamed = 10
 /** How long saving holds up everything else at a time. */
 const stretchMs = 8
 
-/** Of `long l`: no file that only waits with a message, since the person can still take that back. */
-const given = "NOT EXISTS (SELECT 1 FROM files WHERE id = l.file AND sent = 0)"
+/** Of `long l`: no file that only waits with a message for this bot, since the person can still take that back. */
+const given = "NOT EXISTS (SELECT 1 FROM file_bots WHERE file = l.file AND bot = l.bot AND given = 0)"
 type Kind = "page" | "search" | "file" | "output"
 type Row = { id: string; kind: Kind; name: string; address: string | null; tokens: number; pieces: number; gap: string | null }
 /** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. `id`: if its code was already given to somebody. `gap`: what isn't there of it. */

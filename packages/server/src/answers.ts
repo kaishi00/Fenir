@@ -493,7 +493,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       transaction(db, () => {
         const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined, waits = knownWaiting(db, id)
         // It can have fewer files than it was sent with: some never came, and the person let it go without.
-        const same = (had: unknown[]) => had.length <= files.length && had.every((f) => f === null || files.includes(f as string)) && (had.length === files.length || files.every((f) => had.includes(f) || !db.prepare("SELECT 1 FROM files WHERE id = ? AND state <> 'failed'").get(f)))
+        const lost = (f: string) => !db.prepare("SELECT 1 FROM files WHERE id = ? AND state <> 'failed'").get(f)
+        const same = (had: unknown[]) => { let i = 0; return files.every((f) => (had[i] === f || (had[i] === null && lost(f)) ? ++i > 0 : lost(f))) && i === had.length }
         if (known) {
           const had = db.prepare("SELECT file FROM message_files WHERE message = ? ORDER BY nr").all(id) // one that was deleted since has no ID any more
           if (known.chat !== chat || known.text !== text || known.sender !== "person" || !same(had.map((f) => f.file))) throw new Refused("Another message already has this ID.")

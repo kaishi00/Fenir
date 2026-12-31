@@ -697,6 +697,7 @@ ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
 ` },
   // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
+  // `given` of `file_bots`: 0 while a file only waits with a message for that bot, which can't read it yet.
   { name: "waiting", sql: `
 CREATE TABLE waiting (
   nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
@@ -708,5 +709,6 @@ CREATE TABLE waiting_files (
   file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (waiting, nr)
 ) STRICT;
 CREATE INDEX waiting_files_file ON waiting_files (file);
+ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
 ` },
 ]
