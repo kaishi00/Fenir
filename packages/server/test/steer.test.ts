@@ -13,7 +13,7 @@ function gate() {
   return { go: () => new Promise<void>((r) => waiting.push(r)), next: async () => { await until("the next step", () => waiting.length > 0); waiting.shift()!() } }
 }
 /** A chat whose bot has a tool that waits for the test. `hears`: it ends early when the person wrote something. */
-async function setup(t: TestContext, { hears = false, small = 8000 } = {}) {
+async function setup(t: TestContext, { hears = false, small = 8000, now }: { hears?: boolean; small?: number; now?: () => number } = {}) {
   const g = gate(), calls: string[] = []
   let reads: Tool | undefined
   const tool: Tool = {
@@ -23,7 +23,7 @@ async function setup(t: TestContext, { hears = false, small = 8000 } = {}) {
       return { text: await Promise.race([g.go().then(() => `noted ${text}`), ...(hears ? [new Promise<string>((r) => { if (news!.aborted) r("heard you"); news!.addEventListener("abort", () => r("heard you")) })] : [])]) }
     },
   }
-  const a = await app(t, { tools: (long) => { reads = long.tool; return [tool] }, tasks: true, small }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  const a = await app(t, { tools: (long) => { reads = long.tool; return [tool] }, tasks: true, small, ...(now ? { now } : {}) }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
   const get = async (c = chat): Promise<Chat> => parseChat((await a.ok(ana, "GET", `/v1/chats/${c}`)).chat)
   return {
     a, ana, chat, calls, get, next: g.next,
@@ -38,6 +38,69 @@ async function setup(t: TestContext, { hears = false, small = 8000 } = {}) {
     quiet: (c = chat) => until("quiet", async () => { const x = await get(c); return x.doing === "nothing" && (await a.messages(ana, c)).at(-1)!.from === "model" }),
   }
 }
+
+test("one that waited says when the person sent it, and when its turn came", { tags: ["chat.time"] }, async (t) => {
+  let clock = Date.parse("2026-12-30T22:50:00Z")
+  const s = await setup(t, { now: () => clock }), zone = "Europe/Berlin"
+  await s.send("use note 1 x", { zone })
+  await until("the step", () => s.calls.length === 1)
+  await s.send("say Tomorrow", { how: "queue", zone })
+  clock += 40 * 60_000
+  await s.next()
+  await until("both answers", async () => (await s.all()).at(-1) === "done: Tomorrow")
+  assert.equal(s.a.ai.notes.at(-1)!.at(-1)!.replace(/^\d+ /, ""), "<from-fenir>\nThe person sent this on Wednesday, December 30, 2026 at 11:50 PM (Europe/Berlin).\nIt is now Thursday, December 31, 2026 at 12:30 AM (Europe/Berlin).\n</from-fenir>")
+  assert.equal(s.a.db(s.ana).prepare("SELECT day FROM messages WHERE text = 'say Tomorrow'").get()!.day, "2026-12-30", "what it says of tomorrow counts from there")
+})
+
+test("one that waited only seconds says when it was sent if another day began meanwhile", { tags: ["chat.time"] }, async (t) => {
+  let clock = Date.parse("2026-12-30T22:59:50Z")
+  const s = await setup(t, { now: () => clock }), zone = "Europe/Berlin", last = () => s.a.ai.notes.at(-1)!.at(-1)!
+  await s.send("use note 1 x", { zone })
+  await until("the step", () => s.calls.length === 1)
+  await s.send("say Tomorrow", { how: "queue", zone })
+  clock += 20_000
+  await s.next()
+  await until("both answers", async () => (await s.all()).at(-1) === "done: Tomorrow")
+  assert.match(last(), /sent this on Wednesday, December 30, 2026 at 11:59 PM .*\nIt is now Thursday, December 31, 2026 at 12:00 AM /)
+  // The clock is set back. Its messages stay in order, and the bot hears the time that it is.
+  clock -= 3 * 3600_000
+  await s.send("say Back", { zone })
+  await s.quiet()
+  assert.match(last(), /^\d+ <from-fenir>\nIt is now Wednesday, December 30, 2026 at 9:00 PM \(Europe\/Berlin\)\.\n<\/from-fenir>$/)
+})
+
+test("asked again after it had used tools, the bot hears the time after what it did, so that all of that stays as it was", { tags: ["chat.time"] }, async (t) => {
+  let clock = Date.parse("2026-12-30T08:00:00Z")
+  const s = await setup(t, { now: () => clock })
+  await s.send("use note 2 x", { zone: "Europe/Berlin" })
+  await until("the step", () => s.calls.length === 1)
+  await s.next()
+  await until("the next step", () => s.calls.length === 2)
+  const [before, notes] = [s.a.ai.asked.at(-1)!.messages, s.a.ai.notes.at(-1)!]
+  await s.a.ok(s.ana, "POST", `/v1/chats/${s.chat}/stop`, { message: await s.writing() })
+  await until("the end", async () => (await s.all()).at(-1)!.startsWith("stopped"))
+  clock += 6 * 3600_000
+  await s.a.ok(s.ana, "POST", `/v1/chats/${s.chat}/again`, { message: (await s.a.messages(s.ana, s.chat)).at(-1)!.id })
+  await s.quiet()
+  const after = s.a.ai.asked.at(-1)!.messages
+  assert.deepEqual([after.slice(0, before.length), s.a.ai.notes.at(-1)], [before, notes])
+  assert.deepEqual(after.at(-1), { from: "person", text: "<from-fenir>\nYou are asked again, and it is now Wednesday, December 30, 2026 at 3:00 PM (Europe/Berlin).\n</from-fenir>" })
+})
+
+test("after a step that took hours the bot hears what time it is by then", { tags: ["chat.time"] }, async (t) => {
+  let clock = Date.parse("2026-12-30T22:50:00Z")
+  const s = await setup(t, { now: () => clock }), result = () => { const m = s.a.ai.asked.at(-1)!.messages.at(-1)!; return m.from === "tool" && m.text }
+  await s.send("use note 2 x", { zone: "Europe/Berlin" })
+  await until("the step", () => s.calls.length === 1)
+  await s.next()
+  await until("the next step", () => s.calls.length === 2)
+  assert.equal(result(), "noted x")
+  clock += 9 * 3600_000
+  await s.next()
+  await s.quiet()
+  const last = result() as string
+  assert.ok(last.startsWith("noted x\n\n") && last.endsWith("\n\n<from-fenir>\nIt is now Thursday, December 31, 2026 at 8:50 AM (Europe/Berlin).\n</from-fenir>"), last) // between them it hears that it did the same twice
+})
 
 describe("Steer", { tags: ["chat.steer"] }, () => {
   test("the bot reads it in its very next request, with what its step gave, and nothing is cut off", async (t) => {

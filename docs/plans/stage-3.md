@@ -33,7 +33,7 @@ B and C meet in one place: C reads old messages and hands what it noticed to B's
 | The person's profile | 2,000 characters | When edited |
 | The summary | 2,000 tokens | When a new one takes over |
 | Messages after it, word for word | What fits | Only added to |
-| With each message of the person: the date if the day changed, and the memories found for it | 300 tokens | Never, once saved |
+| With each message of the person: the time its answer began, when it was sent if that was a minute earlier or more, and the memories found for it | 300 tokens | Never, once saved |
 
 Each request begins with all of the one before it, until something in the "Changes" column happens. So providers can reuse what they read. The existing byte-for-byte test covers it.
 
@@ -91,13 +91,13 @@ A `Did` is saved with IDs only. Its texts are looked up when it is read, by what
 ## A2: What a conversation carries
 
 - `context.ts` builds from the table above. A part that doesn't exist yet isn't in it.
-- `POST /v1/chats/:chat/messages` takes `zone`, optional, as `GET /v1/tokens` does. The person's day is saved with each of their messages. A request gives it with the first message it holds, and then wherever it changes, so it is there too when older messages were left out or summarized.
+- `POST /v1/chats/:chat/messages` takes `zone`, optional, as `GET /v1/tokens` does. The person's day and time zone are saved with each of their messages, and the zone with each answer. Of these a request makes the time, by the server's clock: with a message the time its answer began, and when it was sent if that was a minute earlier or more, as for one that waited in the queue or a task that paused. It is made only of what is saved, so it always reads the same, and the system prompt has no time in it. Of messages from before zones were saved, it gives the day.
 - What the server adds to a person's message goes to the engine as `notes`, between `<from-fenir>` tags, which the core instructions explain. The memories found for a message (B2) go in there too. What is found can hold that closing tag, so it has to be taken out of it first.
 - The core instructions stop saying "You see this conversation and nothing else: no other chats" and that the date isn't known. They say what the model does get: this chat, the profile, and memories and passages from this bot's other chats, marked as such. They still say what it can't reach. They say that found memories may be old, that what the person says now wins, and to say "I don't know that" when nothing was found. Within 600 tokens.
 - **Read only what is sent.** Today `contextOf` reads the whole chat for each message. It starts at the summary, if there is one.
 
 - [ ] The first request of a new chat stays under 1,500 tokens with tools and the first bot's personality, without a profile and without instructions, which the first bot starts without.
-- [ ] A chat that goes on for days: each request says today's date, also one that starts in the middle of a day.
+- [ ] A chat that goes on for days: each request says the time it was made, also one that starts in the middle of a day.
 - [ ] A chat of 20,000 messages with a summary takes no longer to build than one of 200. (A tests it with a Bot Chat whose requests start at `since`. C2 adds the summary.)
 
 ---
