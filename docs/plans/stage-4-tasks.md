@@ -50,11 +50,14 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 
 | What | Value |
 | --- | --- |
-| Running at once, of one person | 4, and the person can change it, up to 16 |
-| Open at once, of one person | 40 |
-| Tokens of one task | 2,000,000, and the person can change it. What a provider reused counts a tenth |
+| Running at once, of one person | 8, and the person can change it. The others wait for their turn. One that waits for something takes no place |
+| Open at once, of one person | No limit |
+| Tokens of a task on its own | 2,000,000. What a provider reused counts a tenth |
+| Tokens of tasks for one thing, together | 4,000,000. None of them has a limit of its own |
 | Steps in one answer | 8,000 tokens, or a quarter of the model's room if that is less |
 | The goal | 8,000 characters |
+
+The person changes both numbers of tokens, or takes them away, for one of them or for all. One that they changed for a task or a group itself stays when they change it for all. At the number a task waits with all that it did, says how much it used, and goes on from there with more. No number of tasks or of rounds ends work: only work that gets nowhere is ended.
 
 ### Routes
 
@@ -62,6 +65,7 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 | --- | --- |
 | `GET /v1/tasks` | `before`, `bot`, `from`, `words`, `open`. Says `atOnce` too |
 | `PUT /v1/tasks/at-once` | `n` |
+| `PATCH /v1/tasks/budget` | `one` and `together`, in tokens, or null for no limit. Counts for the next ones, and for those that there are, unless the person gave them a number of their own |
 | `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`. The same ID never starts two |
 | `PATCH /v1/tasks/:task` | `most` |
 | `POST /v1/tasks/:task/stop` | |
@@ -138,7 +142,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 `packages/web/src/chats/tasks.tsx` has all of it.
 
 - **Beside a chat,** where the profile opens too: all tasks of its bot, whichever chat they came from. Those that need the person first, then the other open ones, then the finished ones. Each has its sign and what it wrote last (`last` in `Task`). A search looks at what is here at once and then asks the server, which also looks in what was said in them.
-- **In a task,** one line above the message box says what it is doing or needs, with "Stop the task", and "Allow 2 million more" when its tokens are used up. The message box has no button to stop only the answer there.
+- **In a task,** one line above the message box says what it is doing or needs, with "Stop the task", and "Allow 2 million more" and "No limit" when its tokens are used up. The message box has no button to stop only the answer there.
 - **On Home,** the open ones of all bots.
 - **`status.tsx` alone picks a sign,** also for tasks (`taskSays`).
 - **Saved on the device:** the tasks that were loaded stay, as chats do. After everything had to be loaded again, a page of the list says which of them are gone (`putTasks`).

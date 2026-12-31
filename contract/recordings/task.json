@@ -827,7 +827,11 @@
      }
     ],
     "next": null,
-    "atOnce": 4
+    "atOnce": 8,
+    "budget": {
+     "one": 2000000,
+     "together": 4000000
+    }
    }
   },
   {

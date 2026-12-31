@@ -715,4 +715,15 @@ ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
 ` },
   // Whether a person stopped it, also where that left it as it was before they had it go on.
   { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
+  // `one`: tokens that a task on its own gets, and `together` those for one thing. 0, here and in every `most`: as many as they need. In a group only the group's count.
+  // `own`: the person set `most` for this one, so what they set for all doesn't change it.
+  { name: "task-budgets", sql: `
+ALTER TABLE tasks_at_once ADD COLUMN one INTEGER NOT NULL DEFAULT 2000000;
+ALTER TABLE tasks_at_once ADD COLUMN together INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE tasks ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET own = 1 WHERE most <> 2000000;
+UPDATE together SET own = 1 WHERE most <> 4000000;
+UPDATE tasks SET most = 0 WHERE together IS NOT NULL AND own = 0;
+` },
 ]
