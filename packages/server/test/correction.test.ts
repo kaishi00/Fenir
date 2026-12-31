@@ -5,7 +5,7 @@ import { describe, test, type TestContext } from "node:test"
 import type { Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
-import { editsOnly, speaksOf } from "../src/memory/edit.ts"
+import { editsOnly, saidOf } from "../src/memory/edit.ts"
 import { app } from "./app.ts"
 import { noticing } from "./standin.ts"
 
@@ -62,6 +62,9 @@ describe("a part of a memory changes", { tags: ["memory.correct"] }, () => {
       assert.match(m.text, /^Not done/, text)
       assert.ok(!m.did?.some((d) => d.kind === "asks"), text)
     }
+    // Of two amounts, whatever is quoted, only the one for this memory.
+    const both = "The family outing budget is $40 now. The school trip is $90."
+    for (const c of [both, "The family outing budget is $40 now"]) assert.match((await h.correct({ text: was.replace("$60", "$90"), quote: both, change: c }, both)).text, /^Not done/, c)
     // Their words have to be about that memory, and to say the change.
     assert.match((await h.correct({ text: now, quote: "I pay $40 for parking", change: "I pay $40 for parking" }, "I pay $40 for parking")).text, /^Not done/)
     assert.match((await h.correct({ text: now, quote: "Is $400 too much", change: "Is $400 too much" }, "Is $400 too much for a family outing?")).text, /^Not done/)
@@ -89,6 +92,10 @@ test("only what the person said is put into a memory, and the rest stands in its
   no("It is $40 now, and keep it indoors", was, now.replace("indoors, ", ""))
   no(change, was, now.replace("$40", "€40"))
   no("The outing budget is €40 now", was, now)
+  no("The outing budget is 40 euros now", was, now)
+  yes("The outing budget is 40 dollars now", was, now)
+  no("The budget is $40 now. Don't drop indoors", was, now.replace("indoors, ", ""))
+  no("The budget is $40 now. You don't have to drop indoors", was, now.replace("indoors, ", ""))
   no("The budget is $1.40 now", "The budget is $1.60", "The budget is $140")
   no("The budget is $40 now", "Avoids organ meat, budget $60", "Avoids organic meat, budget $40")
   no("The budget is $40, not $60", "Must be indoors and not run on Sundays, under $60", "Must not be indoors and run on Sundays, under $40")
@@ -102,10 +109,13 @@ test("only what the person said is put into a memory, and the rest stands in its
 })
 
 test("the words for a change have to be about that memory", () => {
-  const both = "The family outing budget is $40 now. The school trip is $90."
-  assert.ok(speaksOf(asks, change, was))
-  assert.ok(speaksOf("Our outing budget changed. It is $40 now.", "It is $40 now", was))
-  assert.ok(speaksOf(both, "The family outing budget is $40 now", was))
-  assert.ok(!editsOnly("The family outing budget is $40 now", was, now.replace("$40", "$90")))
-  assert.ok(!speaksOf("The school trip budget is $40 instead of $60", "The school trip budget is $40 instead of $60", was))
+  const family = "The family outing budget is $40 now.", both = `${family} The school trip is $90.`
+  for (const [message, words, is] of [
+    [asks, change, true], ["Our outing budget changed. It is $40 now.", "It is $40 now", true], [both, both, true], [both, "The family outing budget is $40", true],
+    [both, "The school trip is $90", false], ["The school trip budget is $40 instead of $60", "The school trip budget is $40 instead of $60", false], ["Under $40 now, keep the rest", "Under $40 now", false],
+  ] as const) assert.equal(editsOnly(saidOf(message, words, was), was, now), is, message)
+  // Of several amounts only the one for it, and none if that isn't clear.
+  for (const words of [both, family, "$90"]) assert.ok(!editsOnly(saidOf(both, words, was), was, now.replace("$40", "$90")), words)
+  const one = "The family outing is $40 now and the school trip $90"
+  for (const text of [now, now.replace("$40", "$90")]) assert.ok(!editsOnly(saidOf(one, one, was), was, text))
 })
