@@ -148,10 +148,16 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
   },
   "task.run": {
-    promise: "A bot does long work in a task of its own, up to four of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+    promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
   },
   "task.steer": {
     promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped never by itself.",
+  },
+  "task.find": {
+    promise: "Beside each chat stand all tasks of its bot, those that need the person first, with what each wrote last. A finished one is found again by its name or by what was said in it, and goes on with the next message.",
+  },
+  "task.start": {
+    promise: "A person can also start a task themselves, and says how many of all of theirs run at once.",
   },
   "task.together": {
     promise: "When a bot starts several tasks for one thing, it goes on once, when all of them have ended.",

@@ -15,14 +15,16 @@ import { plain } from "./split.ts"
 import { Download } from "./memory.tsx"
 import { ModelMenu } from "./model.tsx"
 import { Slide } from "./slide.tsx"
-import { app, askMine, Over, putChat, sessions, take } from "./state.ts"
+import { app, askMine, left, Over, putChat, sessions, take } from "./state.ts"
+import { AboutTask, isTask } from "./tasks.tsx"
 import { costs, Fate, hints, LongText, tokensIn } from "./texts.tsx"
 
 export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   if (!bot) return null
   return <div className="about">
     <Who key={bot.id} bot={bot} />
-    {chat.kind === "session" && <Session key={chat.id} chat={chat} bot={bot} />}
+    {isTask(chat) && <AboutTask key={`task ${chat.id}`} chat={chat} />}
+    {chat.kind !== "bot-chat" && <Session key={chat.id} chat={chat} bot={bot} />}
     <Texts key={`texts ${bot.id}`} bot={bot} />
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
@@ -172,7 +174,7 @@ function Default({ bot }: { bot: Bot }) {
   </section>
 }
 function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
-  const [typed, setTitle] = useState<string>(), title = typed ?? chat.title, [saying, setSaying] = useState(""), [problem, setProblem] = useState(""), [sure, setSure] = useState(false), here = chat.n >= 0
+  const [typed, setTitle] = useState<string>(), title = typed ?? chat.title, [saying, setSaying] = useState(""), [problem, setProblem] = useState(""), [sure, setSure] = useState(false), here = chat.n >= 0, what = chat.kind === "task" ? "task" : "session"
   const [from, setFrom] = useState<number | "looking" | "unknown">("looking"), [also, setAlso] = useState(false)
   /** Those that would go with it, since no other chat has them. */
   const [files, setFiles] = useState<string[]>([]), [keeps, setKeeps] = useState(false)
@@ -198,22 +200,24 @@ function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     setSaying("Deleting")
     setProblem("")
     try {
-      await askMine("DELETE", `/v1/chats/${chat.id}${also || keeps ? `?${[also && "forget=true", keeps && "files=keep"].filter(Boolean).join("&")}` : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      const x = await askMine("DELETE", `/v1/chats/${chat.id}${also || keeps ? `?${[also && "forget=true", keeps && "files=keep"].filter(Boolean).join("&")}` : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      const { problem: still } = (x ?? {}) as { problem?: unknown }
+      if (typeof still === "string") left.set(`The ${what} is deleted, but maybe not everything that ${name} remembers from it. ${still}`)
       const at = place.get()
-      if (at.id === "chat" && at.chat === chat.id) go({ id: "home" })
+      if (at.id === "chat" && at.chat === chat.id) go(chat.task ? { id: "chat", chat: chat.task.from } : { id: "home" })
       take([{ update: { kind: "gone", chat: chat.id } }])
-    } catch (e) { setProblem(`${(e as Error).message} The session is still here.`); setSaying("") }
+    } catch (e) { setProblem(`${(e as Error).message} The ${what} is still here.`); setSaying("") }
   }
   if (!here) return null
-  return <section><h2 className="label">This session</h2>
+  return <section><h2 className="label">This {what}</h2>
     <form className="name" onSubmit={(e) => void rename(e)}><label className="unseen" htmlFor="title">Title</label><input id="title" className="input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
       {title.trim() !== chat.title && <button className="button first">{saying === "Saving" ? "Saving" : "Save"}</button>}</form>
-    {sure ? <div className="sure"><p><b>Delete this session?</b> <span className="muted">It goes away on all your devices, and can’t be brought back.</span></p>
+    {sure ? <div className="sure"><p><b>Delete this {what}?</b> <span className="muted">It goes away on all your devices, and can’t be brought back.</span></p>
       {typeof from === "string" && <p className="small muted" role="status">{from === "looking" ? `Looking for what ${name} remembers from it` : `What ${name} remembers from it couldn’t be looked up. If you delete it now, ${name} still remembers that.`}</p>}
       <Slide open={typeof from === "number" && from > 0}>{() => <label className="tick"><input type="checkbox" checked={also} disabled={!!saying} onChange={(e) => setAlso(e.target.checked)} /><span>Also forget {from === 1 ? "the one thing" : `the ${from} things`} {name} remembered from it, also where your other chats say it</span></label>}</Slide>
-      <Slide open={files.length > 0 || from === "unknown"}>{() => <div className="goes"><p className="small">{!files.length ? "Files that only this session has go with it." : files.length === 1 ? <>The file <b>{files[0]}</b> goes with it.</> : <>{files.length} files go with it: {files.slice(0, 3).join(", ")}{files.length > 3 && ` and ${files.length - 3} more`}.</>}</p>
+      <Slide open={files.length > 0 || from === "unknown"}>{() => <div className="goes"><p className="small">{!files.length ? `Files that only this ${what} has go with it.` : files.length === 1 ? <>The file <b>{files[0]}</b> goes with it.</> : <>{files.length} files go with it: {files.slice(0, 3).join(", ")}{files.length > 3 && ` and ${files.length - 3} more`}.</>}</p>
         <label className="tick"><input type="checkbox" checked={keeps} disabled={!!saying} onChange={(e) => setKeeps(e.target.checked)} /><span>Keep {files.length === 1 ? "this file" : files.length ? "these files" : "its files"}, under Files</span></label></div>}</Slide><div className="buttons"><button className="button" onClick={() => setSure(false)}>Keep it</button><button className="button first" aria-disabled={from === "looking" || !!saying} onClick={() => void remove()}>{saying === "Deleting" ? "Deleting" : "Delete"}</button></div></div>
-      : <div><button className="text-button" onClick={ask}>Delete this session</button></div>}
+      : <div><button className="text-button" onClick={ask}>Delete this {what}</button></div>}
     <p className="problem small" role="alert">{problem}</p>
   </section>
 }

@@ -405,6 +405,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "tasks"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "files"
      }
     },
@@ -641,6 +647,12 @@
      "update": {
       "kind": "changed",
       "what": "schedules"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "tasks"
      }
     },
     {

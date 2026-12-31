@@ -102,6 +102,52 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.equal((await start("say Another")).length, 36)
   })
 
+  test("as many run at once as the person says, and fewer stop none that run", { tags: ["task.start"] }, async (t) => {
+    const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), all = [], n = async (n: number) => a.ok(ana, "PUT", "/v1/tasks/at-once", { n })
+    await n(1)
+    for (let i = 0; i < 3; i++) all.push(await start("use note 1 x // say Done"))
+    await until("one", () => g.waiting === 1)
+    assert.deepEqual(await Promise.all(all.map(async (x) => (await get(a, ana, x)).task.state)), ["running", "queued", "queued"])
+    await n(3)
+    await until("three", () => g.waiting === 3)
+    await n(1)
+    assert.equal((await a.ok(ana, "GET", "/v1/tasks")).atOnce, 1)
+    await g.next(3)
+    for (const x of all) assert.equal((await is(x, "done")).task.last, "Done")
+    for (const bad of [0, 17, 1.5, "2"]) assert.equal((await a.call(ana, "PUT", "/v1/tasks/at-once", { n: bad })).status, 400)
+  })
+  test("the list says what each said last while it works, and its last words once it has some", { tags: ["task.find"] }, async (t) => {
+    const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), ask = a.ai.ask, f = a.follow(ana, { state: await a.fresh(ana) })
+    let nr = 0
+    a.ai.ask = async (r) => { const x = await ask(r); return "calls" in x && x.calls.length && !x.text ? { ...x, text: `Looking at ${++nr}` } : x }
+    await f.has("start")
+    const task = await start("use note 2 x // say All of it"), last = () => f.state.chats[task]?.task?.last
+    await until("the first", () => g.waiting === 1 && last() === "Looking at 1")
+    await g.next()
+    await until("the second", () => g.waiting === 1 && last() === "Looking at 2")
+    await g.next()
+    assert.equal((await is(task, "done")).task.last, "All of it")
+    await until("its end", () => last() === "All of it")
+    await f.cut()
+  })
+  test("how many run at once is news for that person's other devices, and nobody else's", async (t) => {
+    const { a, ana } = await setup(t), ben = a.person("Ben"), [hers, his] = [a.follow(ana), a.follow(ben)], told = (f: typeof hers) => f.got.some((u) => u.kind === "changed" && u.what === "tasks")
+    await Promise.all([hers.has("start"), his.has("start")])
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 2 })
+    await until("the news", () => told(hers))
+    await a.ok(ben, "PUT", "/v1/profile", { text: "I am Ben.", was: "" })
+    await until("his own", () => his.got.some((u) => u.kind === "changed" && u.what === "profile"))
+    assert.equal(told(his), false)
+    await Promise.all([hers.cut(), his.cut()])
+  })
+  test("the list of chats has those that are open, and not the others", async (t) => {
+    const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), one = await start("use note 1 x // say Done"), ids = async () => (await a.ok(ana, "GET", "/v1/chats")).chats.map((c: Chat) => c.id)
+    await until("it to run", () => g.waiting === 1)
+    assert.ok((await ids()).includes(one))
+    await g.next()
+    await is(one, "done")
+    assert.ok(!(await ids()).includes(one))
+  })
   test("four run at once, and the next begins when one ends", async (t) => {
     const g = gate(), { start, get, is, calls } = await setup(t, { go: g.go }), all: string[] = []
     for (let i = 0; i < 6; i++) all.push(await start(`use note 1 task${i} // say Done`))
