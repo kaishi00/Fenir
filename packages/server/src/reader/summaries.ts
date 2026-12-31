@@ -23,7 +23,7 @@ export function said(db: Db, chat: string, { message, start, length }: Place): s
 }
 export const quoted = (text: string) => `- "${text.replace(/\s+/g, " ").trim()}"`
 /** A model wrote these, perhaps from what a page said. So they can't begin a heading, such as the one above what the person told it, or hold a tag. */
-const under = (words: string) => untagged(words).replace(/^(\s*)#+[ \t]+/gm, "$1")
+const under = (words: string) => untagged(words).replace(/^[ \t]*(?:=+|-{2,})[ \t]*(?:\n|$)/gm, "").replace(/^(\s*)#+[ \t]+/gm, "$1")
 /** As people and models read it. */
 export function written(quotes: string[], words: Words): string {
   const all = [...(quotes.length ? [["What the person told you to do, in their own words", quotes.map(quoted).join("\n")]] : []), ...parts.map((p) => [headings[p], under(words[p])])]
