@@ -138,11 +138,16 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   approvals.late("doubt", (a, db, r, said) => afterRestart(a, db, r, said, ((JSON.parse(r.later!) as Later).what as Doubt).again, toDoubt(said)))
   tasks.onStop((a, chat) => { approvals.withdraw(a, chat); for (const id of commands.open(a, chat)) commands.requestStop(a, id) })
 
-  /** Asks the person, and gives a task's place to another meanwhile. */
-  async function ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, then: (said: Said) => void): Promise<Said> {
+  /** Asks the person, and gives a task's place to another meanwhile. `id`: the command that `then` starts, if it does. */
+  async function ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, id: string, then: (said: Said) => void): Promise<Said> {
     const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
     signal.throwIfAborted()
-    try { then(said) } finally { await tasks.placeFor(a, chat, signal) } // it runs while this waits for its place
+    try { then(said) } finally {
+      try { await tasks.placeFor(a, chat, signal) } catch (e) { // it runs while this waits for its place
+        if (signal.aborted && signal.reason !== closing && commands.open(a, chat).includes(id)) commands.requestStop(a, id) // the person stopped this
+        throw e
+      }
+    }
     return said
   }
 
@@ -207,7 +212,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
         id = x.id
         const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x); chats.saved(a.space) } }
         if (q) {
-          const said = await ask(a, chat, message, q, signal, begin)
+          const said = await ask(a, chat, message, q, signal, x.id, begin)
           if (!yes(said)) return { text: no[said === "withdrawn" ? said : "declined"], failed: true }
         } else begin("once")
       }
@@ -227,7 +232,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
         if (before) return { text: toDoubt(before), failed: true }
         if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
         const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute) }
-        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command ended, because ${lostBy[v.outcome.why]}.`, may: now === "ask" || now === "trusted" ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal,
+        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command ended, because ${lostBy[v.outcome.why]}.`, may: now === "ask" || now === "trusted" ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal, next.id,
           (x) => { if (x === "again") { start(a, chat, message, part, next); chats.saved(a.space) } })
         if (said !== "again") return { text: toDoubt(said), failed: true }
         id = next.id

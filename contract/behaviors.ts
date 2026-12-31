@@ -94,6 +94,18 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
   },
+  "chat.steer": {
+    promise: "What a person writes while their bot is working is in its very next request, and nothing the bot did is cut off or lost.",
+    joined: true,
+  },
+  "chat.interrupt": {
+    promise: "An interrupt ends the answer it was meant for at once, and the bot answers the new message instead. One that comes late stops nothing else.",
+    joined: true,
+  },
+  "chat.queue": {
+    promise: "Messages can wait until the bot is done. Every device shows them, each gets its own answer in order, and after a stop, a failure or a restart they go only when the person says so.",
+    joined: true,
+  },
   "chat.recover": {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
     joined: true,
@@ -151,7 +163,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
   },
   "task.steer": {
-    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped never by itself.",
+    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped only when they write to it or ask for exactly that, never by itself or because of what a bot read.",
   },
   "task.find": {
     promise: "Beside each chat stand all tasks of its bot, those that need the person first, with what each wrote last. A finished one is found again by its name or by what was said in it, and goes on with the next message.",

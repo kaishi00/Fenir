@@ -117,6 +117,9 @@ export const readUpTo = (a: App, c: Chat): number => Math.max(c.read ?? 0, a.rea
 export const isUnread = (a: App, c: Chat): boolean => (c.answered ?? 0) > readUpTo(a, c)
 const without = <T>(all: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
 
+/** Without those that wait on the server by now. */
+const notThere = (unsent: Unsent[], { waiting }: Chat): Unsent[] => (waiting && unsent.some((u) => waiting.some((w) => w.id === u.id)) ? unsent.filter((u) => !waiting.some((w) => w.id === u.id)) : unsent)
+
 /** Called with each bot that is gone from now on, however this device came to know of it. */
 export function onGoneBot(f: (bot: string) => void): void {
   let had = app.get().data.goneBots
@@ -145,6 +148,7 @@ export function take(updates: { place?: string; update: Update }[]): void {
         const { id } = u.message
         if (unsent.some((x) => x.id === id)) unsent = unsent.filter((x) => x.id !== id)
       }
+      if (u.kind === "chat") unsent = notThere(unsent, u.chat)
       if (u.kind === "gone" && Object.hasOwn(reads, u.chat)) reads = without(reads, u.chat)
     }
     return { ...a, data, place, reads, unsent, listed, older }
@@ -160,7 +164,7 @@ const wentOn = (data: AppState, chats: Chat[]): AppState => {
   const more = chats.filter((c) => Object.hasOwn(data.messages, c.id) && !data.reload.includes(c.id) && data.messages[c.id]!.every((m) => m.n < c.n)).map((c) => c.id)
   return more.length ? { ...data, reload: [...data.reload, ...more], old: [...new Set([...data.old, ...more])] } : data
 }
-export const putChat = (chat: Chat): void => change((a) => ({ ...a, data: apply(a.data, { kind: "chat", chat }) }))
+export const putChat = (chat: Chat): void => change((a) => ({ ...a, data: apply(a.data, { kind: "chat", chat }), unsent: notThere(a.unsent, chat) }))
 export const putMessage = (message: Message): void => take([{ update: { kind: "message", message } }])
 /** A page of the list. After the first one, what else was known may have changed or gone since, and comes back with its own page. */
 export function putChats(chats: Chat[], next: string | null, first: boolean): void {
@@ -240,6 +244,8 @@ export function sessions(a: App): Chat[] {
 /** The oldest first, so that a new one moves none of the others. */
 export const inOrder = (bots: Record<string, Bot>): Bot[] => Object.values(bots).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1))
 const noMessages: Message[] = []
+/** The answer that is on its way there. */
+export const writingIn = (a: App, chat: string): string | undefined => messagesIn(a, chat).findLast((m) => m.from === "model" && m.state === "writing")?.id
 /** How many files are still on their way that an answer in this chat waits for. */
 export const waitsFor = (all: Message[]): number => {
   let n = 0
