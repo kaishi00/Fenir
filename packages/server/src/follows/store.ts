@@ -111,7 +111,11 @@ export function lookedAt(db: Db, id: string, l: Looked, now: number): void {
   const f = openOf(db, id, now), zone = zoneOf(db), looks = f.looks + 1, told = l.came === "told" ? wordsOf("told", l.told) : f.told
   if (l.came === "told" && !told) throw new Refused("Say what the person was told.")
   hangs(db, f, l.from)
-  const next = l.came === "resolved" ? null : nextLook(f.latest, l.came === "told" || f.told_at !== null ? Infinity : looks, zone, now, l.again)
+  const wanted = l.came === "resolved" ? undefined : l.again
+  const after = (latest: number | null, again?: number) => (l.came === "resolved" ? null : nextLook(latest, l.came === "told" || f.told_at !== null ? Infinity : looks, zone, now, again)), next = after(f.latest, wanted)
+  // Without its sources it goes on from this look too, except that a time that is still to come stays.
+  const began = JSON.parse(rowOf(db, id).began ?? "null") as { latest: number | null; next: number | null } | null
+  if (began && !(l.came === "waits" && f.told_at === null && began.next !== null && began.next > now)) db.prepare("UPDATE follows SET began = ? WHERE id = ?").run(JSON.stringify({ ...began, next: after(began.latest, l.from.length ? undefined : wanted) }), id)
   db.prepare("UPDATE follows SET look = ?, known = ?, outside = max(outside, ?), told = ?, told_at = ?, state = ?, looked = ?, looks = ?, next = ?, closed = ?, version = version + 1 WHERE id = ?")
     .run(...newer(f, l), Number(l.outside ?? false), told, l.came === "told" ? now : f.told_at, l.came === "waits" ? f.state : l.came, now, looks, next, l.came === "resolved" ? now : null, id)
 }

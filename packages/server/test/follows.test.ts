@@ -224,6 +224,47 @@ describe("nothing of it is left once it is forgotten or deleted", { tags: ["memo
     assert.deepEqual({ ...(await h.list())[0]!, version: 0 }, { ...moved, version: 0 })
   })
 
+  test("one that has another name since then goes by the words that it began with", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "Ask me on Friday how it went"), two = await h.say(chat, "The doctor calls on that day")
+    const id = h.save({ message: one.asked, quote: "Ask me on Friday", what: "The walnut allergy test" })
+    h.note(id, { what: "The result", from: [two.asked] })
+    const walnut = await h.remember("Has a walnut allergy"), garden = await h.remember("Has a greenhouse full of orchids"), first = await h.forget(walnut)
+    assert.deepEqual([await h.list(true), h.holds("walnut")], [[], []])
+    await h.undo(first)
+    assert.equal((await h.list())[0]!.what, "The result")
+    // What it is called since then is forgotten while it has its first name.
+    h.note(id, { what: "The orchids in the greenhouse", from: [two.asked] })
+    const doctor = await h.forget(await h.remember("The doctor calls"))
+    assert.equal((await h.list())[0]!.what, "The walnut allergy test")
+    await h.forget(garden)
+    await h.undo(doctor)
+    assert.deepEqual([(await h.list())[0]!.what, h.holds("orchids")], ["The walnut allergy test", []])
+  })
+
+  test("without its notes it is due as if they had never been, and what was looked at isn't due again at once", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), other = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "I wait for the release"), two = await h.say(other, "The plumber said so"), f = { message: one.asked, quote: "wait for the release", made: "a" }
+    const told = h.save({ ...f, until: "2027-01-31" }), waits = h.save(f), early = h.save({ ...f, at: "2027-01-08T15:00" }), done = h.save(f)
+    h.note(early, { at: "2027-01-07", from: [two.asked] })
+    h.note(done, { known: "Soon", from: [two.asked] })
+    h.clock.now = ms("2027-01-07T14:00:00Z")
+    h.looked(told, { came: "told", told: "Half of it is out", again: ms("2027-01-09T14:00:00Z"), from: [two.asked] })
+    for (const id of [waits, early]) h.looked(id, { came: "waits", known: "Not yet", again: ms("2027-01-09T14:00:00Z"), from: [two.asked] })
+    h.resolve(done)
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`)
+    const next = new Map((await h.list()).map((f) => [f.id, f.next]))
+    assert.deepEqual([told, waits, early].map((id) => new Date(next.get(id)!).toISOString()), ["2027-01-31T14:00:00.000Z", "2027-01-14T14:00:00.000Z", "2027-01-08T20:00:00.000Z"])
+    assert.equal(h.a.db(h.ana).prepare("SELECT next FROM follows WHERE id = ?").get(done)!.next, null)
+  })
+
+  test("one doesn't come back if the answer that saved it was deleted since", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), other = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "My walnut allergy test is on Friday"), two = await h.say(other, "say Noted"), f = { message: one.asked, quote: "walnut allergy test" }
+    h.save({ ...f, made: two.answer })
+    const forget = await h.forget(await h.remember("Has a walnut allergy"))
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`)
+    await h.undo(forget)
+    assert.deepEqual(await h.list(true), [])
+  })
+
   test("notes that are newer than a forget stay when it is taken back, and another sentence of the same message counts too", async (t) => {
     const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "The release is on Friday. My knee surgery is that day."), two = await h.say(chat, "The plumber comes too")
     const id = h.save({ message: one.asked, quote: "The release is on Friday" })
