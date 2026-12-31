@@ -26,8 +26,8 @@ route("chat-make", "POST", "/v1/chats", (c) => {
   }
   return { chat }
 })
-/** `memories`: how many its bot has from it. `files`: those that no other chat has, which go with it. */
-route("chat", "GET", "/v1/chats/:chat", (c) => { const a = account(c), chat = c.chats.get(a, c.params.chat!); return { chat, memories: c.memory.from(a, chat.id), files: c.kept.onlyIn(a, chat.id) } })
+/** `memories`: how many its bot has from it. `files`: those that no other chat has, which go with it. `ran`: whether its commands can have left files on a computer. */
+route("chat", "GET", "/v1/chats/:chat", (c) => { const a = account(c), chat = c.chats.get(a, c.params.chat!); return { chat, memories: c.memory.from(a, chat.id), files: c.kept.onlyIn(a, chat.id), ran: c.jobs.ran(a, chat.id) } })
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseChoice(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
   const how = model === undefined ? {} : { model, ...c.answers.checkModel(a, c.params.chat!, model) }
@@ -58,6 +58,8 @@ route("chat-command-stop", "POST", "/v1/chats/:chat/commands/:id/stop", (c) => {
   c.commands.requestStop(a, c.params.id!, c.params.chat!)
   return {}
 })
+/** What its commands made or changed in their own folder goes. The chat stays. */
+route("chat-command-files", "DELETE", "/v1/chats/:chat/commands/files", async (c) => { const a = account(c); await c.jobs.empty(a, c.chats.get(a, c.params.chat!).id) })
 /** All that it printed, to save it. */
 route("chat-command-output", "GET", "/v1/chats/:chat/commands/:id/output", (c) => {
   const text = c.long.printed(account(c), c.params.chat!, c.params.id!)
