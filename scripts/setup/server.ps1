@@ -42,8 +42,6 @@ function Install-Fenir {
     if ((Get-Item -Force $part -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$part is a link to another place. Remove it, then run this again." }
   }
 
-  # If something is wrong before the new tasks are there, the old ones start again.
-  trap { Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Out-Null; break }
   # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
   Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
   function Get-Ours { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } }
@@ -116,8 +114,16 @@ function Install-Fenir {
   Get-Content $log | Where-Object { $_ -match 'Set-up code: ' } | Select-Object -Last 1
 }
 
+# If something goes wrong before the new tasks are there, the old ones start again.
+function Install-OrGoBack {
+  try { Install-Fenir } catch {
+    Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Enable-ScheduledTask | Start-ScheduledTask -ErrorAction SilentlyContinue
+    throw
+  }
+}
+
 if ($Said) {
-  try { $lines = Install-Fenir; $code = 0 } catch { $lines = $_.Exception.Message; $code = 1 }
+  try { $lines = Install-OrGoBack; $code = 0 } catch { $lines = $_.Exception.Message; $code = 1 }
   [IO.File]::WriteAllLines($Said, [string[]]@($lines))
   exit $code
 }
@@ -132,7 +138,7 @@ if ($LASTEXITCODE) { throw 'Fenir needs Node 26.15.1 or later.' }
 if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') }
 
 if (-not $Owner) { $Owner = $who.User.Value }
-if ($admin) { Install-Fenir } else {
+if ($admin) { Install-OrGoBack } else {
   $Said = [IO.Path]::GetTempFileName()
   try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Owner $Owner -Node `"$Node`" -Said `"$Said`""
     $lines = Get-Content $Said } finally { Remove-Item $Said }

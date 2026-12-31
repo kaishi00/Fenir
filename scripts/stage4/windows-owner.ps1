@@ -24,6 +24,17 @@ Wait-Both
 # A new code each time the server starts.
 Check ([regex]::Match((Get-Content -Raw "$env:ProgramData\Fenir\server.log"), 'Set-up code: (\S+)').Groups[1].Value)
 
+# An update that fails halfway says so, and the version before it goes on.
+$main = 'packages\server\src\main.ts'
+$told = Join-Path $env:TEMP 'fenir-told.txt'
+$whole = [IO.File]::ReadAllText((Resolve-Path $main))
+[IO.File]::WriteAllText((Resolve-Path $main), 'process.exit(1)')
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -Node (node -p process.execPath) -Said $told
+if ($LASTEXITCODE -ne 1 -or "$(Get-Content $told)" -notmatch "couldn't make a secret") { throw "A failed update didn't say so: $(Get-Content $told)" }
+[IO.File]::WriteAllText((Resolve-Path $main), $whole)
+Wait-Both
+'An update that failed left the version before it running.'
+
 $name = 'fenir-owner'
 $secure = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'aA1!') -AsPlainText -Force
 $credential = New-Object Management.Automation.PSCredential $name, $secure
@@ -32,7 +43,6 @@ Add-LocalGroupMember -SID S-1-5-32-545 -Member $name
 # Its first program makes its folder.
 Start-Process cmd.exe '/c exit' -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -Wait
 # As the part that a person approves.
-$told = Join-Path $env:TEMP 'fenir-told.txt'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner $sid -Node (node -p process.execPath) -Said $told
 if ($LASTEXITCODE) { throw "$(Get-Content $told)" }
 if ("$(Get-Content $told)" -notmatch 'Fenir runs at') { throw 'It said nothing.' }
