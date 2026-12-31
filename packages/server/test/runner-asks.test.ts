@@ -17,11 +17,13 @@ async function home(t: TestContext, doing: Doing, o: { aliveMs?: number } = {}) 
   const server = openServer(folder(t)), runnerAsks = openRunnerAsks(server, o), web = serve(server, { runnerAsks })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
-  const line = new Set<net.Socket>(), port = (web.address() as AddressInfo).port, state = { cut: false }
+  const line = new Set<net.Socket>(), port = (web.address() as AddressInfo).port, state = { cut: false, silent: false }
   const proxy = net.createServer((a) => {
     if (state.cut) return a.destroy()
     const b = net.connect(port, "127.0.0.1")
-    for (const [x, y] of [[a, b], [b, a]] as const) { line.add(x); x.on("error", () => {}); x.on("close", () => { line.delete(x); y.destroy() }); x.pipe(y) }
+    for (const [x, y] of [[a, b], [b, a]] as const) { line.add(x); x.on("error", () => {}); x.on("close", () => { line.delete(x); y.destroy() }) }
+    a.pipe(b)
+    b.on("data", (d) => { if (!state.silent) a.write(d) })
   }).listen(0, "127.0.0.1")
   await once(proxy, "listening")
   const pairing = openPairing(server), ana = server.addPerson("Ana", "owner"), ben = server.addPerson("Ben", "member")
@@ -42,7 +44,9 @@ async function home(t: TestContext, doing: Doing, o: { aliveMs?: number } = {}) 
     server, runnerAsks, runner, secret, ana, ben, space, a, end, pairing, port,
     ask: (what: unknown, how?: Parameters<typeof runnerAsks.ask>[4]) => runnerAsks.ask(a, runner, "do", what, how),
     cut() { state.cut = true; for (const s of line) s.destroy() },
-    mend() { state.cut = false },
+    mend() { state.cut = state.silent = false },
+    /** Both ends stay open, and nothing of the server arrives anymore. */
+    silence() { state.silent = true },
   }
 }
 
@@ -148,4 +152,16 @@ test("a computer that stood still for a while keeps its connection, since what c
   still(500) // and again, just before the next look
   await pause(300)
   assert.deepEqual([ended, h.runnerAsks.connected(h.runner)], [0, true])
+})
+
+test("a connection over which nothing comes anymore is given up on, and another is made", async (t) => {
+  let ended = 0
+  const h = await home(t, async (_, what, { signal }) => { if (what === "again") return "here"; await once(signal, "abort"); ended++ }, { aliveMs: 100 }), asked = assert.rejects(h.ask("wait"), OutcomeUnknown)
+  await until("the start", () => h.end.busy())
+  h.silence()
+  await until("the end of what ran", () => ended === 1)
+  await asked
+  h.mend()
+  await until("a new connection", () => h.runnerAsks.connected(h.runner))
+  assert.equal(await h.ask("again"), "here")
 })

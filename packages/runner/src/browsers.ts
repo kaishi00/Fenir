@@ -18,7 +18,7 @@ const main = fileURLToPath(import.meta.resolve("@fenir/browser/main"))
 type One = { browsers: JoinedBrowsers; child: ChildProcess; open: number; used: number; end(): void; gone: Promise<unknown> }
 
 /** `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
-export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; wayOut?: (networks: () => string[]) => ReturnType<typeof openWayOut> }) {
+export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; wayOut?: (networks: () => string[]) => ReturnType<typeof openWayOut> }) {
   const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks) => openWayOut(openHome({ networks })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
@@ -38,7 +38,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     outsides.add(outside)
     filter.listen(at)
     await once(filter, "listening")
-    const child = spawn(process.execPath, [main, folder, at], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
+    const child = spawn(process.execPath, [main, folder, at, ...(o.waitMs ? [String(o.waitMs)] : [])], { stdio: ["pipe", "pipe", "inherit"], cwd: folder })
     child.on("error", () => {})
     if (o.shared && child.pid) takeShare(space, child.pid)
     // What keeps people apart is the box, which is tried before every start. This only shares out the memory, as for commands.

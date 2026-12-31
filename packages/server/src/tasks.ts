@@ -5,6 +5,7 @@
 // has something to answer, and after a restart that is all it takes to go on.
 import type { Came, Card, Choice, Did, State, Task } from "@fenir/protocol"
 import { cells, choiceOf, type Chosen } from "./bots.ts"
+import { mayBrowse } from "./browser-tool.ts"
 import { cutOff, fenirSays, nextN, owed, showAgain, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { readable } from "./memory/readable.ts"
@@ -71,6 +72,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function put(db: Db, chat: string, state: Task["state"], why: Task["why"] = null, until: number | null = null): void {
     const ended = state === "done" || state === "partly" || state === "failed" || state === "stopped"
     db.prepare("UPDATE tasks SET state = ?, why = ?, until = ?, ended = ?, was = CASE WHEN ? THEN NULL ELSE was END WHERE chat = ?").run(state, why, until, ended ? now() : null, Number(ended || why === "person"), chat)
+    if (ended) db.prepare("UPDATE chats SET waits = 0 WHERE id = ?").run(chat) // nor for its browser, whoever opens it again
     touch(db, chat)
     showAgain(db, chat)
     untold.add(db)
@@ -294,6 +296,22 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (o.next) db.prepare("INSERT INTO together (id, chat, next) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what })
         db.prepare("INSERT INTO tasks (chat, asked, state, most, began, together) VALUES (?, ?, 'queued', ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), most, created, o.next?.together ?? null)
       })
+      chats.saved(a.space)
+      next(a)
+    },
+    /** The person gave a chat's browser back. Its bot goes on if it had stopped for that, unless its task has ended or it may not use one any more. Stopping an answer or turning the browser off ends the waiting. Once, however often this is said. */
+    gaveBack(a: Access, chat: string): void {
+      const db = chats.open(a)
+      if (!db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat)) return
+      const goes = transaction(db, () => {
+        if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
+        const t = rowOf(db, chat)
+        if ((t && !isOpen(t)) || !mayBrowse(db, chat)) return false
+        const { created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
+        if (t) takeUp(db, t, created)
+        return true
+      })
+      if (!goes) return
       chats.saved(a.space)
       next(a)
     },

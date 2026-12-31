@@ -105,12 +105,25 @@ test("a page's own question is answered, and a connection that breaks comes back
   s.show({ picture: { ...s.picture, n: 2, turn: "person", asks: "Really pay?" } })
   const asks = page.getByRole("group", { name: "The page asks" })
   await expect(asks).toContainText("Really pay?")
+  // Nothing else on the page goes on without an answer, and it says so.
+  await button(page, "Back").click()
+  await expect(s.panel.getByRole("alert")).toHaveText("Answer the page’s question first.")
   await asks.getByRole("button", { name: "Cancel" }).click()
   await expect.poll(() => s.acts).toEqual([{ do: "answer", yes: false }])
+  await expect(s.panel.getByRole("alert")).toHaveCount(0)
   s.show({ picture: { ...s.picture, n: 3, turn: "person", asks: "Your name?", words: "Ana" } })
   await asks.getByLabel("Your answer").fill("Bea")
   await page.keyboard.press("Enter")
   await expect.poll(() => s.acts.at(-1)).toEqual({ do: "answer", yes: true, text: "Bea" })
+  // One that didn't arrive is still open, so nothing else goes to the page.
+  s.show({ picture: { ...s.picture, n: 4, turn: "person", asks: "Leave this page?" } })
+  for (const [refused, says] of [[false, "It isn’t known whether that arrived."], [true, "The page didn’t take that."]] as const) {
+    await page.route("**/browser/input", (r) => (refused ? r.fulfill({ json: { done: false } }) : r.abort()), { times: 1 })
+    await asks.getByRole("button", { name: "Cancel" }).click()
+    await expect(s.panel.getByRole("alert")).toContainText(says)
+    await button(page, "Back").click()
+    await expect(s.panel.getByRole("alert")).toHaveText("Answer the page’s question first.")
+  }
   s.down = true
   await expect(s.panel.getByText("Connecting again")).toBeVisible()
   s.down = false
@@ -145,6 +158,48 @@ test("what a bot may always do is asked about again once that is taken back", as
   expect((await taken).postDataJSON()).toEqual({ of: "command", value: "ls" })
   await expect(button(page, "Ask again before ls")).toHaveCount(0)
   await expect(button(page, "Ask again before git status")).toBeVisible()
+})
+
+test("a chat says when its bot goes on because it got its browser back", { tag: "@browser.takeover" }, async ({ page, open }) => {
+  const s = await switched(page, open), last = await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2/messages")).json()).messages.at(-1))
+  s.tell({ kind: "message", message: { id: "back-1", chat: "chat-2", n: last.n + 2000, created: last.created + 1, text: "", from: "fenir", card: { kind: "back" } } })
+  await expect(page.getByText("You gave the browser back")).toBeVisible()
+})
+
+test("what a bot may do is asked for again when it didn't come", async ({ page, open }) => {
+  const s = await switched(page, open, ["ls"])
+  let lost = true
+  await page.route("**/v1/bots/*/allowed", (r) => (lost ? r.abort() : r.fallback()))
+  await button(page, "Profile").click()
+  const problem = page.getByRole("alert").filter({ hasText: "browser" })
+  await expect(problem).toBeVisible()
+  await expect(page.getByRole("switch", { name: "Its own browser" })).toHaveCount(0)
+  lost = false
+  await button(page, "Try again").click()
+  await expect(page.getByRole("switch", { name: "Its own browser" })).toBeVisible()
+  await expect(button(page, "Ask again before ls")).toBeVisible()
+  await expect(problem).toHaveCount(0)
+  // What stands there can be old once it doesn't come again.
+  lost = true
+  s.tell({ kind: "bot", bot: { ...s.kiki, n: s.kiki.n + 2000, browser: true, commands: "contained" } })
+  await expect(problem).toContainText("can be old")
+  lost = false
+  await button(page, "Try again").click()
+  await expect(problem).toHaveCount(0)
+})
+
+test("what a bot may do is what the last answer says, also when an older one comes after it", async ({ page, open }) => {
+  const s = await switched(page, open), late = Promise.withResolvers<void>(), has = (values: string[]) => ({ json: { browser: true, commands: ["off", "contained"], allowed: values.map((value) => ({ of: "command", value })) } })
+  let n = 0, came = false
+  await page.route("**/v1/bots/*/allowed", async (r) => { if (++n > 1) return r.fulfill(has(["pwd"])); await late.promise; await r.fulfill(has(["ls"])); came = true })
+  await button(page, "Profile").click()
+  await expect.poll(() => n).toBe(1)
+  s.tell({ kind: "bot", bot: { ...s.kiki, n: s.kiki.n + 2000, browser: true, commands: "contained" } })
+  await expect(button(page, "Ask again before pwd")).toBeVisible()
+  late.resolve()
+  await expect.poll(() => came).toBe(true)
+  await page.waitForTimeout(200)
+  await expect(button(page, "Ask again before pwd")).toBeVisible()
 })
 
 test("a command is shown as it is, with how it went and what it printed, and one that runs can be stopped", { tag: "@commands.see" }, async ({ page, open }) => {
