@@ -56,6 +56,21 @@ test("a paste arrives as it is, before the browser goes back, and a picture that
   expect([typed.every((a) => a.do === "text" && a.text.length <= 5000), typed.map((a) => a.text).join("")]).toEqual([true, long])
 })
 
+test("nothing goes to a page that was out of sight until its next picture is there", { tag: "@browser.takeover" }, async ({ page, open }) => {
+  const s = await watched(page, open), field = page.getByLabel("Type into Kiki’s page")
+  await button(page, "Take over").click()
+  await expect(s.panel.getByText("You have the browser.")).toBeVisible()
+  const sight = (state: string) => page.evaluate((state) => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state }); document.dispatchEvent(new Event("visibilitychange")) }, state)
+  await sight("hidden")
+  await expect(s.panel.locator(".screen[data-lost]")).toBeVisible()
+  await field.pressSequentially("a")
+  await sight("visible")
+  await expect(s.panel.locator(".screen[data-lost]")).toHaveCount(0)
+  await field.pressSequentially("b")
+  await expect.poll(() => s.acts.at(-1)).toEqual({ do: "text", text: "b" })
+  expect(s.acts).not.toContainEqual({ do: "text", text: "a" })
+})
+
 test("a press that ends beside the page ends at its edge", { tag: "@browser.takeover" }, async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "a mouse")
   const s = await watched(page, open)

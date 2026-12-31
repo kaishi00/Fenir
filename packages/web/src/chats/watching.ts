@@ -27,7 +27,7 @@ export function useWatching(chat: string) {
       e.onmessage = ({ data }) => {
         const v = parseBrowserView(JSON.parse(data as string))
         if ("problem" in v) { shut(); set((w) => ({ ...w, problem: v.problem })); return }
-        if ("view" in v) { doing.view = v.view; doing.drawn = ""; doing.lost = false; set((w) => ({ ...w, lost: false })); return }
+        if ("view" in v) { doing.view = v.view; doing.drawn = ""; return }
         const p = v.picture
         mine(chat, p.turn === "person")
         // One without a page has no picture either, and what stood there is of another one.
@@ -37,11 +37,13 @@ export function useWatching(chat: string) {
         else doing.drawn = p.jpeg
         doing.lost = false
       }
-      e.onerror = () => { if (e.readyState === EventSource.CLOSED) { shut(); set((w) => ({ ...w, problem: "Fenir didn’t answer." })) } else { doing.lost = true; set((w) => ({ ...w, lost: true })) } }
+      e.onerror = () => { if (e.readyState === EventSource.CLOSED) { shut(); set((w) => ({ ...w, problem: "Fenir didn’t answer." })) } else lose() }
     }
+    // What is on the screen is old until the next picture is there, and nobody may press on it.
+    const lose = () => { doing.lost = true; set((w) => ({ ...w, lost: true })) }
     const shut = () => { from?.close(); from = undefined }
     // Nobody pays for pictures that nobody sees.
-    const look = () => { if (document.visibilityState === "hidden") shut(); else open() }
+    const look = () => { if (document.visibilityState === "hidden") { shut(); lose() } else open() }
     set({ lost: false })
     open()
     document.addEventListener("visibilitychange", look)
