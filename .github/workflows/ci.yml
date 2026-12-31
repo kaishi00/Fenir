@@ -36,13 +36,17 @@ jobs:
 
   # The runner works on all three systems, so everything is tested on all three.
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}${{ matrix.part != '1/1' && format(', {0}', matrix.part) || '' }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-latest]
+        part: [1/1]
+        include: # it takes 24 to 35 minutes there for all of them, so in two halves
+          - { os: windows-latest, part: 1/2, name: windows-1 }
+          - { os: windows-latest, part: 2/2, name: windows-2 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35 # Windows takes 16 to 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,18 +67,35 @@ jobs:
         shell: pwsh
         run: scripts/setup/windows.ps1
       - run: pnpm typecheck
-      - run: pnpm test
-      # Installed as on a real computer, twice as for an update.
+      # Not from bash: Git's bash on Windows gives all it starts an administrator's rights to open closed folders.
+      - name: pnpm test, or this part of it
+        shell: node {0}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          const test = require(process.cwd() + "/package.json").scripts.test.replace("--test ", `--test --test-shard=${process.env.PART} `)
+          process.exit(require("node:child_process").spawnSync(test, { shell: true, stdio: "inherit" }).status ?? 1)
+      # Installed as on a real computer, twice as for an update, then removed.
       - name: The server under its own account (Linux and Mac)
         if: runner.os != 'Windows'
         run: |
           sudo sh scripts/setup/server.sh "$(command -v node)"
           said=$(sudo sh scripts/setup/server.sh "$(command -v node)")
-          node scripts/stage4/own-account.ts "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
+          LEAVE=1 node scripts/stage4/own-account.ts "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
+          sudo sh scripts/setup/remove.sh
+          if pgrep -fl "sleep 987"; then exit 1; fi
+          sudo sh scripts/setup/remove.sh # again, as after one that was cut off
+          sudo sh scripts/setup/server.sh "$(command -v node)"
+          curl -fsS http://127.0.0.1:8420/v1/house | grep '"setUp":true' # what people had is still there
+          sudo sh scripts/setup/remove.sh --data
+          for left in /opt/fenir /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
+            if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
+          done
+          if pgrep -fl "^/opt/fenir/" || id fenir || id _fenir; then exit 1; fi
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: behaviors-${{ matrix.os }}
+          name: behaviors-${{ matrix.name || matrix.os }}
           path: behaviors.jsonl
           if-no-files-found: error
           overwrite: true
@@ -83,7 +104,7 @@ jobs:
   windows-server:
     name: The server's own identity (Windows)
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:

@@ -523,6 +523,18 @@ describe("a picture", { tags: ["file.read"] }, () => {
     await again("Then")
     assert.deepEqual([h.sees().length, shown()], [1, 1])
   })
+  test("the files of a message that waited for days are kept another day once it is taken back", async (t) => {
+    const h = await home(t), chat = await h.open(), id = await h.add("milk.txt", "Two liters"), message = randomUUID(), there = async () => (await h.a.call(h.ana, "GET", `/v1/files/${id}`)).status
+    await h.over(id)
+    await h.a.send(h.ana, chat, "hang")
+    await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/messages`, { id: message, text: "Read it", how: "queue", files: [id] })
+    h.forward(3 * day)
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}/waiting/${message}`)
+    await new Promise((r) => setTimeout(r, 300)) // a few looks at what is old
+    assert.equal(await there(), 200)
+    h.forward(day + minute)
+    await until("it to go", async () => await there() === 404)
+  })
   test("a copy that is none is refused, and the picture says so", async (t) => {
     const h = await gallery(t), begin = async () => { const { id } = await h.begin("a.heic", heic.length); await h.put(id, 0, heic); return id }
     for (const bad of [jpeg(1601, 10), heic, Buffer.from("text"), jpeg(10, 10).subarray(0, 25), jpeg(10, 10).subarray(0, -2), Buffer.from("a\0 that no kind begins with")]) {

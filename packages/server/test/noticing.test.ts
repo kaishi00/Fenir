@@ -147,6 +147,22 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
     assert.deepEqual(unread(a, ana), [])
   })
 
+  test("a provider is told the same of each of these requests, whether it is about one chat or several", async (t) => {
+    const { a, ana, bot, clock } = await setup(t), one = await open(a, ana, bot), two = await open(a, ana, bot)
+    const read = async (n: number, chats: string[]) => {
+      for (const c of chats) put(a, ana, c, [`Said in round ${n}`], n * 10 + chats.indexOf(c))
+      await a.stop()
+      clock.ahead += hour
+      await a.start()
+      await until("the request", () => asked(a, ana).filter((r) => r.state === "done").length === n)
+    }
+    await read(1, [one])
+    await read(2, [one, two])
+    assert.deepEqual(asked(a, ana).map((r) => r.chat), [one, null])
+    const [first, second] = a.ai.noticed.map((r) => r.session)
+    assert.ok(first && first === second)
+  })
+
   test("more than fits is read in several requests of at most half the room, and a message too long for one in pieces", async (t) => {
     const { a, ana, chat } = await setup(t), all = Array.from({ length: 30 }, (_, i) => `Number ${i}. ${"some words ".repeat(150)}`.trim())
     all[7] = Array.from({ length: 9000 }, (_, i) => `w${i}`).join(" ")

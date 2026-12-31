@@ -671,6 +671,73 @@ CREATE INDEX approvals_message ON approvals (message);
   { name: "tasks-at-once", sql: "CREATE TABLE tasks_at_once (n INTEGER NOT NULL) STRICT;" },
   // Whether its bot stopped because the person has its browser, and goes on once it is given back.
   { name: "browser-back", sql: "ALTER TABLE chats ADD COLUMN waits INTEGER NOT NULL DEFAULT 0" },
+  // `waits`: who waits for whom. A row stays when the wait is over. `chat`: the one that waits. `of`: null once that is deleted. `anyway`: it goes on
+  // also if the other isn't done. `message`: the question. `came`: how the other had come out then, or "deleted". Null if it stopped waiting.
+  // `task_states`: every state a task was in, and whose doing that was. `hurry`: its bot wants to know at once if it fails.
+  // `together`: `most`: tokens, of all of them. `asked`: the person was told that they are used up. `repairs`: how often the bot went on without the person. `gone`: tokens of its deleted tasks.
+  { name: "together", sql: `
+CREATE TABLE waits (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, of TEXT REFERENCES chats ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('start', 'question', 'helper')), anyway INTEGER NOT NULL DEFAULT 0, message TEXT REFERENCES messages ON DELETE SET NULL,
+  since INTEGER NOT NULL, over INTEGER, came TEXT
+) STRICT;
+CREATE UNIQUE INDEX waits_open ON waits (chat, of, kind) WHERE over IS NULL;
+CREATE INDEX waits_chat ON waits (chat);
+CREATE INDEX waits_of ON waits (of);
+CREATE INDEX waits_message ON waits (message) WHERE message IS NOT NULL;
+CREATE TABLE task_states (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, at INTEGER NOT NULL,
+  state TEXT NOT NULL, why TEXT, by TEXT NOT NULL CHECK (by IN ('person', 'bot', 'fenir'))
+) STRICT;
+CREATE INDEX task_states_chat ON task_states (chat);
+ALTER TABLE tasks ADD COLUMN hurry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN most INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
+` },
+  // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
+  // `written` of `messages`: when, of one that waited. Its `created` is when it went in.
+  // `given` of `file_bots`: 0 while a file only waits with a message for that bot, which can't read it yet.
+  { name: "waiting", sql: `
+CREATE TABLE waiting (
+  nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
+  text TEXT, zone TEXT NOT NULL, how TEXT NOT NULL CHECK (how IN ('steer', 'queue')), held INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX waiting_chat ON waiting (chat);
+CREATE TABLE waiting_files (
+  waiting INTEGER NOT NULL REFERENCES waiting ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (waiting, nr)
+) STRICT;
+CREATE INDEX waiting_files_file ON waiting_files (file);
+ALTER TABLE messages ADD COLUMN written INTEGER;
+ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
+` },
+  // Whether a person stopped it, also where that left it as it was before they had it go on.
+  { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
+  // `one`: tokens that a task on its own gets, and `together` those for one thing. 0, here and in every `most`: as many as they need. In a group only the group's count.
+  // `own`: the person set `most` for this one, so what they set for all doesn't change it.
+  { name: "task-budgets", sql: `
+ALTER TABLE tasks_at_once ADD COLUMN one INTEGER NOT NULL DEFAULT 2000000;
+ALTER TABLE tasks_at_once ADD COLUMN together INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE tasks ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET own = 1 WHERE most <> 2000000;
+UPDATE together SET own = 1 WHERE most <> 4000000;
+UPDATE tasks SET most = 0 WHERE together IS NOT NULL AND own = 0;
+` },
+  // Whether what a bot does still brings something new, see loops.ts. `same`: of what it asked for, and `gave`: of what came of it, both only to compare.
+  // `came`: 0 something new, 1 nothing new, 2 it didn't run, 3 nobody knows. `tasks.came`: how it had come out when its bot last heard of it.
+  // `idle`: how many rounds of a group in a row brought nothing new. `counted`: the last message there was when one was counted, by its row.
+  { name: "loops", sql: `
+ALTER TABLE step_counts ADD COLUMN same TEXT;
+ALTER TABLE step_counts ADD COLUMN gave TEXT;
+ALTER TABLE step_counts ADD COLUMN came INTEGER;
+ALTER TABLE tasks ADD COLUMN came TEXT;
+ALTER TABLE together RENAME COLUMN repairs TO idle;
+UPDATE together SET idle = 0;
+ALTER TABLE together ADD COLUMN counted INTEGER;
+` },
   // What a request was made of, as JSON: our estimate of the tokens of each part (`Part` in the protocol). Null for those from before this.
   // `thought`: how much of the output was thinking, if the provider said so. `task`: it was a task's, which says so also when that is deleted.
   { name: "request-parts", sql: `

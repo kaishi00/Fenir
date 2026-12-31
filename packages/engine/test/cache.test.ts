@@ -19,9 +19,9 @@ test("a provider's models say how long it keeps what it read, and those at an ad
   p.models = [{ id: "claude-sonnet-4-6", display_name: "Claude Sonnet 4.6" }]
   const [known] = await openEndpoint({ id: "a", style: "anthropic", name: "Anthropic", address: p.providers.anthropic, provider: "anthropic", key: "k" }).models(AbortSignal.timeout(5000))
   assert.ok(known!.cache!.seconds >= 60 && known!.cache!.cost > 0 && known!.cache!.cost < 1, JSON.stringify(known))
-  p.models = [{ id: "gpt-6.3-astra" }, { id: "gpt-5.4" }]
+  p.models = [{ id: "gpt-6.3-astra" }, { id: "gpt-5.5" }, { id: "gpt-5.4" }, { id: "gpt-5.4-pro" }]
   const sold = await openEndpoint({ id: "a", name: "OpenAI", address: p.providers.openai, provider: "openai", key: "k" }).models(AbortSignal.timeout(5000))
-  assert.deepEqual(sold.map((m) => [m.id, m.cache?.seconds]), [["gpt-6.3-astra", 1800], ["gpt-5.4", 300]])
+  assert.deepEqual(sold.map((m) => [m.id, m.cache?.seconds]), [["gpt-6.3-astra", 1800], ["gpt-5.5", 1800], ["gpt-5.4", 300], ["gpt-5.4-pro", undefined]], "the last has no price for it")
   p.models = [{ id: "small" }]
   const [own] = await openEndpoint({ id: "a", style: "openai", name: "Home", address: p.address }).models(AbortSignal.timeout(5000))
   assert.equal(own!.cache, undefined)

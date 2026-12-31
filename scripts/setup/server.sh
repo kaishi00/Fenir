@@ -2,7 +2,7 @@
 # Installs Fenir's server on Linux or a Mac under an account of its own, and beside it the runner that works for
 # its owner, under the account that ran sudo. So what the owner's bots run can't read the household's data.
 # Both start with the computer. On Linux a third account runs the commands of everyone else in the household,
-# always contained, and only while someone needs it. Run it in this folder after `pnpm install`, and again to update:
+# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it in this folder after `pnpm install`, and again to update. remove.sh removes it:
 #   sudo sh scripts/setup/server.sh "$(command -v node)"
 set -eu
 
@@ -47,6 +47,11 @@ install -d -o "$account" -g "$account" -m 700 "$data"
 rm -rf "$app.new"
 mkdir -p "$app.new"
 cp -R -P "$from/packages" "$from/node_modules" "$from/package.json" "$app.new/"
+if [ "$system" = Darwin ]; then
+  mkdir "$app.new/scripts"
+  cp -R "$from/scripts/setup" "$app.new/scripts/"
+  cp "$from/pnpm-lock.yaml" "$from/pnpm-workspace.yaml" "$app.new/"
+fi
 install -m 755 "$node" "$app.new/node"
 chown -R -h 0:0 "$app.new"
 chmod -R u=rwX,go=rX "$app.new"
@@ -73,7 +78,9 @@ hand_over() {
   if sudo -H -u "$1" ls "$data" >/dev/null 2>&1; then fail "$1 can read $data, so Fenir isn't started."; fi
 }
 hand_over "$owner" .fenir/local local ""
-if [ "$system" = Linux ]; then hand_over fenir-home runner household ',"containedOnly":true,"idleMs":600000'; fi
+if [ "$system" = Linux ]; then hand_over fenir-home runner household ',"containedOnly":true,"idleMs":600000'
+# Everyone else's commands need Linux, so on a Mac they are in a small machine of their own. The server makes it when the first of them needs it.
+else sudo -H -u "$account" "$app/node" "$app/packages/server/src/vm-make.ts" "$data" plan; fi
 
 web=
 if [ -f "$app/packages/web/dist/index.html" ]; then web=$app/packages/web/dist; fi

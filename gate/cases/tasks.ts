@@ -51,9 +51,9 @@ export const cases: Cases = {
     })
     assert.deepEqual([await seen(h), h.asked().length], [before, asked])
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "POST", "/v1/tasks", { id: randomUUID(), from: h.people.ana.chat, goal: "say Hello" })).status, 401)
-    // Four of one person's keep nobody else waiting.
+    // As many as run at once of one person's keep nobody else waiting.
     const { ana, ben } = h.people
-    for (let i = 0; i < 4; i++) await h.ok(ana.key, "POST", "/v1/tasks", { id: randomUUID(), from: all.get(ana.name)!.chat, goal: "hang" })
+    for (let i = 0; i < 8; i++) await h.ok(ana.key, "POST", "/v1/tasks", { id: randomUUID(), from: all.get(ana.name)!.chat, goal: "hang" })
     const { chat } = await h.ok(ben.key, "POST", "/v1/tasks", { id: randomUUID(), from: all.get(ben.name)!.chat, goal: "say Mine" })
     await until("Ben's", async () => (await h.ok(ben.key, "GET", `/v1/chats/${chat.id}`)).chat.task.state === "done")
     await ended(h, all)
@@ -65,6 +65,34 @@ export const cases: Cases = {
     await h.ok(me!.key, "PUT", "/v1/tasks/at-once", { n: before[0] })
     for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "PUT", "/v1/tasks/at-once", { n: 1 })).status, 401)
   },
+  "tasks-budget": async (h) => {
+    const all = await started(h), now = async () => await Promise.all(own(h).map(async (p) => { const x = await h.ok(p.key, "GET", "/v1/tasks"); return [x.budget, x.tasks[0].task.most] })), before = await now(), [me] = own(h)
+    await h.ok(me!.key, "PATCH", "/v1/tasks/budget", { one: 5000, together: null })
+    assert.deepEqual(await now(), [[{ one: 5000, together: null }, 5000], ...before.slice(1)]) // each has their own, and so have their tasks
+    await h.ok(me!.key, "PATCH", "/v1/tasks/budget", before[0]![0])
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "PATCH", "/v1/tasks/budget", { one: null })).status, 401)
+    assert.deepEqual(await now(), before)
+    await ended(h, all)
+  },
   "task-change": (h) => closed(h, "PATCH", "", { most: 1000 }),
   "task-stop": (h) => closed(h, "POST", "/stop"),
+  "task-without": (h) => closed(h, "POST", "/without"),
+  "task-begin": (h) => closed(h, "POST", "/begin"),
+  "task-history": (h) => closed(h, "GET", "/history"),
+  "group-change": async (h) => {
+    const all = await started(h), groups = new Map<string, string>()
+    for (const p of own(h)) {
+      const { chat, task } = all.get(p.name)!, id = randomUUID(), db = h.server.space(h.server.access(p.id, h.server.personalSpace(p.id)))
+      db.prepare("INSERT INTO together (id, chat, next) VALUES (?, ?, 'Tell them')").run(id, chat)
+      db.prepare("UPDATE tasks SET together = ? WHERE chat = ?").run(id, task)
+      groups.set(p.name, id)
+      assert.deepEqual((await h.ok(p.key, "PATCH", `/v1/groups/${id}`, { most: 1_000_000 })).group.tasks, [task])
+    }
+    const before = await seen(h)
+    await others(h, (me, them) => h.same(me.key, "PATCH", `/v1/groups/${groups.get(them.name)}`, `/v1/groups/${h.madeUp}`, { most: 5000 }))
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "PATCH", `/v1/groups/${groups.get(h.people.ana.name)}`, { most: 5000 })).status, 401)
+    for (const p of own(h)) assert.equal((await h.ok(p.key, "PATCH", `/v1/groups/${groups.get(p.name)}`, { most: 1_000_000 })).group.from, all.get(p.name)!.chat)
+    assert.equal(await seen(h), before)
+    await ended(h, all)
+  },
 }

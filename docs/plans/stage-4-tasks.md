@@ -31,29 +31,43 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 | --- | --- | --- | --- |
 | `goal` | the task | yes | It begins. The text is what it is to do |
 | `part` | the task, or a chat | yes | It goes on, in a new answer: so that none gets too long, or because an answer that waited for the person was ended by a restart |
-| `check` | the task | yes | Before it ends, it goes through what was written to it meanwhile |
+| `check` | the task | yes | Before it ends, it goes through what was written to it meanwhile. Only if it did something else since it answered that, or was written to again: words that directly answer it have just seen it. If nothing is missing it only ends, and its last words count as they are |
 | `how` | the task | yes | It ended without saying how it came out, and is asked once |
 | `told` | the task | yes | Its bot passes something on, from the chat in `from` |
 | `task` | the chat it belongs to | no | What came of it, or what it waits for |
 | `then` | the chat it belongs to | yes | All that were started together have ended, each with its state |
+| `limit` | the chat it belongs to | no | All that were started together have used what they may use together |
 
 ### Rules
 
 - **An answer that ended isn't work that is done.** A task says how it came out with `end_task`, beside its last words, so it takes no extra request: `done`, `partly` with what is missing, which its report ends with, or `person`, which waits for an answer. One that doesn't say is asked once, and then counts as `partly` with the reason `unsaid`.
-- **What stopped stays stopped.** The person writes to it, or tells their bot to go on with it. A bot can't do that in an answer that Fenir began, and a restart and a group never do. It counts as ended for its group.
+- **What stopped stays stopped.** The person writes to it, or asks for it in another chat in their own words, after they stopped it (`resume.ts`). What a file, a page or a bot wants never counts, and nobody is asked because of it. Where the person's words could mean the task but don't make it clear, they get a button. It counts for that one stop. Taking it back in the same message, or in a later one that the bot hasn't read yet, counts too. An answer that Fenir began, a restart and a group never have it go on. It counts as ended for its group.
 - **Nothing runs twice.** After a restart, the request that was cut off is asked once more, and counted. A tool that was cut off isn't run again: the model hears that nobody knows how it ended. Twice in the same step, so in the same request or in the same call of a tool, and the task waits for the person.
-- **Several for one thing wake the bot once.** `start_task` has `then`. Tasks of one answer with it share a row in `together`. When none is open, `allEnded` writes one `then` card. That is the only place that decides when a group is over. An answer that Fenir began can't start another group.
+- **Several for one thing wake the bot once.** `start_task` has `then`. Tasks of one answer with it share a row in `together`. When none is open, `toTell` in `together.ts` finds it, and `tellBots` writes one `then` card. That is the only place that decides when a group is over. It can go on with the one it was told of, as long as that brings something new (`together.ts`, [stage-4-together.md](stage-4-together.md)).
+- **No limit on rounds, only on going in circles** (Eric, 2026-12-31: "The goal is to stop demonstrably unproductive work, not interrupt productive work just because an arbitrary number of rounds has passed"). `loops.ts` decides it from what is saved of each step (`step_counts`: what was asked, what came of it, both only as fingerprints) and of each round, so it holds after a restart and costs no request.
+  - *New* is a result that this call hadn't given yet, or, where a tool only looks (`looks`), that the tool hadn't given for other words either. Codes in a result don't count. So a change followed by the same test, a new finding and a status that moves are never a loop.
+  - With nothing new since, the same call is told so from the second time on and doesn't run a fourth time. Different calls of one tool that bring nothing are told from the third on.
+  - Waiting is never a loop (Eric, 2026-12-31: "polling GitHub CI, waiting for a build, and rerunning tests after a code change never count as going in circles"). A tool says with `watches` that what it gives can change by itself. A call of it that worked always runs again, counts for nothing, and is at most told to wait longer. `read` has it for addresses, the browser for opening, reading and finding, and the command tool for every command. A command that ends with an error has worked as a tool: only one that couldn't run failed. Ending a task while a command of its own runs is waiting too (`waits`).
+  - What changes something (`acts`) doesn't run twice in a row, and after an unknown outcome not before something else was found out. Commands don't use it, and the browser only for an unknown outcome (`"again"`), since the same command or click can be meant again. They have their own rule for an unknown outcome: the person is asked about the command (section 2), and in the browser the same doesn't run again before the bot did something else, such as looking at the page.
+  - The browser's page number says nothing about what is asked (`aside`), so the same click on a page that stays the same is the same call.
+  - Ordinary chats have no count of steps either. There, and with the browser, only this rule and the model's room end an answer.
+  - After three calls that didn't run, or eight different ones of a tool that brought nothing, the model gets no more tools and says what is in its way. A task then waits for the person like one that asks (`person`). In a chat that is the answer. What the person writes begins anew.
+  - A round of tasks brought something if one got done, or did a part, with other words than before. After three in a row that didn't, the bot can't go on by itself. `then` says so from the first on (`idle`).
+  - It can't see a loop that is worded in a new way each time and gives other words each time. The limits on tokens hold that.
 - **A person hears** of a task that waits at once. Of the others when they end, or in a group once, through the bot's answer.
 - **A task gets only what it is about:** its goal, the person's words that led to it, and its tools. No personality, no profile, no memory, nothing else of the chat. The bot puts into the goal what matters.
 - **A finished task can be asked something** and answers there. If it did no work for that, its state stays as it was.
 
 | What | Value |
 | --- | --- |
-| Running at once, of one person | 4, and the person can change it, up to 16 |
-| Open at once, of one person | 40 |
-| Tokens of one task | 2,000,000, and the person can change it. What a provider reused counts a tenth |
+| Running at once, of one person | 8, and the person can change it. The others wait for their turn. One that waits for something takes no place |
+| Open at once, of one person | No limit |
+| Tokens of a task on its own | 2,000,000. What a provider reused counts a tenth |
+| Tokens of tasks for one thing, together | 4,000,000. None of them has a limit of its own |
 | Steps in one answer | 8,000 tokens, or a quarter of the model's room if that is less |
 | The goal | 8,000 characters |
+
+The person changes both numbers of tokens, or takes them away, for one of them or for all. One that they changed for a task or a group itself stays when they change it for all. At the number a task waits with all that it did, says how much it used, and goes on from there with more. No number of tasks or of rounds ends work: only work that gets nowhere is ended.
 
 ### Routes
 
@@ -61,6 +75,7 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 | --- | --- |
 | `GET /v1/tasks` | `before`, `bot`, `from`, `words`, `open`. Says `atOnce` too |
 | `PUT /v1/tasks/at-once` | `n` |
+| `PATCH /v1/tasks/budget` | `one` and `together`, in tokens, or null for no limit. Counts for the next ones, and for those that there are, unless the person gave them a number of their own |
 | `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`. The same ID never starts two |
 | `PATCH /v1/tasks/:task` | `most` |
 | `POST /v1/tasks/:task/stop` | |
@@ -83,7 +98,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] Started, steered, stopped and continued, each result once. `packages/server/test/tasks.test.ts`
 - [x] Three side by side, one steered and one stopped, with the server killed twice midway: nothing ran twice, and the stopped one stayed stopped.
 - [x] Done, partly done, needing the person, and not saying so. A question to an ended one changes nothing.
-- [x] A bot that Fenir woke can't have a stopped one go on. In an answer to the person it can.
+- [x] A bot that Fenir woke can't have a stopped one go on. Asked by the person for exactly that it can, and asked for something else it can't, whatever it read. `packages/server/test/resume.test.ts`, `authority.test.ts`
 - [x] A group of three, one failed and one stopped: one answer, with all three named, also after a restart in between.
 - [x] What is forgotten while a task writes, or is in its title, reaches no model afterwards.
 - [x] One that can't begin leaves its place to the next, and a notification says what a task needs.
@@ -137,7 +152,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 `packages/web/src/chats/tasks.tsx` has all of it.
 
 - **Beside a chat,** where the profile opens too: all tasks of its bot, whichever chat they came from. Those that need the person first, then the other open ones, then the finished ones. Each has its sign and what it wrote last (`last` in `Task`). A search looks at what is here at once and then asks the server, which also looks in what was said in them.
-- **In a task,** one line above the message box says what it is doing or needs, with "Stop the task", and "Allow 2 million more" when its tokens are used up. The message box has no button to stop only the answer there.
+- **In a task,** one line above the message box says what it is doing or needs, with "Stop the task", and "Allow 2 million more" and "No limit" when its tokens are used up. The message box has no button to stop only the answer there.
 - **On Home,** the open ones of all bots.
 - **`status.tsx` alone picks a sign,** also for tasks (`taskSays`).
 - **Saved on the device:** the tasks that were loaded stay, as chats do. After everything had to be loaded again, a page of the list says which of them are gone (`putTasks`).

@@ -61,7 +61,7 @@ ALTER TABLE messages ADD COLUMN did TEXT; -- what its tools did for the person t
 ```
 
 - A tool here is `{ name, description, input, run(a: Access, chat, input): Promise<ToolResult & { did?: DidId }> }`, in the list `tools` that `serve` gives to `answers.ts`. It gets the asking person's `Access` and the chat from the server, never from the model.
-- At most 8 rounds in one answer. Then the model is asked once more and has to answer. It gets the tools in that request too (`answerNow`), since some providers refuse a chat with calls in it without them, and what they have read stays good.
+- No number of rounds ends an answer (Eric, 2026-12-31). What brings nothing new does, see "No limit on rounds" in [stage-4-tasks.md](stage-4-tasks.md), and so does an answer that has taken in two thirds of its model's room. Then the model is asked once more and has to answer. It gets the tools in that request too (`answerNow`), since some providers refuse a chat with calls in it without them, and what they have read stays good.
 - Asking again after an answer that broke off goes on from what its tools gave, so none of them is called a second time for the same question.
 - `Message.count` is the sum of the answer's requests, and its kind is the least certain of them. `requests` keeps each. A look-up that comes later (`tokens.ts`) changes its own request and adds the sum up again, instead of writing its count over it.
 - **The sum is for people, not for sizes.** `sizes` in `context.ts` goes by the last request of an answer alone, since each round's input holds the one before.
@@ -450,7 +450,7 @@ export type Limits = {
 }
 ```
 
-- `cacheMs` and `cached` come from pi-ai's own model data (`promptCache`, in seconds, and `cost`), for the retention Fenir asks for. It has no `promptCache` for OpenAI, so `pi.ts` has that from OpenAI's own page: 30 minutes from GPT-5.6 on, 5 before. Where that is missing, they are 0 and 1. **What the provider reports wins:** two requests that began with the same bytes as the one before, within `cacheMs`, and came back with a cached count of 0, set that model's `cacheMs` to 0 until one has more. **No count isn't 0.** pi-ai gives 0 also when the provider said nothing, and `pi.ts` turns that into unknown. So this counts only for a provider whose answer really says 0, and changes nothing for the others.
+- `cacheMs` and `cached` come from pi-ai's own model data (`promptCache`, in seconds, and `cost`), for the retention Fenir asks for. It has no `promptCache` for OpenAI, so `pi.ts` has that from OpenAI's own page: about 30 minutes from GPT-5.5 on, 5 before. Where that is missing, they are 0 and 1. **What the provider reports wins:** two requests that began with the same bytes as the one before, within `cacheMs`, and came back with a cached count of 0, set that model's `cacheMs` to 0 until one has more. **No count isn't 0.** pi-ai gives 0 also when the provider said nothing, and `pi.ts` turns that into unknown. So this counts only for a provider whose answer really says 0, and changes nothing for the others.
 - 30,000 is where we start for a large model, not a rule. E2 measures it per model, and a changed number needs only `limits`.
 - **Prepare** when one of these holds:
   - *It pays:* `worthAt` is reached and the chat is quiet. The request goes out within half of `cacheMs`, or after 3 minutes if there is no cache.

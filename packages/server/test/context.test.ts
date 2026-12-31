@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import type { Bot } from "@fenir/protocol"
+import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { contextOf } from "../src/context.ts"
 import { openPairing } from "../src/pairing.ts"
@@ -25,7 +26,7 @@ test("a request holds the bot and its own chat, and nothing else", { tags: ["bot
   assert.ok(!JSON.stringify(first.messages).includes("tomatoes"))
 })
 
-test("the next request starts with all of the one before, byte for byte, also after a restart", async (t) => {
+test("the next request starts with all of the one before, byte for byte, also after a restart", { tags: ["tokens.reuse"] }, async (t) => {
   const ai = openai(t, { model: (_, n) => (n === 2 ? streams(["Half an"], "error") : says([thought, { ...words(`Answer ${n}`), id: `m${n}` }])) })
   const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.planChat(ana)
   for (const n of [1, 2, 3, 4]) {
@@ -45,7 +46,7 @@ test("the next request starts with all of the one before, byte for byte, also af
   assert.deepEqual([...text.matchAll(/Question \d|Answer \d|Half an|sealed-thought/g)].map(String), ["Question 1", "sealed-thought", "Answer 1", "Question 2", "Half an", "Question 3", "sealed-thought", "Answer 3", "Question 4"])
 })
 
-test("a provider can tell the requests of one chat from all others, and not whose they are", async (t) => {
+test("a provider can tell the requests of one chat from all others, and not whose they are", { tags: ["tokens.reuse"] }, async (t) => {
   const ai = openai(t), a = await app(t), ana = a.person("Ana", "owner"), one = await a.planChat(ana), two = await a.chat(ana)
   await a.ok(ana, "PATCH", `/v1/chats/${two}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
   for (const chat of [one, two, one]) { await a.send(ana, chat, "Hi"); await a.answered(ana, chat) }
@@ -54,6 +55,21 @@ test("a provider can tell the requests of one chat from all others, and not whos
   assert.equal(next!.session, first!.session)
   assert.notEqual(other!.session, first!.session)
   for (const id of [one, ana.space, ana.person]) assert.ok(!JSON.stringify(first).includes(id))
+})
+
+test("two people whose chats have the same ID are two to a provider, also with a shared account", { tags: ["household.isolation"] }, async (t) => {
+  const p = await provider(), a = await app(t, { providers: p.providers }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), account = randomUUID(), id = randomUUID()
+  t.after(() => p.close())
+  p.models = [{ id: "gpt-5.4" }]
+  await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "key", provider: "openai", key: "k" })
+  await a.ok(ana, "PUT", `/v1/accounts/${account}/share`, { on: true, limits: [] })
+  for (const d of [ana, ben]) {
+    await a.ok(d, "POST", "/v1/chats", { id, bot: (await a.bots(d))[0]!.id, model: { account, model: "gpt-5.4" } })
+    await a.send(d, id, "say Hi")
+    await a.answered(d, id)
+  }
+  const [hers, his] = p.asked.map((r) => r.body.prompt_cache_key)
+  assert.ok(hers && his && hers !== his)
 })
 
 test("an answer that broke off goes into the next request as far as the person sees it", async (t) => {
@@ -137,7 +153,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.answered(ana, other)
   const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
   assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "run"])
-  assert.ok(more < 2200, `${more} tokens`)
+  assert.ok(more < 2250, `${more} tokens`) // about 80 of them say that tasks can wait for each other
 })
 
 test("what a request is made of adds up to our estimate, and each part is what it says", { tags: ["tokens.where-they-went"] }, async (t) => {

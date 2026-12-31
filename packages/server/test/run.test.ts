@@ -16,8 +16,8 @@ type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
-async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = folder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
@@ -76,6 +76,20 @@ describe("a bot that runs commands", () => {
     assert.equal((await h.a.call(h.ana, "GET", `/v1/chats/${await h.a.chat(h.ana, h.bot.id)}/commands/${c!.id}/output`)).status, 404)
   })
 
+  test("a chat that is open gets the reason why a command waits when it changes, and the bot is told which shell it has", { tags: ["work.household"] }, async (t) => {
+    let say!: (what?: string) => void
+    const h = await home(t, "contained", { role: "member", real: false, atFirstMs: 50, vm: { onSay: (f) => { say = f } } })
+    await h.run({ command: "echo x" })
+    assert.match(h.a.ai.asked.at(-1)!.tools!.find((x) => x.name === "run")!.description, windows ? /PowerShell/ : /in bash/)
+    const db = h.a.db(h.ana), last = () => Number(db.prepare("SELECT max(n) AS n FROM messages").get()!.n), before = last()
+    assert.equal((await h.cards("command"))[0]!.why, "This starts in a moment.")
+    say("It is being made.")
+    assert.ok(last() > before)
+    assert.equal((await h.cards("command"))[0]!.why, "It is being made.")
+    say()
+    assert.equal((await h.cards("command"))[0]!.why, "This starts in a moment.")
+  })
+
   test("the line in place of what wasn't kept isn't counted as one of the output's", { tags: ["work.output"] }, async (t) => {
     const h = await home(t, "trusted", { real: false }), line = (n: number) => `line ${n}: ${"x".repeat(40)}`, of = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => line(from + i))
     await h.use({ command: "x" })
@@ -112,14 +126,15 @@ describe("a bot that runs commands", () => {
     await h.use({ command: pause(100) })
     await until("it to run", async () => (await h.cards("command"))[0]?.state === "running")
     await h.a.send(h.ana, h.chat, "say hello")
-    await until("the second answer", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model" && m.state === "done").length === 2)
-    const all = (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").map((m) => m.text)
-    assert.match(all[0]!, /^It hasn't ended|^It still runs\..*Something new was said to you meanwhile/)
-    assert.match(all[1]!, /hello/)
+    await until("the second answer", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model" && m.state === "done").length === 1)
+    const all = (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model"), told = h.a.db(h.ana).prepare("SELECT result FROM parts WHERE call IS NOT NULL").get()!.result as string
+    assert.match(told, /^It hasn't ended|^It still runs\..*Something new was said to you meanwhile/)
+    assert.deepEqual(all.map((m) => m.state), ["steered", "done"])
+    assert.match(all[1]!.text, /hello/)
     assert.equal((await h.cards("command"))[0]!.state, "running")
     // The same while it waits for one from before.
     assert.ok(Date.now() - began < 50_000)
-    await h.use({ code: /f-[0-9a-f]{8}/.exec(all[0]!)![0] })
+    await h.use({ code: /f-[0-9a-f]{8}/.exec(told)![0] })
     await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE call IS NOT NULL AND result IS NULL").get() !== undefined)
     await h.a.send(h.ana, h.chat, "say tea")
     await until("the last answer", async () => /tea/.test((await h.a.messages(h.ana, h.chat)).findLast((m) => m.from === "model")!.text))
@@ -165,6 +180,27 @@ describe("a bot that asks before each command", () => {
     await h.say(await h.open(), "declined")
     assert.match((await h.a.answered(h.ana, h.chat)).text, /The person said no, so nothing ran/)
     assert.equal(h.count(), 3)
+  })
+
+  test("in a task, an interrupt takes the question back and what was written is answered, and a command that waits for its turn after a yes is stopped", { tags: ["chat.interrupt", "commands.ask"] }, async (t) => {
+    const h = await home(t, "ask", { real: false }), text = async (of: string) => (await h.a.messages(h.ana, of)).map((m) => m.text)
+    const task = async (goal: string) => (await h.a.ok(h.ana, "POST", "/v1/tasks", { id: randomUUID(), from: h.chat, goal })).chat.id as string, is = async (of: string) => (await h.a.ok(h.ana, "GET", `/v1/chats/${of}`)).chat.task
+    const interrupt = async (of: string, words: string) => h.a.ok(h.ana, "POST", `/v1/chats/${of}/messages`, { id: randomUUID(), text: words, how: "interrupt", answer: (await h.a.messages(h.ana, of)).findLast((m) => m.from === "model")!.id })
+    const first = await task('use run 1 {"command":"make"}')
+    await h.open(first)
+    await interrupt(first, "say Leave it")
+    await until("what was written", async () => (await text(first)).includes("Leave it"))
+    assert.deepEqual([(await h.cards("approval", first))[0]!.answer, (await h.cards("command", first)).length], ["withdrawn", 0])
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${first}/stop`)
+
+    const second = await task('use run 1 {"command":"make"}'), q = await h.open(second)
+    h.a.db(h.ana).prepare("INSERT INTO tasks_at_once (n) VALUES (1)").run()
+    const other = await task("hang")
+    await until("the other one", async () => (await is(other)).state === "running")
+    await h.say(q, "once")
+    await until("the command", async () => (await h.cards("command", second)).length === 1)
+    await interrupt(second, "say Leave that too")
+    await until("the command to be stopped", async () => (await h.cards("command", second))[0]!.state === "stopped")
   })
 
   test("words are no yes, and one for what the person took from the bot meanwhile does nothing", { tags: ["commands.ask", "commands.choose"] }, async (t) => {

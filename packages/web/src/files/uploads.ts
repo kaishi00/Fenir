@@ -1,6 +1,6 @@
 // Files on their way to the server. One begins to go as soon as it is added, while the person still writes. Its bytes are
 // kept on this device until a message has it and the server has all of it, so it goes on after a lost connection or a closed app.
-import { largestFile, largestPiece, mostFiles, object, parseFile, type KeptFile } from "@fenir/protocol"
+import { largestFile, largestPiece, mostFiles, object, parseFile, type AddedFile, type KeptFile } from "@fenir/protocol"
 import { line, onUpdate } from "../chats/connection.ts"
 import * as saves from "../chats/saves.ts"
 import type { Attached, Upload } from "../chats/saves.ts"
@@ -44,6 +44,7 @@ function took(f: KeptFile): void {
   const copy = f.has < f.size && upload(f.id)?.copy
   if (copy && copy.has) { begun.delete(copy.id); set(f.id, { copy: { ...copy, has: 0 } }) }
   if (f.state === "failed") set(f.id, { state: "refused", why: f.problem ?? "It couldn’t be read." })
+  else if (upload(f.id)?.elsewhere) set(f.id, { state: f.state === "ready" ? "read" : "there" })
   else set(f.id, { has: f.has, state: f.state === "ready" ? "read" : copyLeft(upload(f.id)) || f.has < f.size ? "going" : "there" })
 }
 
@@ -112,6 +113,17 @@ export function attach(files: Attached[]): void { for (const f of files) set(f.i
 export function deleted(id: string): void { if ((upload(id)?.where ?? null) !== null) drop(id) }
 /** Into another message box, as when a message is taken back. */
 export function putInto(where: string, ids: string[]): void { for (const id of ids) set(id, { where }) }
+
+/** Those of a message that waited on the server and is written again. What is all there needs nothing from this device. */
+export function backInto(where: string, files: AddedFile[]): void {
+  for (const f of files) {
+    if (f.state === "gone" || f.state === "failed") continue
+    if (upload(f.id)) { set(f.id, { where }); continue }
+    const u: Upload = { id: f.id, name: f.name, size: f.size, where, created: Date.now(), has: f.size, copy: null, state: f.state === "ready" ? "read" : "there", elsewhere: true, ...("wide" in f && f.wide ? { picture: true } : {}) }
+    change((a) => ({ ...a, uploads: [...a.uploads, u] }))
+    void saves.writeFile(app.get().person, u).catch(() => {})
+  }
+}
 
 const day = 24 * 60 * 60_000
 /** The server has to know of each before a message can name it. One that waited here for long may be gone there. */

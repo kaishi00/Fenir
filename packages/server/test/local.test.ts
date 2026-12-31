@@ -108,6 +108,57 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     assert.deepEqual((await h.state(await h.queue("echo x"), "settled")).outcome, { kind: "ended", exitCode: 0 })
   })
 
+  test("in a machine without a network, everyone else's commands have one line to the server and to the filter outside", { skip: process.platform !== "linux" && "a Linux machine", tags: ["work.household", "work.home-closed"] }, async (t) => {
+    const h = await home(t, "--gone-after", "4"), at = path.join(path.dirname(h.dir), "household")
+    const { code } = await h.ok("POST", "/v1/invites", { name: "Ben", role: "member" })
+    const ben = (await h.ok("POST", "/v1/join", { code, password: "Ben's own password", device: "x", keep: "secret" })).secret, { space } = (await h.call("GET", "/v1/me", undefined, ben)).body
+    fs.mkdirSync(at)
+    fs.writeFileSync(path.join(at, "settings.json"), JSON.stringify({ readable: tools }))
+    // Closed off from the network, as the machine is. The way in and out is what it reads and prints.
+    const runner = path.join(import.meta.dirname, "..", "..", "runner", "src", "main.ts"), stopped = path.join(path.dirname(h.dir), "stopped")
+    fs.writeFileSync(path.join(h.dir, "household.json"), JSON.stringify({ version: "1", make: ["sh", "-c", "sleep 2"], start: ["bwrap", "--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", process.execPath, runner, "run", "--line", "--dir", at], stop: ["touch", stopped] }))
+    await kill(h.server)
+    await h.start()
+    const run = async (command: string, hosts: string[] = []) => {
+      const { status, body } = await h.call("POST", `/v1/spaces/${space}/commands`, { job: "j1", command, shell: "bash", level: "contained", hosts, timeoutMs: 60_000 }, ben)
+      assert.equal(status, 200, JSON.stringify(body))
+      let v: any
+      await until(`Ben's command\n${h.log()}`, async () => (v = (await h.call("GET", `/v1/spaces/${space}/commands/${body.id}`, undefined, ben)).body).state === "settled", 60_000)
+      return v
+    }
+    const v = await run("echo hello")
+    assert.deepEqual([v.outcome, v.output.head.trim()], [{ kind: "ended", exitCode: 0 }, "hello"])
+    // It got as far as the filter, which is outside, and no further. No such site exists.
+    assert.match((await run("curl -s -m 20 http://nothing.invalid/", ["nothing.invalid"])).output.head, /inside the home, or there is none/)
+    // It breaks down in the middle of a command. Another is started by itself, which says that nobody knows how it went.
+    const broken = run("touch here; sleep 300")
+    await until("the command", () => fs.existsSync(path.join(at, "jobs", space, "j1", "work", "here")))
+    fs.rmSync(stopped, { force: true })
+    execFileSync("pkill", ["-9", "-f", "--", `--line --dir ${at}`])
+    execFileSync("pkill", ["-9", "-f", `holder.ts ${at}`])
+    assert.equal((await broken).outcome.kind, "unknown")
+    assert.ok(fs.existsSync(stopped))
+    const ended = once(h.server, "exit")
+    fs.rmSync(stopped)
+    h.server.kill("SIGTERM")
+    await ended
+    await until("the machine to be stopped", () => fs.existsSync(stopped))
+  })
+
+  for (const [fails, end] of [["that fails", "exit 1"], ["it can't be noted", "mkdir household-made"]] as const) test(`a command for the household says why it waits while its machine is made, and when ${fails}`, { skip: process.platform !== "linux" && "the machine's stand-in needs Linux", tags: ["work.household"] }, async (t) => {
+    const h = await home(t), { code } = await h.ok("POST", "/v1/invites", { name: "Ben", role: "member" }), go = path.join(path.dirname(h.dir), "go")
+    const ben = (await h.ok("POST", "/v1/join", { code, password: "Ben's own password", device: "x", keep: "secret" })).secret, { space } = (await h.call("GET", "/v1/me", undefined, ben)).body
+    fs.writeFileSync(path.join(h.dir, "household.json"), JSON.stringify({ version: "1", make: ["sh", "-c", `until [ -e '${go}' ]; do sleep 0.1; done; cd '${h.dir}'; ${end}`], start: ["false"] }))
+    await kill(h.server)
+    await h.start()
+    const { body } = await h.call("POST", `/v1/spaces/${space}/commands`, { job: "j1", command: "echo x", shell: "bash", level: "contained", hosts: [], timeoutMs: 60_000 }, ben)
+    const says = (what: RegExp) => until(String(what), async () => what.test((await h.call("GET", `/v1/spaces/${space}/commands/${body.id}`, undefined, ben)).body.waiting))
+    await says(/getting this computer ready for the household\. The first time takes some minutes/)
+    fs.writeFileSync(go, "")
+    await says(/couldn't be made ready.*tries again/)
+    assert.ok(!fs.statSync(path.join(h.dir, "household-made"), { throwIfNoEntry: false })?.isFile())
+  })
+
   test("everyone else's commands go to a runner that is only there while someone needs it", { tags: ["work.household"] }, async (t) => {
     const h = await home(t, "--gone-after", "4"), wanted = path.join(h.dir, "household-wanted"), at = path.join(path.dirname(h.dir), "household")
     const { code } = await h.ok("POST", "/v1/invites", { name: "Ben", role: "member" })

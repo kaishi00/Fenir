@@ -385,8 +385,10 @@
       "until": null,
       "most": 2000000,
       "ended": null,
+      "group": null,
       "used": 507,
-      "last": ""
+      "last": "",
+      "waits": []
      }
     }
    }
@@ -422,7 +424,9 @@
         "most": 2000000,
         "used": 0,
         "ended": null,
-        "last": ""
+        "last": "",
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -473,7 +477,9 @@
         "most": 2000000,
         "used": 0,
         "ended": null,
-        "last": ""
+        "last": "",
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -507,7 +513,9 @@
         "most": 2000000,
         "used": 507,
         "ended": null,
-        "last": ""
+        "last": "",
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -560,7 +568,9 @@
         "most": 2000000,
         "used": 507,
         "ended": null,
-        "last": ""
+        "last": "",
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -661,7 +671,9 @@
         "most": 2000000,
         "used": 28,
         "ended": null,
-        "last": "The first one is cheaper to run."
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -722,7 +734,9 @@
         "most": 2000000,
         "used": 28,
         "ended": 1767604020000,
-        "last": "The first one is cheaper to run."
+        "last": "The first one is cheaper to run.",
+        "group": null,
+        "waits": []
        }
       }
      }
@@ -805,13 +819,19 @@
        "until": null,
        "most": 2000000,
        "ended": 1767604020000,
+       "group": null,
        "used": 28,
-       "last": "The first one is cheaper to run."
+       "last": "The first one is cheaper to run.",
+       "waits": []
       }
      }
     ],
     "next": null,
-    "atOnce": 4
+    "atOnce": 8,
+    "budget": {
+     "one": 2000000,
+     "together": 4000000
+    }
    }
   },
   {

@@ -65,12 +65,15 @@ function choices(model: PiModel<Api>, listed: Pick<Model, "efforts" | "effort" |
   return { efforts: several(all), ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) }
 }
 
-/** The library doesn't say it for OpenAI. From GPT-5.6 on it is half an hour, and before that at least 5 minutes, as read on 2026-12-31: https://developers.openai.com/api/docs/guides/prompt-caching */
-const openaiKeeps = (compat: object | undefined) => ((compat as { supportsExplicitPromptCacheMode?: boolean } | undefined)?.supportsExplicitPromptCacheMode ? 30 * 60 : 5 * 60)
+/** The library doesn't say it for OpenAI. From GPT-5.5 on it is about half an hour, and before that at least 5 minutes, as read on 2026-12-31: https://developers.openai.com/api/docs/guides/prompt-caching */
+function openaiKeeps({ id, provider, compat }: PiModel<Api>): number | undefined {
+  if (provider !== "openai") return undefined // others sell its models too, and say nothing of this
+  return id.startsWith("gpt-5.5") || (compat as { supportsExplicitPromptCacheMode?: boolean } | undefined)?.supportsExplicitPromptCacheMode ? 30 * 60 : 5 * 60
+}
 /** What the library knows of how long the provider keeps what it read, for the retention that a request asks for when it names none. */
-function cacheOf({ promptCache, cost, api, compat }: PiModel<Api>): Pick<Model, "cache"> {
-  const seconds = promptCache?.short ?? (api === "openai-responses" ? openaiKeeps(compat) : undefined)
-  return seconds && cost.input > 0 && cost.cacheRead < cost.input ? { cache: { seconds, cost: cost.cacheRead / cost.input } } : {}
+function cacheOf(m: PiModel<Api>): Pick<Model, "cache"> {
+  const { promptCache, cost } = m, seconds = promptCache?.short ?? openaiKeeps(m)
+  return seconds && cost.cacheRead > 0 && cost.cacheRead < cost.input ? { cache: { seconds, cost: cost.cacheRead / cost.input } } : {}
 }
 
 const seesOf = (m: PiModel<Api>): Pick<Model, "sees"> => ({ sees: m.input.includes("image") })

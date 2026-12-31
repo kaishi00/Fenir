@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
 import { EngineError, type Answer as Answered, type AskRequest } from "@fenir/engine"
 import type { Message, ModelRef } from "@fenir/protocol"
+import { keeps } from "../../../e2e/keeps.ts"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { askAfter, askWith, draftOf, parse, placeIn, transcript } from "../src/reader/ask.ts"
@@ -253,13 +254,13 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     assert.deepEqual([rows(a, ana, "SELECT * FROM summaries"), logs.mock.calls.map((c) => c.arguments)], [[], []])
   })
 
-  test("what is being answered stays whole, also when the person has already written more", async (t) => {
+  test("what is being answered stays whole, also when more waits already", async (t) => {
     const tool = { name: "look", description: "Looks.", input: { type: "object" }, run: async () => { await new Promise((r) => setTimeout(r, 60)); return { text: `Found: ${"thing ".repeat(800)}` } } }
     const { a, ana, chat, db } = await setup(t, { tools: [tool] }), { ask } = a.ai
     a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null })
     await talk(a, ana, chat, 1, 3, 900)
-    await a.send(ana, chat, "use look 6 it / Let me see.")
-    await a.send(ana, chat, "say And then?")
+    await a.send(ana, chat, "use look 6 it %n / Let me see.")
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say And then?", how: "queue" })
     await until("both answers", async () => { const all = await a.messages(ana, chat); return all.filter((m) => m.from === "model" && m.state === "done").length === 5 })
     const during = a.ai.asked.filter((r) => r.messages.some((m) => m.from === "tool") && !r.messages.some((m) => "text" in m && m.text === "say And then?"))
     assert.equal(during.length, 6)
@@ -272,7 +273,7 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     const { a, ana, chat, db } = await setup(t, { tools: [tool] }), { ask } = a.ai
     a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null }) // it would say that all of this is 20 tokens
     await talk(a, ana, chat, 1, 3, 900)
-    await a.send(ana, chat, "use look 6 it / Let me see.")
+    await a.send(ana, chat, "use look 6 it %n / Let me see.")
     const m = await a.answered(ana, chat), asked = a.ai.asked.slice(3)
     assert.deepEqual([m.state, m.since, calls.length, asked.length], ["done", undefined, 6, 7])
     const from = asked.findIndex((r) => r.system.includes("<summary>"))
@@ -283,6 +284,27 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
       assert.equal(r.messages.some((x) => "text" in x && x.text.startsWith("no count Message 1:")), i < from)
     }
     assert.ok(inUse(db, chat))
+  })
+
+  test("the request for a summary reuses all of the chat's last one, and only the first answer after it starts over", { tags: ["tokens.reuse"] }, async (t) => {
+    const p = await provider({ key: "k" })
+    t.after(() => p.close())
+    p.reads = keeps({ chat: "key" })
+    p.models = [{ id: "gpt-5.4", context_length: 24_000 }]
+    const a = await app(t, { providers: p.providers, readEveryMs: 20, lookAgainMs: 0 }), ana = a.person("Ana", "owner"), id = randomUUID(), chat = await a.chat(ana)
+    await a.ok(ana, "POST", "/v1/accounts", { id, kind: "key", provider: "openai", key: "k" })
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: id, model: "gpt-5.4" } })
+    const asks = () => rows(a, ana, "SELECT purpose, input, cached FROM requests WHERE state = 'done' ORDER BY rowid") as { purpose: string; input: number; cached: number }[]
+    for (let n = 1; !waiting(a.db(ana), chat); n++) {
+      assert.ok(n < 20, JSON.stringify(asks()))
+      await a.send(ana, chat, `say Message ${n}: ${"more words ".repeat(250)}`)
+      await a.answered(ana, chat)
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    for (const x of ["say And now?", "say And then?", "say And after that?"]) { await a.send(ana, chat, x); await a.answered(ana, chat) }
+    const all = asks(), at = all.findIndex((r) => r.purpose === "summary")
+    assert.equal(all.length, at + 4, JSON.stringify(all))
+    for (const [i, { cached }] of all.entries()) if (i && i !== at + 1) assert.ok(cached >= all[i - 1]!.input * 0.95, `request ${i} of ${JSON.stringify(all)}`)
   })
 
   test("the last fifth of a shared model's limit is left for the person", async (t) => {

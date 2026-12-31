@@ -1,0 +1,1634 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true,
+      "web": true,
+      "browser": false,
+      "commands": "contained"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats",
+    "body": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     }
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 3,
+     "title": "",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603900000,
+     "doing": "nothing",
+     "ended": null,
+     "read": 0,
+     "answered": null
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-2",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 3,
+       "title": "",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603900000,
+       "doing": "nothing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-1",
+     "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-1",
+     "chat": "chat-2",
+     "n": 4,
+     "created": 1767603960000,
+     "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-3",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-1",
+       "chat": "chat-2",
+       "n": 4,
+       "created": 1767603960000,
+       "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-4",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 6,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "place": "place-5",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 7,
+       "created": 1767603960001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-6",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 8,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 0,
+      "text": "Once "
+     }
+    }
+   ]
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 5,
+      "text": "there"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-2",
+      "at": 10,
+      "text": " was "
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-3",
+     "text": "say Then this",
+     "how": "queue"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "waiting": {
+     "id": "message-3",
+     "text": "say Then this",
+     "how": "queue",
+     "held": false,
+     "created": 1767604020000
+    },
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 9,
+     "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603960000,
+     "doing": "writing",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "waiting": [
+      {
+       "id": "message-3",
+       "text": "say Then this",
+       "how": "queue",
+       "held": false,
+       "created": 1767604020000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-7",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 9,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "waiting": [
+        {
+         "id": "message-3",
+         "text": "say Then this",
+         "how": "queue",
+         "held": false,
+         "created": 1767604020000
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-4",
+     "text": "say Never mind",
+     "how": "queue"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "waiting": {
+     "id": "message-4",
+     "text": "say Never mind",
+     "how": "queue",
+     "held": false,
+     "created": 1767604080000
+    },
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 10,
+     "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603960000,
+     "doing": "writing",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "waiting": [
+      {
+       "id": "message-3",
+       "text": "say Then this",
+       "how": "queue",
+       "held": false,
+       "created": 1767604020000
+      },
+      {
+       "id": "message-4",
+       "text": "say Never mind",
+       "how": "queue",
+       "held": false,
+       "created": 1767604080000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-8",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 10,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "waiting": [
+        {
+         "id": "message-3",
+         "text": "say Then this",
+         "how": "queue",
+         "held": false,
+         "created": 1767604020000
+        },
+        {
+         "id": "message-4",
+         "text": "say Never mind",
+         "how": "queue",
+         "held": false,
+         "created": 1767604080000
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "DELETE",
+    "path": "/v1/chats/chat-2/waiting/message-4"
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 11,
+     "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767603960000,
+     "doing": "writing",
+     "ended": null,
+     "read": 0,
+     "answered": null,
+     "waiting": [
+      {
+       "id": "message-3",
+       "text": "say Then this",
+       "how": "queue",
+       "held": false,
+       "created": 1767604020000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-9",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 11,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767603960000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "waiting": [
+        {
+         "id": "message-3",
+         "text": "say Then this",
+         "how": "queue",
+         "held": false,
+         "created": 1767604020000
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 7,
+      "created": 1767603960001,
+      "text": "Once there was ",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "writing"
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-5",
+     "text": "say This first",
+     "how": "interrupt",
+     "answer": "message-2"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-5",
+     "chat": "chat-2",
+     "n": 12,
+     "created": 1767604260000,
+     "text": "say This first",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-10",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-5",
+       "chat": "chat-2",
+       "n": 12,
+       "created": 1767604260000,
+       "text": "say This first",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 14,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing",
+       "ended": "stopped",
+       "read": 1767603960001,
+       "answered": 1767603960001,
+       "waiting": [
+        {
+         "id": "message-3",
+         "text": "say Then this",
+         "how": "queue",
+         "held": false,
+         "created": 1767604020000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-12",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-2",
+       "chat": "chat-2",
+       "n": 15,
+       "created": 1767603960001,
+       "text": "Once there was ",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "stopped",
+       "count": {
+        "kind": "estimated",
+        "tokens": {
+         "input": 718,
+         "output": 4,
+         "cached": null
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-13",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 16,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001,
+       "waiting": [
+        {
+         "id": "message-3",
+         "text": "say Then this",
+         "how": "queue",
+         "held": false,
+         "created": 1767604020000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-14",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 17,
+       "created": 1767604260001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-15",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 18,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767603960001,
+       "waiting": [
+        {
+         "id": "message-3",
+         "text": "say Then this",
+         "how": "queue",
+         "held": false,
+         "created": 1767604020000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 0,
+      "text": "This "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-6",
+      "at": 5,
+      "text": "first"
+     }
+    },
+    {
+     "place": "place-16",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 19,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604260001,
+       "waiting": [
+        {
+         "id": "message-3",
+         "text": "say Then this",
+         "how": "queue",
+         "held": false,
+         "created": 1767604020000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "place": "place-17",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-6",
+       "chat": "chat-2",
+       "n": 20,
+       "created": 1767604260001,
+       "text": "This first",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 3,
+         "cached": 0
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-18",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-3",
+       "chat": "chat-2",
+       "n": 22,
+       "created": 1767604260002,
+       "text": "say Then this",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-19",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 23,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604260001
+      }
+     }
+    },
+    {
+     "place": "place-20",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 24,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767604260001
+      }
+     }
+    },
+    {
+     "place": "place-21",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-2",
+       "n": 25,
+       "created": 1767604260003,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-22",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 26,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767603960001,
+       "answered": 1767604260001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-7",
+      "at": 0,
+      "text": "Then "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-7",
+      "at": 5,
+      "text": "this"
+     }
+    },
+    {
+     "place": "place-23",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 27,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604260000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767603960001,
+       "answered": 1767604260003
+      }
+     }
+    },
+    {
+     "place": "place-24",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-7",
+       "chat": "chat-2",
+       "n": 28,
+       "created": 1767604260003,
+       "text": "Then this",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 3,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-8",
+     "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three."
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-8",
+     "chat": "chat-2",
+     "n": 29,
+     "created": 1767604320000,
+     "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+     "from": "person"
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-25",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-8",
+       "chat": "chat-2",
+       "n": 29,
+       "created": 1767604320000,
+       "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-26",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 31,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604320000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604260003,
+       "answered": 1767604260003
+      }
+     }
+    },
+    {
+     "place": "place-27",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-9",
+       "chat": "chat-2",
+       "n": 32,
+       "created": 1767604320001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-28",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 33,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604320000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604260003,
+       "answered": 1767604260003
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-9",
+      "at": 0,
+      "text": "Once "
+     }
+    }
+   ]
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-9",
+      "at": 5,
+      "text": "there"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-9",
+      "at": 10,
+      "text": " was "
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/messages",
+    "body": {
+     "id": "message-10",
+     "text": "say When you can",
+     "how": "queue"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "waiting": {
+     "id": "message-10",
+     "text": "say When you can",
+     "how": "queue",
+     "held": false,
+     "created": 1767604380000
+    },
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 34,
+     "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767604320000,
+     "doing": "writing",
+     "ended": null,
+     "read": 1767604260003,
+     "answered": 1767604260003,
+     "waiting": [
+      {
+       "id": "message-10",
+       "text": "say When you can",
+       "how": "queue",
+       "held": false,
+       "created": 1767604380000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-29",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 34,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604320000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604260003,
+       "answered": 1767604260003,
+       "waiting": [
+        {
+         "id": "message-10",
+         "text": "say When you can",
+         "how": "queue",
+         "held": false,
+         "created": 1767604380000
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats/chat-2/messages"
+   },
+   "status": 200,
+   "answer": {
+    "messages": [
+     {
+      "id": "message-1",
+      "chat": "chat-2",
+      "n": 4,
+      "created": 1767603960000,
+      "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+      "from": "person"
+     },
+     {
+      "id": "message-2",
+      "chat": "chat-2",
+      "n": 15,
+      "created": 1767603960001,
+      "text": "Once there was ",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "stopped",
+      "count": {
+       "kind": "estimated",
+       "tokens": {
+        "input": 718,
+        "output": 4,
+        "cached": null
+       }
+      }
+     },
+     {
+      "id": "message-5",
+      "chat": "chat-2",
+      "n": 12,
+      "created": 1767604260000,
+      "text": "say This first",
+      "from": "person"
+     },
+     {
+      "id": "message-6",
+      "chat": "chat-2",
+      "n": 20,
+      "created": 1767604260001,
+      "text": "This first",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 3,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-3",
+      "chat": "chat-2",
+      "n": 22,
+      "created": 1767604260002,
+      "text": "say Then this",
+      "from": "person"
+     },
+     {
+      "id": "message-7",
+      "chat": "chat-2",
+      "n": 28,
+      "created": 1767604260003,
+      "text": "Then this",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "done",
+      "count": {
+       "kind": "final",
+       "tokens": {
+        "input": 20,
+        "output": 3,
+        "cached": 0
+       }
+      }
+     },
+     {
+      "id": "message-8",
+      "chat": "chat-2",
+      "n": 29,
+      "created": 1767604320000,
+      "text": "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.",
+      "from": "person"
+     },
+     {
+      "id": "message-9",
+      "chat": "chat-2",
+      "n": 32,
+      "created": 1767604320001,
+      "text": "Once there was ",
+      "from": "model",
+      "model": {
+       "account": "stand-in",
+       "model": "stand-in"
+      },
+      "state": "writing"
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/chats/chat-2/stop",
+    "body": {
+     "message": "message-9"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "message": {
+     "id": "message-9",
+     "chat": "chat-2",
+     "n": 36,
+     "created": 1767604320001,
+     "text": "Once there was ",
+     "from": "model",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "state": "stopped",
+     "count": {
+      "kind": "estimated",
+      "tokens": {
+       "input": 41,
+       "output": 4,
+       "cached": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-30",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-9",
+       "chat": "chat-2",
+       "n": 36,
+       "created": 1767604320001,
+       "text": "Once there was ",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "stopped",
+       "count": {
+        "kind": "estimated",
+        "tokens": {
+         "input": 41,
+         "output": 4,
+         "cached": null
+        }
+       }
+      }
+     }
+    },
+    {
+     "place": "place-31",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 37,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604320000,
+       "doing": "nothing",
+       "ended": "stopped",
+       "read": 1767604320001,
+       "answered": 1767604320001,
+       "waiting": [
+        {
+         "id": "message-10",
+         "text": "say When you can",
+         "how": "queue",
+         "held": true,
+         "created": 1767604380000
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "PATCH",
+    "path": "/v1/chats/chat-2/waiting/message-10",
+    "body": {
+     "how": "queue"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "chat": {
+     "id": "chat-2",
+     "bot": "bot-1",
+     "kind": "session",
+     "n": 41,
+     "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+     "model": {
+      "account": "stand-in",
+      "model": "stand-in"
+     },
+     "created": 1767603900000,
+     "active": 1767604560000,
+     "doing": "thinking",
+     "ended": null,
+     "read": 1767604320001,
+     "answered": 1767604320001
+    }
+   }
+  },
+  {
+   "updates": [
+    {
+     "place": "place-32",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-10",
+       "chat": "chat-2",
+       "n": 39,
+       "created": 1767604560000,
+       "text": "say When you can",
+       "from": "person"
+      }
+     }
+    },
+    {
+     "place": "place-33",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 41,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604560000,
+       "doing": "thinking",
+       "ended": null,
+       "read": 1767604320001,
+       "answered": 1767604320001
+      }
+     }
+    },
+    {
+     "place": "place-34",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-11",
+       "chat": "chat-2",
+       "n": 42,
+       "created": 1767604560001,
+       "text": "",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "writing"
+      }
+     }
+    },
+    {
+     "place": "place-35",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 43,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604560000,
+       "doing": "writing",
+       "ended": null,
+       "read": 1767604320001,
+       "answered": 1767604320001
+      }
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-11",
+      "at": 0,
+      "text": "When "
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-11",
+      "at": 5,
+      "text": "you c"
+     }
+    },
+    {
+     "update": {
+      "kind": "text",
+      "chat": "chat-2",
+      "message": "message-11",
+      "at": 10,
+      "text": "an"
+     }
+    },
+    {
+     "place": "place-36",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-2",
+       "bot": "bot-1",
+       "kind": "session",
+       "n": 44,
+       "title": "slow Once there was a wolf who counted to ten, slowly: é, 😀…",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767603900000,
+       "active": 1767604560000,
+       "doing": "nothing",
+       "ended": "done",
+       "read": 1767604320001,
+       "answered": 1767604560001
+      }
+     }
+    },
+    {
+     "place": "place-37",
+     "update": {
+      "kind": "message",
+      "message": {
+       "id": "message-11",
+       "chat": "chat-2",
+       "n": 45,
+       "created": 1767604560001,
+       "text": "When you can",
+       "from": "model",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "state": "done",
+       "count": {
+        "kind": "final",
+        "tokens": {
+         "input": 20,
+         "output": 3,
+         "cached": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
