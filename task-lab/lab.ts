@@ -5,7 +5,7 @@
 // The access token comes in on the first line of stdin and is only kept in memory and in the throwaway server's sealed store. --dry plays the model.
 import fs from "node:fs"; import path from "node:path"; import { randomUUID } from "node:crypto"; import { spawnSync } from "node:child_process"; import { parseArgs } from "node:util"; import { pathToFileURL } from "node:url"
 import { groups } from "./scripts.mjs"; import { checks, pages, search } from "./pages.mjs"; import { endOf, laidOut, openWire, size, taskOf } from "./wire.mjs"
-const { values: v } = parseArgs({ options: { fenir: { type: "string" }, out: { type: "string" }, most: { type: "string", default: "100000" }, do: { type: "string" }, group: { type: "string", default: "coding" }, layout: { type: "string", default: "today" }, worker: { type: "string" }, main: { type: "string", default: "gpt-6.2-sol" }, start: { type: "string", default: "together" }, name: { type: "string", default: "" }, brief: { type: "boolean", default: false }, dry: { type: "boolean", default: false }, only: { type: "string" } } })
+const { values: v } = parseArgs({ options: { fenir: { type: "string" }, out: { type: "string" }, most: { type: "string", default: "100000" }, do: { type: "string" }, group: { type: "string", default: "coding" }, layout: { type: "string", default: "today" }, worker: { type: "string" }, main: { type: "string", default: "gpt-6.2-sol" }, start: { type: "string", default: "together" }, name: { type: "string", default: "" }, brief: { type: "boolean", default: false }, dry: { type: "boolean", default: false }, only: { type: "string" }, take: { type: "string", default: "" } } })
 const here = import.meta.dirname, out = path.resolve(v.out!), log = path.join(out, "requests.jsonl"), g = (groups as any)[v.group!], n: number = g.n
 fs.mkdirSync(out, { recursive: true })
 const spentBefore = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").reduce((s, l) => { const r = JSON.parse(l); return s + (r.input ?? 0) + (r.output ?? 0) }, 0) : 0
@@ -45,7 +45,7 @@ async function open() {
   await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "chatgpt", model: v.main } })
   return { a, ana, chat }
 }
-const file = (kind: string) => path.join(out, `recorded-${v.group}-${kind}.json`), load = (kind: string) => JSON.parse(fs.readFileSync(file(kind), "utf8"))
+const file = (kind: string) => path.join(out, `recorded-${v.group}-${kind}${v.take}.json`), load = (kind: string) => JSON.parse(fs.readFileSync(file(kind), "utf8"))
 const briefField = { type: "string", description: "With the first of several tasks that you start for one thing: all that every one of them needs to know, such as decisions, corrections and rules. Each gets it word for word before its own goal, so say in the goals only what is that task's own. With the others: empty" }
 /** The request that starts the tasks, with a field more in start_task. */
 function withBrief(b: any): any { for (const x of [b, ...b.input]) for (const t of x.tools ?? []) if (t.name === "start_task") { t.parameters.properties = { brief: briefField, ...t.parameters.properties }; t.parameters.required = ["brief", ...t.parameters.required ?? []] } return b }
@@ -81,7 +81,7 @@ async function record() {
 
 /** The same group again, with the chat's answers as they were recorded, up to where the tasks begin. */
 async function run() {
-  const layout = v.layout!, r = load(layout === "today" ? "today" : "brief"), canned: string[] = [...r.chat, ...r.start], note = { run: `${v.name}${layout}/${v.worker ?? "same"}/${v.start}`, group: v.group }
+  const layout = v.layout!, r = load(layout === "today" ? "today" : "brief"), canned: string[] = [...r.chat, ...r.start], note = { take: v.take || "1", run: `${v.name}${layout}/${v.worker ?? "same"}/${v.start}`, group: v.group }
   const brief = briefOf(r) + (layout === "docs" ? docs() : ""), key = randomUUID().replaceAll("-", "")
   let k = 0, parent: any, warm: Promise<void> | undefined, firstDone!: () => void, first: string | undefined; const oneRead = new Promise<void>((ok) => { firstDone = ok }), begun = performance.now(); let started = 0
   const { a, ana, chat } = await open()
