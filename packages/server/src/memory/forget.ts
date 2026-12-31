@@ -22,7 +22,7 @@ const whole = 2 ** 40
 /** That many facts are looked for with one question to the database. */
 const together = 50
 
-type Full = MemoryRow & { nr: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
+type Full = Omit<MemoryRow, "source"> & { nr: number; source: string | null; matters: string | null; serious: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
 /** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. `elsewhere`: what another memory than Fenir's own had. `asked`: the chat it was asked for in. */
 export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[]; elsewhere: MemoryRow[]; asked?: string | undefined }
 type Suggestion = Record<"id" | "bot" | "chat" | "field" | "line" | "answer", string> & { replaces: string | null }
@@ -40,7 +40,7 @@ const withHistory = (db: Db, bot: string, ids: string[]): Full[] =>
   db.prepare("WITH RECURSIVE old (id) AS (SELECT value FROM json_each(?1) UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id) SELECT * FROM memories WHERE id IN old AND bot = ?2 ORDER BY nr").all({ 1: JSON.stringify(ids), 2: bot }) as Full[]
 
 /** The words that a memory was saved from, and those that replaced what it says. */
-function sourcesOf(db: Db, m: MemoryRow & Partial<Pick<Full, "change" | "change_chat">>): Place[] {
+function sourcesOf(db: Db, m: Omit<MemoryRow, "source"> & Partial<Pick<Full, "change" | "change_chat">>): Place[] {
   const found: Place[] = [], text = m.message === null ? undefined : db.prepare("SELECT text FROM messages WHERE id = ?").get(m.message)?.text as string | undefined
   if (text !== undefined) {
     const at = m.quote === null ? undefined : placeOf(m.message!, text, m.quote), near = at ? [at] : placesIn(db, [factOf(m.text)], [{ id: m.message!, text }])
@@ -282,11 +282,11 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
   db.prepare("DELETE FROM unseen WHERE forget = ?").run(f.id)
   db.prepare("DELETE FROM schedule_forgets WHERE forget = ?").run(f.id)
   const there = db.prepare("SELECT 1 FROM chats WHERE id = ?"), free = db.prepare("SELECT 1 FROM memories WHERE nr = ?")
-  const add = db.prepare("INSERT INTO memories (nr, id, bot, text, basis, chat, message, quote, created, about, applies, replaced_by, replaced, change, change_chat, joined) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  const add = db.prepare("INSERT INTO memories (nr, id, bot, text, basis, chat, message, quote, created, about, applies, replaced_by, replaced, change, change_chat, joined, matters, serious, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
   for (const m of memories) {
     const from = m.chat !== null && there.get(m.chat) ? [m.chat, m.message, m.quote] : [null, null, null], changed = m.change_chat === null || there.get(m.change_chat) ? [m.change, m.change_chat] : [null, null]
     db.prepare("DELETE FROM forgotten WHERE id = ?").run(m.id)
-    add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined)
+    add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined, m.matters, m.serious, m.source)
   }
   const others = staysGone(db, f, later)
   for (const m of others.back) db.prepare("DELETE FROM forgotten WHERE id = ? AND forget = ?").run(m.id, f.id)

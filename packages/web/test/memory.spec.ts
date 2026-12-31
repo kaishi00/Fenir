@@ -1,7 +1,7 @@
 // What a bot remembers, in its chats and on its page, against what a real server was recorded saying.
 import fs from "node:fs/promises"
 import type { Page } from "@playwright/test"
-import { answers, button, expect, test } from "./app.ts"
+import { answers, button, expect, recording, test } from "./app.ts"
 
 /** The bots in the saved copy. It is written up to a second after they came. */
 const savedBots = (page: Page) => page.evaluate(() => new Promise<string[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { const head = r.result.transaction("saved").objectStore("saved").get("head"); head.onsuccess = () => { r.result.close(); done(Object.keys(head.result?.bots ?? {})) } } }))
@@ -21,6 +21,32 @@ test("what a bot remembered stands under its answer, and one press takes it back
   await expect(answers(page).last()).toContainText("Not remembered: Teaches maths")
   await expect(answers(page).last().getByRole("button", { name: /^Undo/ })).toHaveCount(0)
   expect(server.unknown).toEqual([])
+})
+
+test("a fact from a page says so at the answer and among the memories, and is put right there", { tag: "@memory.source" }, async ({ page, open }) => {
+  const source = { kind: "page", name: "Schools in Boston", address: "https://boston.example/schools" }
+  const of = JSON.parse(JSON.stringify(recording("memory")), (_, v) => ((v?.kind === "remembered" || v?.basis) && v.text === "Teaches maths" ? { ...v, source } : v))
+  const right = { id: "memory-right", text: "Teaches physics" }, memory = { ...right, basis: "said", chat: null, message: null, created: Date.now(), about: null, applies: null, history: [] }
+  of.steps.push({ ask: { method: "PATCH", path: "/v1/bots/bot-1/memory/memory-2", body: right }, status: 200, answer: { memory } })
+  const server = await open(of, { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }), last = answers(page).last()
+  await expect(last).toContainText("Remembered: Teaches maths, from boston.example")
+  await expect(last.getByRole("link", { name: "boston.example" })).toHaveAttribute("href", source.address)
+  await expect(answers(page).first()).not.toContainText("from")
+  await button(page, "Correct: Teaches maths").click()
+  await expect(page.getByLabel("What is right")).toHaveValue("Teaches maths")
+  await page.getByLabel("What is right").fill("Teaches physics")
+  await button(page, "Save").click()
+  await expect.poll(() => server.asked.filter((a) => a.startsWith("PATCH")).length).toBe(1)
+  await expect(last).toContainText("Teaches physics")
+  await expect(button(page, "Correct: Teaches maths")).toHaveCount(0)
+})
+
+test("restrictions that had no room beside a message are counted under the answer, with the way to all of them", { tag: "@memory.limits" }, async ({ page, open }) => {
+  const of = JSON.parse(JSON.stringify(recording("memory")), (_, v) => (v?.kind === "remembered" && v.text === "Teaches maths" ? { kind: "left-out", count: 3 } : v))
+  await open(of, { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" })
+  await expect(answers(page).last()).toContainText("3 important restrictions of yours didn’t fit beside this message, so Fenir may not have kept to them.")
+  await answers(page).last().getByRole("link", { name: "See what it remembers" }).click()
+  await expect(all(page).first()).toBeVisible()
 })
 
 test("what someone wrote is remembered from its menu, as they put it", { tag: "@memory.remember" }, async ({ page, open }) => {
@@ -65,11 +91,12 @@ test("a list that was asked for before one was saved, and comes after it, doesn'
   await page.getByRole("textbox", { name: "What Fenir should remember" }).fill("The bins go out on Thursday")
   await button(page, "Remember it").click()
   await expect(all(page).first()).toContainText("Not saved yet")
-  server.down = false
   const saved = Promise.withResolvers<void>(), read = Promise.withResolvers<void>()
-  let lists = 0
+  let lists = 0, fresh = false
+  page.on("framenavigated", () => { fresh = true })
   page.on("response", (r) => { if (r.request().method() === "POST" && r.url().endsWith("/memory")) saved.resolve() })
   await page.route("**/v1/bots/bot-1/memory", async (route) => {
+    if (!fresh) return route.abort() // The page before the reload tries again by itself, and its answer would be lost with it.
     if (route.request().method() === "POST") await read.promise
     if (route.request().method() !== "GET" || lists++) return route.continue()
     const old = await route.fetch()
@@ -78,6 +105,7 @@ test("a list that was asked for before one was saved, and comes after it, doesn'
     await new Promise((go) => setTimeout(go, 100))
     await route.fulfill({ response: old })
   })
+  server.down = false
   await page.reload()
   await saved.promise
   await page.waitForTimeout(500) // until the old list is there too

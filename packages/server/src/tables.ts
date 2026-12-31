@@ -574,6 +574,11 @@ CREATE TABLE unseen (
 ) STRICT;
 CREATE INDEX unseen_forget ON unseen (forget);
 ` },
+  // When a memory matters though a request doesn't mention it: kinds of requests and a few questions. Empty for an ordinary fact, null until
+  // that was looked at. `serious`: leaving it out could do harm.
+  { name: "matters", sql: `ALTER TABLE memories ADD COLUMN matters TEXT; ALTER TABLE memories ADD COLUMN serious INTEGER NOT NULL DEFAULT 0` },
+  // The page or file that a fact is from, if the person asked to remember what that says. Null: from what they said themselves. In `given`: such a one.
+  { name: "source", sql: "ALTER TABLE memories ADD COLUMN source TEXT; ALTER TABLE given ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;" },
   // Whether a bot may use a browser, null as long as nobody chose. `browsed`: it has, so it can have a profile with sign-ins.
   { name: "browser-bots", sql: `
 ALTER TABLE bots ADD COLUMN browser INTEGER;
