@@ -22,13 +22,15 @@ export const mostInResult = 2000, mostInAnswer = 12_000, partOfRoom = 0.25
 const least = 300
 /** What the headings of a whole text may take, in tokens. */
 const forHeadings = 300
+/** How many files are named to a model that asked for one that isn't there. */
+const mostNamed = 10
 /** How long saving holds up everything else at a time. */
 const stretchMs = 8
 
 type Kind = "page" | "search" | "file"
 type Row = { id: string; kind: Kind; name: string; address: string | null; tokens: number; pieces: number }
-/** `texts`: all of it, in order, each from one page if it has pages. `chat`: none for a file. `links`: the addresses it leads to. */
-export type NewLong = { kind: Kind; bot: string; chat?: string; name: string; address?: string; texts: { text: string; page?: number }[]; links?: string[] }
+/** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. */
+export type NewLong = { kind: Kind; bot: string; chat?: string; file?: string; name: string; address?: string; texts: Iterable<{ text: string; page?: number }>; links?: string[] }
 export type Saved = { id: string; code: string; tokens: number; pieces: number }
 
 export const codeOf = (id: string): string => `f-${id.slice(0, 8)}`
@@ -36,9 +38,9 @@ const nothing = "There is nothing here with this code. An address is only opened
 const idOf = (code: string): string | undefined => /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(code.trim())?.[1]
 
 /** Without the tags that say where it begins and ends, or that Fenir's own words are in. Never longer than before. */
-const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:outside|from-fenir)\b)/gi, "(")
+export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:outside|from-fenir|from-file)\b)/gi, "(")
 const clip = (text: string, bytes: number): string => (Buffer.byteLength(text) <= bytes ? text : `${text.slice(0, fits(text, bytes - 3))}…`)
-const short = (text: string, bytes = 100): string => clip(plain(text).replace(/\s+/g, " ").trim(), bytes)
+export const short = (text: string, bytes = 100): string => clip(plain(text).replace(/\s+/g, " ").trim(), bytes)
 const kinds: Record<Kind, string> = { page: "a web page", search: "a web search", file: "a file" }
 const where = (p: { at: number; page: number | null; heading: string | null }, of: number) => `piece ${p.at} of ${of}${p.page === null ? "" : `, page ${p.page}`}${p.heading === null ? "" : `, under "${short(p.heading)}"`}`
 
@@ -56,13 +58,21 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   chats.onOpen((db) => { db.prepare("DELETE FROM long WHERE whole = 0").run() }) // the server stopped while it was saved
 
   /** Saves all of one, a little at a time, so that nobody waits for it. */
-  async function save(a: Access, { kind, bot, chat, name, address, texts, links = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
+  async function save(a: Access, { kind, bot, chat, file, name, address, texts, links = [] }: NewLong, signal?: AbortSignal): Promise<Saved> {
     const db = chats.open(a), id = randomUUID(), forgot = () => Number(db.prepare("SELECT forgot FROM bots WHERE id = ?").get(bot)?.forgot), before = forgot()
     chats.bot(a, bot)
     if (chat !== undefined && chats.get(a, chat).bot !== bot) throw new NotFound()
-    db.prepare("INSERT INTO long (id, kind, bot, chat, name, address, created) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, name.toWellFormed(), address ?? null, now())
+    db.prepare("INSERT INTO long (id, kind, bot, chat, file, name, address, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, kind, bot, chat ?? null, file ?? null, name.toWellFormed(), address ?? null, now())
     let at = 0, tokens = 0
-    const pieces = function* () { for (const { text, page } of texts) for (const p of cut(text.toWellFormed().normalize("NFC"))) yield { ...p, page } }()
+    const pieces = function* () {
+      let under: string | null = null
+      for (const { text, page } of texts) {
+        const some = cut(text.toWellFormed().normalize("NFC"), under)
+        let next = some.next()
+        for (; !next.done; next = some.next()) yield { ...next.value, page }
+        under = next.value
+      }
+    }()
     try {
       for (let more = true; more;) {
         signal?.throwIfAborted()
@@ -88,7 +98,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       if (db.isOpen) { db.prepare("DELETE FROM long WHERE id = ?").run(id); emptyLog(db) }
       if (db.isOpen && !db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
       throw e
-    }
+    } finally { pieces.return() }
     return { id, code: codeOf(id), tokens, pieces: at }
   }
 
@@ -97,8 +107,13 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     const start = idOf(what), [by, value] = start === undefined ? ["l.address = ?1", what.trim()] : ["l.id >= ?1 AND l.id < ?1 || '~'", start]
     const rows = db.prepare(`SELECT l.id, l.kind, l.name, l.address, l.tokens, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
       WHERE ${by} AND l.bot = ?2 AND (l.chat = ?3 OR l.kind = 'file') AND l.whole = 1 ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: chat }) as Row[]
-    if (!rows.length || (start !== undefined && rows.length > 1)) throw new Refused(nothing)
-    return rows[0]!
+    if (rows.length === 1 || (rows.length && start === undefined)) return rows[0]!
+    // A file is known by its name too, since the message that it came with can be in another chat.
+    const files = db.prepare("SELECT id, kind, name, address, tokens, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 ORDER BY created DESC, rowid DESC").all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
+    const same = files.find((f) => low(f.name) === low(what)), like = same ? [same] : files.filter((f) => low(what) && low(f.name).includes(low(what)))
+    if (like.length === 1) return like[0]!
+    const some = (like.length ? like : files).slice(0, mostNamed)
+    throw new Refused(`${nothing}${some.length ? ` ${like.length ? "Several files are called something like it" : "Files that they gave you"}:\n${some.map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
   }
   /** What the answer that is being written may still take in with one result. */
   function left(db: Db, a: Access, chat: string): number {
@@ -123,7 +138,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     description: "Reads a web page or another long text in pieces. With only `what` you get its beginning and its headings.",
     input: {
       type: "object", required: ["what"],
-      properties: { what: { type: "string", description: "Its code, such as f-1a2b3c4d, or the address of a page, exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds the pieces with these words" }, piece: { type: "integer", description: "Gives this one" } },
+      properties: { what: { type: "string", description: "Its code, such as f-1a2b3c4d, the name of a file that they gave you, or the address of a page, exactly as the person, a search or a page gave it" }, words: { type: "string", description: "Finds the pieces with these words" }, piece: { type: "integer", description: "Gives this one" } },
     },
     async run(a, chat, { what, words, piece }, signal) {
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")

@@ -138,6 +138,8 @@ export const cases: Cases = {
   "message-send": async (h) => {
     const before = await all(h), asked = h.asked().length
     await closed(h, "POST", "/messages", { id: randomUUID(), text: "say Let me in" })
+    // Another's file reads like one that doesn't exist, and the message isn't there either.
+    await others(h, async (me, them) => { for (const file of [them.file, them.arriving, h.madeUp]) assert.deepEqual(await h.call(me.key, "POST", `/v1/chats/${me.chat}/messages`, { id: randomUUID(), text: "say What is in it", files: [file] }), { status: 404, body: { error: "not found" } }) })
     assert.deepEqual([await all(h), h.asked().length], [before, asked])
   },
 }
