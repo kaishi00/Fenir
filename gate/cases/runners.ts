@@ -20,10 +20,16 @@ export const cases: Cases = {
     // Named with their space, with my own space, and one that doesn't exist: all three read the same.
     for (const [id, space] of [[them.running, them.space], [them.running, me.space], [h.madeUp, h.madeUp]] as const) {
       const answer = await h.sync(me, [...h.open.get(me.name)!, { id, space, ...end }])
-      assert.deepEqual(answer, { run: [], stop: [], settled: [], notFound: [id] })
+      assert.deepEqual(answer, { run: [], stop: [], settled: [], send: [], notFound: [id] })
     }
     assert.deepEqual(await h.ok(them.key, "GET", `/v1/spaces/${them.space}/commands/${them.running}`), before)
     assert.equal((await h.call(me.key, "POST", "/v1/runner/sync", {})).status, 401)
+  }),
+  "runner-output": (h) => others(h, async (me, them) => {
+    // A computer can't say what a command of someone else printed, nor learn that there is one.
+    for (const [space, id] of [[them.space, them.done], [me.space, them.done], [them.space, h.madeUp]])
+      await h.same(me.secret, "PUT", `/v1/runner/spaces/${space}/commands/${id}/output`, `/v1/runner/spaces/${h.madeUp}/commands/${h.madeUp}/output`, "made up")
+    assert.equal((await h.call(me.key, "PUT", `/v1/runner/spaces/${me.space}/commands/${me.done}/output`, "x")).status, 401)
   }),
   "runner-asks": (h) => others(h, async (me, them) => {
     for (const key of [undefined, me.key, h.madeUp]) assert.equal((await h.call(key, "GET", "/v1/runner/asks")).status, 401)

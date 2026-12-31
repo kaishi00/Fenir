@@ -49,7 +49,7 @@ test("a command is sent, runs, and its result is confirmed", (t) => {
   const id = commands.queue(mine, runner, work)
   assert.deepEqual(commands.sync(runner, say()).run, [{ ...work, id, space: mine.space }])
   assert.equal(commands.view(mine, id).state, "sent")
-  assert.deepEqual(commands.sync(runner, say([{ id, space: mine.space, state: "running" }])), { run: [], stop: [], settled: [], notFound: [] })
+  assert.deepEqual(commands.sync(runner, say([{ id, space: mine.space, state: "running" }])), { run: [], stop: [], settled: [], send: [], notFound: [] })
   assert.equal(commands.view(mine, id).state, "running")
   assert.deepEqual(commands.sync(runner, say([settled(id, mine.space)])).settled, [id])
   const view = commands.view(mine, id)
@@ -125,7 +125,7 @@ test("a runner reports only on commands it has access to", (t) => {
   commands.sync(runner, say())
   const his = pairing.pair(pairing.newCode(ben), "pc", "win32").runner
   const answer = commands.sync(his, say([settled(id, mine.space), settled("made-up", "nowhere")]))
-  assert.deepEqual(answer, { run: [], stop: [], settled: [], notFound: [id, "made-up"] })
+  assert.deepEqual(answer, { run: [], stop: [], settled: [], send: [], notFound: [id, "made-up"] })
   assert.equal(commands.view(mine, id).state, "sent")
   assert.throws(() => commands.queue(server.access(ben, server.personalSpace(ben)), runner, work), NotFound)
 })

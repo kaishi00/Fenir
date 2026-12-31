@@ -21,7 +21,7 @@ test("contained commands of two people both run, on Windows one after the other"
     if (reports.filter((r) => r.state === "running").length > 1) together = true
     for (const r of reports) if (r.state === "settled") ended.set(r.id, r.outcome)
     const busy = reports.filter((r) => r.state === "running").map((r) => r.id)
-    const answer: SyncResponse = { run: queue.filter((q) => !ended.has(q.id) && !busy.includes(q.id)), stop: [], settled: [...ended.keys()], notFound: [] }
+    const answer: SyncResponse = { run: queue.filter((q) => !ended.has(q.id) && !busy.includes(q.id)), stop: [], settled: [...ended.keys()], send: [], notFound: [] }
     await new Promise((r) => setTimeout(r, 100))
     res.end(JSON.stringify(answer))
   }).listen(0, "127.0.0.1")
@@ -41,7 +41,7 @@ test("on the server's own computer it waits until the server knows it, and one t
   let asked = 0
   const server = http.createServer((req, res) => {
     req.resume()
-    res.writeHead(++asked < 3 ? 401 : 200).end(JSON.stringify({ run: [], stop: [], settled: [], notFound: [] } satisfies SyncResponse))
+    res.writeHead(++asked < 3 ? 401 : 200).end(JSON.stringify({ run: [], stop: [], settled: [], notFound: [], send: [] } satisfies SyncResponse))
   }).listen(0, "127.0.0.1")
   await once(server, "listening")
   t.after(() => { server.closeAllConnections(); server.close() })

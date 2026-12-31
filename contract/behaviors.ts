@@ -46,6 +46,9 @@ export const behaviors: Record<string, Behavior> = {
   "work.stop": {
     promise: "A person can stop a command and all it started.",
   },
+  "work.output": {
+    promise: "All that a command of a chat printed can be read there in parts, the beginning and the end of a very long one. What is missing, still on its way or lost is always said.",
+  },
   "work.local": {
     promise: "Fenir runs its owner's commands on the computer it is installed on without pairing anything, and a device that signs in never becomes one that runs commands.",
     real: ["Linux", "Mac", "Windows"],
