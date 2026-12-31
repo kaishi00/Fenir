@@ -8,7 +8,7 @@ import { joined, wordsOf } from "./words.ts"
 
 /** How many of what a chat read last are looked through, and how many pieces of each. */
 const mostRead = 20, mostPieces = 400
-const longestName = 200
+const longestName = 200, longestAddress = 4000
 
 type Read = { id: string; kind: "page" | "search" | "file"; name: string; address: string | null }
 /** What a chat has read, piece by piece, the newest first. */
@@ -44,8 +44,13 @@ export function addsTo(db: Db, chat: string, said: string[], more: string[]): bo
 }
 /** As a model reads it. A title isn't in there, since whoever wrote it could mean it for the model. */
 export const sourceLine = (s: Source): string => (s.kind === "page" ? `from ${new URL(s.address).host}, not from them` : s.kind === "file" ? "from a file, not from them" : "from something you read, not from them")
+/** As it was saved. One from before addresses were checked can have one that is none. */
+export function savedSource(saved: string): Source {
+  const source: unknown = JSON.parse(saved)
+  return isSource(source) ? source : { kind: "other" }
+}
 /** Of what another memory gave back. */
 export function isSource(x: unknown): x is Source {
-  const s = (x ?? {}) as Record<string, unknown>, short = (t: unknown) => typeof t === "string" && t.length > 0 && t.length <= 2000
-  return s.kind === "other" || (s.kind === "file" && short(s.name)) || (s.kind === "page" && short(s.name) && short(s.address) && /^https?:$/.test(URL.parse(s.address as string)?.protocol ?? ""))
+  const s = (x ?? {}) as Record<string, unknown>, short = (t: unknown, most = 2000) => typeof t === "string" && t.length > 0 && t.length <= most
+  return s.kind === "other" || (s.kind === "file" && short(s.name)) || (s.kind === "page" && short(s.name) && short(s.address, longestAddress) && /^https?:$/.test(URL.parse(s.address as string)?.protocol ?? ""))
 }

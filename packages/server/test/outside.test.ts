@@ -121,6 +121,10 @@ describe("what is marked, and what a bot may do then", () => {
     const next = await h.say(await h.open(), "When is the harbour festival?")
     assert.equal(next.state, "done")
     assert.match(h.a.ai.notes.at(-1)!.join(), /3 June .*not from them/)
+    // One that was saved before addresses were checked.
+    db.prepare("UPDATE memories SET source = ?").run(JSON.stringify({ kind: "page", name: "Festival", address: "https://a|b" }))
+    assert.equal((await h.say(await h.open(), "When is the harbour festival?")).state, "done")
+    assert.match(h.a.ai.notes.at(-1)!.join(), /3 June .*from something you read, not from them/)
   })
 
   test("words from before a memory don't let a page change it later", async (t) => {
