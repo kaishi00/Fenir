@@ -133,7 +133,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
   return <article className="reply" ref={all} aria-busy={writing}>
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
-    {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} />}
+    {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} />}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}

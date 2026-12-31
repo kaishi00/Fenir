@@ -52,7 +52,7 @@ export type Next = { together: string; what: string; repair?: boolean; after?: s
 
 const isOpen = (t: Row) => t.state === "queued" || t.state === "running" || t.state === "waiting"
 /** Also one that had ended, was taken up again and then stopped, which is what it was before. */
-const isHeld = (t: Row) => t.state === "stopped" || t.held === 1 || t.why === "stopped-twice"
+const isHeld = (t: Row) => t.state === "stopped" || t.held > 0 || t.why === "stopped-twice"
 const rowOf = (db: Db, chat: string) => db.prepare("SELECT chat, state, why, was, until, most, began, ended, held FROM tasks WHERE chat = ?").get(chat) as Row | undefined
 const lastDay = (db: Db, chat: string) => db.prepare("SELECT day FROM messages WHERE chat = ? AND day IS NOT NULL ORDER BY created DESC LIMIT 1").get(chat)?.day as string | undefined
 /** What the person is told of one that waits. */
@@ -135,7 +135,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   /** What one that had ended was before it was taken up again, for as long as it only answers and does nothing. */
   const asBefore = (db: Db, t: Row) => (t.was === null || db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? AND p.call IS NOT NULL AND p.name <> ? LIMIT 1").get(t.chat, t.began, endTool) ? undefined : JSON.parse(t.was) as Pick<Row, "state" | "why">)
   /** Stopped. If it had ended and has done nothing since, it is again what it was, and what waits for it has that. */
-  const stopped = (db: Db, t: Row): void => { const was = asBefore(db, t); put(db, t.chat, was?.state ?? "stopped", was?.why ?? null); db.prepare("UPDATE tasks SET held = 1 WHERE chat = ?").run(t.chat); holdWaiting(db, t.chat) }
+  const stopped = (db: Db, t: Row): void => { const was = asBefore(db, t); put(db, t.chat, was?.state ?? "stopped", was?.why ?? null); db.prepare("UPDATE tasks SET held = ? WHERE chat = ?").run(now(), t.chat); holdWaiting(db, t.chat) }
   /** Something new to do: it gets its turn, unless it has used up its tokens. */
   function takeUp(db: Db, t: Row, created: number): void {
     if (t.held) db.prepare("UPDATE tasks SET held = 0 WHERE chat = ?").run(t.chat)
@@ -158,7 +158,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       const last = db.prepare("SELECT problem, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps, (SELECT json_array(name, input) FROM parts WHERE message = m.id AND call IS NOT NULL AND result IS NULL ORDER BY nr LIMIT 1) AS at FROM messages m WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 2").all(chat) as { problem: string | null; steps: number; at: string | null }[]
       const twice = !owed(db, chat) && last.length === 2 && last.every((m) => m.problem === cutOff) && !last[0]!.steps && last[0]!.at === last[1]!.at
       if (!owed(db, chat)) goOn(db, chat)
-      if (twice) waits(db, chat, "stopped-twice")
+      if (twice) { waits(db, chat, "stopped-twice"); db.prepare("UPDATE tasks SET held = ? WHERE chat = ?").run(now(), chat) }
       else put(db, chat, "queued")
     })
   }
@@ -399,6 +399,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     },
     /** Whether it was stopped, so that only the person can have it go on: they write to it, or ask for exactly that somewhere else. */
     isHeld: (a: Access, chat: string): boolean => isHeld(find(a, chat)),
+    /** Since when, if it is. */
+    heldAt: (a: Access, chat: string): number | undefined => { const t = find(a, chat); return isHeld(t) ? t.held || (t.ended ?? 0) : undefined },
     /**
      * Its bot passes something on, which counts like what the person writes to it. `from`: the chat where it does. `asked`: the person had just written there. `yes`: the person wants it to go on, though it was stopped.
      * In a transaction. Gives what to do once that is saved.
