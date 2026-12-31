@@ -1,5 +1,6 @@
 import { parseAccount, object, type Account } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { app } from "../chats/state.ts"
 import { timeOf } from "../chats/when.ts"
 import { Field, Submit } from "../gate/fields.tsx"
@@ -34,8 +35,8 @@ export function ModelsPage({ me }: { me: Me }) {
   const shared = [...new Set(models?.models.filter((m) => m.from !== null).map((m) => m.ref.account))].map((id) => { const of = models!.models.filter((m) => m.ref.account === id); return { id, name: of[0]!.accountName, from: of[0]!.from, models: of.map((m) => m.name) } })
   const why = (id: string) => models?.problems.find((p) => p.account === id)?.why
   const change = (id: string) => (open === id ? setOpen(undefined) : (setOpen(id), setSaid("")))
-  const saved = (id: string, words: string) => { setOpen(undefined); setSaid(words); requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-glide="${id}"] > button`)?.focus()) }
-  const gone = (words: string) => { setOpen(undefined); setSaid(words); back() }
+  const saved = (id: string, words: string) => { flushSync(() => { setOpen(undefined); setSaid(words) }); requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-glide="${id}"] > button`)?.focus()) }
+  const gone = (words: string) => { flushSync(() => { setOpen(undefined); setSaid(words) }); back() }
 
   return <>
     <section className="part">

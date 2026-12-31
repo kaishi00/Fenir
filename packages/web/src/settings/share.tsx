@@ -1,6 +1,7 @@
 // The owner lets everyone here use an account of theirs, up to a limit for whoever they like, and sees how much each took.
 import { object, parseAccount, parseAccounts, parseUses, type Account, type Limit, type Use } from "@fenir/protocol"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 import { line } from "../chats/connection.ts"
 import { app } from "../chats/state.ts"
 import { dayOf } from "../chats/when.ts"
@@ -126,7 +127,8 @@ const within = (days: number) => spans.find(([d]) => d === String(days))?.[1] ??
 const amount = (typed: string) => { const t = typed.trim(), n = /^(\d+|\d{1,3}([., ]\d{3})+)$/.test(t) ? Number(t.replace(/\D/g, "")) : 0; return Number.isSafeInteger(n) && n > 0 ? n : undefined }
 function One({ person: p, limit, uses, lost, onSet }: { person: Person; limit: Limit | undefined; uses: Use[] | undefined; lost: boolean; onSet: (limit: Omit<Limit, "person"> | undefined) => Promise<void> }) {
   const [open, setOpen] = useState(false), opener = useRef<HTMLButtonElement>(null)
-  const close = () => { setOpen(false); requestAnimationFrame(() => opener.current?.focus()) }
+  // Drawn at once: after an answer from the server, the next frame could come before the button is back.
+  const close = () => { flushSync(() => setOpen(false)); requestAnimationFrame(() => opener.current?.focus()) }
   return <li><span className="person" data-letter={[...p.name][0]} />
     <div><b>{p.name}</b><p className="small muted">{took(uses, lost)}</p><p className="small">{limit ? `At most ${number(limit.tokens)} tokens in ${within(limit.days)}` : "No limit"}</p></div>
     {open ? <Edit person={p} limit={limit} onSet={async (l) => { await onSet(l); close() }} onClose={close} />
