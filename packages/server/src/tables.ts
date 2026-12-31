@@ -554,6 +554,17 @@ INSERT INTO clock DEFAULT VALUES;
 ALTER TABLE notices ADD COLUMN slot TEXT;
 CREATE INDEX notices_slot ON notices (slot) WHERE slot IS NOT NULL;
 ` },
+  // `unseen`: pictures that a forget took from models, until it is taken back. `wide` and `high`: of the copy of a picture that models get, once all of it is there. `seen`: that copy goes along with the message.
+  { name: "pictures", sql: `
+ALTER TABLE files ADD COLUMN wide INTEGER;
+ALTER TABLE files ADD COLUMN high INTEGER;
+ALTER TABLE message_files ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE unseen (
+  message TEXT NOT NULL, nr INTEGER NOT NULL, forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE,
+  PRIMARY KEY (message, nr, forget), FOREIGN KEY (message, nr) REFERENCES message_files ON DELETE CASCADE
+) STRICT;
+CREATE INDEX unseen_forget ON unseen (forget);
+` },
   // When a memory matters though a request doesn't mention it: kinds of requests and a few questions. Empty for an ordinary fact, null until
   // that was looked at. `serious`: leaving it out could do harm.
   { name: "matters", sql: `ALTER TABLE memories ADD COLUMN matters TEXT; ALTER TABLE memories ADD COLUMN serious INTEGER NOT NULL DEFAULT 0` },

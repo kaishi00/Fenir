@@ -7,6 +7,7 @@ import { addDid, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, tit
 import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
+import { ended as forgetEnded } from "./memory/forget.ts"
 import { forgotIn, readable } from "./memory/readable.ts"
 import type { Boundary, Looked } from "./memory/boundary.ts"
 import type { Models } from "./models.ts"
@@ -54,7 +55,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   const mine = tools.filter((t) => (kind === "task" ? t.work : t.work !== "only") && (t.there?.(a, chat) ?? true)), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
   const task = asked === null ? {} : { task: { goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text FROM messages WHERE id = ? AND sender = 'person'").get(id); return m ? [[read(id, m.text as string), ...codesOf(db, id)].filter((x) => x).join("\n")] : [] }) } }
-  return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat) }; return { name, description, input } }) : [] }
+  return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: models.sees(a, ref) === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat) }; return { name, description, input } }) : [] }
 }
 
 export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach">) {
@@ -73,6 +74,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     }
     for (const { id, chat, text } of db.prepare("SELECT id, chat, text FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string }[]) {
       close(db, id, { text, state: "interrupted", problem: cutOff })
+      forgetEnded(db, id)
       if (!tasks.is(db, chat)) note(db, id, "interrupted", now())
       touch(db, chat)
     }
