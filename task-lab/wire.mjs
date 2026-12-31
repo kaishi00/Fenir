@@ -54,7 +54,7 @@ export function openWire({ log, most, real = globalThis.fetch, spent = 0 }) {
       const headers = new Headers(request.headers); headers.delete("content-length"); headers.delete("x-lab")
       if (t && plan.layout !== "today") { headers.set("session-id", body.prompt_cache_key); headers.set("x-client-request-id", body.prompt_cache_key) }
       res = await (w.model ? w.model(body, t) : real(url, { method: "POST", headers, body: JSON.stringify(body), signal: request.signal, redirect: "error" }))
-      if (!w.heads) { w.heads = [...res.headers].filter(([k]) => /limit|usage|quota|codex|plan|remaining|credit/i.test(k)); fs.appendFileSync(log, `${JSON.stringify({ headers: w.heads })}\n`) }
+      if (!w.heads) { w.heads = [...res.headers].filter(([k]) => /limit|usage|quota|codex|plan|remaining|credit/i.test(k)).map(([k, x]) => (/state|token|key|id$/i.test(k) ? [k] : [k, x])); fs.appendFileSync(log, `${JSON.stringify({ headers: w.heads })}\n`) }
       const read = new TextDecoder()
       return new Response(res.body.pipeThrough(new TransformStream({
         transform(part, c) { first ??= performance.now(); raw += read.decode(part, { stream: true }); if (!wrote && /response\.(output_text|function_call_arguments)\.delta/.test(raw)) wrote = performance.now(); c.enqueue(part) },

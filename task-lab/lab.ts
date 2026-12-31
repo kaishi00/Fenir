@@ -6,7 +6,7 @@
 import fs from "node:fs"; import path from "node:path"; import { randomUUID } from "node:crypto"; import { spawnSync } from "node:child_process"; import { parseArgs } from "node:util"; import { pathToFileURL } from "node:url"
 import { groups } from "./scripts.mjs"; import { checks, pages, search } from "./pages.mjs"; import { endOf, laidOut, openWire, size, taskOf } from "./wire.mjs"
 const { values: v } = parseArgs({ options: { fenir: { type: "string" }, out: { type: "string" }, most: { type: "string", default: "100000" }, do: { type: "string" }, group: { type: "string", default: "coding" }, layout: { type: "string", default: "today" }, worker: { type: "string" }, main: { type: "string", default: "gpt-6.2-sol" }, start: { type: "string", default: "together" }, name: { type: "string", default: "" }, brief: { type: "boolean", default: false }, dry: { type: "boolean", default: false }, only: { type: "string" } } })
-const here = import.meta.dirname, out = v.out!, log = path.join(out, "requests.jsonl"), g = (groups as any)[v.group!], n: number = g.n
+const here = import.meta.dirname, out = path.resolve(v.out!), log = path.join(out, "requests.jsonl"), g = (groups as any)[v.group!], n: number = g.n
 fs.mkdirSync(out, { recursive: true })
 const spentBefore = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").reduce((s, l) => { const r = JSON.parse(l); return s + (r.input ?? 0) + (r.output ?? 0) }, 0) : 0
 const token = v.dry ? "dry" : fs.readFileSync(0, "utf8").split("\n")[0]!.trim()
@@ -62,7 +62,7 @@ async function record() {
     last = i === g.says.length - 1
     if (last && v.brief) { const old = w.replay; w.replay = (b: any, x: any) => { if (!x) b.input.push({ role: "user", content: [{ type: "input_text", text: briefNote }] }); return old(b, x) } }
     await a.send(ana, chat, text)
-    if (last) { for (let i = 0; i < 600 && !chatRaw.some((r) => startsIn(r).length); i++) await pause(500); await pause(v.dry ? 500 : 3000); break }
+    if (last) { for (let i = 0; i < 600 && !chatRaw.some((r) => startsIn(r).length); i++) { await pause(500); const m = (await a.messages(ana, chat)).at(-1); if (m.from === "model" && m.state !== "writing" && !chatRaw.some((r) => startsIn(r).length)) throw new Error(`No tasks were started. It said: ${m.text} ${m.problem ?? ""}`) } await pause(v.dry ? 500 : 3000); break }
     const m = await a.answered(ana, chat); if (m.state !== "done") throw new Error(`The chat: ${m.state} ${m.problem}`)
     plannedN.push(chatRaw.length)
   }
