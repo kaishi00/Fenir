@@ -73,6 +73,7 @@ describe("what counts as a loop", { tags: ["work.loops"] }, () => {
     }
     assert.ok(watch("gh run view 7", "queued").includes("wait longer"))
     assert.equal(watch("gh run view 7", "failed: 1 test"), "failed: 1 test")
+    for (let i = 0; i < 30; i++) assert.ok(s.does("end_task", { how: "done" }, { text: "A command of yours hasn't ended", failed: true, waits: true }).startsWith("A command"))
     // The same tests again and again, after changes that were made in ways that Fenir can't see, too.
     for (let i = 0; i < 30; i++) assert.ok(watch("pnpm test", "exit 1: 1 failed").startsWith("exit 1"))
     assert.ok(!s.stuck())

@@ -29,7 +29,7 @@ export const endTask = (chats: Chats): Tool => ({
     if (how === "partly" && (typeof left !== "string" || !left.trim() || left.length > 500)) throw new Refused('With partly, say in "left" what is missing, in one line.')
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
     const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
-    if (runs) throw new Refused(`A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`)
+    if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
     return { text: "Write your last words now." }
   },
 })

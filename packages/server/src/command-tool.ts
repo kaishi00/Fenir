@@ -152,28 +152,27 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   }
 
   /** What a model gets of a command that ended, or still runs. */
-  async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true; unknown?: true }> {
+  async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
     const code = codeOf(id), end = v.outcome, boxed = (JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command).level === "contained"
     if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
     const how = end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
       : `Nobody knows how it ended, because ${lostBy[end.why]}.${boxed ? " It could change nothing but the folder of this chat, so look there before you run anything again." : ""}`
-    const open = end.kind === "unknown" ? { unknown: true as const } : {}
     if (v.whole === "coming") v = await wait((x) => x.whole !== "coming", comingMs)
     const all = v.whole === "saved" ? await long().shortened(a, chat, id, mostShown) : undefined
     v = commands.view(a, id) // some of it can have been forgotten meanwhile
-    if (!v.output && v.whole === "lost") return { text: `${how}\n(What it printed is NOT KEPT, because the person had something forgotten meanwhile. Nobody can read it.)`, ...open }
-    if (!v.output?.bytes) return { text: end.kind === "unknown" ? how : `${how}\n(it printed nothing)`, ...open }
+    if (!v.output && v.whole === "lost") return { text: `${how}\n(What it printed is NOT KEPT, because the person had something forgotten meanwhile. Nobody can read it.)` }
+    if (!v.output?.bytes) return { text: end.kind === "unknown" ? how : `${how}\n(it printed nothing)` }
     const { head, tail, bytes } = v.output, inside = (text: string) => `${how}\n<outside>\n${plain(text)}\n</outside>`
-    if (v.whole === "shown") return { text: inside(head + tail), ...open }
-    if (all !== undefined) return { text: inside(all), ...open }
+    if (v.whole === "shown") return { text: inside(head + tail) }
+    if (all !== undefined) return { text: inside(all) }
     const rest = `${(bytes - Buffer.byteLength(head + tail)).toLocaleString("en-US")} bytes`
-    return { text: inside(`${head}\n[… ${rest} ${v.whole === "coming" ? `aren't here yet. Read them later with the code ${code}` : "NOT KEPT. Nobody can read them"} …]\n${tail}`), ...open }
+    return { text: inside(`${head}\n[… ${rest} ${v.whole === "coming" ? `aren't here yet. Read them later with the code ${code}` : "NOT KEPT. Nobody can read them"} …]\n${tail}`) }
   }
 
   const what = "Runs a command on Fenir's own computer and gives what it prints. This chat has a folder there, where it starts and where files stay."
   return {
-    name: "run", outside: true, work: true, watches: () => true, acts: ({ command }) => (command ? "again" : false), // a build, a test and a site all change what the same command gives
+    name: "run", outside: true, work: true, watches: () => true, // a build, a test and a site all change what the same command gives. And one that nobody knows the end of is asked about below
     description: what,
     as: (a, chat) => ({ description: `${what} ${levelOf(a, chat) === "contained" ? "It can change nothing but that folder, and reaches only the sites that you name." : "It can do all that the person's own account there can, so be careful."}` }),
     input: {

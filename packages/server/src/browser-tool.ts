@@ -47,6 +47,8 @@ export function actOf(input: Record<string, unknown>): Act {
   }
 }
 
+const looks = (what: unknown) => what === "open" || what === "read" || what === "find"
+
 function said(d: Done): { text: string; failed?: true } {
   const why = d.waits ? `${d.why ?? ""} Stop using the browser, and tell the person that you go on by yourself once they give it back.`.trim() : d.why
   return { text: [why, d.page?.text].filter(Boolean).join("\n\n") || "Done.", ...(d.done === "yes" ? {} : { failed: true }) }
@@ -56,7 +58,7 @@ function said(d: Done): { text: string; failed?: true } {
 export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, commands: Pick<Commands, "platform">): Tool {
   const can = (a: Access) => commands.platform(a) === "linux"
   return {
-    name: "browser", outside: true, work: true, aside: ["page"], watches: ({ do: what }) => what === "open" || what === "read" || what === "find", // a page can change by itself
+    name: "browser", outside: true, work: true, aside: ["page"], watches: ({ do: what }) => looks(what), // a page can change by itself
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or card details that you don't have.",
     input: {
       type: "object", required: ["do"],
@@ -78,13 +80,14 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, comma
       if (!mayBrowse(db, chat)) throw new Refused("This bot may not use a browser. The person can change that in the bot's settings.")
       if (!can(a)) throw new Refused("There is no browser for this person here.")
       const act = actOf(input)
+      const unsure = looks(act.do) ? {} : { unknown: true as const }
       try {
         const done = await browser.act(a, chat, act, signal)
         if (!signal.aborted) db.prepare("UPDATE chats SET waits = ?1 WHERE id = ?2 AND waits <> ?1").run(Number(done.waits === true), chat)
-        return { ...said(done), did: { kind: "browsed" } }
+        return { ...said(done), ...(done.done === "unknown" ? unsure : {}), did: { kind: "browsed" } }
       } catch (e) {
         if (!(e instanceof OutcomeUnknown)) throw e
-        return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, unknown: true, did: { kind: "browsed" } }
+        return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, ...unsure, did: { kind: "browsed" } }
       }
     },
   }

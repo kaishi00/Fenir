@@ -18,9 +18,9 @@ const waitsAt = 3
 
 /** What came of a step. `unknown`: nobody knows whether it took effect. `waits`: what it watches hasn't changed yet, which is never a loop. */
 const came = { fresh: 0, nothing: 1, refused: 2, unknown: 3, waits: 4 } as const
-export type Gave = { text: string; failed?: boolean; refused?: true; unknown?: true }
-/** What a tool does with a call. `acts`: it changes something, so that the same once more would do it twice. "again": that can be meant, as with a test, but not while nobody knows whether it took effect. `looks`: it only finds out, so the same result for other words is nothing new. `watches`: what it gives can change by itself, such as a build or its checks, so asking again is waiting. */
-export type Does = { acts?: boolean | "again"; /** What in a call says nothing about what it asks for. */ aside?: string[]; looks?: boolean; watches?: boolean }
+export type Gave = { text: string; failed?: boolean; refused?: true; unknown?: true; /** It didn't work yet, only because something still runs. */ waits?: true }
+/** What a tool does with a call. `acts`: it changes something, so that the same once more would do it twice. `looks`: it only finds out, so the same result for other words is nothing new. `watches`: what it gives can change by itself, such as a build or its checks, so asking again is waiting. */
+export type Does = { acts?: boolean; /** What in a call says nothing about what it asks for. */ aside?: string[]; looks?: boolean; watches?: boolean }
 type Row = { same: string; gave: string | null; tool: string; failed: number | null; came: number | null; woke: number }
 
 /** With the names in one order, since a model can give them in another. */
@@ -48,9 +48,10 @@ const times = (n: number) => (n === 2 ? "twice" : `${n} times`)
  * Once something else has brought something new, the same call is another matter: a test after a change, or a page that was looked at in between.
  */
 export function refusal(db: Db, chat: string, c: ToolCall, does: Does): string | undefined {
-  const { acts = false } = does, same = sameOf(c, does), mine = stepsOf(db, chat).since.filter((r) => r.same === same && r.came !== came.refused && r.came !== came.waits)
-  if (acts && mine.some((r) => r.came === came.unknown || r.came === null)) return "This didn't run. You did exactly this before, and it isn't known whether that took effect. Find out first. If you can't, tell the person."
-  if (acts === true && mine.some((r) => r.woke && !r.failed)) return "This didn't run, because you did exactly this already, and it worked. Go on with what comes next."
+  const { acts = false } = does, same = sameOf(c, does), { since } = stepsOf(db, chat), mine = since.filter((r) => r.same === same && r.came !== came.refused && r.came !== came.waits)
+  const last = since.findLast((r) => r.came !== came.refused)
+  if ((acts && mine.some((r) => r.came === came.unknown || r.came === null)) || (last?.same === same && last.came === came.unknown)) return "This didn't run. You did exactly this before, and it isn't known whether that took effect. Find out first. If you can't, tell the person."
+  if (acts && mine.some((r) => r.woke && !r.failed)) return "This didn't run, because you did exactly this already, and it worked. Go on with what comes next."
   if (mine.length < sameMost) return undefined
   return `This didn't run. You did exactly this ${times(mine.length)}, and ${mine.at(-1)!.failed ? "it failed each time" : "it gave the same each time"}. Try another way, or say what is in your way. What you started and wait for is told to you by itself.`
 }
@@ -58,7 +59,7 @@ export function refusal(db: Db, chat: string, c: ToolCall, does: Does): string |
 /** Saves what came of a step, which has its row. Gives what the model gets: that, and a word if it leads nowhere. */
 export function noted(db: Db, chat: string, message: string, nr: number, c: ToolCall, does: Does, given: Gave): string {
   const { looks = false, watches = false } = does, same = sameOf(c, does), gave = gaveOf(given.text), { all } = stepsOf(db, chat)
-  const what = given.refused ? came.refused : given.unknown ? came.unknown : given.failed ? came.nothing : !all.some((r) => (r.same === same || (looks && r.tool === c.name)) && r.gave === gave) ? came.fresh : watches ? came.waits : came.nothing
+  const what = given.refused ? came.refused : given.unknown ? came.unknown : given.waits ? came.waits : given.failed ? came.nothing : !all.some((r) => (r.same === same || (looks && r.tool === c.name)) && r.gave === gave) ? came.fresh : watches ? came.waits : came.nothing
   db.prepare("UPDATE step_counts SET same = ?, gave = ?, came = ?, failed = ? WHERE message = ? AND nr = ?").run(same, gave, what, Number(given.failed ?? false), message, nr)
   if (what === came.fresh) return given.text
   const { since } = stepsOf(db, chat), mine = since.filter((r) => r.same === same && r.came !== came.refused).length, add = (words: string) => `${given.text}\n\n<from-fenir>\n${words}\n</from-fenir>`
