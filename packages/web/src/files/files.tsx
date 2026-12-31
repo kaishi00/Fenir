@@ -48,9 +48,9 @@ const states = { arriving: "On its way", stalled: "Still on the device that it w
 export function Beside({ files }: { files: (AddedFile | Attached)[] }) {
   const uploads = useStore(app, (a) => a.uploads), told = useStore(line, (l) => l.told)
   return <ul className="beside small" aria-label={files.length === 1 ? "Its file" : "Its files"}>{files.map((f, i) => {
-    const up = f.id === null ? undefined : uploads.find((u) => u.id === f.id), state = "state" in f ? f.state : undefined, bad = state === "gone" || state === "failed"
+    const up = f.id === null ? undefined : uploads.find((u) => u.id === f.id), state = "state" in f ? f.state : undefined
     const words = state === "gone" ? "It was deleted, so the message goes without it" : state === "failed" ? `${("problem" in f && f.problem) || "It didn’t arrive."} The message goes without it` : up?.state === "going" && state !== "ready" && state !== "reading" ? goes(up, told) : state === undefined || state === "ready" ? "" : states[state]
-    return <li key={f.id ?? i} data-state={state}><Icon name="file" size={14} /><span className="cut">{f.name}</span>{words && <span className={bad ? "problem" : "muted"}>{words}</span>}</li>
+    return <li key={f.id ?? i} data-state={state}><Icon name="file" size={14} /><span className="cut">{f.name}</span>{words && <span className={state === "failed" ? "broken" : state === "gone" ? "problem" : "muted"}>{words}</span>}</li>
   })}</ul>
 }
 const number = (n: number) => n.toLocaleString("en-US")
