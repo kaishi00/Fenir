@@ -389,7 +389,7 @@ The bot writes Markdown or CSV, and Fenir builds the file from it: headings, lis
 
 **Behavior:** `file.make`: "A bot can make a file that the person can open and download, and a change makes a new version." Joined.
 
-- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said. (Tried: LibreOffice for Word and Excel, Poppler for PDF, with all three languages. Not yet: Word, Excel, Pages and Numbers.)
+- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said. (Tried with all three languages: LibreOffice and a Mac's Quick Look for Word and Excel, Poppler and a Mac's PDF reader for PDF. Not yet: Word, Excel, Pages and Numbers.)
 - [x] What E2 made, C2 reads back with the same text.
 
 ---
