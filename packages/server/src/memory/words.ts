@@ -20,6 +20,9 @@ const mostText = 4000, mostWords = 32
 export const joined = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
 const between = new Intl.Segmenter("und", { granularity: "word" })
 
+/** All words of a text, the common ones too, each once. */
+export const everyWord = (text: string): string[] => [...new Set((text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).flatMap((run) => (joined.test(run) ? Array.from(between.segment(run), (s) => s.segment) : [run])))]
+
 /** Of a long text the beginning and the end, where a question usually is. */
 export function wordsOf(text: string): string[] {
   const some = text.length <= mostText ? text : `${text.slice(0, mostText / 2)} ${text.slice(-mostText / 2)}`
