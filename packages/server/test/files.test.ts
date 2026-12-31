@@ -443,7 +443,7 @@ describe("a picture", { tags: ["file.read"] }, () => {
   })
   test("a copy that is none is refused, and the picture says so", async (t) => {
     const h = await gallery(t), begin = async () => { const { id } = await h.begin("a.heic", heic.length); await h.put(id, 0, heic); return id }
-    for (const bad of [jpeg(1601, 10), heic, Buffer.from("text"), jpeg(10, 10).subarray(0, 25), jpeg(10, 10).subarray(0, -2)]) {
+    for (const bad of [jpeg(1601, 10), heic, Buffer.from("text"), jpeg(10, 10).subarray(0, 25), jpeg(10, 10).subarray(0, -2), Buffer.from("a\0 that no kind begins with")]) {
       const id = await begin()
       await h.copy(id, bad)
       await h.over(id)

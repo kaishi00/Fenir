@@ -110,6 +110,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     db.prepare("UPDATE files SET state = 'failed', problem = ? WHERE id = ?").run(problem, id)
     wipe(a, [f.disk])
     changed(a, id)
+    if (f.small_of !== null) failWith(a, f.small_of)
   }
 
   // Reading: one file of each person at a time, so that nobody's twenty hold up another's one.
@@ -135,7 +136,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** The copy of a picture is here. Only the picture itself stays in it. */
   async function copied(a: Access, f: Row, of: string, bytes: Buffer | undefined): Promise<void> {
     const { id, disk } = f, db = chats.open(a), good = bytes && bare(bytes)
-    if (!good || Math.max(good.wide, good.high) > longestSide) { fail(a, id, noCopy, disk); return failWith(a, of) }
+    if (!good || Math.max(good.wide, good.high) > longestSide) return fail(a, id, noCopy, disk)
     const aside = textAt(a, disk)
     await fs.promises.writeFile(aside, good.bytes, { mode: 0o600 })
     await fs.promises.rename(aside, at(a, disk))
