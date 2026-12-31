@@ -142,7 +142,7 @@ type Read = { items: Item[]; whole: boolean; goesOn: boolean }
  */
 function read(db: Db, chat: string, { ref, task, tools = [] }: For, room: number, { answering, all = false, summary }: With): Read {
   const parts = db.prepare("SELECT kept, text, call, name, input, result, failed, skill FROM parts WHERE message = ? ORDER BY nr"), givenTo = givenWith(db), skillsTo = skillsWith(db), told = toldWith(db), clean = readable(db), groups: Item[][] = []
-  let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true, asks = 0 // those that the bot has to answer
+  let answers: Row[] = [], last: Row | undefined, goesOn = false, size = 0, whole = true, asks = 0 /* those that the bot has to answer */, earlier = false // whether what follows was answered before
 
   /** What the answers to one message come to. Asking again puts a second one behind it. Only the last with something to read counts, but what tools did in any of them did happen. `before`: the steps that go as a text, see `asText`. */
   function answered(open: boolean): { items: Item[]; before: string } {
@@ -175,6 +175,7 @@ function read(db: Db, chat: string, { ref, task, tools = [] }: For, room: number
   for (const m of db.prepare("SELECT id, sender, created, card, text, kept, count, since, account, model, day, EXISTS (SELECT 1 FROM parts WHERE message = messages.id) AS steps FROM messages WHERE chat = ? AND created <= ? AND created > ? ORDER BY created DESC").iterate(chat, from, after) as Iterable<Row>) {
     m.text = clean(m.id, m.text)
     if (m.sender === "model") {
+      if (asks) earlier = true
       if (!last && (m.count !== null || m.id === answering)) {
         const sent = db.prepare("SELECT summary FROM requests WHERE message = ? ORDER BY started DESC, rowid DESC LIMIT 1").get(m.id)
         if (sent || m.count !== null) { // one that is about to be written says nothing yet about what goes on
@@ -194,7 +195,7 @@ function read(db: Db, chat: string, { ref, task, tools = [] }: For, room: number
       continue
     }
     const found = givenTo(m.id), files = told(m.id), newest = !asks++, answer = answered(!all && newest), codes = newest && !task && !all && tools.length ? askedAbout(db, m.id) : []
-    const given = [asks > 2 ? withoutLike(found) : found, skillsTo(m.id), answer.before, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : []), ...(newest && !all && learns(m.text) ? [learnNote(tools.some((t) => t.name === "save_skill"))] : [])].filter((x) => x).join("\n\n")
+    const given = [asks > 2 ? withoutLike(found) : found, skillsTo(m.id), answer.before, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : []), ...(!all && !earlier && learns(m.text) ? [learnNote(tools.some((t) => t.name === "save_skill"))] : [])].filter((x) => x).join("\n\n")
     add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0) + estimate(files), day: m.day, given, files }, ...answer.items])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }

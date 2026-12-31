@@ -7,6 +7,7 @@ import { describe, test, type TestContext } from "node:test"
 import type { Did, Message, Skill } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { rewritten } from "../src/skills/header.ts"
+import { fenirSays } from "../src/chats.ts"
 import { learns } from "../src/skills/learn.ts"
 import { estimate } from "../src/tokens.ts"
 import { app } from "./app.ts"
@@ -56,12 +57,24 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
   test("a /learn that comes while another answer is written changes nothing about that one", async (t) => {
     const h = await home(t, { slowMs: 20 }), post = (text: string) => h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text })
     h.a.ai.next.push({ name: "search_memory", input: { words: "a" } }, { name: "save_skill", input: good })
-    await post("What is new?")
+    await post("slow What is new, and what else is there to say?")
     await post("/learn")
     await h.a.answered(h.ana, h.chat)
-    const asked = h.a.ai.asked.filter((r) => r.messages.findLast((m) => m.from === "person")!.text === "What is new?")
+    const asked = h.a.ai.asked.filter((r) => r.messages.findLast((m) => m.from === "person")!.text === "slow What is new, and what else is there to say?")
     assert.ok(asked.length && asked.every((r) => !r.tools.some((x) => x.name === "save_skill")))
     assert.deepEqual((await h.shown()).filter((d) => d.kind === "skill-card"), [])
+  })
+
+  test("a /learn that waits is still one when something else comes to be answered with it", async (t) => {
+    const h = await home(t, { slowMs: 20 }), post = (text: string) => h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text }), about = () => [h.a.ai.asked.at(-1)!.tools.some((x) => x.name === "save_skill"), JSON.stringify([h.a.ai.asked.at(-1)!.messages, h.a.ai.notes.at(-1)]).split("With /learn").length - 1]
+    await post("slow What is new, and what else is there to say?")
+    await post("/learn")
+    fenirSays(h.a.db(h.ana), h.chat, { kind: "then", tasks: [] }, { now: Date.now(), wakes: true, text: "Go on" }) // as when the last of some tasks ends
+    await h.a.answered(h.ana, h.chat)
+    assert.deepEqual(about(), [true, 1])
+    await post("Thanks")
+    await h.a.answered(h.ana, h.chat)
+    assert.deepEqual(about(), [false, 0])
   })
 
   test("nothing is saved until the person agrees, and they can take it back", async (t) => {

@@ -52,6 +52,14 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     assert.equal(last(h.a).system.replace("Moss", "Fern"), system)
   })
 
+  test("it is told to look for others only if there are some that the list doesn't name", async (t) => {
+    const h = await home(t), says = async () => { await h.say(await h.open(), "Hello"); return [listOf(last(h.a)).length, /You don't see all of them/.test(last(h.a).system)] }
+    for (const name of ["a", "b", "c"]) await h.add(name)
+    assert.deepEqual(await says(), [3, false])
+    await h.add("d")
+    assert.deepEqual(await says(), [3, true])
+  })
+
   test("it opens one, and the person sees which", async (t) => {
     const h = await home(t), s = await h.add("trip-plan", "First ask for the dates."), chat = await h.open(), m = await h.opens(chat, "Trip-Plan")
     assert.match(given(last(h.a))[0]!, /<skill name="trip-plan">\nFirst ask for the dates\.\n<\/skill>/)
