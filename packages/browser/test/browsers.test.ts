@@ -371,6 +371,7 @@ describe("a site where the browser is signed in", { ...real, tags: ["browser.ask
     await b.takeOver("nova", "c1")
     await b.input("nova", "c1", { do: "text", text: "x" })
     await b.handBack("nova", "c1")
+    await until("what the person typed", () => p.web.seen.includes("/key"))
     p.web.seen.length = 0
     d = await b.act("nova", "c1", { do: "read" })
     const { number: at, text } = d.page!, all = [{ do: "click", ref: ref(text, /Pay/) }, { do: "type", ref: ref(text, /Note/), text: "y" }, { do: "key", key: "a" }] as const

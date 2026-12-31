@@ -51,6 +51,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     waiting.delete(key(a, id))
     chats.saved(a.space)
     w.end(said)
+    // Nobody has to say the same again in the bot's other chats.
+    if (said !== "always") return
+    const it = find(db, id)!
+    for (const at of [...waiting.keys()]) if (at.startsWith(`${a.space}/`)) {
+      const other = find(db, at.slice(a.space.length + 1))
+      if (other && other.bot === it.bot && other.of === it.of && other.value === it.value) settle(a, other.id, "always")
+    }
   }
 
   return {

@@ -56,6 +56,21 @@ test("a paste arrives as it is, before the browser goes back, and a picture that
   expect([typed.every((a) => a.do === "text" && a.text.length <= 5000), typed.map((a) => a.text).join("")]).toEqual([true, long])
 })
 
+test("a press that ends beside the page ends at its edge", { tag: "@browser.takeover" }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "a mouse")
+  const s = await watched(page, open)
+  await button(page, "Take over").click()
+  await expect(s.panel.getByText("You have the browser.")).toBeVisible()
+  const box = (await s.panel.getByRole("img").boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 30, box.y + box.height / 2)
+  await page.mouse.up()
+  await expect.poll(() => (s.acts.at(-1) as { do: string }).do).toBe("up")
+  const { x, y } = s.acts.at(-1) as { x: number; y: number }
+  expect([x < 5, Math.abs(y - 400) < 5]).toEqual([true, true])
+})
+
 test("a page's own question is answered, and a connection that breaks comes back by itself", { tag: "@browser.takeover" }, async ({ page, open }) => {
   const s = await watched(page, open)
   s.show({ picture: { ...s.picture, n: 2, turn: "person", asks: "Really pay?" } })

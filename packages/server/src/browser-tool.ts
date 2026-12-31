@@ -40,7 +40,9 @@ export function actOf(input: Record<string, unknown>): Act {
     }
     case "choose": return { ...page, do: "choose", ref: words("ref"), option: words("text") }
     case "key": return { ...page, do: "key", key: words("text") }
-    case "scroll": return { ...page, do: "scroll", to: input.text === "up" ? "up" : "down" }
+    case "scroll":
+      if (given("text") && input.text !== "up" && input.text !== "down") throw new Refused("`text` is up or down for `scroll`.")
+      return { ...page, do: "scroll", to: input.text === "up" ? "up" : "down" }
     case "back": return { ...page, do: "back" }
     case "tab": case "close": return { ...page, do: input.do, tab: number("tab") }
     default: throw new Refused(`\`do\` is one of ${does.join(", ")}.`)

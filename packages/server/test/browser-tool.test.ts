@@ -180,10 +180,12 @@ describe("a bot on a site where its browser is signed in", { tags: ["browser.ask
   })
 
   test("always counts everywhere, until it is taken back", async (t) => {
-    const { a, ana, bot, chat, click, asked, say, result } = await signedIn(t), at = `/v1/bots/${bot.id}/allowed`
+    const { a, ana, bot, chat, card, click, asked, say, result } = await signedIn(t), at = `/v1/bots/${bot.id}/allowed`, other = await a.chat(ana, bot.id)
+    await asked(other)
     await say((await asked()).id, "always")
     await a.answered(ana, chat)
-    const other = await a.chat(ana, bot.id)
+    await a.answered(ana, other)
+    assert.equal((await card(other))!.answer, "always", "the same question in another chat has its answer too")
     await click(other)
     await a.answered(ana, other)
     assert.equal(result(), page.text)

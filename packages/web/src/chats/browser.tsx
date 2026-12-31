@@ -70,6 +70,8 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
     const at = { x: Math.round((x - r.left) / r.width * p.width), y: Math.round((y - r.top) / r.height * p.height) }
     return at.x < 0 || at.y < 0 || at.x >= p.width || at.y >= p.height ? undefined : at
   }
+  /** The nearest place on it, for a press that ends beside it. */
+  const nearest = (x: number, y: number) => { const r = image.current!.getBoundingClientRect(); return place(Math.max(r.left, Math.min(r.right - 1, x)), Math.max(r.top, Math.min(r.bottom - 1, y))) }
   /** It stays in its frame, however it is moved. */
   const hold = (n: { by: number; x: number; y: number }) => {
     const f = frame.current!, by = Math.max(1, Math.min(5, n.by)), h = image.current!.offsetHeight
@@ -134,7 +136,8 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
     if (e.pointerType === "mouse") {
       if (!hand.current.down) return
       hand.current.down = false
-      act({ do: "up", ...(at ?? { x: 0, y: 0 }), clicks: hand.current.clicks })
+      const end = at ?? nearest(e.clientX, e.clientY)
+      if (end) act({ do: "up", ...end, clicks: hand.current.clicks })
       return
     }
     const first = fingers.current.delete(e.pointerId)
