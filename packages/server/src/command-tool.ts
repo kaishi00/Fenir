@@ -166,14 +166,15 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   }
 
   const what = "Runs a command on Fenir's own computer and gives what it prints. This chat has a folder there, where it starts and where files stay."
+  const shellOf = (a: Access) => commands.platform(a) === "win32" ? "powershell" : "bash"
   return {
     name: "run", outside: true, rounds: 30, work: true,
     description: what,
-    as: (a, chat) => ({ description: `${what} ${levelOf(a, chat) === "contained" ? "It can change nothing but that folder, and reaches only the sites that you name." : "It can do all that the person's own account there can, so be careful."}` }),
+    as: (a, chat) => ({ description: `${what} It runs in ${shellOf(a) === "bash" ? "bash" : "PowerShell"}. ${levelOf(a, chat) === "contained" ? "It can change nothing but that folder, and reaches only the sites that you name." : "It can do all that the person's own account there can, so be careful."}` }),
     input: {
       type: "object",
       properties: {
-        command: { type: "string", description: `For ${process.platform === "win32" ? "PowerShell" : "bash"}. Nobody can type into it` },
+        command: { type: "string", description: "Nobody can type into it" },
         sites: { type: "array", items: { type: "string" }, description: "Names of the sites it has to reach, if any" },
         minutes: { type: "integer", description: `How long it may run, ${usual} if you don't say. With a code: how long to wait, ${again} if you don't say` },
         code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },

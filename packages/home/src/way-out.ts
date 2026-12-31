@@ -5,6 +5,7 @@
 import dns from "node:dns/promises"
 import http from "node:http"
 import net from "node:net"
+import type { Duplex } from "node:stream"
 import type { Home } from "./home.ts"
 
 type Ip = { address: string; family: number }
@@ -61,7 +62,7 @@ export function openWayOut(home: Home, o: { resolve?: (name: string) => Promise<
     req.pipe(out)
   })
 
-  server.on("connect", async (req, near: net.Socket, first: Buffer) => {
+  server.on("connect", async (req, near: Duplex & { destroySoon?(): void }, first: Buffer) => {
     near.on("error", () => near.destroy())
     const no = (status: string, why: string) => near.end(`HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(why)}\r\nConnection: close\r\n\r\n${why}`)
     const [, host, port] = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(req.url ?? "") ?? [], n = Number(port)
@@ -80,7 +81,7 @@ export function openWayOut(home: Home, o: { resolve?: (name: string) => Promise<
       near.pipe(site).pipe(near)
     })
     site.on("error", () => { reached(); if (open) near.destroy(); else if (!over) no("502 Bad Gateway", silent) })
-    site.on("close", () => { if (open) near.destroySoon() }) // once a slow reader has all of it
+    site.on("close", () => { if (open) near.destroySoon ? near.destroySoon() : near.end() }) // once a slow reader has all of it
   })
   server.on("upgrade", (_req, near) => near.destroy()) // programs use CONNECT for those
   server.on("clientError", (_e, near) => near.destroy())
