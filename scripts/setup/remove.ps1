@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\remove.ps1         keeps everyone's chats and files, for installing it again
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\remove.ps1 -Data   removes those too, for good
 # The account that contained commands run as (windows.ps1) stays, since other programs can use it.
-# -Local and -Said are for the part that has the administrator's rights: the owner's runner's folder, and where it says how it went.
+# -Local and -Said are for the part that has the administrator's rights: the owner's runner's folder, and the file in which the two parts tell each other how far they are.
 param([switch]$Data, [string]$Local, [string]$Said)
 $ErrorActionPreference = 'Stop'
 if (-not $Local) { $Local = Join-Path $env:USERPROFILE '.fenir\local' }
@@ -13,6 +13,9 @@ function Remove-Fenir {
   $ours = Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue
   $ours | Disable-ScheduledTask | Out-Null
   $ours | Stop-ScheduledTask
+  # Nothing starts anymore. The other part ends what runs with the owner's own rights.
+  [IO.File]::WriteAllText($Said, 'stopped')
+  for ($i = 0; "$(Get-Content $Said -ErrorAction SilentlyContinue)" -ne 'left' -and $i -lt 300; $i++) { Start-Sleep 1 }
   # Only programs that were started from Fenir's own folder.
   Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } | ForEach-Object { Start-Process -Wait -WindowStyle Hidden "$env:SystemRoot\System32\taskkill.exe" "/PID $($_.ProcessId) /T /F" } # with all that it started
   $server = $ours | Where-Object TaskName -eq 'Server'
@@ -61,14 +64,18 @@ if ($Said) {
   [IO.File]::WriteAllLines($Said, [string[]]@($lines))
   exit $code
 }
-Stop-Commands
-if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $lines = Remove-Fenir } else {
-  $Said = [IO.Path]::GetTempFileName()
-  $more = if ($Data) { ' -Data' } else { '' }
-  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Local `"$Local`" -Said `"$Said`"$more"
-    $lines = Get-Content $Said } finally { Remove-Item $Said }
-  if ($asked.ExitCode) { throw "$lines" }
-}
+$Said = [IO.Path]::GetTempFileName()
+$more = if ($Data) { ' -Data' } else { '' }
+try {
+  $asked = Start-Process powershell.exe -Verb RunAs -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Local `"$Local`" -Said `"$Said`"$more"
+  while (-not $asked.HasExited -and "$(Get-Content $Said -ErrorAction SilentlyContinue)" -ne 'stopped') { Start-Sleep -Milliseconds 200 }
+  if (-not $asked.HasExited) {
+    try { Stop-Commands } finally { [IO.File]::WriteAllText($Said, 'left') }
+    $asked.WaitForExit()
+  }
+  $lines = Get-Content $Said
+} finally { Remove-Item $Said }
+if ($asked.ExitCode) { throw "$lines" }
 # With the owner's own rights, and not through a link that leads elsewhere.
 if ($Data -and (Test-Path $Local) -and -not ((Get-Item -Force $Local).Attributes -band [IO.FileAttributes]::ReparsePoint)) { Remove-Item -Recurse -Force $Local }
 $lines

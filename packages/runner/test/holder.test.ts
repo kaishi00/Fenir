@@ -152,6 +152,16 @@ test("a command that reads its input finds none and ends", async (t) => {
   assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 0 })
 })
 
+test("before a runner is removed, a command that doesn't end when it is asked to is ended anyway", async (t) => {
+  const dir = folder(t), { records, at } = received(dir, "c1", windows ? "echo $PID\nStart-Sleep 986" : "trap '' TERM\necho $$\nwhile true; do sleep 986; done")
+  startHolder(at)
+  const pid = () => Number.parseInt(fs.readFileSync(path.join(at, "output.log"), "utf8"))
+  await until("the command to print", () => records.stage("c1") === "claimed" && fs.existsSync(path.join(at, "output.log")) && pid())
+  const command = pid(), leaving = spawn(process.execPath, [path.join(path.dirname(holderFile), "main.ts"), "leave", "--dir", dir], { stdio: "inherit" })
+  assert.deepEqual(await once(leaving, "exit"), [0, null])
+  assert.deepEqual([records.outcome("c1")?.outcome.kind, running(command)], ["stopped", false])
+})
+
 test("a folder too deep for the holder to listen in is a refusal, not a silent loop", { skip: windows && "names there don't depend on the folder" }, async (t) => {
   const { records, at } = received(path.join(folder(t), "deep".repeat(30)), "c1", "echo x")
   startHolder(at)

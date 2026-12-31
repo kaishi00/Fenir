@@ -100,8 +100,12 @@ if (action === "pair") {
 } else if (action === "leave") {
   if (fs.existsSync(path.join(dir, "records"))) {
     const records = openRecords(path.join(dir, "records")), run = records.open().filter((id) => records.stage(id) === "claimed")
-    await Promise.all(run.map((id) => askToStop(records.folder(id), "person")))
+    await Promise.all(run.map((id) => askToStop(records.folder(id), "person").catch((e) => { console.error(`Couldn't stop a command: ${(e as Error).message}`) })))
+    // Their holders end what doesn't end when it is asked to, which takes some seconds.
+    const left = () => run.some((id) => records.stage(id) !== "ended")
+    for (const end = Date.now() + 15_000; left() && Date.now() < end;) await new Promise((r) => setTimeout(r, 100))
     await forgetGrants(dir)
+    if (left()) process.exit(1)
   }
   process.exit(0)
 } else if (action === "check") {
