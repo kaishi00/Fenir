@@ -67,11 +67,14 @@ jobs:
         shell: pwsh
         run: scripts/setup/windows.ps1
       - run: pnpm typecheck
+      # Not from bash: Git's bash on Windows gives all it starts an administrator's rights to open closed folders.
       - name: pnpm test, or this part of it
-        shell: bash
+        shell: node {0}
         env:
           PART: ${{ matrix.part }}
-        run: eval "$(node -p 'require("./package.json").scripts.test.replace("--test ", "--test --test-shard=" + process.env.PART + " ")')"
+        run: |
+          const test = require(process.cwd() + "/package.json").scripts.test.replace("--test ", `--test --test-shard=${process.env.PART} `)
+          process.exit(require("node:child_process").spawnSync(test, { shell: true, stdio: "inherit" }).status ?? 1)
       # Installed as on a real computer, twice as for an update.
       - name: The server under its own account (Linux and Mac)
         if: runner.os != 'Windows'
