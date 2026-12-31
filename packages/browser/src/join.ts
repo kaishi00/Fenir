@@ -7,7 +7,7 @@ import { readLines, type FromBrowsers, type ToBrowsers } from "./lines.ts"
 
 /** Without its number, which `ask` gives it. */
 type Ask = ToBrowsers extends infer T ? T extends { n: number } ? Omit<T, "n"> : never : never
-type Call = { answer: PromiseWithResolvers<unknown>; send: ((p: Picture) => Promise<void> | void) | undefined }
+type Call = { answer: PromiseWithResolvers<unknown>; send: ((p: Picture) => Promise<void> | void) | undefined; take?: ((piece: Buffer) => Promise<void>) | undefined }
 
 const lost = "The browser's process ended."
 
@@ -35,16 +35,17 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
       // One that can't be passed on ends the watching.
       return void (async () => c.send?.({ ...rest, ...(jpeg ? { jpeg: Buffer.from(jpeg, "base64") } : {}) }))().then(() => say({ n: m.n, do: "seen" }), () => say({ n: m.n, do: "stop" }))
     }
+    if ("piece" in m) return void (async () => c.take?.(Buffer.from(m.piece, "base64")))().then(() => say({ n: m.n, do: "seen" }), () => say({ n: m.n, do: "stop" }))
     calls.delete(m.n)
     if ("none" in m) c.answer.reject(new NoBrowser(m.none))
     else if ("failed" in m) c.answer.reject(new Error("The browser couldn't do this."))
     else c.answer.resolve(m.result)
   }, end)
 
-  async function ask<T>(m: Ask, signal?: AbortSignal, send?: Call["send"]): Promise<T> {
+  async function ask<T>(m: Ask, signal?: AbortSignal, send?: Call["send"], take?: Call["take"]): Promise<T> {
     if (ended) throw new NoBrowser(lost)
     const mine = ++n, answer = Promise.withResolvers<unknown>(), stop = () => say({ n: mine, do: "stop" })
-    calls.set(mine, { answer, send })
+    calls.set(mine, { answer, send, take })
     say({ n: mine, ...m } as ToBrowsers)
     if (signal?.aborted) stop()
     signal?.addEventListener("abort", stop, { once: true })
@@ -57,7 +58,7 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
       if (ended) throw new NoBrowser(lost)
       try { return await ask<Done>({ do: "act", bot, chat, act }, signal) } catch (e) {
         // It was on its way when the process ended, so nobody saw whether it was done.
-        if (ended && act.do !== "read" && act.do !== "find") return { done: "unknown", why: "The browser ended during this, and it isn't known whether it took effect. Look at the page before you go on, and don't just repeat it." }
+        if (ended && act.do !== "read" && act.do !== "find" && act.do !== "look") return { done: "unknown", why: "The browser ended during this, and it isn't known whether it took effect. Look at the page before you go on, and don't just repeat it." }
         throw ended && !(e instanceof NoBrowser) ? new NoBrowser(lost) : e
       }
     },
@@ -66,6 +67,8 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     input: (bot: string, chat: string, input: Input) => ask<boolean>({ do: "input", bot, chat, input }),
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
     watch: (bot: string, chat: string, send: NonNullable<Call["send"]>, signal: AbortSignal) => ask<null>({ do: "watch", bot, chat }, signal, send).then(() => {}),
+    /** One that the page offered, piece by piece. It is gone from there afterwards. Gives what the bot must not read in it. */
+    take: (bot: string, chat: string, id: string, piece: (p: Buffer) => Promise<void>, signal?: AbortSignal) => ask<string[]>({ do: "take", bot, chat, id }, signal, undefined, piece),
     turn: (bot: string, chat: string) => ask<"bot" | "person">({ do: "turn", bot, chat }),
     kept: () => ask<Kept[]>({ do: "kept" }),
     running: () => ask<string[]>({ do: "running" }),

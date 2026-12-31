@@ -1,5 +1,6 @@
 // A bot's browser from the app to a page and back: the real server and app, the runner's own end, and Chromium in its box. Linux only, as the box is.
 import assert from "node:assert/strict"
+import fs from "node:fs"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import http, { type IncomingMessage, type ServerResponse } from "node:http"
@@ -19,8 +20,8 @@ import { provider } from "./provider.ts"
 const linux = { skip: process.platform !== "linux" && "The box for a browser is Linux only", timeout: 120_000 }
 
 /** Ana's Fenir with a computer that has a browser. Every address in there is `page`, a site of this test. */
-async function start(t: TestContext, page: (q: IncomingMessage, r: ServerResponse, body: string) => void, waitMs?: number) {
-  const p = await provider(), h = await house(t), seen: string[] = []
+async function start(t: TestContext, page: (q: IncomingMessage, r: ServerResponse, body: string) => void, { waitMs, sees }: { waitMs?: number; sees?: true } = {}) {
+  const p = await provider(), h = await house(t, "--provider-at", `openai=${p.providers.openai}`), seen: string[] = []
   t.after(() => p.close())
   const site = http.createServer((q, r) => { let body = ""; q.on("data", (d) => { body += d }).on("end", () => { seen.push(`${q.method} ${q.url}`); r.setHeader("content-type", "text/html; charset=utf-8"); page(q, r, body) }) })
   site.listen(0, "127.0.0.1")
@@ -38,8 +39,9 @@ async function start(t: TestContext, page: (q: IncomingMessage, r: ServerRespons
   const loop = runLoop({ address: h.base, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, local: true, log: () => {} })
   t.after(async () => { closing.abort(); await loop; await asks.close(); await browsing.close() })
 
+  if (sees) p.models = [{ id: "gpt-5.4" }]
   await client.listen(t)
-  await client.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", provider: "openai", name: "Home server", address: p.address })
+  await client.ok("POST", "/v1/accounts", { id: randomUUID(), ...(sees ? { kind: "key", provider: "openai", key: "sk-secret-of-ana-0001" } : { kind: "address", provider: "openai", name: "Home server", address: p.address }) })
   const model = parseModels(await client.ok("GET", "/v1/models")).models[0]!.ref, bot = parseBots(await client.ok("GET", "/v1/bots"))[0]!
   await client.ok("PATCH", `/v1/bots/${bot.id}`, { model })
   return { client, bot, seen, p, enter: async (kind: "computer" | "phone"): Promise<Page> => { const x = await h.enter("Ana", kind); await x.goto(`${h.base}/chat/${bot.chat}`); return x } }
@@ -102,7 +104,7 @@ for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watch
 })
 
 test("a bot that stopped waiting goes on by itself once Ana gives its browser back, from what the page shows then", { ...linux, tags: ["browser.takeover"] }, async (t) => {
-  const { client, bot, seen, p, enter } = await start(t, shop, 1000), ana = await enter("computer"), its = `${bot.name}’s browser`
+  const { client, bot, seen, p, enter } = await start(t, shop, { waitMs: 1000 }), ana = await enter("computer"), its = `${bot.name}’s browser`
   await client.ok("PATCH", `/v1/bots/${bot.id}`, { browser: true })
   await write(ana, `use browser ${JSON.stringify({ do: "open", address: "http://shop.test/" })}`)
   await expect(answers(ana)).toHaveCount(1)
@@ -128,4 +130,47 @@ test("a bot that stopped waiting goes on by itself once Ana gives its browser ba
   await expect(answers(ana).last()).toContainText("Buy coffee")
   assert.deepEqual(seen.filter((x) => /^\w+ \/(in|account|bought)?$/.test(x)) /* and nothing that Chromium asks by itself */, ["GET /", "POST /in", "GET /account"], "what it had waited to do was never done")
   assert.ok(!JSON.stringify(p.asked).includes("walnut"))
+})
+
+test("what a shop offers is a file below the answer, which Ana saves", { ...linux, tags: ["browser.files"] }, async (t) => {
+  const bill = `Bill for Ana ☕\n${"One coffee. ".repeat(120_000)}`
+  const { client, bot, enter } = await start(t, (q, r) => {
+    if (q.url === "/bill") return void r.setHeader("content-type", "text/plain; charset=utf-8").setHeader("content-disposition", "attachment; filename*=UTF-8''Rechnung%20M%C3%A4rz.txt").end(bill)
+    r.end("<title>Shop</title><a href=/bill>Bill</a>")
+  }), ana = await enter("computer")
+  await client.ok("PATCH", `/v1/bots/${bot.id}`, { browser: true })
+  let n = 0
+  const use = async (input: object): Promise<string> => {
+    await write(ana, `use browser ${JSON.stringify(input)}`)
+    await expect(answers(ana)).toHaveCount(++n)
+    await expect(answers(ana).last().getByText(/tokens$/)).toBeVisible()
+    return parseMessages(await client.ok("GET", `/v1/chats/${bot.chat}/messages`)).at(-1)!.text
+  }
+  const at = (text: string, what: RegExp) => ({ ref: /\[(e\d+)\]/.exec(text.split("\n").find((l) => what.test(l))!)![1], page: Number(/Page (\d+)/.exec(text)![1]) })
+  await use({ do: "click", ...at(await use({ do: "open", address: "http://shop.test/" }), /Bill/) })
+  const file = answers(ana).last().getByRole("list", { name: "The file it downloaded" })
+  await expect(file).toContainText("Rechnung März.txt")
+  await expect(file).toContainText("from a page")
+  await expect(file.getByRole("button", { name: /^Open/ })).toHaveCount(0)
+  const saved = ana.waitForEvent("download")
+  await file.getByRole("link", { name: "Download Rechnung März.txt" }).click()
+  assert.equal(fs.readFileSync(await (await saved).path(), "utf8"), bill)
+})
+
+test("a bot whose model can see looks at a map, and the picture is gone after the answer", { ...linux, tags: ["browser.look"] }, async (t) => {
+  const { client, bot, p, enter } = await start(t, (q, r) => r.end("<title>Map</title><canvas id=c width=300 height=200></canvas><script>c.getContext('2d').fillRect(0,0,99,99)</script>"), { sees: true }), ana = await enter("computer")
+  await client.ok("PATCH", `/v1/bots/${bot.id}`, { browser: true })
+  for (const [i, input] of [{ do: "open", address: "http://shop.test/" }, { do: "look" }].entries()) {
+    await write(ana, `use browser ${JSON.stringify(input)}`)
+    await expect(answers(ana)).toHaveCount(i + 1)
+    await expect(answers(ana).last().getByText(/tokens$/)).toBeVisible()
+  }
+  // The request after the call has it with what the tool gave, and not as something that Ana sent.
+  const last = p.asked.at(-1)!.body.input.at(-1), picture = last.output.find((c: any) => c.type === "input_image").image_url
+  assert.equal(last.type, "function_call_output")
+  assert.match(picture, /^data:image\/jpeg;base64,\/9j\//)
+  await write(ana, "say Thanks")
+  await expect(answers(ana)).toHaveCount(3)
+  await expect(answers(ana).last().getByText(/tokens$/)).toBeVisible()
+  assert.ok(!JSON.stringify(p.asked.at(-1)!.body).includes(picture))
 })

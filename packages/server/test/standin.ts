@@ -56,7 +56,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     scoped,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
-      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: o.small ?? 1600, efforts: [] }, ...o.more ?? [],
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: o.small ?? 1760, efforts: [] }, ...o.more ?? [],
     ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
@@ -71,7 +71,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
         r.signal.throwIfAborted()
         return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: "{}" }
       }
-      pictures.push((await Promise.all(r.messages.map(async (m, i) => (m.from === "person" ? (await picturesOf(m)).map((p) => `${i} ${p.type} ${p.data}`) : [])))).flat())
+      pictures.push((await Promise.all(r.messages.map(async (m, i) => ("pictures" in m ? (await picturesOf(m)).map((p) => `${i} ${p.type} ${p.data}`) : [])))).flat())
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
       r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
       asked.push(r)

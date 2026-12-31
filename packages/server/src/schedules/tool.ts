@@ -57,7 +57,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
 
   return {
     name: "reminder",
-    description: "Fenir sends the person a text at a set time, without you. Set one only if they ask. You know the date but not the time: for \"in 20 minutes\" use in_minutes. Ask if the day or time isn't clear. Say the day, time and time zone that come back.",
+    description: "Fenir sends the person a text at a set time, without you. Set one only if they ask. For \"in 20 minutes\" use in_minutes. Ask if the day or time isn't clear. Say the day, time and zone that come back.",
     input: {
       type: "object", required: ["do"], properties: {
         do: { type: "string", enum: ["set", "change", "cancel", "pause", "resume", "list"] }, code: words("Which one, such as r-1a2b3c4d"),

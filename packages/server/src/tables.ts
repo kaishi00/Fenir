@@ -635,7 +635,7 @@ CREATE INDEX links_long ON links (long);
 UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
 DROP TABLE asked;
 ` },
-  // Files that a bot made. `made`: the message that made it. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
+  // Files that a bot made. `made`: the message that made it, or got it from a page in its browser. That one has none of the rest. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
   { name: "made-files", sql: `
 ALTER TABLE files ADD COLUMN made TEXT REFERENCES messages ON DELETE SET NULL;
 ALTER TABLE files ADD COLUMN source TEXT;
@@ -738,4 +738,44 @@ ALTER TABLE together RENAME COLUMN repairs TO idle;
 UPDATE together SET idle = 0;
 ALTER TABLE together ADD COLUMN counted INTEGER;
 ` },
+  // What a request was made of, as JSON: our estimate of the tokens of each part (`Part` in the protocol). Null for those from before this.
+  // `thought`: how much of the output was thinking, if the provider said so. `task`: it was a task's, which says so also when that is deleted.
+  { name: "request-parts", sql: `
+ALTER TABLE requests ADD COLUMN parts TEXT;
+ALTER TABLE requests ADD COLUMN thought INTEGER;
+ALTER TABLE requests ADD COLUMN task INTEGER NOT NULL DEFAULT 0;
+UPDATE requests SET task = 1 WHERE chat IN (SELECT chat FROM tasks);
+` },
+  // What a bot means to come back to. `message`, `start` and `length`: the words that it is about, which stay in their message only. `made`: the answer or the
+  // reading that saved it. `earliest`: from when on a look makes sense, `exact` if that was a time and not only a day. `latest`: until when it helps. `next`: when
+  // it is looked at. `follow_sources`: messages that its notes came from later. Without one of them, all that came later is gone too, and `began`, as JSON, comes back:
+  // what it said before the first of them, and when it is due without them. `told_at`: when the person heard of it.
+  // In `bots`: whether it follows up at all, null as long as nobody chose.
+  { name: "follows", sql: `
+ALTER TABLE bots ADD COLUMN follows INTEGER;
+CREATE TABLE follows (
+  id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, start INTEGER NOT NULL, length INTEGER NOT NULL, made TEXT NOT NULL, outside INTEGER NOT NULL,
+  what TEXT NOT NULL, why TEXT NOT NULL, look TEXT NOT NULL, known TEXT NOT NULL DEFAULT '', told TEXT NOT NULL DEFAULT '',
+  earliest INTEGER, exact INTEGER NOT NULL DEFAULT 0, latest INTEGER, next INTEGER, looked INTEGER, looks INTEGER NOT NULL DEFAULT 0, told_at INTEGER, began TEXT,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'told', 'resolved', 'dismissed', 'expired')), version INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, closed INTEGER
+) STRICT;
+CREATE INDEX follows_bot ON follows (bot, state);
+CREATE INDEX follows_message ON follows (message);
+CREATE INDEX follows_made ON follows (made);
+CREATE INDEX follows_next ON follows (next) WHERE next IS NOT NULL;
+CREATE TABLE follow_sources (
+  follow TEXT NOT NULL REFERENCES follows ON DELETE CASCADE, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, PRIMARY KEY (follow, message)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX follow_sources_message ON follow_sources (message);
+CREATE TRIGGER follow_sources_out AFTER DELETE ON follow_sources BEGIN
+  DELETE FROM follow_sources WHERE follow = OLD.follow;
+  UPDATE follows SET look = '', known = '', told = '', what = coalesce(began ->> 'what', what), why = coalesce(began ->> 'why', why),
+    earliest = iif(began IS NULL, earliest, began ->> 'earliest'), exact = iif(began IS NULL, exact, began ->> 'exact'), latest = iif(began IS NULL, latest, began ->> 'latest'),
+    next = iif(began IS NULL, next, iif(state IN ('resolved', 'expired'), NULL, began ->> 'next')), began = NULL, version = version + 1 WHERE id = OLD.follow;
+END;
+CREATE TRIGGER follows_made_out AFTER DELETE ON messages BEGIN DELETE FROM follows WHERE made = OLD.id; END;
+` },
+  // `zone`: where the person was when a message was sent or an answer began, so that its time always reads the same. From here on `written` is also when an answer began, if a clock was set back since what is before it.
+  { name: "times", sql: "ALTER TABLE messages ADD COLUMN zone TEXT" },
 ]

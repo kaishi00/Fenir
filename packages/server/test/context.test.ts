@@ -1,7 +1,7 @@
 // What the model is sent, down to the bytes.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
-import { test } from "node:test"
+import { describe, test } from "node:test"
 import type { Bot } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
@@ -100,28 +100,45 @@ test("messages sent while an answer is written are answered in order, after it",
 
 const day = 24 * 3600_000
 
-test("each request says which day it is where the person is, once for each day", async (t) => {
-  let clock = Date.parse("2026-12-30T22:30:00Z")
-  const a = await app(t, { now: () => clock }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
-  const say = async (text: string, zone?: string) => { await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text, ...(zone ? { zone } : {}) }); await a.answered(ana, chat); return a.ai.notes.at(-1)! }
-  const is = (at: number, words: string) => `${at} <from-fenir>\nToday is ${words}.\n</from-fenir>`
-  const first = [is(0, "Wednesday, December 30, 2026")]
-  assert.deepEqual(await say("say One", "America/New_York"), first)
-  assert.deepEqual(await say("say Two", "America/New_York"), first)
-  clock += 7 * 3600_000 // half past midnight in New York
-  const second = [...first, is(4, "Thursday, December 31, 2026")]
-  assert.deepEqual(await say("say Three", "America/New_York"), second)
-  await a.stop(); await a.start()
-  assert.deepEqual(await say("say Four", "America/New_York"), second)
-  clock += day
-  assert.deepEqual(await say("say Five"), [...second, is(8, "Friday, January 1, 2027")])
-  for (const zone of ["Nowhere/At all", 5]) assert.equal((await a.call(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Six", zone })).status, 400)
-  // In a chat from before days were saved, the first message that has one says it.
-  a.db(ana).prepare("UPDATE messages SET day = NULL WHERE text IN ('say One', 'say Two', 'say Three')").run()
-  assert.deepEqual(await say("say Seven"), [is(6, "Thursday, December 31, 2026"), is(8, "Friday, January 1, 2027")])
+/** What Fenir says of the time, with the message at that place. */
+const told = (at: number, ...lines: string[]) => `${at} <from-fenir>\n${lines.join("\n")}\n</from-fenir>`
+
+describe("the time", { tags: ["chat.time"] }, () => {
+  test("each turn says what day and time it is where the person is, and keeps that past midnight and a restart", async (t) => {
+    let clock = Date.parse("2026-12-31T04:58:00Z") // two minutes to midnight in New York, and long past that where the server's clock is
+    const a = await app(t, { now: () => clock }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+    const say = async (text: string, zone?: string) => { await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text, ...(zone ? { zone } : {}) }); await a.answered(ana, chat); return a.ai.notes.at(-1)! }
+    let all = [told(0, "It is now Wednesday, December 30, 2026 at 11:58 PM (America/New_York).")]
+    assert.deepEqual(await say("say One", "America/New_York"), all)
+    clock += 5 * 60_000
+    assert.deepEqual(await say("say Two", "America/New_York"), all = [...all, told(2, "It is now Thursday, December 31, 2026 at 12:03 AM (America/New_York).")])
+    await a.stop(); await a.start()
+    clock += day
+    assert.deepEqual(await say("say Three", "Asia/Tokyo"), all = [...all, told(4, "It is now Friday, January 1, 2027 at 2:03 PM (Asia/Tokyo).")], "it says the time where they are now, and what was said before stays")
+    const { system } = a.ai.asked[0]!
+    assert.ok(a.ai.asked.every((r) => r.system === system) && !/2026|2027/.test(system))
+    assert.equal(a.ai.asked.length, 3, "nothing is asked to know the time")
+    for (const zone of ["Nowhere/At all", 5]) assert.equal((await a.call(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Four", zone })).status, 400)
+    // Of a message from before times were saved, only the day is known.
+    a.db(ana).prepare("UPDATE messages SET zone = NULL WHERE created < ?").run(clock)
+    assert.deepEqual(await say("say Five", "Asia/Tokyo"), [told(0, "The person sent this on Wednesday, December 30, 2026."), told(2, "The person sent this on Thursday, December 31, 2026."), all[2], told(6, "It is now Friday, January 1, 2027 at 2:03 PM (Asia/Tokyo).")])
+  })
+
+  test("asked again later, the bot hears that time too, and when it was first asked", async (t) => {
+    let clock = Date.parse("2026-12-30T08:00:00Z")
+    const a = await app(t, { now: () => clock }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), again = async () => { await a.ok(ana, "POST", `/v1/chats/${chat}/again`, { message: (await a.messages(ana, chat)).at(-1)!.id }); await a.answered(ana, chat); return a.ai.notes.at(-1) }
+    const first = "It is now Wednesday, December 30, 2026 at 9:00 AM (Europe/Berlin)."
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "fail", zone: "Europe/Berlin" })
+    await a.answered(ana, chat)
+    assert.deepEqual(await again(), [told(0, first)], "at once, that says nothing new")
+    clock += 6 * 3600_000
+    assert.deepEqual(await again(), [told(0, first, "You are asked again, and it is now Wednesday, December 30, 2026 at 3:00 PM (Europe/Berlin).")])
+    clock -= 3 * 3600_000 // it was set back
+    assert.match((await again())!.at(-1)!, /3:00 PM \(Europe\/Berlin\)\.\nYou are asked again, and it is now Wednesday, December 30, 2026 at 12:00 PM/)
+  })
 })
 
-test("a Bot Chat that left out older messages says the day with the first one that it still sends, and goes on byte for byte", async (t) => {
+test("a Bot Chat that left out older messages says the time with the first one that it still sends, and goes on byte for byte", async (t) => {
   let clock = Date.parse("2026-12-30T08:00:00Z")
   const a = await app(t, { now: () => clock, reads: () => "Not now." }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana) as [Bot]
   await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { model: { account: "stand-in", model: "stand-in-small" } })
@@ -154,6 +171,37 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
   assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "run"])
   assert.ok(more < 2250, `${more} tokens`) // about 80 of them say that tasks can wait for each other
+})
+
+test("what a request is made of adds up to our estimate, and each part is what it says", { tags: ["tokens.where-they-went"] }, async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), db = a.db(ana), chat = await a.chat(ana), ref = { account: "stand-in", model: "stand-in" }, long = (n: number) => "word ".repeat(n)
+  const put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, kept, day) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)")
+  put.run("m1", chat, 1, long(40), "person", null, null, null, null, "2026-12-30")
+  db.prepare("INSERT INTO given (message, nr, text) VALUES ('m1', 1, ?)").run(long(80))
+  put.run("m2", chat, 2, long(20), "model", "stand-in", "stand-in", "done", "{}", null)
+  db.prepare("INSERT INTO parts (message, nr, kept, text) VALUES ('m2', 1, '{}', '')").run()
+  db.prepare("INSERT INTO parts (message, nr, text, call, name, input, result) VALUES ('m2', 2, '', 'c1', 'search', '{}', ?)").run(long(400))
+  put.run("m3", chat, 3, "And today?", "person", null, null, null, null, "2026-12-31")
+  db.exec("UPDATE messages SET zone = 'UTC'")
+  const tools = [{ name: "search", description: long(120), input: {} }], bot = { name: "Fenir", personality: long(100), instructions: long(60), profile: long(200) }
+  const { parts, raw } = contextOf(db, chat, { bot, ref, tools, context: 100_000 }), near = (n: number, words: number) => assert.ok(Math.abs(n - words * 5 / 4) < 40, `${n} instead of ${words * 5 / 4}: ${JSON.stringify(parts)}`)
+  assert.equal(Object.values(parts).reduce((x, y) => x + y, 0), raw)
+  near(parts.bot!, 160); near(parts.about!, 200); near(parts.tools!, 120); near(parts.results!, 400); near(parts.memory!, 80); near(parts.chat!, 60)
+  assert.equal(parts.times, 50) // when the first answer began, and when the last message was sent
+  assert.deepEqual([parts.summary, parts.files], [undefined, undefined])
+  // A task has none of what the bot is like.
+  const task = contextOf(db, chat, { bot, task: { goal: long(300), asked: [] }, ref, context: 100_000 }).parts
+  assert.deepEqual([task.bot, task.about, task.tools, task.results], [undefined, undefined, undefined, undefined])
+  assert.ok(task.chat! > 375)
+})
+
+test("how much of an answer was thinking is counted when the provider says so", { tags: ["tokens.where-they-went"] }, async (t) => {
+  openai(t, { model: () => says([words("Hello")], { input_tokens: 30, output_tokens: 9, total_tokens: 39, input_tokens_details: { cached_tokens: 20 }, output_tokens_details: { reasoning_tokens: 6 } } as never) })
+  const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.planChat(ana)
+  await a.send(ana, chat, "Hi")
+  await a.answered(ana, chat)
+  const [day] = (await a.ok(ana, "GET", "/v1/tokens?since=0")).days
+  assert.deepEqual([day.made.thought, day.made.told, day.made.split, day.totals.final], [6, 30, 30, { input: 30, output: 9, cached: 20 }])
 })
 
 test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {

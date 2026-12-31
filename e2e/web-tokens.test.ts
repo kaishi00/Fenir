@@ -41,6 +41,17 @@ test("an answer that the provider cut off counts as an estimate, beside what it 
   await expect(answers(page).last()).toContainText("at least about")
   await page.goto(`${h.base}/settings/tokens`)
   await expect(page.getByText("23 tokens, counted by the providers")).toBeVisible()
-  await expect(page.getByRole("listitem").filter({ hasText: "Home server" }).getByRole("definition")).toHaveText(["23", /^At least about \d+$/, "None"])
+  await expect(page.getByRole("listitem").filter({ hasText: "Home server" }).getByRole("definition")).toHaveText([/^23\d+% reused$/, /^At least about \d+$/, "None"])
   assert.equal(p.asked.length, 2)
+})
+
+test("Ana sees what her requests were made of, how much was reused and what for", { tags: ["tokens.where-they-went"] }, async (t) => {
+  const { h, page } = await ana(t)
+  await write(page, "say All of it")
+  await expect(answers(page)).toContainText("23 tokens")
+  await page.goto(`${h.base}/settings/tokens`)
+  const part = (name: string) => page.locator("section").filter({ has: page.getByRole("heading", { name }) })
+  await expect(part("What was sent").getByRole("listitem").filter({ hasText: "Fenir's own instructions" })).toContainText(/\d+%about \d+/)
+  await expect(part("What was sent").getByRole("listitem").filter({ hasText: "Personality and instructions" })).toBeVisible()
+  await expect(part("What it was for").getByRole("listitem")).toHaveText(["Answers in chats2325% reused"])
 })

@@ -32,9 +32,12 @@
 @keyframes sign-caret { 0%,65%,100% { transform:none }7%,19% { transform:translateX(calc(-6*var(--tu))) }27%,39% { transform:translateX(calc(-3.6*var(--tu))) }47%,57% { transform:translateX(calc(-2*var(--tu))) }71%,87% { opacity:1 }79% { opacity:.15} }
 
 /* it waits for you */
-.sign:is([data-s=attention],[data-s=failed]) { color:var(--turn-text) }
+.sign[data-s=attention] { color:var(--turn-text) }
 .sign[data-s=attention] .l:nth-child(1) { --tw:9;--th:9;--tq:1.75;--ta:45deg;--to:1 }
 .sign[data-s=attention] .l:nth-child(n+2) { --tw:3;--th:3 }
+
+/* it went wrong */
+.sign[data-s=failed] { color:var(--broken-text) }
 .sign[data-s=failed] .l:nth-child(1) { --tw:13;--th:2.25;--ta:45deg;--to:1 }
 .sign[data-s=failed] .l:nth-child(2) { --tw:13;--th:2.25;--ta:-45deg;--to:1 }
 

@@ -78,7 +78,7 @@ export function ModelsPage({ me }: { me: Me }) {
 
 /** One of several, with its name and what it is now. `Change` opens it in place. */
 export function Line({ id, name, what, state, why, open, onOpen, children }: { id: string; name: string; what: string; state: string; why: string | undefined; open: boolean; onOpen: (id: string) => void; children: React.ReactNode }) {
-  return <li data-glide={id}><div><b>{name}</b>{state && <span className="state small">{state}</span>}<p className="small muted">{what}</p>{why && <p className="small muted">{why}</p>}</div>
+  return <li data-glide={id}><div><b>{name}</b>{state && <span className={`state small${state === "Refused" ? " broken" : ""}`}>{state}</span>}<p className="small muted">{what}</p>{why && <p className="small broken">{why}</p>}</div>
     <button className="button" aria-expanded={open} aria-label={`${open ? "Close" : "Change"} ${name}`} onClick={() => onOpen(id)}>{open ? "Close" : "Change"}</button>
     {open && <div className="link unfolds" ref={unfolds}>{children}</div>}</li>
 }
