@@ -218,6 +218,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "What a person says in passing is remembered without asking, whatever it is about, minutes later and beside their chats, once and in their own words. If they turned that off for the bot, it saves only what they ask it to.",
     joined: true,
   },
+  "memory.limits": {
+    promise: "What limits an answer, such as an allergy, goes along with the messages it matters for, though they don't mention it. If what could do harm doesn't all fit, the person sees that at the answer.",
+  },
   "memory.correct": {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",
     joined: true,

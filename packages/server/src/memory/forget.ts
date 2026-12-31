@@ -22,7 +22,7 @@ const whole = 2 ** 40
 /** That many facts are looked for with one question to the database. */
 const together = 50
 
-type Full = MemoryRow & { nr: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
+type Full = MemoryRow & { nr: number; matters: string | null; serious: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
 /** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. `elsewhere`: what another memory than Fenir's own had. `asked`: the chat it was asked for in. */
 export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[]; elsewhere: MemoryRow[]; asked?: string | undefined }
 type Suggestion = Record<"id" | "bot" | "chat" | "field" | "line" | "answer", string> & { replaces: string | null }
@@ -247,11 +247,11 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
   for (const { chat, created } of back) dropSummaries(db, chat, created) // those made since lack it
   db.prepare("DELETE FROM hidden WHERE forget = ?").run(f.id)
   const there = db.prepare("SELECT 1 FROM chats WHERE id = ?"), free = db.prepare("SELECT 1 FROM memories WHERE nr = ?")
-  const add = db.prepare("INSERT INTO memories (nr, id, bot, text, basis, chat, message, quote, created, about, applies, replaced_by, replaced, change, change_chat, joined) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  const add = db.prepare("INSERT INTO memories (nr, id, bot, text, basis, chat, message, quote, created, about, applies, replaced_by, replaced, change, change_chat, joined, matters, serious) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
   for (const m of memories) {
     const from = m.chat !== null && there.get(m.chat) ? [m.chat, m.message, m.quote] : [null, null, null], changed = m.change_chat === null || there.get(m.change_chat) ? [m.change, m.change_chat] : [null, null]
     db.prepare("DELETE FROM forgotten WHERE id = ?").run(m.id)
-    add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined)
+    add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined, m.matters, m.serious)
   }
   const others = staysGone(db, f, later)
   for (const m of others.back) db.prepare("DELETE FROM forgotten WHERE id = ? AND forget = ?").run(m.id, f.id)

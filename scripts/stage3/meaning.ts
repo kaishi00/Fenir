@@ -45,10 +45,10 @@ console.log(`${same ? "Started" : "Downloaded and started"} in ${Math.round(perf
 /** What of these goes along with a message. */
 function fits(all: MemoryRow[]): MemoryRow[] {
   const some: MemoryRow[] = []
-  for (const m of all) if (estimate(noteOf([...some, m].map((x) => ({ memory: x.id, text: memoryLine(x) })))) <= most) some.push(m)
+  for (const m of all) if (estimate(noteOf([...some, m].map((x) => ({ memory: x.id, passage: null, text: memoryLine(x) })))) <= most) some.push(m)
   return some
 }
-const size = (all: MemoryRow[]) => (all.length ? estimate(noteOf(all.map((x) => ({ memory: x.id, text: memoryLine(x) })))) : 0)
+const size = (all: MemoryRow[]) => (all.length ? estimate(noteOf(all.map((x) => ({ memory: x.id, passage: null, text: memoryLine(x) })))) : 0)
 const pool = cases.filter((c) => !c.forget).flatMap((c) => { const gone = new Set(c.told.flatMap((t) => t.replaces ?? [])); return c.told.filter((t, i) => t.keep && !gone.has(i) && !t.to).map((t) => t.keep!) })
 const db = chats.open(a), took: number[] = [], filling: number[] = []
 

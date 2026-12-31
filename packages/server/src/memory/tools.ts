@@ -96,6 +96,7 @@ const whenAsked = { description: described.remember.description.replace(whenToKe
 /** `asks`: where the person is asked about what a bot may not do by itself. */
 export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Tool[] {
   chats.showsDid("remembered", (a, id) => ({ kind: "remembered", memory: id, ...memory.look(a, id) }))
+  chats.showsDid("left-out", (_, count) => ({ kind: "left-out", count: Number(count) }))
   chats.showsDid("forgot", (a, id) => ({ kind: "forgot", forget: id, ...memory.lookForgot(a, id) }))
 
   /** An answer that gets to see what another one says about something from outside is no better than that one. */

@@ -525,4 +525,7 @@ CREATE INDEX messages_wakes ON messages (chat) WHERE wakes = 1;
 CREATE INDEX tasks_together ON tasks (together) WHERE together IS NOT NULL;
 CREATE INDEX tasks_open ON tasks (state) WHERE state IN ('queued', 'running', 'waiting');
 ` },
+  // When a memory matters though a request doesn't mention it: kinds of requests and a few questions. Empty for an ordinary fact, null until
+  // that was looked at. `serious`: leaving it out could do harm.
+  { name: "matters", sql: `ALTER TABLE memories ADD COLUMN matters TEXT; ALTER TABLE memories ADD COLUMN serious INTEGER NOT NULL DEFAULT 0` },
 ]
