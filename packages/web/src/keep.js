@@ -12,7 +12,11 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname === "/v1" || url.pathname.startsWith("/v1/")) return
-  e.respondWith(caches.match(e.request.mode === "navigate" ? "/index.html" : url.pathname).then((have) => have ?? fetch(e.request)))
+  e.respondWith(caches.match(e.request.mode === "navigate" ? "/index.html" : url.pathname).then((have) => have ?? fetch(e.request).then((got) => {
+    // What draws formulas and diagrams comes with the first of them, and stays too.
+    if (got.ok && url.pathname.startsWith("/assets/")) { const copy = got.clone(); e.waitUntil(caches.open(name).then((c) => c.put(url.pathname, copy)).catch(() => {})) }
+    return got
+  })))
 })
 
 // Notifications. The app writes which device this browser is for whoever is signed in (notices.ts), and only what is

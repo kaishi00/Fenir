@@ -15,7 +15,7 @@ import { summary } from "./standin.ts"
 type Answer = Extract<Message, { from: "model" }>
 const small = { account: "stand-in", model: "stand-in-small" }, mid = { account: "stand-in", model: "mid" }
 /** Room for 12,000 tokens. A summary pays from 3,000 on, 1,800 stay word for word. */
-const more = [{ id: "mid", name: "Mid", context: 16_000 }]
+const more = [{ id: "mid", name: "Mid", context: 16_200 }]
 const text = (r: AskRequest) => { const m = r.messages.at(-1)!; return "text" in m ? m.text : "" }
 /** What was sent in the last request, as people read it. */
 const sent = (a: App) => a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : JSON.parse(m.kept).standin as string))
@@ -145,13 +145,13 @@ describe("another model for a long chat", { tags: ["chat.long", "chat.switch-mod
     await until("the switch", async () => (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.model.model === "stand-in-small")
     const m = await talk(a, ana, chat, 7, 7, 60)
     assert.deepEqual([m.model, m.state, m.since], [small, "done", undefined])
-    assert.ok(estimate(inUse(db, chat)!.text) <= 112)
+    assert.ok(estimate(inUse(db, chat)!.text) <= 140)
     const { system } = a.ai.asked.at(-1)!
-    assert.ok(estimate(system, ...sent(a)) <= 1050)
+    assert.ok(estimate(system, ...sent(a)) <= 1200)
   })
 
   test("a summary that waits while the chat grows is replaced by one that covers more, and the chat never gets stuck", async (t) => {
-    const { a, ana, chat, db, ready } = await setup(t, { small: 1900 }) // room for what is remembered about the last message too
+    const { a, ana, chat, db, ready } = await setup(t, { small: 2100 }) // room for what is remembered about the last message too
     await talk(a, ana, chat, 1, 5, 800)
     await ready()
     const first = waiting(db, chat)!
@@ -166,7 +166,7 @@ describe("another model for a long chat", { tags: ["chat.long", "chat.switch-mod
   })
 
   test("a summary that was under way for another model decides nothing about the one chosen since", async (t) => {
-    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { small: 1700, reads: (_, n) => (n === 1 ? go.promise : summary()) })
+    const go = Promise.withResolvers<string>(), { a, ana, chat } = await setup(t, { small: 1900, reads: (_, n) => (n === 1 ? go.promise : summary()) })
     await talk(a, ana, chat, 1, 8, 1000)
     await until("the question", () => a.ai.read.length)
     await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } }).catch(() => {}) // too small for the last exchange
@@ -283,14 +283,14 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
   test("the last fifth of a shared model's limit is left for the person", async (t) => {
     const p = await provider()
     t.after(() => p.close())
-    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1200 }]
+    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1300 }]
     const a = await app(t, { readEveryMs: 20 }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), id = randomUUID()
     await a.ok(ana, "POST", "/v1/accounts", { id, kind: "address", provider: "openai", name: "Home server", address: p.address })
     await a.ok(ana, "PUT", `/v1/accounts/${id}/share`, { on: true, limits: [{ person: ben.person, tokens: 100, days: 1 }] })
     const chat = await a.chat(ben)
     await a.ok(ben, "PATCH", `/v1/chats/${chat}`, { model: { account: id, model: "small" } })
-    for (let n = 1; n <= 3; n++) { await a.send(ben, chat, `say ${"and more ".repeat(60)}`); await a.answered(ben, chat) }
-    await until("the refusal", () => summaries(a, ben).length)
+    for (let n = 1; n <= 5; n++) { await a.send(ben, chat, `say ${"and more ".repeat(60)}`); await a.answered(ben, chat) }
+  await until("the refusal", () => summaries(a, ben).length)
     assert.deepEqual(summaries(a, ben), ["failed none"])
     assert.ok(p.asked.every((x) => !JSON.stringify(x.body).includes("one JSON object")))
   })

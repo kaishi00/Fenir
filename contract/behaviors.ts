@@ -79,6 +79,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person gives a chat another model at any time. It takes over at the next message, or once a chat that is too long for it is summarized, or Fenir says why it can't.",
     joined: true,
   },
+  "chat.drawn": {
+    promise: "An answer shows formulas, code, diagrams, charts, tables and changes to files drawn, nothing in them can run, and what can't be drawn stands there as it was written.",
+    joined: true,
+  },
   "chat.long": {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
