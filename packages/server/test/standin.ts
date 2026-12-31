@@ -37,8 +37,8 @@ export const wishing = (...talk: Wish[]) => JSON.stringify({ remember: [], talk 
 /** What a model gives that noticed something, or nothing. */
 export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
 
-/** `small`: how much the small one reads. `uncounted`: it doesn't say how much a request with a tool took. */
-export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: (Does | Does[])[]; means: Record<string, string> } {
+/** `small`: how much the small one reads. `thinks`: what it shows of its thinking before it answers. `uncounted`: it doesn't say how much a request with a tool took. */
+export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean; thinks?: (r: AskRequest, n: number) => string | undefined } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: (Does | Does[])[]; means: Record<string, string> } {
   const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: (Does | Does[])[] = [], means: Record<string, string> = {}
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
@@ -75,7 +75,8 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
       r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
       asked.push(r)
-      const way: Way = { how: "done" }
+      const way: Way = { how: "done" }, thought = o.thinks?.(r, asked.length)
+      if (thought !== undefined) for (const piece of ["", ...thought.match(/[^]{1,9}/g) ?? []]) r.think?.(piece)
       return ending(r, await answer(r, way), way)
     },
   }

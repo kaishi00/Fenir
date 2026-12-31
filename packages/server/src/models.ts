@@ -104,6 +104,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       return await Promise.race([off.promise, askAccount(s.owner, s.account, {
         ...r, signal: AbortSignal.any([r.signal, signal]),
         write(text) { if (!signal.aborted) r.write(text) },
+        think(text) { if (!signal.aborted) r.think?.(text) },
         heard(h) { if (!signal.aborted) r.heard(h) },
       })])
     } catch (e) {

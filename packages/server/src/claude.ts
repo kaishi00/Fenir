@@ -142,7 +142,7 @@ export function nameOf(said: string, is: string | undefined): string {
 /** One line of what Claude Code prints. */
 type Line = {
   type: string; is_error?: boolean; api_error_status?: number | null; result?: string; error?: string
-  event?: { type: string; index?: number; message?: { id?: string; usage?: Usage }; content_block?: { type: string; id?: string; name?: string }; delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string | null }; usage?: Usage }
+  event?: { type: string; index?: number; message?: { id?: string; usage?: Usage }; content_block?: { type: string; id?: string; name?: string }; delta?: { type?: string; text?: string; thinking?: string; partial_json?: string; stop_reason?: string | null }; usage?: Usage }
   /** What it asks of Fenir. */
   request_id?: string; request?: { subtype?: string; server_name?: string; message?: { id?: string | number; method?: string; params?: { protocolVersion?: string } } }
   response?: { response?: { models?: { value: string; displayName?: string; resolvedModel?: string; supportedEffortLevels?: string[]; supportsFastMode?: boolean }[] } }
@@ -357,7 +357,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       usable(a)
       const input = `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: intro }, ...await blocksOf(r.messages), ...(r.answerNow && r.tools.length ? [{ type: "text", text: answerNow }] : [])] } })}\n`
       const system = path.join(own(a), `${randomUUID()}.txt`) // a file, since every program on the computer can see how another was started
-      let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false, asked = false
+      let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false, asked = false, thought = false
       const parts = new Map<number, { id: string; name: string; json: string }>()
       const count = (u: Usage | undefined, id?: string) => {
         const input = u?.input_tokens === undefined ? undefined : u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
@@ -403,6 +403,11 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
           } else if (e?.type === "content_block_delta" && e.delta?.type === "text_delta" && e.delta.text) {
             text += e.delta.text
             r.write(e.delta.text)
+          } else if (e?.type === "content_block_start" && e.content_block?.type === "thinking") {
+            r.think?.(thought ? "\n\n" : "")
+          } else if (e?.type === "content_block_delta" && e.delta?.type === "thinking_delta" && e.delta.thinking) {
+            thought = true
+            r.think?.(e.delta.thinking)
           } else if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") {
             parts.set(e.index!, { id: e.content_block.id!, name: e.content_block.name!, json: "" })
           } else if (e?.type === "content_block_delta" && e.delta?.type === "input_json_delta") {
