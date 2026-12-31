@@ -9,7 +9,7 @@ const is = (says: string, all: string[], o: { of?: typeof it; others?: typeof it
 test("asking for it by its name is enough", { tags: ["task.steer"] }, () => {
   is("asks", ["Go on with Ticket checks", "resume ticket checks.", "Please continue the ticket checks", "Ok, can you resume Ticket checks?", "Thanks! Now carry on with \"Ticket checks\".", "Resume Ticket checks for NEW72", "Resume Ticket checks and tell me the total", "Resume Ticket checks please, thanks",
     "Give me the totals. Then go on with Ticket checks.", "I want you to continue Ticket checks", "You can go on with the ticket checks now", "Resume t-1a2b3c4d", "Go on with the ticket checking",
-    "Mach bitte mit Ticket checks weiter", "Continúa con Ticket checks", "Continue avec Ticket checks", "继续 Ticket checks", "继续Ticket checks，然后告诉我总数", "继续Ticket checks并告诉我总数", "请继续做Ticket checks", "把Ticket checks继续做完", "Let Ticket checks continue", "Keep working on Ticket checks", "Setze Ticket checks fort", "Ticket checks bitte fortsetzen", "Kannst du Ticket checks fortsetzen?", "Ticket checksを続けて", "Продолжи Ticket checks"])
+    "Mach bitte mit Ticket checks weiter", "Continúa con Ticket checks", "Continue avec Ticket checks", "继续 Ticket checks", "继续Ticket checks，然后告诉我总数", "继续Ticket checks并告诉我总数", "请继续做Ticket checks", "把Ticket checks继续做完", "Let Ticket checks continue", "Keep working on Ticket checks", "Setze Ticket checks fort", "Ticket checks bitte fortsetzen", "Kannst du Ticket checks fortsetzen?", "Ticket checksを続けて", "Ticket checksを続けてください", "Ticket checks를 계속해 주세요", "继续一下Ticket checks", "Продолжи Ticket checks"])
   is("asks", ["继续检查车票", "请恢复检查车票的任务"], { of: { title: "检查车票", code: it.code } })
   is("asks", ["Resume the research on indoor outings"], { of: { title: "Research indoor outings below $60", code: it.code } })
   is("asks", ["Go on with one"], { of: { title: "One", code: it.code } })
@@ -22,7 +22,7 @@ test("so is a yes to a question that names it", { tags: ["task.steer"] }, () => 
   is("no", ["Yes"], { before: "Ticket checks was stopped." })
   is("no", ["Yes"], { before: "Ticket checks was stopped. Do you want its report?" })
   for (const before of ["Shall I leave Ticket checks stopped?", "Should Ticket checks go on, or stay stopped?", "Shall I go on with Ticket checks tomorrow?"]) is("maybe", ["Yes"], { before })
-  for (const before of ["Ticket checks was stopped. Shall I go on with it?", "**Ticket checks** is stopped. Do you want me to resume it?", "Ticket checks was stopped. Would you like me to resume it?", "Ticket checks was stopped. Can I resume it?", "Ticket checks wurde gestoppt. Soll ich es fortsetzen?",
+  for (const before of ["Ticket checks was stopped. Shall I go on with it?", "**Ticket checks** is stopped. Do you want me to resume it?", "Ticket checks was stopped. Would you like me to resume it?", "Ticket checks was stopped. Can I resume it?", "Ticket checks wurde gestoppt. Soll ich es fortsetzen?", "Ticket checks wurde gestoppt. Kann ich es fortsetzen?", "Ticket checks is gestopt. Zal ik doorgaan?",
     "Ticket checks was stopped. Do you want me to start it again?", "Ticket checks was stopped. Shall I pick it back up?", "Ticket checks 已停止。要我继续吗？"]) is("maybe", ["Yes", "yes please"], { before })
   is("no", ["Yes"], { before: "Ticket checks was stopped. Shall I go on with the audit?" })
   is("no", ["Ja"], { before: "Ticket checks wurde gestoppt. Soll ich das Audit fortsetzen?" })
