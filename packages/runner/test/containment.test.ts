@@ -298,17 +298,16 @@ test("a job folder with spaces and accents works", async (t) => {
   assert.equal(fs.existsSync(path.join(c.work("j1"), "out.txt")), true)
 })
 
-test("on Windows, a command that can't open its job's folder doesn't run elsewhere", { skip: !windows }, async (t) => {
+test("on Windows, a command that can't open its job's folder doesn't run elsewhere", { skip: !windows }, (t) => {
   const dir = folder(t), closed = path.join(dir, "closed"), work = path.join(closed, "work")
   fs.mkdirSync(work, { recursive: true })
-  const done = await permissionTurn() // or a change above, made for another test's command, can open it again
   execFileSync("icacls", [closed, "/deny", "*S-1-1-0:(OI)(CI)F"])
   try {
     const r = spawnSync("powershell", ["-NoProfile", "-Command", `${ownFolders(work, path.join(dir, "home"), dir)}\n'ran'`], { encoding: "utf8" })
     assert.equal(r.status, 1)
     assert.match(r.stderr, /Nothing ran/)
     assert.doesNotMatch(r.stdout, /ran/)
-  } finally { execFileSync("icacls", [closed, "/remove:d", "*S-1-1-0"]); done() }
+  } finally { execFileSync("icacls", [closed, "/remove:d", "*S-1-1-0"]) }
 })
 
 test("on Windows, a script such as pnpm's runs where the account's own setting allows none", { skip: !windows }, (t) => {
