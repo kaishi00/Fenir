@@ -1,0 +1,93 @@
+// Does at once what the server asks for, and answers. The server can't reach
+// this computer, so the connection is opened from here and held.
+import { askAliveMs, parseAskLine, type AskAnswer } from "@fenir/protocol"
+import { checkAddress } from "./loop.ts"
+
+/** This can't be done here, and nothing happened. Its message is for people. */
+export class CantDo extends Error {}
+/** `part` resolves when the server took it. It fails if nobody wants it anymore. */
+export type Doing = (space: string, what: unknown, how: { signal: AbortSignal; part(x: unknown): Promise<void> }) => Promise<unknown>
+
+export function openAsks(o: { address: string; secret: string; can: Record<string, Doing>; aliveMs?: number }) {
+  const base = checkAddress(o.address), headers = { authorization: `Bearer ${o.secret}` }, closing = new AbortController()
+  const open = new Set<AbortController>()
+
+  async function say(a: AskAnswer, signal: AbortSignal): Promise<void> {
+    for (let tries = 0; ; tries++) {
+      const r = await fetch(new URL("/v1/runner/answers", base), {
+        method: "POST", redirect: "error", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(a), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      }).catch((e) => { if (tries >= 3 || signal.aborted || "part" in a) throw e })
+      if (r) {
+        await r.body?.cancel()
+        if (r.status === 404 && !("part" in a)) return // it was given up on, or a first try got there
+        if (!r.ok) throw new Error(`The server answered ${r.status}`)
+        return
+      }
+      await new Promise((next) => setTimeout(next, 200 * 2 ** tries))
+    }
+  }
+
+  /** One connection, until it ends. */
+  async function connection(): Promise<void> {
+    const over = new AbortController(), signal = AbortSignal.any([over.signal, closing.signal]), asked = new Map<number, AbortController>()
+    let asks = "", heard = Date.now()
+    const alive = setInterval(() => { if (Date.now() - heard > 3 * (o.aliveMs ?? askAliveMs)) over.abort() }, 1000)
+
+    async function answer(n: number, space: string, to: string, what: unknown): Promise<void> {
+      const stop = new AbortController(), which = { asks, n }, gone = AbortSignal.any([stop.signal, signal])
+      asked.set(n, stop)
+      open.add(stop)
+      try {
+        let said: AskAnswer
+        try {
+          const run = Object.hasOwn(o.can, to) ? o.can[to]! : undefined
+          if (!run) throw new CantDo("This computer can't do this")
+          said = { ...which, result: await run(space, what, { signal: gone, part: (part) => say({ ...which, part }, gone) }) ?? null }
+        } catch (e) { said = e instanceof CantDo ? { ...which, none: e.message } : { ...which, failed: true } }
+        await say(said, signal)
+      } catch {
+        over.abort() // the server takes it as unknown when the connection ends
+      } finally { asked.delete(n); open.delete(stop) }
+    }
+
+    try {
+      const r = await fetch(new URL("/v1/runner/asks", base), { headers, redirect: "error", signal })
+      if (!r.ok || !r.body) throw new Error(`The server answered ${r.status}`)
+      let rest = ""
+      for await (const text of r.body.pipeThrough(new TextDecoderStream())) {
+        heard = Date.now()
+        const lines = (rest + text).split("\n")
+        rest = lines.pop()!
+        for (const line of lines) {
+          if (!line) continue
+          const l = parseAskLine(JSON.parse(line))
+          if ("asks" in l) asks = l.asks
+          else if ("stop" in l) asked.get(l.n)?.abort()
+          else void answer(l.n, l.space, l.to, l.what)
+        }
+      }
+    } finally {
+      clearInterval(alive)
+      over.abort() // nobody waits for what was asked over it anymore
+    }
+  }
+
+  const running = (async () => {
+    for (let failures = 0; !closing.signal.aborted;) {
+      const begun = Date.now()
+      await connection().catch(() => {})
+      // The sync says in the log when the server can't be reached.
+      failures = Date.now() - begun > 10_000 ? 0 : failures + 1
+      const wait = Promise.withResolvers<void>(), timer = setTimeout(wait.resolve, Math.min(250 * 2 ** failures, 30_000))
+      closing.signal.addEventListener("abort", () => wait.resolve(), { once: true })
+      await wait.promise
+      clearTimeout(timer)
+    }
+  })()
+
+  return {
+    /** Something is being done, so the runner isn't idle. */
+    busy: () => open.size > 0,
+    async close(): Promise<void> { closing.abort(); await running },
+  }
+}

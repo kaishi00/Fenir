@@ -1,0 +1,47 @@
+import assert from "node:assert/strict"
+import { others, type Cases, type Household } from "../household.ts"
+
+/** Pictures come from a runner, which none has here. gate/browser.test.ts crosses between two real browsers. */
+export const reads = (h: Household): string[] => Object.values(h.people).map((p) => `/v1/bots/${p.bot}/allowed`)
+
+async function closed(h: Household, method: string, at: string, body?: unknown): Promise<void> {
+  for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
+}
+/** Another's chat reads as one that doesn't exist, and their computer hears nothing of it. */
+const theirs = (method: string, end: string, ...bodies: unknown[]) => async (h: Household): Promise<void> => {
+  await others(h, async (me, them) => {
+    const heard = await h.listen(them)
+    try {
+      for (const body of bodies) for (const chat of [them.chat, them.botChat]) await h.same(me.key, method, `/v1/chats/${chat}/browser${end}`, `/v1/chats/${h.madeUp}/browser${end}`, body)
+      assert.deepEqual(heard.heard(), [])
+    } finally { heard.cut() }
+  })
+  for (const body of bodies) await closed(h, method, `/v1/chats/${h.people.ana.chat}/browser${end}`, body)
+}
+
+export const cases: Cases = {
+  "browser-watch": theirs("GET", "", undefined),
+  "browser-seen": theirs("POST", "/seen", { view: "made-up", n: 1 }),
+  "browser-turn": theirs("PUT", "/turn", { turn: "person" }, { turn: "bot" }),
+  "browser-input": theirs("POST", "/input", { inputs: [{ do: "text", text: "x" }] }, { inputs: [] }),
+  "approval": async (h) => {
+    const state = async () => JSON.stringify(await Promise.all(Object.values(h.people).map((p) => h.ok(p.key, "GET", `/v1/chats/${p.botChat}/messages`)))), before = await state()
+    for (const answer of ["chat", "always", "declined"]) {
+      await others(h, (me, them) => h.same(me.key, "POST", `/v1/approvals/${them.approval}`, `/v1/approvals/${h.madeUp}`, { answer }))
+      await closed(h, "POST", `/v1/approvals/${h.people.ana.approval}`, { answer })
+    }
+    assert.equal(await state(), before)
+    for (const p of Object.values(h.people)) assert.equal((await h.ok(p.key, "POST", `/v1/approvals/${p.approval}`, { answer: "declined" })).approval.value, `${p.name}.test`)
+  },
+  "bot-allowed": async (h) => {
+    await others(h, (me, them) => h.same(me.key, "GET", `/v1/bots/${them.bot}/allowed`, `/v1/bots/${h.madeUp}/allowed`))
+    for (const p of Object.values(h.people)) assert.deepEqual((await h.ok(p.key, "GET", `/v1/bots/${p.bot}/allowed`)).allowed.map((x: any) => x.value), ["shop.test"])
+    await closed(h, "GET", `/v1/bots/${h.people.ana.bot}/allowed`)
+  },
+  "bot-allowed-remove": async (h) => {
+    const body = { of: "site", value: "shop.test" }
+    await others(h, (me, them) => h.same(me.key, "DELETE", `/v1/bots/${them.bot}/allowed`, `/v1/bots/${h.madeUp}/allowed`, body))
+    await closed(h, "DELETE", `/v1/bots/${h.people.ana.bot}/allowed`, body)
+    for (const p of Object.values(h.people)) assert.equal((await h.ok(p.key, "GET", `/v1/bots/${p.bot}/allowed`)).allowed.length, 1)
+  },
+}

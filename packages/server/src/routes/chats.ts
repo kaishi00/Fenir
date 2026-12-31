@@ -37,7 +37,7 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
 })
 /** `forget`: with what its bot remembers from it. `problem`: what the person should know, though the chat is gone. */
 route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
-  const a = account(c), chat = c.params.chat!, gone = () => c.answers.drop(a, chat)
+  const a = account(c), chat = c.params.chat!, gone = () => { c.answers.drop(a, chat); c.browser.gone(a) }
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone)
     return problem === undefined ? undefined : { problem }
@@ -55,5 +55,7 @@ route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answer
 /** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   const a = account(c), b = object(c.body, "body")
-  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone)) }
+  const message = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone))
+  c.approvals.withdraw(a, c.params.chat!) // words are never a yes
+  return { message }
 })
