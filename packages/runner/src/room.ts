@@ -38,7 +38,7 @@ export async function openRoom(o: { folder: string; outputs: () => string[]; alo
   if (free() < leastFree) return { why: "Fenir's computer has almost no room left on its disk. Its owner has to make some" }
   if (used >= 2 * most) return { why: `Files from commands take ${inGb(used)} on Fenir's computer, and each person has room for ${inGb(most)}. Delete chats whose files aren't needed anymore. Those of a Bot Chat go with its bot` }
   const limit = Math.max(most, used + 1e7)
-  let then = free(), at = Date.now(), took = 0
+  let then = free(), at = Date.now(), took = 0, looking: Promise<string | undefined> | undefined
 
   /** Why there is no room, if there isn't. Measuring takes a while with many files, so it is done when something wrote enough to matter, and once a minute. */
   async function look(last = false): Promise<string | undefined> {
@@ -55,9 +55,9 @@ export async function openRoom(o: { folder: string; outputs: () => string[]; alo
   return {
     /** Ends with why the command has to stop. */
     async watch(over: AbortSignal): Promise<string> {
-      for (; ; await pause(lookMs, undefined, { signal: over })) { const why = await look(); if (why) return why }
+      for (; ; await pause(lookMs, undefined, { signal: over })) { const why = await (looking = look()); if (why) return why }
     },
     /** For one that ended by itself, perhaps before anyone looked. */
-    after: () => look(true),
+    after: async () => (await looking) ?? look(true), // a look that it ended in the middle of has its answer too
   }
 }

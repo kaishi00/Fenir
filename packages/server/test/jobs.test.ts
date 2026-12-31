@@ -10,6 +10,7 @@ import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { folder, until, windows } from "../../runner/test/helpers.ts"
 import { openCommands } from "../src/commands.ts"
+import { openPairing } from "../src/pairing.ts"
 import { app } from "./app.ts"
 
 async function home(t: TestContext) {
@@ -80,5 +81,22 @@ describe("the files of a deleted chat's commands", { tags: ["work.files-go"] }, 
     await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`)
     await new Promise((r) => setTimeout(r, 500))
     assert.ok(fs.existsSync(path.join(h.at(chat), "work", "notes.txt")))
+  })
+
+  test("the runner that several people share is started for it, and removes only that person's", { tags: ["household.isolation"] }, async (t) => {
+    const a = await app(t, { jobsAgainMs: 200 }), ana = a.person("Ana", "owner"), people = [a.person("Ben", "member"), a.person("Cleo", "member")] as const, pairing = openPairing(a.server), commands = openCommands(a.server)
+    const secret = pairing.handOver("household"), wanted = path.join(a.server.dir, "household-wanted")
+    pairing.local(ana.person, "here", "linux", "household")
+    const chats = await Promise.all(people.map(async (p) => await a.chat(p, a.bot(p, "Fern").id) as string))
+    people.forEach((p, i) => commands.queue(a.server.access(p.person, p.space), undefined, { job: chats[i]!, command: "x", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 }))
+    const synced = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify({ protocol: 1, record: { id: "r1", changes: 1 }, turn: { start: "t1", n: 0 }, reports: [] }) })
+    assert.equal((await synced.json() as { run: unknown[] }).run.length, 2)
+    fs.rmSync(wanted, { force: true })
+    await a.ok(people[0], "DELETE", `/v1/chats/${chats[0]}`)
+    assert.ok(fs.existsSync(wanted))
+    const heard: unknown[] = [], asks = openAsks({ address: a.base, secret, can: { jobs: async (space, what) => { heard.push([space, what]) } } })
+    t.after(() => asks.close())
+    await until("it to be done", () => a.db(people[0]).prepare("SELECT count(*) AS n FROM gone_jobs").get()!.n === 0)
+    assert.deepEqual(heard, [[people[0].space, { do: "drop", job: chats[0] }]])
   })
 })
