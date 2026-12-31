@@ -1,1 +1,0 @@
-{ "name": "household-ledger", "private": true, "type": "module", "scripts": { "test": "node --test" } }
