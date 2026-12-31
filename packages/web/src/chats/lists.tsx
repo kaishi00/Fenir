@@ -53,7 +53,7 @@ export function Beside({ now }: { now: Place }) {
   const chosen = (chat: string) => (now.id === "chat" && now.chat === chat ? { "aria-current": "page" as const, "data-chosen": "" } : {})
   return <>
     <h2 className="label words">Bots</h2>
-    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot" title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><Face bot={b} /><b className="words">{b.name}</b><Status chat={b.chat} /></a></li>)}
+    <ul>{bots.map((b) => <li key={b.id} data-glide={b.id}><a className="pick bot" title={b.name} {...linkTo({ id: "chat", chat: b.chat })} {...chosen(b.chat)}><Face bot={b} moves /><b className="words">{b.name}</b><Status chat={b.chat} /></a></li>)}
       <li data-glide="new"><a className="pick" title="New bot" {...linkTo({ id: "bot" })} {...(now.id === "bot" ? { "aria-current": "page" as const, "data-chosen": "" } : {})}><span className="face none-yet"><Icon name="plus" size={16} /></span><span className="words">New bot</span></a></li></ul>
     <div className="label-row"><h2 className="label words">Sessions</h2><a className="tool" title="New session" {...linkTo({ id: "new" })}><Icon name="plus" size={17} /><span className="unseen">New session</span></a></div>
     <ul className="sessions">{part.map((c) => <Session key={c.id} chat={c} bot={bots.find((b) => b.id === c.bot)} chosen={chosen(c.id)} />)}

@@ -1,4 +1,5 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
+import path from "node:path"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import { browser } from "./notify-browser.ts"
@@ -26,6 +27,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a bot's profile": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await button(page, "Profile").click() },
   "a new bot": (_, open) => open("own-bots", { signedIn: true, path: "/bot/new" }),
   "a bot's personality and face": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^What it’s for/ }).click(); await button(page, "Older versions").click(); await page.getByRole("button", { name: /^Change .* face$/ }).click(); await page.getByRole("textbox", { name: "What it’s for" }).fill("Something else") },
+  "a bot's own picture": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await page.getByRole("button", { name: /^Change Kiki’s face/ }).click(); await page.locator(".own-face input").setInputFiles(path.join(import.meta.dirname, "pictures", "video.webm")); await page.getByRole("slider", { name: "Begins at" }).waitFor() },
   "deleting a bot": async (page, open) => { await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }); await button(page, "Profile").click(); await button(page, "Delete Kiki").click() },
   "a bot's suggestion": async (page, open) => { await open("profile", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }); await page.getByRole("group", { name: /suggestion$/ }).getByRole("button", { name: "Edit" }).click() },
   "About you": async (page, open) => { await open("profile", { signedIn: true, after: "PUT /v1/profile", path: "/settings/about" }); await button(page, "Older versions").click(); await page.getByRole("textbox", { name: "About you" }).fill("Something else") },

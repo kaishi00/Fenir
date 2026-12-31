@@ -82,7 +82,7 @@ function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameter
   if (now.id === "new" || now.id === "bot") return <>{back}<h1>New {now.id === "bot" ? "bot" : "session"}</h1></>
   if (now.id === "soon") return <><a className="tool back always" title="Home" {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">Back to Home</span></a><h1>Coming up</h1></>
   if (now.id === "memory") return <><a className="tool back always" title={of?.name ?? "Chats"} {...linkTo(of ? { id: "chat", chat: of.chat } : { id: "chats" })}><Icon name="back" /><span className="unseen">Back to {of?.name ?? "the chats"}</span></a>{of && <Face bot={of} />}<h1 className="cut">What {of?.name ?? "it"} remembers</h1></>
-  return <>{back}{chat && <Face bot={bot} />}<h1 className="cut">{chat ? titleOf(chat, bot) : "Chat"}</h1>
+  return <>{back}{chat && <Face bot={bot} moves />}<h1 className="cut">{chat ? titleOf(chat, bot) : "Chat"}</h1>
     {slow ? <span className="small muted slow" role="status">Updating</span> : chat?.kind === "session" && <span className="small muted with">with {bot?.name}</span>}
     <span className="space" />
     {chat && <button className="button quiet-button" aria-expanded={open} title="About this chat (Ctrl Alt B)" onClick={() => resize({ open: !open }, false)}>Profile</button>}</>

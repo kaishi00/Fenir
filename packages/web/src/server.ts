@@ -19,12 +19,13 @@ export const signedOut = { tell: () => {} }
 /** Goes up when someone comes in or leaves, so that an older question's answer says nothing about them. */
 export const entered = { times: 0 }
 
-export async function ask(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<unknown> {
+/** `ms`: how long an answer may take. */
+export async function ask(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, ms = 60_000): Promise<unknown> {
   const { times } = entered // whoever comes next finds nothing of it in their log
   let res: Response, answer: any
   const at = Date.now(), took = (status: number | null) => { if (Date.now() - at > 2000 && times === entered.times) note({ what: "slow", at, asked: kindOf(method, path), took: Date.now() - at, status }) }
   try {
-    res = await fetch(path, { method, ...(body === undefined ? {} : { body: body instanceof ArrayBuffer ? body : JSON.stringify(body) }), signal: AbortSignal.timeout(60_000) })
+    res = await fetch(path, { method, ...(body === undefined ? {} : { body: body instanceof ArrayBuffer ? body : JSON.stringify(body) }), signal: AbortSignal.timeout(ms) })
     answer = await res.json()
   } catch (e) { took(null); throw new NoAnswer("There’s no connection to Fenir.", { cause: e }) }
   took(res.status)

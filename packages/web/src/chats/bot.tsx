@@ -1,6 +1,7 @@
 // A bot's face, and choosing one. Bots are cut like the logo's ribbon, and people are round.
 import { faceColors, shapes, type Bot, type Look } from "@fenir/protocol"
 import { useRef } from "react"
+import { usePicture } from "../faces/pictures.ts"
 import { useGlide } from "../motion.ts"
 import { arrows } from "../settings/settings.tsx"
 
@@ -20,7 +21,10 @@ const drawn: Record<Exclude<Look["shape"], "letter">, string> = {
   moon: "M64 4L30 14 10 46 20 80 52 98 84 86 94 66 66 66 46 46 48 22z",
   peak: "M0 88L36 16 53 50 64 34 100 88z",
 }
-export function Face({ bot, size = "" }: { bot: Pick<Bot, "id" | "name" | "face"> | undefined; size?: "small" | "large" | "huge" | "" }) {
+/** `moves`: where it is what one looks at. Everywhere else a picture that moves stands still. */
+export function Face({ bot, size = "", moves = false }: { bot: Pick<Bot, "id" | "name" | "face" | "picture"> | undefined; size?: "small" | "large" | "huge" | ""; moves?: boolean }) {
+  const own = usePicture(bot, moves)
+  if (own) return <span className={`face own-picture ${size}`} {...(own.news ? { "data-new": "" } : {})}><img src={own.url} alt="" draggable={false} /></span>
   const n = [...(bot?.id ?? "")].reduce((x, c) => (x * 31 + c.charCodeAt(0)) >>> 0, 7), { shape, color } = bot ? bot.face ?? { shape: "letter" as const, color: undefined } : { shape: "wolf" as const, color: "blue" as const }
   const style = { background: color ? named[color] : colors[n % colors.length], color: "#080b14" }
   if (shape === "letter") return <span className={`face ${size}`} data-letter={[...(bot!.name || "?")][0]} style={style} />
