@@ -185,6 +185,23 @@ Eric chose the one for many languages, for every server. The rule stays the same
 
 "What should I put on my pizza?" is about pizza, and nothing in it is like an allergy. Ten places instead of three hardly change that. Other models for the search weren't tried on these. What stands in About you goes with every request and has no such gap. No chat model was used for the table. `node scripts/stage3/meaning.ts` measures it.
 
+## Limits that come along when they matter, 2026-12-31
+
+The background reader now writes beside a memory for which kinds of requests it matters, with typical questions, and whether it is serious. A message is compared with that. No request waits for a model for it.
+
+**Do the reader's own scopes fit requests it never saw?** GLM-5.4 read 15 made-up conversations in five languages, once each, with 19 limits said in passing or asked to be kept. Another request, which got only the plain facts, wrote 133 messages, and Claude wrote the others, 453 in all. The two bars (0.16 for serious ones, 0.23 for others) were chosen on an earlier set and not changed.
+
+| | |
+| --- | --- |
+| Limits that were saved | 18 of 19. A slipped disc wasn't, since the reader then left health out unless asked |
+| Serious ones that came along where they matter | 67 of 71 |
+| Others | 52 of 70 |
+| Beside 200 ordinary messages that need none | 1.8 for each message, 54 tokens |
+| Vague messages ("can I have that?") by themselves | 12 of 18 |
+| The same, compared together with the person's message before it | 15 of 18 |
+
+A message of up to 60 bytes is compared together with the end of the person's message before it, with higher bars (0.20 and 0.27). The rest of the chat isn't used.
+
 ## The app itself, with bots, suggestions and a long chat, 2026-12-30
 
 GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a browser, on a computer's and a phone's screen. It judges nothing: Claude, not a person, read the answers and looked at the pictures. Each was tried once. 35,839 tokens for bots and suggestions, 414,529 for the long chat.
