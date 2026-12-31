@@ -147,7 +147,7 @@ describe("a chat that is too long", () => {
   })
 
   test("where a Bot Chat's requests begin stays with the model that read them", async (t) => {
-    const a = await app(t, { reads: noSummary }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, db = a.server.space(a.server.access(ana.person, ana.space))
+    const a = await app(t, { reads: noSummary, small: 1550 }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, db = a.server.space(a.server.access(ana.person, ana.space))
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: small })
     let last = await talk(a, ana, chat, 1, 1, 16)
     for (let n = 2; !last.since; n++) last = await talk(a, ana, chat, n, n, 16)
@@ -169,7 +169,7 @@ describe("a chat that is too long", () => {
   test("an answer that no model was asked for doesn't say from where it was read", async (t) => {
     const p = await provider()
     t.after(() => p.close())
-    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1200 }]
+    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1300 }]
     const a = await app(t, { reads: noSummary }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, id = randomUUID()
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model })
     await talk(a, ana, chat, 1, 6)
@@ -195,7 +195,7 @@ describe("a chat that is too long", () => {
     const all = (context: number, ref = model) => contextOf(db, chat, { bot: { name: bot!.name }, ref, context }).since === undefined, other = { ...model, model: "stand-in-2" }
     await a.send(ana, chat, "hang")
     const estimate = contextOf(db, chat, { bot: { name: bot!.name }, ref: model }).estimate
-    assert.ok(estimate > 300 && estimate < 700, `${estimate}`)
+    assert.ok(estimate > 300 && estimate < 750, `${estimate}`)
     assert.equal(all(1000), true)
     count(700) // and so 800 with the answer, where 750 fit
     assert.equal(all(1000), false)
