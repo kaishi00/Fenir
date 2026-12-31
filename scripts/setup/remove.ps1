@@ -1,0 +1,61 @@
+# Removes what server.ps1 installed. Run it in an ordinary window of the owner's account. It asks for an administrator's approval:
+#   powershell -ExecutionPolicy Bypass -File scripts\setup\remove.ps1         keeps everyone's chats and files, for installing it again
+#   powershell -ExecutionPolicy Bypass -File scripts\setup\remove.ps1 -Data   removes those too, for good
+# The account that contained commands run as (windows.ps1) stays, since other programs can use it.
+# -Local and -Said are for the part that has the administrator's rights: the owner's runner's folder, and where it says how it went.
+param([switch]$Data, [string]$Local, [string]$Said)
+$ErrorActionPreference = 'Stop'
+if (-not $Local) { $Local = Join-Path $env:USERPROFILE '.fenir\local' }
+$programs = Join-Path $env:ProgramFiles 'Fenir'
+$kept = Join-Path $env:ProgramData 'Fenir'
+
+function Remove-Fenir {
+  $ours = Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue
+  $ours | Disable-ScheduledTask | Out-Null
+  $ours | Stop-ScheduledTask
+  # Only programs that were started from Fenir's own folder.
+  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { "$($_.ExecutablePath)".StartsWith("$programs\", 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $server = $ours | Where-Object TaskName -eq 'Server'
+  if ($server -and (Test-Path (Join-Path $kept 'household.json'))) {
+    # The household's Linux machine belongs to the server's identity, so only the server's own task can end or remove it.
+    $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+    $end = "$wsl --shutdown"
+    if ($Data) { $end += " & $wsl --unregister fenir-household & del /q `"%USERPROFILE%\.wslconfig`"" }
+    $server | Set-ScheduledTask -Action (New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\cmd.exe') -Argument "/d /c $end") | Out-Null
+    $server | Enable-ScheduledTask | Out-Null
+    $began = Get-Date
+    $server | Start-ScheduledTask
+    $disk = Join-Path $kept 'household\ext4.vhdx'
+    for ($i = 0; ; $i++) {
+      Start-Sleep 1
+      $now = Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Server
+      if ($now.State -ne 'Running' -and ($now | Get-ScheduledTaskInfo).LastRunTime -ge $began.AddSeconds(-1) -and -not ($Data -and (Test-Path $disk))) { break }
+      if ($i -ge 60) { throw "The household's Linux machine didn't end. Fenir is stopped, and you can run this again." }
+    }
+  }
+  $ours | Unregister-ScheduledTask -Confirm:$false
+  $tasks = New-Object -ComObject Schedule.Service
+  $tasks.Connect()
+  try { $tasks.GetFolder('\').DeleteFolder('Fenir', 0) } catch { } # none was there
+  $first = Join-Path $env:ProgramData 'fenir-runner.json'
+  if ((Test-Path $first) -and "$((Get-Content -Raw $first | ConvertFrom-Json).runner)" -ieq $Local) { Remove-Item -Force $first }
+  foreach ($folder in @($programs) + $(if ($Data) { $kept })) { if (Test-Path $folder) { Remove-Item -Recurse -Force $folder } }
+  if ($Data) { "Fenir is removed, with everyone's chats and files." }
+  else { "Fenir is removed. Everyone's chats and files are still in $kept, and the files of your bots' commands in $Local." }
+}
+
+if ($Said) {
+  try { $lines = Remove-Fenir; $code = 0 } catch { $lines = $_.Exception.Message; $code = 1 }
+  [IO.File]::WriteAllLines($Said, [string[]]@($lines))
+  exit $code
+}
+if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $lines = Remove-Fenir } else {
+  $Said = [IO.Path]::GetTempFileName()
+  $more = if ($Data) { ' -Data' } else { '' }
+  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Local `"$Local`" -Said `"$Said`"$more"
+    $lines = Get-Content $Said } finally { Remove-Item $Said }
+  if ($asked.ExitCode) { throw "$lines" }
+}
+# With the owner's own rights, and not through a link that leads elsewhere.
+if ($Data -and (Test-Path $Local) -and -not ((Get-Item -Force $Local).Attributes -band [IO.FileAttributes]::ReparsePoint)) { Remove-Item -Recurse -Force $Local }
+$lines

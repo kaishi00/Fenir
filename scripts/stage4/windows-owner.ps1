@@ -56,3 +56,16 @@ $does = (Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Runner).Actions[0]
 Start-Process $does.Execute $does.Arguments -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $does.WorkingDirectory
 Wait-Both
 Check again $name
+
+# Removed, installed again with what people had, and removed for good.
+$local = Join-Path (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath '.fenir\local'
+function Remove-It { powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\remove.ps1 -Local $local @args; if ($LASTEXITCODE) { throw 'It could not be removed.' } }
+Remove-It
+if (Get-Ours) { throw 'Something still runs.' }
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner $sid
+if ($LASTEXITCODE) { throw 'It could not be installed again.' }
+if (-not (Invoke-RestMethod http://127.0.0.1:8420/v1/house).setUp) { throw 'What people had is gone.' }
+Remove-It -Data
+if (Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue) { throw 'A task is still there.' }
+foreach ($left in "$env:ProgramFiles\Fenir", "$env:ProgramData\Fenir", "$env:ProgramData\fenir-runner.json", $local) { if (Test-Path $left) { throw "$left is still there." } }
+'Removed, installed again with what people had, and removed for good.'

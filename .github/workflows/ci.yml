@@ -75,13 +75,21 @@ jobs:
         run: |
           const test = require(process.cwd() + "/package.json").scripts.test.replace("--test ", `--test --test-shard=${process.env.PART} `)
           process.exit(require("node:child_process").spawnSync(test, { shell: true, stdio: "inherit" }).status ?? 1)
-      # Installed as on a real computer, twice as for an update.
+      # Installed as on a real computer, twice as for an update, then removed.
       - name: The server under its own account (Linux and Mac)
         if: runner.os != 'Windows'
         run: |
           sudo sh scripts/setup/server.sh "$(command -v node)"
           said=$(sudo sh scripts/setup/server.sh "$(command -v node)")
           node scripts/stage4/own-account.ts "$(sed -n 's/.*Set-up code: //p' <<<"$said")"
+          sudo sh scripts/setup/remove.sh
+          sudo sh scripts/setup/server.sh "$(command -v node)"
+          curl -fsS http://127.0.0.1:8420/v1/house | grep '"setUp":true' # what people had is still there
+          sudo sh scripts/setup/remove.sh --data
+          for left in /opt/fenir /var/lib/fenir /var/lib/fenir-home "/Library/Application Support/Fenir" ~/.fenir /etc/systemd/system/fenir* /Library/LaunchDaemons/dev.fenir*; do
+            if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
+          done
+          if pgrep -fl "^/opt/fenir/" || id fenir || id _fenir; then exit 1; fi
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
