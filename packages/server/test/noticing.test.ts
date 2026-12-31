@@ -60,6 +60,8 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
     await rest()
     assert.equal(a.ai.noticed.filter((r) => said(r).includes(five[2]!)).length, 1, "each message is read once")
     assert.deepEqual(asked(a, ana)[0], { state: "done", counted: "final", chat })
+    const parts = JSON.parse(a.db(ana).prepare("SELECT parts FROM requests WHERE purpose = 'notice' ORDER BY rowid").get()!.parts as string)
+    assert.ok(parts.chat > 0 && parts.rules > parts.chat && !parts.summary, "the page of tokens says what it read, and what it was asked")
   })
 
   test("health counts like anything else, but not what will have passed or what nobody said", async (t) => {
@@ -143,6 +145,22 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
     assert.deepEqual(asked(a, ana), [{ state: "done", counted: "final", chat: null }])
     assert.equal(said(a.ai.noticed[0]).length, 10)
     assert.deepEqual(unread(a, ana), [])
+  })
+
+  test("a provider is told the same of each of these requests, whether it is about one chat or several", async (t) => {
+    const { a, ana, bot, clock } = await setup(t), one = await open(a, ana, bot), two = await open(a, ana, bot)
+    const read = async (n: number, chats: string[]) => {
+      for (const c of chats) put(a, ana, c, [`Said in round ${n}`], n * 10 + chats.indexOf(c))
+      await a.stop()
+      clock.ahead += hour
+      await a.start()
+      await until("the request", () => asked(a, ana).filter((r) => r.state === "done").length === n)
+    }
+    await read(1, [one])
+    await read(2, [one, two])
+    assert.deepEqual(asked(a, ana).map((r) => r.chat), [one, null])
+    const [first, second] = a.ai.noticed.map((r) => r.session)
+    assert.ok(first && first === second)
   })
 
   test("more than fits is read in several requests of at most half the room, and a message too long for one in pieces", async (t) => {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import type { TestContext } from "node:test"
 
-export type Sent = { url: string; body: any; token?: string }
+export type Sent = { url: string; body: any; token?: string; session?: string }
 type Reply = Response | Promise<Response>
 
 export const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -55,7 +55,7 @@ export function openai(t: TestContext, change: { token?: (body: URLSearchParams,
     const raw = await request.text()
     const token = request.headers.get("authorization")?.replace("Bearer ", "")
     const body = url.includes("/oauth/") ? Object.fromEntries(new URLSearchParams(raw)) : raw ? JSON.parse(raw) : undefined
-    sent.push({ url, body, ...(token ? { token } : {}) })
+    sent.push({ url, body, ...(token ? { token } : {}), ...(request.headers.has("session-id") ? { session: request.headers.get("session-id")! } : {}) })
     if (url.endsWith("/openid-configuration")) return json({ revocation_endpoint: change.endpoint ?? "https://auth.openai.com/api/accounts/oauth/revoke" })
     if (url.endsWith("/oauth/revoke")) return change.revoke?.() ?? json({})
     if (url.endsWith("/oauth/token")) {

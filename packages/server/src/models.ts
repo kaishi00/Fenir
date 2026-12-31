@@ -8,7 +8,7 @@ import type { Claude } from "./claude.ts"
 import { Refused } from "./commands.ts"
 import type { Known } from "./reader/when.ts"
 import { forBackground, type Shared, type Shares } from "./shares.ts"
-import type { Access, Server } from "./storage.ts"
+import { fingerprint, type Access, type Server } from "./storage.ts"
 
 export interface Models {
   /** What the person of `a` can use, from the lists saved last. */
@@ -23,8 +23,8 @@ export interface Models {
   sees(a: Access, ref: ModelRef): boolean | null
   /** Throws if the model can't answer the way that was chosen. */
   check(a: Access, choice: Choice): void
-  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. `beside`: nobody asked for it, so it leaves the last fifth of a limit alone. */
-  ask(a: Access, choice: Choice, r: Omit<AskRequest, "model" | "effort" | "fast"> & { id: string; beside?: boolean }): Promise<Answer | Wait>
+  /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. `about`: the chat, or the bot if it is about several, so that the provider finds what it has read of that. `beside`: nobody asked for it, so it leaves the last fifth of a limit alone. */
+  ask(a: Access, choice: Choice, r: Omit<AskRequest, "model" | "effort" | "fast" | "session"> & { id: string; about: string; beside?: boolean }): Promise<Answer | Wait>
   /** Asks an account what one of the person's requests took. Undefined if it has no way to say. */
   looksUp(a: Access, account: string): Asker["lookUp"]
   /** The account was changed, so the next look at the list asks it again. Without `a`: everyone's. */
@@ -188,9 +188,10 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       }
       return all
     },
-    async ask(a, ref, { id, beside = false, ...r }) {
+    async ask(a, ref, { id, about, beside = false, ...r }) {
       const m = this.find(a, ref), effort = ref.effort && m?.efforts.includes(ref.effort) ? ref.effort : undefined, fast = ref.fast && m?.fast ? true : undefined
-      const request: AskRequest = { ...r, model: ref.model, ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
+      const request: AskRequest = { ...r, model: ref.model, session: fingerprint(`${a.space}/${about}`).slice(0, 32), // it says nothing of the person or the chat
+        ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
       try {
         if (ref.account === "chatgpt") return await chatgpt.ask(a, request)
         if (ref.account === "claude") return await claude.ask(a, request)

@@ -233,6 +233,15 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server"],
     joined: true,
   },
+  "tokens.where-they-went": {
+    promise: "The page of tokens shows what the input was made of, such as tools, instructions, memory and the conversation, how much of it a provider reused, and what kind of work it was for. The split is marked as an estimate, and what isn't known is said to be so.",
+    joined: true,
+  },
+  "tokens.reuse": {
+    promise: "As a chat goes on, its provider finds what it has read of it before, and charges its lower price for that.",
+    real: ["Server"],
+    open: "The saved check hasn't run yet. A script like it ran on a ChatGPT plan, where 20,334 of 20,407 tokens were reused. `scripts/stage2/run-all.ts cache` tries each account.",
+  },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
   },

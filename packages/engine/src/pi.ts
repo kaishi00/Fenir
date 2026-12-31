@@ -65,10 +65,15 @@ function choices(model: PiModel<Api>, listed: Pick<Model, "efforts" | "effort" |
   return { efforts: several(all), ...(effort ? { effort } : {}), ...(fast ? { fast } : {}) }
 }
 
+/** The library doesn't say it for OpenAI. From GPT-5.5 on it is about half an hour, and before that at least 5 minutes, as read on 2026-12-31: https://developers.openai.com/api/docs/guides/prompt-caching */
+function openaiKeeps({ id, provider, compat }: PiModel<Api>): number | undefined {
+  if (provider !== "openai") return undefined // others sell its models too, and say nothing of this
+  return id.startsWith("gpt-5.5") || (compat as { supportsExplicitPromptCacheMode?: boolean } | undefined)?.supportsExplicitPromptCacheMode ? 30 * 60 : 5 * 60
+}
 /** What the library knows of how long the provider keeps what it read, for the retention that a request asks for when it names none. */
-function cacheOf({ promptCache, cost }: PiModel<Api>): Pick<Model, "cache"> {
-  const seconds = promptCache?.short
-  return seconds && cost.input > 0 && cost.cacheRead < cost.input ? { cache: { seconds, cost: cost.cacheRead / cost.input } } : {}
+function cacheOf(m: PiModel<Api>): Pick<Model, "cache"> {
+  const { promptCache, cost } = m, seconds = promptCache?.short ?? openaiKeeps(m)
+  return seconds && cost.cacheRead > 0 && cost.cacheRead < cost.input ? { cache: { seconds, cost: cost.cacheRead / cost.input } } : {}
 }
 
 const seesOf = (m: PiModel<Api>): Pick<Model, "sees"> => ({ sees: m.input.includes("image") })
@@ -201,17 +206,23 @@ const words = Object.fromEntries(efforts.map((e) => [e, e === "off" ? "none" : e
 /** The words for one that the library knows. What it says of another format doesn't count, and where it would leave one out, nobody would hear of it. */
 const wordsOf = (m: PiModel<Api>, same: boolean) => Object.fromEntries(efforts.map((e) => [e, levels(m).includes(e) ? (same && m.thinkingLevelMap?.[e]) || words[e] : null]))
 
+/** How a provider that the library knows is told what to keep, and where it is. Another one is told nothing. */
+function cachesBy({ compat }: PiModel<Api>): object {
+  const { cacheControlFormat, sendSessionAffinityHeaders, sessionAffinityFormat, promptCacheKeyMode } = (compat ?? {}) as Record<string, unknown>
+  return Object.fromEntries(Object.entries({ cacheControlFormat, sendSessionAffinityHeaders, sessionAffinityFormat, promptCacheKeyMode }).filter(([, v]) => v !== undefined))
+}
+
 /** An address of someone's own. Most often the library knows nothing about its models. */
 async function atAddress(to: Endpoint, { model: id, effort }: AskRequest): Promise<{ models: Models; model: PiModel<Api> }> {
-  const models = createModels({ authContext: none, identity }), openai = to.style === "openai", api = apiOf(to), known = effort ? await knownAt(to, id) : undefined, same = known?.api === api, way = same ? known?.compat : undefined
+  const models = createModels({ authContext: none, identity }), openai = to.style === "openai", api = apiOf(to), found = await knownAt(to, id), known = effort ? found : undefined, same = known?.api === api, way = same ? known?.compat : undefined, caches = found?.api === api ? cachesBy(found) : {}
   const model: PiModel<Api> = {
     id, name: id, api, provider: to.id, baseUrl: to.address, input: ["text", "image"], // whoever asks knows whether to send one
     // Nothing is said of thinking until someone chooses, so it does what it does by itself.
     reasoning: !!effort && (known?.reasoning ?? true), thinkingLevelMap: known ? wordsOf(known, same) : words,
     // Anthropic's format has to say how long an answer may get, and older models take no more than this. Thinking counts too, and those that do it take more.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: known?.maxTokens ?? (effort && effort !== "off" ? 32_000 : 8192),
-    compat: openai ? { supportsReasoningEffort: true, ...way, supportsStore: new URL(to.address).host === "api.openai.com", supportsDeveloperRole: false } // a small server may refuse what it doesn't know
-      : same ? { ...way } : { forceAdaptiveThinking: true },
+    compat: openai ? { supportsReasoningEffort: true, ...way, supportsStore: new URL(to.address).host === "api.openai.com", supportsDeveloperRole: false, ...caches } // a small server may refuse what it doesn't know
+      : same ? { ...way } : { forceAdaptiveThinking: true, ...caches },
   }
   models.setProvider(createProvider<Api>({
     id: to.id, baseUrl: to.address, models: [model], api: openai ? openAICompletionsApi() : anthropicMessagesApi(),
@@ -291,7 +302,7 @@ function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>)
 async function run(models: Models, model: PiModel<Api>, r: AskRequest, saidCached: () => boolean, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
   const effort = r.effort ?? (model.api === "anthropic-messages" && model.reasoning ? r.usual ?? claudeEffort(model.id) : undefined) // Anthropic's models are told in every message
   const stream = models.streamSimple(model, await context(r, model), {
-    ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0,
+    ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0, ...(r.session ? { sessionId: r.session } : {}),
     onPayload: (x) => { const given = x as Record<string, any>; return request(model, r, onPayload?.(given) ?? given) },
   }), tell = listener(r, saidCached)
   for await (const e of stream) {
@@ -358,7 +369,7 @@ function counted({ usage: u }: AssistantMessage, saidCached: boolean): Partial<T
   // Pi counts cached tokens apart from the rest of the input.
   const input = u.input + u.cacheRead + u.cacheWrite
   if (!input && !u.output) return undefined
-  return { ...(input ? { input } : {}), ...(u.cacheRead || (input && saidCached) ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
+  return { ...(input ? { input } : {}), ...(u.cacheRead || (input && saidCached) ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}), ...(u.reasoning ? { thought: u.reasoning } : {}) } // it also says 0 when it wasn't told
 }
 
 /** Passes on the id and the counts whenever they change. */
@@ -404,7 +415,7 @@ function answer(m: AssistantMessage, saidCached: boolean): Answer {
   const tokens = counted(m, saidCached)
   return {
     text: textIn(m.content), calls: callsIn(m.content),
-    tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null },
+    tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null, ...(tokens.thought ? { thought: tokens.thought } : {}) },
     cut: m.stopReason === "length",
     kept: JSON.stringify(m),
   }

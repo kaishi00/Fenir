@@ -434,6 +434,10 @@ describe("pictures of a page", { tags: ["browser.look"] }, () => {
     await s.a.send(s.ana, s.chat, "say hello")
     await s.a.answered(s.ana, s.chat)
     assert.deepEqual(s.sent(), [])
+    // The Tokens page counts it with the pictures, and what came with it with the tools.
+    const parts = s.a.db(s.ana).prepare("SELECT raw, parts FROM requests ORDER BY rowid").all().map((r) => ({ raw: r.raw, of: JSON.parse(r.parts as string) as Record<string, number> }))
+    assert.deepEqual(parts.map(({ of }) => (of.files ?? 0) > 0), [false, true, false])
+    for (const { raw, of } of parts) assert.equal(Object.values(of).reduce((x, n) => x + n, 0), raw)
     assert.ok(!JSON.stringify(s.a.db(s.ana).prepare("SELECT * FROM parts").all()).includes(picture(1).jpeg))
   })
 
