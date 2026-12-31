@@ -5,7 +5,7 @@ import { describe, test, type TestContext } from "node:test"
 import type { Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
-import { changesOnly } from "../src/memory/tools.ts"
+import { editsOnly, speaksOf } from "../src/memory/edit.ts"
 import { app } from "./app.ts"
 import { noticing } from "./standin.ts"
 
@@ -50,11 +50,9 @@ describe("a part of a memory changes", { tags: ["memory.correct"] }, () => {
     assert.match(m.text, /^Saved/)
     assert.deepEqual(h.kept(), said(now))
   })
-  test("also in an answer that read something itself, and in Chinese", async (t) => {
+  test("also in an answer that read something itself", async (t) => {
     const h = await home(t), m = await h.correct({ text: now }, asks, true)
     assert.deepEqual([h.mark(m), /^Saved/.test(m.text)], [2, true])
-    const old = "全家出游只能去室内场所，必须坐公交车能到，总费用要低于60美元", say = (text: string) => changesOnly("我们全家出游的预算改了，现在总费用要低于40美元，其他要求不变。", old, text)
-    assert.deepEqual([say(old.replace("60", "40")), say(old.replace("60", "90")), say(old.replace("60", "40").replace("室内", "室外"))], [true, false, false])
   })
 
   test("but nothing goes in that only the file says, and nothing else goes out", async (t) => {
@@ -78,4 +76,36 @@ describe("a part of a memory changes", { tags: ["memory.correct"] }, () => {
     await h.a.chat(h.ana, h.bot.id) // they go on in another chat, so this one is read
     await until("the reader", () => h.kept()[0]!.text === now)
   })
+})
+
+test("only what the person said is put into a memory, and the rest stands in its order", () => {
+  const yes = (said: string, old: string, text: string) => assert.ok(editsOnly(said, old, text), text), no = (said: string, old: string, text: string) => assert.ok(!editsOnly(said, old, text), text)
+  yes(change, was, now)
+  yes(change, was, was.replace("less than $60", "under $40"))
+  yes("no more than 1,250.50 now", "Rent is $1,200.50 a month", "Rent is $1,250.50 a month")
+  yes("Family outings no longer need to be reachable by bus; keep everything else", was, was.replace("reachable by bus, ", ""))
+  yes("My dentist is on Friday now", "The dentist is on Monday", "The dentist is on Friday")
+  no(change, was, now.replace("indoors, ", ""))
+  no("It is $40 now, and keep it indoors", was, now.replace("indoors, ", ""))
+  no(change, was, now.replace("$40", "€40"))
+  no("The outing budget is €40 now", was, now)
+  no("The budget is $1.40 now", "The budget is $1.60", "The budget is $140")
+  no("The budget is $40 now", "Avoids organ meat, budget $60", "Avoids organic meat, budget $40")
+  no("The budget is $40, not $60", "Must be indoors and not run on Sundays, under $60", "Must not be indoors and run on Sundays, under $40")
+  no("The budget is $40, not $60", was, now.replace("must be", "must not be"))
+  no(change, was, was)
+  no("The gym is at 40 now", "Only trains before 60 minutes have passed", "Trains 40 minutes have passed")
+  const old = "全家出游只能去室内场所，必须坐公交车能到，总费用要低于60美元", less = "现在总费用要低于40美元"
+  yes(less, old, old.replace("60", "40"))
+  no(less, old, old.replace("60", "90"))
+  no(less, old, old.replace("60", "40").replace("室内", "室外"))
+})
+
+test("the words for a change have to be about that memory", () => {
+  const both = "The family outing budget is $40 now. The school trip is $90."
+  assert.ok(speaksOf(asks, change, was))
+  assert.ok(speaksOf("Our outing budget changed. It is $40 now.", "It is $40 now", was))
+  assert.ok(speaksOf(both, "The family outing budget is $40 now", was))
+  assert.ok(!editsOnly("The family outing budget is $40 now", was, now.replace("$40", "$90")))
+  assert.ok(!speaksOf("The school trip budget is $40 instead of $60", "The school trip budget is $40 instead of $60", was))
 })

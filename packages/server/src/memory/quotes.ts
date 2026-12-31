@@ -43,7 +43,7 @@ function withStart(message: string, words: string): string {
 /** Words for how it is asked and where it stands, which say nothing about what to remember. */
 const nothing = new Set("page pages site website article link file document pdf text read look open check tell remember person user http https www com org net html htm seite artikel datei lies lesen merke merken please bitte yes yeah ok okay sure ja sí oui sim página artículo archivo lee leer article fichier lis lire pagina articolo leggi".split(" "))
 const aboutOf = (message: string, asks: RegExp): string[] => wordsOf(loose(message).replace(asks, " ")).filter((w) => !nothing.has(w))
-export const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) > 4 && a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) === b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)))
+const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) > 4 && a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) === b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)))
 const share = (about: string[], text: string) => wordsOf(loose(text)).some((f) => about.some((w) => alike(w, f)))
 /** Whether a message and a text have a telling word in common. */
 export const isAbout = (message: string, text: string): boolean => share(wordsOf(loose(message)).filter((w) => !nothing.has(w)), text)

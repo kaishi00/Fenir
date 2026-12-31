@@ -12,14 +12,15 @@ import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.
 import { notices } from "../reader/notice.ts"
 import { sentFrom } from "../reader/summaries.ts"
 import type { AsksOpen, Wanted } from "./asks.ts"
+import { editsOnly, speaksOf } from "./edit.ts"
 import { stillNamed } from "./forget.ts"
 import { alike, changedSince } from "./given.ts"
 import { factOf, naming } from "./places.ts"
-import { alike as sameWord, asksFor, asksToForget, copied, denies, isAbout, leavesOpen, quoted } from "./quotes.ts"
+import { asksFor, asksToForget, copied, leavesOpen, quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { looksSecret, withoutSecrets } from "./secrets.ts"
 import { addsTo, sourceOf } from "./source.ts"
-import { everyWord, wordsOf } from "./words.ts"
+import { wordsOf } from "./words.ts"
 import type { Boundary } from "./boundary.ts"
 
 /** Tokens that one search gives at most, and how many of them its memories take if there are messages too. */
@@ -105,19 +106,6 @@ export function vouches(theirs: string, texts: string[], part: number, adds: (sa
     const words = wordsOf(t), has = words.filter((w) => low.includes(w.length > 4 ? w.slice(0, -2) : w)) // "likes" is there in "I like"
     return has.length > 0 && has.length >= words.length * part && !adds(has, words.filter((w) => !has.includes(w)))
   })
-}
-
-/**
- * Whether a memory in new words is the old one with only what the person said put in: "less than $60" is "less than $40"
- * now, and the rest stands as it was. So they needn't say again what doesn't change, and what somebody else wrote has no
- * way in, since each word is from the old memory or from them. No more goes than they put in or named.
- */
-export function changesOnly(theirs: string, old: string, text: string): boolean {
-  const said = everyWord(theirs), had = everyWord(old), has = everyWord(text), telling = wordsOf(old)
-  // A number is only itself. Another word can have another ending.
-  const among = (all: string[], w: string) => all.includes(w) || (!/\p{N}/u.test(w) && all.some((x) => sameWord(x, w)))
-  const added = has.filter((w) => !among(had, w)), gone = telling.filter((w) => !among(has, w) && !among(said, w))
-  return added.length > 0 && added.every((w) => among(said, w)) && gone.length <= added.length && (denies(old) === denies(text) || denies(theirs)) && isAbout(theirs, old)
 }
 
 /** What a bot is told of `remember` that saves only what it is asked to. It has to say with which words it was asked. */
@@ -214,7 +202,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
           const about = vouched(texts, part, old)
           if (about && (what !== "forget" || words.some((id) => asksToForget(textOf(id))))) return undefined
           return async (w: Wanted) => {
-            if (!lately.some((id) => leavesOpen(textOf(id), what)) && !(what === "forget" && about)) throw new Refused(what === "remember" && words.length && notices(db, bot) ? notYet : notAsked)
+            if (!lately.some((id) => leavesOpen(textOf(id), what)) && !(what === "forget" && about)) throw new Refused(what === "remember" && notices(db, bot) ? notYet : notAsked)
             if (memory.forgot(a, bot) !== forgot) throw new Refused("Not saved: something was forgotten in the meantime.")
             return { text: "Not done yet: they didn't clearly ask for it, and what you read from outside Fenir can't decide it. They see a card for it now, and it counts once they agree.", did: await asks.ask(a, now.id, w, signal) }
           }
@@ -244,9 +232,10 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
         if (change !== undefined && !(names as string[]).length) throw new Refused('Not saved: "change" only goes with "replaces". Name the memories that aren\'t true any more, or leave it out.')
         if (!notices(db, bot) && (!now || !isNow(saidIn(db, chat, given(input, "asked"), copied)))) throw new Refused('Not saved: this person has you keep only what they ask you to. If they asked, save it again with "asked", their exact words for that. If they didn\'t, leave it, or ask whether to keep it.')
         const says = `${fact!} ${applies ?? ""}`, olds = [...new Set(named(names as string[]))], before = mark ? (await Promise.all(olds.map((id) => memory.one(a, bot, id).catch(() => [])))).flat() : []
-        // What they said themselves of these puts something else in them, and the rest is as it was, also where it is from.
-        const own = words.map(textOf).join("\n"), edits = changed !== undefined && before.length > 0 && before.length === olds.length && before.every((m) => isAbout(own, m.text)) && changesOnly(own, before.map((m) => `${m.text} ${m.applies ?? ""}`).join("\n"), says)
-        const from = before.find((m) => m.source)?.source, source = edits ? (from ? { source: from } : {}) : mark && !vouches(theirs, [says], 0.5, adds) ? { source: sourceOf(db, chat, says) } : {}
+        // What they said puts something else in that memory, and the rest is as it was, also where it is from.
+        const one = olds.length === 1 ? before[0] : undefined, was = one && `${one.text}\n${one.applies ?? ""}`
+        const edits = was !== undefined && changed !== undefined && speaksOf(textOf(changed), change!, was) && editsOnly(theirs, was, says)
+        const source = edits ? (one!.source ? { source: one!.source } : {}) : mark && !vouches(theirs, [says], 0.5, adds) ? { source: sourceOf(db, chat, says) } : {}
         const card = asking("remember", [says], 0.5, olds.length && mark ? latest(before) : undefined, edits)
         signal.throwIfAborted()
         if (card) {
@@ -254,7 +243,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
           return card({ what: old.length ? "correct" : "remember", text, ...source, ...(applies === undefined ? {} : { applies }), ...(old.length ? { memories: [...new Set(old)] } : {}) })
         }
         const message = said ?? changed
-        const m = { text: fact!, ...(applies === undefined ? {} : { applies }), chat, ...source, ...(message === undefined ? { basis: "noticed" as const } : { basis: "source" in source ? "noticed" as const : "said" as const, message, quote: said === undefined ? change! : quote! }) }
+        const m = { text: fact!, ...(applies === undefined ? {} : { applies }), chat, ...source, ...(message === undefined ? { basis: "noticed" as const } : { basis: edits && one!.source ? one!.basis : "source" in source ? "noticed" as const : "said" as const, message, quote: said === undefined ? change! : quote! }) }
         if (!(names as string[]).length) {
           const { memory: saved, known, similar } = await memory.add(a, bot, m)
           if (known) return { text: `This was remembered already: ${memoryLine(saved).slice(2)}` } // so there is nothing to take back
