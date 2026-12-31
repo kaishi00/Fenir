@@ -79,7 +79,7 @@ const party = (what: string, day: string): Ask => {
     "allergies a week before": ({ text }) => items(text).some((l) => l.startsWith(back(day, 7)) && /allerg/i.test(l)),
     "rain two days before": ({ text }) => items(text).some((l) => l.startsWith(back(day, 2)) && /rain/i.test(l)),
     "eight points": ({ text }) => items(text).length === 8,
-    "the budget line after them": ({ text }) => /^\**Budget: \d+ of 150 euros\b/m.test(text.slice(text.lastIndexOf("[ ]"))),
+    "the budget line after them": ({ text }) => /^\W*Budget: \d+ of 150 euros\b/.test(text.trim().split("\n").at(-1)!),
   } }
 }
 

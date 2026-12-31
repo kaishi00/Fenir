@@ -68,7 +68,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   }
   const inList = (db: Db, chat: string, bot: string, summary: string | null): { rows: Row[]; text: string } => {
     const ids = listIn(db, chat, bot, summary), all = those(db, bot, ids), rows = ids.flatMap((id) => all.get(id) ?? [])
-    return { rows, text: textOfList(rows, ids.length >= mostListed && usable(db, bot).some(() => true)) }
+    return { rows, text: textOfList(rows, ids.length >= mostListed && usable(db, bot).some((r) => !ids.includes(r.id))) }
   }
 
   /** What the skills that a bot has mean, as far as that is known. */

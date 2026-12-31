@@ -34,8 +34,8 @@ const tool = {
   }, required: ["name", "text"] },
 }
 
-/** Whether the last thing that the person said in a chat asks for it. */
-const learnsNow = (db: Db, chat: string): boolean => learns((db.prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1").get(chat)?.text as string | undefined) ?? "")
+/** Whether the message that is being answered asks for it, or else the last one: another can have come since the answer began. */
+const learnsNow = (db: Db, chat: string): boolean => learns((db.prepare("SELECT text FROM messages WHERE chat = ?1 AND sender = 'person' AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15) ORDER BY created DESC LIMIT 1").get({ 1: chat })?.text as string | undefined) ?? "")
 
 /** Saves of a bot, by the ID that its answer shows. What a card holds goes once it is answered. */
 export const savesOf = (db: Db, bot: string): Save[] => db.prepare("SELECT s.* FROM skill_saves s JOIN messages m ON m.id = s.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?").all(bot) as Save[]
@@ -63,6 +63,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
   }
 
   async function save(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<Awaited<ReturnType<Tool["run"]>>> {
+    if (!learnsNow(chats.open(a), chat)) throw new Refused("Not suggested: the person didn't ask for it with /learn.")
     const db = chats.open(a), { bot } = chats.get(a, chat), now = writing(db, chat), name = slug(given(input, "name") ?? ""), description = given(input, "description")?.replace(/\s+/g, " ").trim(), text = given(input, "text")
     if (!name) throw new Refused('Say in "name" what the work is, such as weekly-report.')
     const known = () => db.prepare("SELECT s.* FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE b.bot = ?").all(bot) as Row[]

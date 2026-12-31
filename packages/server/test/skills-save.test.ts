@@ -53,6 +53,17 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
     assert.deepEqual(["/learn", " /Learn it", "/learned", "learn", "a /learn"].map(learns), [true, true, false, false, false])
   })
 
+  test("a /learn that comes while another answer is written changes nothing about that one", async (t) => {
+    const h = await home(t, { slowMs: 20 }), post = (text: string) => h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text })
+    h.a.ai.next.push({ name: "search_memory", input: { words: "a" } }, { name: "save_skill", input: good })
+    await post("What is new?")
+    await post("/learn")
+    await h.a.answered(h.ana, h.chat)
+    const asked = h.a.ai.asked.filter((r) => r.messages.findLast((m) => m.from === "person")!.text === "What is new?")
+    assert.ok(asked.length && asked.every((r) => !r.tools.some((x) => x.name === "save_skill")))
+    assert.deepEqual((await h.shown()).filter((d) => d.kind === "skill-card"), [])
+  })
+
   test("nothing is saved until the person agrees, and they can take it back", async (t) => {
     const h = await home(t), { heard, did } = await h.uses(good), card = did[0] as Extract<Did, { kind: "skill-card" }>
     assert.match(heard, /Not saved yet: the person sees a card/)
