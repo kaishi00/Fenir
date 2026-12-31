@@ -45,7 +45,7 @@ export type Pause = "steer" | "end" | "part" | "limit"
 export type Said = { how: "done" | "partly" | "person"; left: string | null }
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
-export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean }
+export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true }
 export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; next?: Next | undefined; by?: Step["by"] }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
 export type Next = { together: string; what: string; repair?: boolean; after?: string[]; anyway?: boolean; hurry?: boolean }
@@ -348,9 +348,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         return true
       }
       if (owed(db, chat)) return true
-      const good = end.state === "done" || end.state === "too-long"
+      const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"
       if (good && !stuck(db, chat) && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
-      // One that got nowhere has said what is in its way, and waits like one that asks.
+      // One that got nowhere has said what is in its way, and waits like one that asks, also where it wanted another tool instead.
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.
       if (was && (!good || !said || said.how === was.state)) {
@@ -370,7 +370,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       let last = words(message, end.text)
       if (!last) { const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat, t.began); if (m) last = words(m.id as string, m.text as string) }
       if (good && said?.left && !hidden) last = `${last}\n\nStill missing: ${said.left}`
-      report(db, chat, good ? last : [end.problem, last].filter(Boolean).join("\n\n"))
+      report(db, chat, good && !lost ? last : [end.problem, last].filter(Boolean).join("\n\n"))
       return true
     },
 

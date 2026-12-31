@@ -47,6 +47,8 @@ export function actOf(input: Record<string, unknown>): Act {
   }
 }
 
+/** What each reads of its input. The rest says nothing about what is asked for, nor does `page`, which only guards against an old look. */
+const uses: Record<Act["do"], string[]> = { open: ["address", "new_tab"], read: ["from"], find: ["text"], click: ["ref"], type: ["ref", "text", "enter"], choose: ["ref", "text"], key: ["text"], scroll: ["text"], back: [], tab: ["tab"], close: ["tab"] }
 const looks = (what: unknown) => what === "open" || what === "read" || what === "find"
 
 function said(d: Done): { text: string; failed?: true } {
@@ -58,7 +60,7 @@ function said(d: Done): { text: string; failed?: true } {
 export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, commands: Pick<Commands, "platform">): Tool {
   const can = (a: Access) => commands.platform(a) === "linux"
   return {
-    name: "browser", outside: true, work: true, aside: ["page"], watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
+    name: "browser", outside: true, work: true, aside: (input) => Object.keys(input).filter((k) => k !== "do" && !uses[input.do as Act["do"]]?.includes(k)), watches: ({ do: what }) => looks(what), acts: ({ do: what }) => (looks(what) ? false : "again"), // a page can change by itself
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or card details that you don't have.",
     input: {
       type: "object", required: ["do"],

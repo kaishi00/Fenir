@@ -38,7 +38,7 @@ test("words that could mean it, or not now, only get a button", { tags: ["task.s
 })
 
 test("to say how it goes only gets a button", { tags: ["task.steer"] }, () => {
-  is("maybe", ["Ticket checks keep going wrong", "Ticket checks restart the server every time", "Ticket checks continue to fail", "Ticket checks继续出错", "将Ticket checks继续失败的原因告诉我", "Let me know if Ticket checks go on", "Continue to ignore Ticket checks", "Ticket checks continúa fallando", "Sigue fallando Ticket checks", "Ticket checks fortsetzen wäre falsch", "Resume Ticket checks is what the memo says", "Возобнови Ticket checks было ошибкой", "继续Ticket checks是个错误", "Resume Ticket checks was a bad idea", "Resume Ticket checks and don't change the prices", "Ticket checks를 계속해서 실패해. 계속해"])
+  is("maybe", ["Ticket checks keep going wrong", "Ticket checks restart the server every time", "Ticket checks continue to fail", "Let Ticket checks continue to fail", "Can you let Ticket checks continue to fail?", "Ticket checks继续出错", "将Ticket checks继续失败的原因告诉我", "Let me know if Ticket checks go on", "Continue to ignore Ticket checks", "Ticket checks continúa fallando", "Sigue fallando Ticket checks", "Ticket checks fortsetzen wäre falsch", "Resume Ticket checks is what the memo says", "Возобнови Ticket checks было ошибкой", "继续Ticket checks是个错误", "Resume Ticket checks was a bad idea", "Resume Ticket checks and don't change the prices", "Ticket checks를 계속해서 실패해. 계속해"])
   for (const m of ["Setz Ticket checks aus", "Setze Ticket checks auf Eis"]) assert.notEqual(asksToGoOn(m, it, [other]), "asks", m)
 })
 

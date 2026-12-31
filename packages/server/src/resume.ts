@@ -75,8 +75,9 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
     if (which !== "it") { if (which || alone || some) says = "maybe"; continue }
     const first = part.slice(0, verb.index), lead = [self, ...wordsOf(loose(it.title))].reduce((s, w) => s.replaceAll(w, " "), first).replace(polite, " ")
     const at0 = part.indexOf(self), after = part.slice(verb.index + verb[0].length), bare = (s: string) => s.replace(polite, " ").replace(between, " ")
+    // "Let it continue to fail" says how it goes on.
     const clear = at0 < 0 ? !shares(part.replace(goOn, " ").replace(polite, " ").replace(between, " "), it.title).else.length
-      : at0 < verb.index ? (begins.test(first) || /^(?:weitermachen|fortsetzen)$/.test(verb[0])) && !after.includes("的") && goesOn.test(bare(after)) : !letters.test(bare(after.slice(0, after.indexOf(self)))) && (goesOn.test(after.slice(after.indexOf(self) + self.length)) || goesOn.test(bare(after.slice(after.indexOf(self) + self.length))))
+      : at0 < verb.index ? (begins.test(first) || /^(?:weitermachen|fortsetzen)$/.test(verb[0])) && !after.includes("的") && !/^\s*to(?!\p{L})/u.test(after) && goesOn.test(bare(after)) : !letters.test(bare(after.slice(0, after.indexOf(self)))) && (goesOn.test(after.slice(after.indexOf(self) + self.length)) || goesOn.test(bare(after.slice(after.indexOf(self) + self.length))))
     says = clear && !letters.test(lead) && !not.test(sentence) && !later.test(sentence) && !at.test(sentence) && (!/[?？]\s*$/.test(sentence) || asksYou.test(first)) ? "asks" : "maybe"
   }
   if (says === "asks" || says === "refuses" || known === "it" || not.test(own) || !own.trim()) return says

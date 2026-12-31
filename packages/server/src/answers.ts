@@ -35,7 +35,7 @@ const saveEveryMs = 1000
 const partOfAnswer = 2 / 3, roomUnknown = 100_000
 
 /** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. */
-export type Tool = Described & { outside?: true; as?(a: Access, chat: string): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?: string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal): Promise<Gave & { did?: DidId }> }
+export type Tool = Described & { outside?: true; as?(a: Access, chat: string): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal): Promise<Gave & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -261,7 +261,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   /** Saves how an answer ended, and its last request if that is still open. */
-  function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Parameters<typeof close>[2] & Pick<End, "wait" | "pause">): void {
+  function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Parameters<typeof close>[2] & Pick<End, "wait" | "pause" | "stray">): void {
     transaction(db, () => {
       touch(db, chat)
       if (b.sent) settled(db, b.id, addedTo(b.before, end.text), how)
@@ -327,7 +327,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     ends.now(a, chat)
   }
 
-  const toolOf = (c: ToolCall) => tools.find((t) => t.name === c.name), doesOf = (c: ToolCall): Does => { const t = toolOf(c); return { acts: t?.acts?.(c.input) ?? false, looks: t?.looks ?? false, watches: t?.watches?.(c.input) ?? false, aside: t?.aside ?? [] } }
+  const toolOf = (c: ToolCall) => tools.find((t) => t.name === c.name), doesOf = (c: ToolCall): Does => { const t = toolOf(c); return { acts: t?.acts?.(c.input) ?? false, looks: t?.looks ?? false, watches: t?.watches?.(c.input) ?? false, aside: t?.aside?.(c.input) ?? [] } }
   /** Counts a step of an answer from here on. Its row says nothing of an end until there is one. A name that a model made up isn't saved. */
   function step(db: Db, message: string, c: ToolCall): number {
     return Number(db.prepare("INSERT INTO step_counts (message, nr, tool, started, same) SELECT ?1, coalesce(max(nr), 0) + 1, ?2, ?3, ?4 FROM step_counts WHERE message = ?1 RETURNING nr").get({ 1: message, 2: toolOf(c)?.name ?? "unknown", 3: now(), 4: sameOf(c, doesOf(c)) })!.nr)
@@ -407,7 +407,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         if (calls.length) { called(db, chat, b, said, calls); if (tasks.is(db, chat)) chats.saved(a.space); return "more" }
         // A provider refuses a chat with a call that nobody answered. So a call that doesn't run isn't kept, only what was said beside it.
         const stray = said.calls.length > 0, how: How = { state: "done", ended: now(), tokens: said.tokens }, text = joined([b.before, said.text])
-        if (stray && !said.text && !said.cut) finish(db, a, chat, b, { ...how, state: "failed" }, { text, state: text ? "interrupted" : "failed", problem: b.request.tools.length ? "The model went on using tools instead of answering." : "The model tried to use a tool instead of answering, and there are none here." })
+        if (stray && !said.text && !said.cut) finish(db, a, chat, b, { ...how, state: "failed" }, { text, state: text ? "interrupted" : "failed", problem: b.request.tools.length ? "The model went on using tools instead of answering." : "The model tried to use a tool instead of answering, and there are none here.", stray: true })
         else finish(db, a, chat, b, how, { text, state: said.cut ? "too-long" : "done", ...(stray ? {} : { kept: said.kept }) })
         r.writing = undefined
         return waiting(db, chat) ? "more" : "done"

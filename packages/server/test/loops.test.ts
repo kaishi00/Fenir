@@ -203,6 +203,16 @@ describe("a bot that gets nowhere", { tags: ["work.loops"] }, () => {
     assert.equal(a.ai.asked.at(-1)!.answerNow, undefined)
   })
 
+  test("a task that wants another tool instead of its last words waits for the person too", async (t) => {
+    const { a, ana, chat, get } = await setup(t, () => ({ text: "Gone", failed: true })), id = crypto.randomUUID()
+    const { ask } = a.ai
+    a.ai.ask = async (r) => ask(r.answerNow ? { ...r, answerNow: false } : r)
+    await a.ok(ana, "POST", "/v1/tasks", { id, from: chat, goal: "use note 20 this" })
+    await until("its end", async () => (await get(id)).task.state !== "running" && (await get(id)).task.state !== "queued")
+    assert.deepEqual([(await get(id)).task.state, (await get(id)).task.why, a.ai.asked.length], ["waiting", "person", 7])
+    assert.match((await a.messages(ana, chat)).at(-1)!.text, /went on using tools/)
+  })
+
   test("one that was corrected twice and then gets nowhere isn't told to do the rest, which it can't", async (t) => {
     const { a, ana, chat, calls, get } = await setup(t, async () => {
       // The person writes while the first and the second one run.

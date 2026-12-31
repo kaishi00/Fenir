@@ -108,7 +108,7 @@ describe("a bot with a browser", () => {
     const { a, acts, use, allow } = await setup(t, (act) => (act.do === "click" ? { done: "unknown", why: "It isn't known whether this took effect." } : { done: "yes", page }))
     await allow(true)
     const click = { name: "browser", input: { do: "click", page: 3, ref: "e1" } }
-    a.ai.next.push(click, click, { name: "browser", input: { do: "read" } }, click)
+    a.ai.next.push(click, { name: "browser", input: { ...click.input, page: 4, text: "x", tab: 1 } }, { name: "browser", input: { do: "read" } }, click)
     await use({ do: "read" })
     assert.deepEqual(acts.map((x) => x.do).slice(-3), ["click", "read", "click"])
   })
