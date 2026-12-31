@@ -122,13 +122,28 @@ test("“/” picks a skill for a message, by keyboard alone", { tag: "@skill.us
   expect(server.unknown).toEqual([])
 })
 
+test("“/learn” is in the same list, at the start of a message", { tag: "@skill.save" }, async ({ page, open }) => {
+  await open("skills", { ...known, path: "/chat/chat-3" })
+  const options = page.getByRole("option")
+  await box(page).fill("Look at /le")
+  await expect(options.filter({ hasText: "/learn" })).toHaveCount(0)
+  await box(page).fill("/le")
+  await expect(options.first()).toContainText("/learn")
+  await page.keyboard.press("Enter")
+  await expect(box(page)).toHaveValue("/learn ")
+  await expect(box(page)).toBeFocused()
+  await expect(options).toHaveCount(0)
+  await box(page).fill("/learn") // written out, it needs no picking, so Enter sends it
+  await expect(page.getByRole("listbox", { name: "Skills" })).toHaveCount(0)
+})
+
 test("a “/” that no skill has is only text, and the button opens the list too", { tag: "@skill.use" }, async ({ page, open }) => {
   await open("skills", { ...known, path: "/chat/chat-3" })
   await box(page).pressSequentially("Look in /etc")
   await expect(page.getByRole("listbox", { name: "Skills" })).toHaveCount(0)
   await box(page).fill("")
   await button(page, "Skills").click()
-  await expect(page.getByRole("option")).toHaveCount(3)
+  await expect(page.getByRole("option")).toHaveCount(4)
   await page.keyboard.press("ArrowDown")
   await expect(page.getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true")
   await page.keyboard.press("Escape")
@@ -144,7 +159,7 @@ test("what a bot used and saved stands under its answer, and one press takes it 
   expect(server.unknown).toEqual([])
 })
 
-test("what a bot may not save by itself waits for a yes", { tag: "@skill.save" }, async ({ page, open }) => {
+test("what a bot suggests waits for a yes", { tag: "@skill.save" }, async ({ page, open }) => {
   const server = await open("skills", { signedIn: true, after: "POST /v1/skills/skill-3/undo", path: "/chat/chat-3" })
   const card = page.getByRole("group", { name: "Fenir’s skill" })
   await expect(card).toContainText("packing-list")

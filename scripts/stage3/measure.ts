@@ -107,11 +107,7 @@ export async function measure(o: Options): Promise<Measured> {
     /** Until every memory can be found by what it means. */
     const meant = async () => {
       await api(me, "GET", "/v1/bots") // which opens this person's memories
-      await trial.until("Search by meaning", async () => {
-        const s = await api(me, "GET", "/v1/meaning")
-        if (s.problem) throw new Error(`Search by meaning didn't start: ${s.problem}`)
-        return s.ready && !unmeant(db(me))
-      })
+      await trial.meant(me, () => !unmeant(db(me)))
     }
     for (const [way, tools, by] of [...ways.map((w) => [w, w === "with tools", false] as const), ...(o.meaning ? ways.map((w) => [`${w}, by meaning too`, w === "with tools", true] as const) : [])]) {
       if (trial.stopped) break
@@ -119,7 +115,6 @@ export async function measure(o: Options): Promise<Measured> {
       await start(tools)
       let means: ReturnType<typeof openMeaning> | undefined
       if (by) {
-        await api(me, "PUT", "/v1/meaning", { on: true })
         await meant()
         means = openMeaning(trial.server, o.meaning === true ? {} : o.meaning) // one of our own, to see why something was missed
         for (const end = Date.now() + 60_000; !means.ready() && Date.now() < end;) await new Promise((go) => setTimeout(go, 20))

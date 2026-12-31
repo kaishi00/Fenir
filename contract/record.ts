@@ -358,12 +358,14 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", its)
     await ana.ask("GET", `${its}/file?path=SKILL.md&version=1`)
 
-    const one = await chat(ana, fenir), save = (o: object) => `use skill 1 ${JSON.stringify({ do: "save", quote: "Save how we did this", ...o })}`
+    const one = await chat(ana, fenir), save = (o: object) => `/learn use save_skill 1 ${JSON.stringify(o)}`
     await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say Which days, and who comes along?", skills: [trip.id] })
     await ana.updates(done)
     await say(ana, one, save({ name: "meal-plan", description: "Plans our meals for a week. Use it on Sundays.", text: "Four dinners, one without meat. End with a shopping list." }))
     await ana.updates(done)
-    const { did: [{ skill: meals }] } = (await ana.ask("GET", `${one}/messages`)).messages.at(-1)
+    const { did: [{ id: first, skill: meals }] } = (await ana.ask("GET", `${one}/messages`)).messages.at(-1)
+    await ana.ask("POST", `/v1/skill-cards/${first}`, { answer: "done" })
+    await ana.updates(told)
     await ana.ask("GET", "/v1/skills")
     await say(ana, one, `use skill 1 ${JSON.stringify({ do: "open", name: "weekly-report" })}`)
     await ana.updates(done)
@@ -788,7 +790,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], skills: ["skill"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], skills: ["skill", "save_skill"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

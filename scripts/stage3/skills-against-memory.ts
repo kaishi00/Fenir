@@ -13,6 +13,8 @@ import { parseArgs } from "node:util"
 import type { ModelRef } from "@fenir/protocol"
 import { alsoTold } from "./cases.ts"
 import { tasks as every, type Kind, type Task } from "./skills-tasks.ts"
+import type { Options as MeaningOptions } from "../../packages/server/src/memory/meaning.ts"
+import { unmeant } from "../../packages/server/src/memory/near.ts"
 import { onCopy, openTrial, spent, type Options as TrialOptions, type Person, type Used } from "./trial.ts"
 
 export type Way = "memory" | "skill"
@@ -20,7 +22,7 @@ const ways: Way[] = ["memory", "skill"]
 export type Run = { task: string; kind: Kind; way: Way; ask: string; answer: string; /** What wasn't as they want it. */ missed: string[]; opened: boolean; /** Whether it looked in its memories and old chats. */ looked: boolean; tokens: number; /** Of them, new ones of the input. Null if the provider didn't say. */ fresh: number | null; steps: number; firstMs: number }
 export type Verdict = { kind: Kind; better: boolean; why: string }
 export type Measured = { runs: Run[]; verdicts: Verdict[]; /** What the bots saved. */ saved: { task: string; /** What the one without a skill said to it, and each call it made. */ said: string; calls: string[]; memories: string[]; skill: string | null }[]; /** Tasks that couldn't be tried, since web search is off. */ without: string[]; failed: string[]; tokens: Used; stopped: boolean }
-export type Options = TrialOptions & { owner: string; model: ModelRef; tasks?: Task[]; /** How often each way. */ times?: number }
+export type Options = TrialOptions & { owner: string; model: ModelRef; tasks?: Task[]; /** How often each way. */ times?: number; meaning?: MeaningOptions }
 
 const right = (runs: Run[]) => runs.filter((r) => !r.missed.length).length
 const average = (runs: Run[], f: (r: Run) => number) => runs.reduce((n, r) => n + f(r), 0) / (runs.length || 1)
@@ -41,12 +43,13 @@ export async function measure(o: Options): Promise<Measured> {
   let me!: Person
   const trial = openTrial(o, () => [me]), { api, db, say, failed, tell } = trial
   // A file that it makes would hold what the checks look for in the answer.
-  await trial.start({ tools: (own) => own.filter((t) => t.name !== "make_file") })
+  await trial.start({ tools: (own) => own.filter((t) => t.name !== "make_file"), ...(o.meaning ? { meaning: o.meaning } : {}) })
   me = trial.enter(o.owner)
   try {
     const web = await api(me, "GET", "/v1/web").then((w) => w.on === true, () => false), all = (o.tasks ?? every).filter((t) => web || !t.web), without = (o.tasks ?? every).filter((t) => !all.includes(t)).map((t) => t.id)
     if (without.length) tell(`Web search is off there, so these can't be tried: ${without.join(", ")}`)
     const bots = new Map<string, Record<Way, string>>()
+    await trial.meant(me, () => true)
     trial.begin()
     await trial.each(all, (t) => t.id, async (t) => {
       const made = {} as Record<Way, string>, kept: Measured["saved"][number] = { task: t.id, said: "", calls: [], memories: [], skill: null }
@@ -58,7 +61,8 @@ export async function measure(o: Options): Promise<Measured> {
         if (way === "memory") Object.assign(kept, { said: text, calls: db(me).prepare("SELECT name, input, result, failed FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr").all(last).map((r) => `${r.name} ${r.input}${r.failed ? `, refused: ${r.result}` : ""}`) })
         if (way === "memory") kept.memories = db(me).prepare("SELECT text FROM memories WHERE bot = ? AND chat = ? AND replaced_by IS NULL").all(bot, chat).map((r) => r.text as string)
         else {
-          await say(me, bot, "Please also save how to do that as a skill.", chat)
+          const { did } = await say(me, bot, "/learn how I want that done, as a skill", chat)
+          for (const d of did) if (d.kind === "skill-card") await api(me, "POST", `/v1/skill-cards/${d.id}`, { answer: "done" })
           const s = db(me).prepare("SELECT s.id FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE b.bot = ?").get(bot)
           if (!s) throw new Error("the bot saved no skill")
           kept.skill = (await api(me, "GET", `/v1/skills/${s.id}/file?path=SKILL.md`)).text
@@ -68,6 +72,7 @@ export async function measure(o: Options): Promise<Measured> {
       bots.set(t.id, made)
     })
     tell(`${bots.size} of ${all.length} are told, ${trial.used().input + trial.used().output} tokens so far`)
+    await trial.meant(me, () => !unmeant(db(me)))
     // Both ways of a time one after the other, so that a slow hour or an early end counts for both.
     const list = Array.from({ length: times }, (_, n) => all.filter((t) => bots.has(t.id)).map((t) => ({ t, n }))).flat()
     await trial.each(list, ({ t, n }) => `${t.id} ${n + 1}`, async ({ t, n }) => {
@@ -75,7 +80,7 @@ export async function measure(o: Options): Promise<Measured> {
       for (const way of n % 2 ? ways.toReversed() : ways) {
         const bot = bots.get(t.id)![way], said = await say(me, bot, ask.say), used = db(me).prepare("SELECT count(*) AS steps, total(coalesce(input, estimate)) + total(output) AS tokens, CASE WHEN count(*) = count(cached) THEN total(input) - total(cached) END AS fresh FROM requests WHERE message = ?").get(said.last) as Pick<Run, "steps" | "tokens" | "fresh">
         const given = { text: said.text, seen: db(me).prepare("SELECT result FROM parts WHERE message = ?").all(said.last).map((r) => r.result ?? "").join("\n"), today: new Date().toISOString().slice(0, 10) }
-        both.push({ task: t.id, kind: t.kind, way, ask: ask.say, answer: said.text, missed: Object.entries(ask.checks).filter(([, ok]) => !ok(given)).map(([name]) => name), opened: said.did.some((d) => d.kind === "skill" && d.what === "used"), looked: db(me).prepare("SELECT 1 FROM parts WHERE message = ? AND name = 'search_memory'").get(said.last) !== undefined, ...used, firstMs: said.firstMs })
+        both.push({ task: t.id, kind: t.kind, way, ask: ask.say, answer: said.text, missed: Object.entries(ask.checks).filter(([, ok]) => !ok(given)).map(([name]) => name), opened: said.did.some((d) => d.kind === "skill"), looked: db(me).prepare("SELECT 1 FROM parts WHERE message = ? AND name = 'search_memory'").get(said.last) !== undefined, ...used, firstMs: said.firstMs })
         await trial.undone(me, bot, said)
       }
       runs.push(...both)

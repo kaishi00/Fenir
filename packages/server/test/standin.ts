@@ -61,7 +61,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     },
   }
   async function answer(r: AskRequest): Promise<Answer | Wait> {
-    const last = r.messages.findLast((m) => m.from === "person")?.text ?? "", { signal } = r
+    const last = (r.messages.findLast((m) => m.from === "person")?.text ?? "").replace(/^\/learn /, ""), { signal } = r
     const does = r.tools.length ? next.shift() : undefined, came = r.messages.at(-1)
     if (does) return { text: "", calls: [{ id: `n${asked.length}`, name: does.name, input: { ...does.input } }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.name }) }
     if (came?.from === "tool" && !last.startsWith("use ")) { r.write(came.text); return { text: came.text, calls: [], tokens: { input: 30, output: 5, cached: 10 }, cut: false, kept: JSON.stringify({ standin: came.text }) } }

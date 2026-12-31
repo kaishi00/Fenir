@@ -29,7 +29,7 @@ test("each request goes to a bot without skills, to one that is given the skill,
     if (last.text === split.asks[0]!.say) return says("Each pays 41.01.")
     if (last.text !== mail.asks[0]!.say) return says("Hello")
     if (all.includes("never write")) return says("Hello, Mila is ill. All the best, Ana B.")
-    if (r.system.includes("which you can't guess") && r.messages.at(-1)!.from === "person") { ai.next.push({ name: "skill", input: { do: "open", name: "my-emails" } }); return ask(r) }
+    if (r.system.includes("would have to guess") && r.messages.at(-1)!.from === "person") { ai.next.push({ name: "skill", input: { do: "open", name: "my-emails" } }); return ask(r) }
     return says("Dear teacher, Mila is ill.")
   }
   const m = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, most: 1e9, meaning: await meaningStandIn(t), count: 3, ways: ["first", "no list"], work: [mail, split].map((w) => ({ ...w, asks: w.asks.slice(0, 1) })), others: ["Good morning"] })

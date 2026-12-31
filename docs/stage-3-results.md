@@ -220,7 +220,21 @@ GLM-5.4 at Z.ai, a bot with 200 skills. 2,378,741 tokens in all.
 - A skill is worth its tokens where it holds what nobody can guess. The bot without skills wasn't told those wishes at all, so this doesn't say that a skill beats memory.
 - For splitting a bill, sorting or time zones it doubled the tokens and changed nothing.
 - A needed skill that didn't help was never one that the bot saw and left closed: it wasn't found, or another one was opened (`rent-letter` for an email to the landlord), or the answer was wrong in spite of it.
-- It opened every skill that Fenir named with a message. So the words before those names now say when to leave them closed. That isn't tried yet.
 - None was opened for 32 ordinary messages.
 
-**Not tried:** the last wording for emails, parties and ordinary messages, another model, and more than one try of each, so differences of one or two say nothing.
+**With a short list and names, each way with its own bot** (c9d247a, 8 requests, none of the skills they need on the list): all 4 personal skills were found and opened, and all 8 answers were right. 3 of the 4 general ones were opened too, for nothing: 3,476 tokens against 1,691 without skills. No wording kept a bot from opening a skill that was named to it. So what helps is not to have skills for what a model can do anyway.
+
+**Not tried:** another model, and more than one try of each, so differences of one or two say nothing. The last 489,400 tokens came on top of those above.
+
+## Skills against memory, first run, 2026-12-30
+
+GLM-5.4, seven tasks without the web, five requests each, both ways, 736,657 tokens with the small try before it (`scripts/stage3/skills-against-memory.ts`, ac53489). **Four of the seven compare nothing:** told "please remember that", the bot with memory alone saved a skill by itself for expenses, contacts, the trip and the party. Bots can't do that any more. The other three, with six answers that the checks had wrongly refused put right by hand:
+
+| | Memory: right | Tokens | Skill: right | Tokens |
+| --- | --- | --- | --- | --- |
+| Metric units | 5 of 5 | 2,647 | 5 of 5 | 5,012 |
+| How emails are signed | 5 of 5 | 5,425 | 5 of 5 | 5,082 |
+| Vegetarian, no mushrooms | 3 of 5 | 3,004 | 1 of 5 | 3,297 |
+
+- For a wish of one line a skill was no better than memory. The one for food was about how to remember facts and was never opened, so that row says nothing about skills.
+- **Food wishes that were saved were often ignored:** 6 of 10 answers suggested meat, fish or mushrooms, and in 5 of those the bot never looked in its memory. That is the memory's to put right, not the skills'.

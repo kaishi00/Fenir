@@ -111,9 +111,9 @@ export type Did =
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
   /** What a bot may not do by itself, since it read something from outside. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
   | { kind: "asks"; id: string; what: (typeof wants)[number]; text: string | null; replaces: string[]; answer: (typeof askAnswers)[number] }
-  /** What it did with a skill. `name`: null once that is deleted. */
-  | { kind: "skill"; skill: string; name: string | null; what: (typeof skillDone)[number]; version: number | null; undone: boolean }
-  /** What it wants to save as a skill and may not by itself. `text`: the instructions, until it is answered. `version`: what it was saved as. */
+  /** A skill that it used. `name`: null once that is deleted. */
+  | { kind: "skill"; skill: string; name: string | null }
+  /** What it suggests to save as a skill, or to change in one, since the person asked with "/learn". `text`: the instructions, until it is answered. `version`: what it was saved as. */
   | { kind: "skill-card"; id: string; what: "made" | "changed"; skill: string; name: string | null; description: string | null; text: string | null; answer: (typeof askAnswers)[number]; version: number | null; undone: boolean }
 /** One thing a bot remembers. `chat` and `message`: where it comes from, null if that is gone or it was typed in. `about`: when it was true, if that is another time. `applies`: the situation it holds for, null for always. `history`: what it replaced, the last first. */
 export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; created: number; about: number | null; applies: string | null; history: { text: string; created: number; replaced: number }[] }
@@ -121,7 +121,7 @@ export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat
 export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][]; skills: { id: string; name: string }[] }
 /** What a person writes that goes with every message to a bot. */
 export const writtenFor = ["profile", "personality", "instructions"] as const
-const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const, wants = ["remember", "correct", "forget"] as const, askAnswers = ["open", "done", "declined"] as const, skillDone = ["used", "made", "changed"] as const
+const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const, wants = ["remember", "correct", "forget"] as const, askAnswers = ["open", "done", "declined"] as const
 export type State = (typeof states)[number]
 const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
 const asked = ["me", "devices", "people", "models", "memory", "profile", "skills", "web"] as const
@@ -234,7 +234,7 @@ export function parseDid(x: unknown): Did | undefined {
     }
     case "suggested": return { kind: d.kind, id: id(d.id), to: oneOf(d.to, "to", suggestedTo), line: text(d.line, "line"), replaces: d.replaces === null ? null : text(d.replaces, "replaces"), answer: oneOf(d.answer, "answer", suggestionAnswers) }
     case "asks": return { kind: d.kind, id: id(d.id), what: oneOf(d.what, "what", wants), text: d.text === null ? null : text(d.text, "text"), replaces: list(d.replaces, "replaces", (x) => text(x, "replaces")), answer: oneOf(d.answer, "answer", askAnswers) }
-    case "skill": return { kind: d.kind, skill: id(d.skill, "skill"), name: d.name === null ? null : text(d.name, "name"), what: oneOf(d.what, "what", skillDone), version: d.version === null ? null : integer(d.version, "version"), undone: d.undone === true }
+    case "skill": return { kind: d.kind, skill: id(d.skill, "skill"), name: d.name === null ? null : text(d.name, "name") }
     case "skill-card": { const maybe = (x: unknown, what: string) => (x === null ? null : text(x, what)); return { kind: d.kind, id: id(d.id), what: oneOf(d.what, "what", ["made", "changed"]), skill: id(d.skill, "skill"), name: maybe(d.name, "name"), description: maybe(d.description, "description"), text: maybe(d.text, "text"), answer: oneOf(d.answer, "answer", askAnswers), version: d.version === null ? null : integer(d.version, "version"), undone: d.undone === true } }
   }
 }

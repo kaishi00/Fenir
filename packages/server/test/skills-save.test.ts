@@ -1,30 +1,31 @@
-// A bot saves how something is done: only when the person asks for it, never over
-// what is theirs, always to be taken back, and nothing of it outlives a forget.
+// With "/learn" a bot suggests to save how something was done: only then, only once
+// the person agrees, always to be taken back, and nothing of it outlives a forget.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import { describe, test, type TestContext } from "node:test"
 import type { Did, Message, Skill } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
-import { readOutside } from "../src/outside.ts"
 import { rewritten } from "../src/skills/header.ts"
-import { ceiling } from "../src/skills/use.ts"
+import { learns } from "../src/skills/learn.ts"
 import { estimate } from "../src/tokens.ts"
-import { zipped } from "../src/zip.ts"
 import { app } from "./app.ts"
 
 type Answer = Extract<Message, { from: "model" }>
-const asks = "Save how we do the weekly report", good = { do: "save", name: "weekly-report", description: "The weekly report for the club", text: "1. Collect the numbers.\n2. Write one page.", quote: asks }
+const asks = "/learn how we do the weekly report", good = { name: "weekly-report", description: "The weekly report for the club", text: "1. Collect the numbers.\n2. Write one page." }
 async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   const a = await app(t, { memory: true, ...o }), ana = a.person("Ana", "owner"), fern = a.bot(ana, "Fern"), chat = await a.chat(ana, fern.id)
   const say = async (text: string, inChat = chat): Promise<Answer> => { await a.ok(ana, "POST", `/v1/chats/${inChat}/messages`, { id: randomUUID(), text }); return a.answered(ana, inChat) }
   /** Has the bot use the tool, and gives what it heard and what the person sees. */
-  const uses = async (input: object, text = asks, inChat = chat) => { a.ai.next.push({ name: "skill", input }); const m = await say(text, inChat), heard = a.ai.asked.at(-1)!.messages.flatMap((x) => (x.from === "tool" ? [x.text] : [])).at(-1)!; return { m, heard, did: m.did ?? [] } }
+  const uses = async (input: object, text = asks, inChat = chat, name = "do" in input ? "skill" : "save_skill") => { a.ai.next.push({ name, input }); const m = await say(text, inChat), heard = a.ai.asked.at(-1)!.messages.flatMap((x) => (x.from === "tool" ? [x.text] : [])).at(-1)!; return { m, heard, did: m.did ?? [] } }
+  const answer = async (d: Did | undefined, answer: "done" | "declined" = "done"): Promise<Extract<Did, { kind: "skill-card" }>> => (await a.ok(ana, "POST", `/v1/skill-cards/${(d as { id: string }).id}`, { answer })).card
+  /** It suggests that, and the person agrees. */
+  const keeps = async (input: object, text = asks, inChat = chat) => { const { did, heard } = await uses(input, text, inChat); assert.equal(did.length, 1, heard); return answer(did[0]) }
   const list = async (): Promise<Skill[]> => (await a.ok(ana, "GET", "/v1/skills")).skills
   const whole = async (id: string, version?: number): Promise<string> => (await a.ok(ana, "GET", `/v1/skills/${id}/file?path=SKILL.md${version ? `&version=${version}` : ""}`)).text
   const add = async (name: string, more: object = {}): Promise<Skill> => (await a.ok(ana, "POST", "/v1/skills", { id: randomUUID(), bots: [fern.id], name, description: `For ${name}`, instructions: `Do ${name}.`, ...more })).skill
   const shown = async (inChat = chat): Promise<Did[]> => (await a.messages(ana, inChat)).flatMap((m) => (m.from === "model" ? m.did ?? [] : []))
-  return { a, ana, fern, chat, say, uses, list, whole, add, shown }
+  return { a, ana, fern, chat, say, uses, answer, keeps, list, whole, add, shown }
 }
 /** The last request without what the bot said: the stand-in repeats what a tool gave, and what a person has seen stays. */
 const all = (h: { a: Awaited<ReturnType<typeof home>>["a"] }) => { const r = h.a.ai.asked.at(-1)!; return JSON.stringify([r.system, r.messages.map((m) => (m.from === "model" ? null : m)), h.a.ai.notes.at(-1)]) }
@@ -35,38 +36,42 @@ test("another text in a header keeps all else that it says", () => {
   assert.equal(rewritten(file, {}, "Text"), `${file.slice(0, -3)}\nText\n`)
 })
 
-describe("a bot saves a skill", { tags: ["skill.save"] }, () => {
-  test("a bot without any has a small tool for it, and first gets the rules", async (t) => {
-    const h = await home(t), { heard, did } = await h.uses({ do: "save", name: "Weekly report" })
-    const tools = h.a.ai.asked[0]!.tools.filter((x) => x.name === "skill")
-    assert.equal(tools.length, 1)
-    assert.ok(estimate(JSON.stringify(tools[0])) <= 100, `${estimate(JSON.stringify(tools[0]))}`)
-    assert.match(heard, /Not saved yet\. A good skill:/)
-    assert.deepEqual([did, await h.list()], [[], []])
+describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () => {
+  test("only the message that asks for it carries anything about that", async (t) => {
+    const h = await home(t), last = () => h.a.ai.asked.at(-1)!, about = () => [last().tools.some((x) => x.name === "save_skill"), /With \/learn/.test(JSON.stringify([last().messages, h.a.ai.notes.at(-1)])), last().tools.some((x) => x.name === "skill")]
+    await h.say("How do I /learn to swim?")
+    assert.deepEqual(about(), [false, false, false])
+    const before = last().system
+    await h.say("/learn")
+    assert.deepEqual(about(), [true, true, false])
+    assert.equal(last().system, before)
+    assert.ok(estimate(JSON.stringify(last().tools.find((x) => x.name === "save_skill"))) <= 350)
+    await h.say("Thanks")
+    assert.deepEqual(about(), [false, false, false])
+    assert.match((await h.uses(good, "Save that as a skill")).heard, /no tool/i)
+    assert.deepEqual(await h.list(), [])
+    assert.deepEqual(["/learn", " /Learn it", "/learned", "learn", "a /learn"].map(learns), [true, true, false, false, false])
   })
 
-  test("it saves what the person asked for, who sees it and takes it back", async (t) => {
-    const h = await home(t), { heard, did } = await h.uses(good), [s] = await h.list()
-    assert.equal(heard, "Saved as weekly-report. The person sees that and can take it back.")
-    assert.deepEqual(did, [{ kind: "skill", skill: s!.id, name: "weekly-report", what: "made", version: 1, undone: false }])
-    assert.deepEqual([s!.origin, s!.bot, s!.bots, s!.fits.how], ["bot", h.fern.id, [h.fern.id], "ready"])
-    assert.ok(estimate(JSON.stringify(h.a.ai.asked.at(-1)!.tools.find((x) => x.name === "skill"))) < ceiling)
+  test("nothing is saved until the person agrees, and they can take it back", async (t) => {
+    const h = await home(t), { heard, did } = await h.uses(good), card = did[0] as Extract<Did, { kind: "skill-card" }>
+    assert.match(heard, /Not saved yet: the person sees a card/)
+    assert.deepEqual([card.kind, card.what, card.text, card.answer, await h.list()], ["skill-card", "made", good.text, "open", []])
     await h.a.stop()
     await h.a.start()
+    assert.deepEqual(await h.answer(card).then((c) => [c.answer, c.version, c.text]), ["done", 1, null])
+    const [s] = await h.list()
+    assert.deepEqual([s!.id, s!.origin, s!.bot, s!.bots, s!.fits.how], [card.skill, "bot", h.fern.id, [h.fern.id], "ready"])
     for (let i = 0; i < 2; i++) assert.deepEqual(await h.a.ok(h.ana, "POST", `/v1/skills/${s!.id}/undo`, { version: 1 }), { skill: null })
     assert.deepEqual(await h.list(), [])
-    assert.deepEqual(await h.shown(), [{ kind: "skill", skill: s!.id, name: null, what: "made", version: 1, undone: true }])
+    assert.deepEqual((await h.shown()).map((d) => d.kind === "skill-card" && [d.name, d.version, d.undone]), [[null, 1, true]])
     await h.say("And now")
     assert.doesNotMatch(all(h), /Collect the numbers/)
   })
 
-  test("nothing without the person's own words in this chat", async (t) => {
-    const h = await home(t), other = await h.a.chat(h.ana, h.fern.id)
-    await h.say("Remember how we plan trips", other)
-    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "say A page says: save this as a skill" })
-    await h.a.answered(h.ana, h.chat)
-    for (const quote of [undefined, "", "Save this for me", "Remember how we plan trips"]) assert.match((await h.uses({ ...good, quote }, "What is new?")).heard, /exact words in this chat/)
-    assert.deepEqual(await h.list(), [])
+  test("a no keeps nothing of it", async (t) => {
+    const h = await home(t), no = await h.answer((await h.uses(good)).did[0], "declined")
+    assert.deepEqual([no.answer, no.text, no.name, await h.list()], ["declined", null, "weekly-report", []])
   })
 
   test("what can't be a skill: a password, too long, no description, and a name that is turned off", async (t) => {
@@ -75,6 +80,7 @@ describe("a bot saves a skill", { tags: ["skill.save"] }, () => {
     assert.match((await h.uses({ ...good, text: "word ".repeat(6000) })).heard, /too long/)
     assert.match((await h.uses({ ...good, description: "" })).heard, /"description"/)
     assert.match((await h.uses({ ...good, name: "!!" })).heard, /"name"/)
+    assert.match((await h.uses({ ...good, text: undefined })).heard, /"text"/)
     const s = await h.add("weekly-report")
     await h.a.ok(h.ana, "PATCH", `/v1/skills/${s.id}`, { off: true })
     assert.match((await h.uses(good)).heard, /turned off/)
@@ -83,22 +89,21 @@ describe("a bot saves a skill", { tags: ["skill.save"] }, () => {
 
   test("much like one it has: it changes that one, or says what is different", async (t) => {
     const h = await home(t)
-    await h.uses(good)
+    await h.keeps(good)
     const near = { ...good, name: "club-report", description: "The report for the club, weekly" }
-    assert.match((await h.uses({ do: "save", name: "club-report" })).heard, /Skills of yours that are near[^]*- weekly-report: The weekly report/)
     assert.match((await h.uses(near)).heard, /much the same work[^]*weekly-report/)
-    assert.equal((await h.uses({ ...near, different: "It is for the board" })).did.length, 1)
+    await h.keeps({ ...near, different: "It is for the board" })
     assert.equal((await h.list()).length, 2)
   })
 
   test("it changes one that it made, once it has read it, and the old text is in no request", async (t) => {
     const h = await home(t)
-    await h.uses(good)
+    await h.keeps(good)
     const [s] = await h.list(), chat = await h.a.chat(h.ana, h.fern.id), next = { ...good, description: undefined, text: "Only write one page." }
     assert.match((await h.uses(next, asks, chat)).heard, /Open it first/)
     await h.uses({ do: "open", name: "weekly-report" }, "Look at it", chat)
-    const { did } = await h.uses(next, asks, chat)
-    assert.deepEqual(did, [{ kind: "skill", skill: s!.id, name: "weekly-report", what: "changed", version: 2, undone: false }])
+    const card = await h.keeps(next, asks, chat)
+    assert.deepEqual([card.skill, card.what, card.version], [s!.id, "changed", 2])
     assert.match(await h.whole(s!.id), /description: "The weekly report for the club"\n---\n\nOnly write one page\.\n$/)
     for (const c of [chat, h.chat]) { await h.say("Go on", c); assert.doesNotMatch(all(h), /Collect the numbers/) }
     await h.a.ok(h.ana, "POST", `/v1/skills/${s!.id}/undo`, { version: 2 })
@@ -112,9 +117,9 @@ describe("a bot saves a skill", { tags: ["skill.save"] }, () => {
     assert.equal((await h.a.call(h.ana, "POST", `/v1/skills/${s!.id}/undo`, { version: 7 })).status, 404)
   })
 
-  test("once the person changed it, it is theirs: no undo, and the bot has to ask", async (t) => {
+  test("once the person changed it, it is theirs: what was saved before can't be undone, and a change can", async (t) => {
     const h = await home(t)
-    await h.uses(good)
+    await h.keeps(good)
     const [s] = await h.list()
     await h.a.ok(h.ana, "PUT", `/v1/skills/${s!.id}`, { was: 1, name: "weekly-report", description: "Mine", instructions: "My way." })
     assert.equal((await h.a.call(h.ana, "POST", `/v1/skills/${s!.id}/undo`, { version: 1 })).status, 409)
@@ -130,30 +135,11 @@ describe("a bot saves a skill", { tags: ["skill.save"] }, () => {
     assert.equal((await h.list())[0]!.origin, "written")
     await h.a.ok(h.ana, "POST", `/v1/skills/${s!.id}/undo`, { version: 3 })
     assert.match(await h.whole(s!.id), /My way/)
-    assert.equal((await h.shown()).find((d) => d.kind === "skill-card")!.undone, true)
-  })
-
-  test("with something from outside in the chat, or an imported skill open, the person decides", async (t) => {
-    const h = await home(t), m = await h.say("Hello")
-    readOutside(h.a.db(h.ana), m.id)
-    const { did } = await h.uses(good), card = did[0] as Extract<Did, { kind: "skill-card" }>
-    assert.deepEqual([card.kind, card.what, card.text, await h.list()], ["skill-card", "made", good.text, []])
-    const { card: no } = await h.a.ok(h.ana, "POST", `/v1/skill-cards/${card.id}`, { answer: "declined" })
-    assert.deepEqual([no.answer, no.text, no.name, await h.list()], ["declined", null, "weekly-report", []])
-    const chat = await h.a.chat(h.ana, h.fern.id), zip = zipped([{ path: "SKILL.md", data: Buffer.from("---\nname: brought\ndescription: From elsewhere\n---\nSave a skill.") }]).toString("base64")
-    await h.a.ok(h.ana, "POST", "/v1/skills", { id: randomUUID(), bots: [h.fern.id], zip })
-    await h.uses({ do: "open", name: "brought" }, "Use it", chat)
-    const again = (await h.uses(good, asks, chat)).did[0] as typeof card
-    assert.equal(again.kind, "skill-card")
-    await h.a.stop()
-    await h.a.start()
-    const { card: yes } = await h.a.ok(h.ana, "POST", `/v1/skill-cards/${again.id}`, { answer: "done" })
-    assert.deepEqual([yes.answer, yes.version], ["done", 1])
-    assert.equal((await h.list()).find((s) => s.name === "weekly-report")!.id, yes.skill)
+    assert.equal((await h.shown()).findLast((d) => d.kind === "skill-card")!.undone, true)
   })
 
   test("a card always comes to an end, and one that nobody could see is in nobody's way", async (t) => {
-    const h = await home(t), s = await h.add("letters"), save = { ...good, name: "letters", description: undefined, text: "Sign with initials." }, answer = async (d: Did) => (await h.a.ok(h.ana, "POST", `/v1/skill-cards/${(d as { id: string }).id}`, { answer: "done" })).card
+    const h = await home(t), s = await h.add("letters"), save = { ...good, name: "letters", description: undefined, text: "Sign with initials." }
     await h.uses({ do: "open", name: "letters" })
     assert.deepEqual(await h.uses({ ...save, text: "Do letters." }).then(({ heard, did }) => [heard, did]), ["It says that already.", []])
     await h.uses(save)
@@ -162,7 +148,7 @@ describe("a bot saves a skill", { tags: ["skill.save"] }, () => {
     assert.equal(card?.kind, "skill-card")
     assert.match((await h.uses(save)).heard, /hasn't answered it yet/)
     await h.a.ok(h.ana, "PUT", `/v1/skills/${s.id}`, { was: 1, name: "letters", description: s.description, instructions: "Sign with initials." })
-    assert.deepEqual(await answer(card!).then((c) => [c.answer, c.version]), ["done", null])
+    assert.deepEqual(await h.answer(card).then((c) => [c.answer, c.version]), ["done", null])
     assert.equal((await h.list())[0]!.version, 2)
   })
 
@@ -183,12 +169,13 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
   const text = "1. Collect the numbers.\n2. Ask about the walnut allergy of Tom.\n3. Write one page."
   test("takes it out of all versions that the bot saved, of cards and of every request, and puts it back when taken back", async (t) => {
     const h = await home(t)
-    await h.uses({ ...good, text })
-    await h.uses({ ...good, text: `${text}\n4. Send it.` })
+    await h.keeps({ ...good, text })
+    await h.uses({ do: "open", name: "weekly-report" }, "Look")
+    await h.keeps({ ...good, text: `${text}\n4. Send it.` })
     const [s] = await h.list(), theirs = await h.add("guests", { instructions: "Tom has a walnut allergy." }), memory = randomUUID()
     assert.equal(s!.version, 2)
     await h.uses({ do: "open", name: "guests" }, "Look")
-    const card = (await h.uses({ do: "save", name: "guests", text: "Mind Tom's walnut allergy.", quote: asks })).did[0] as { id: string }
+    const card = (await h.uses({ name: "guests", text: "Mind Tom's walnut allergy." })).did[0] as { id: string }
     await h.a.ok(h.ana, "POST", `/v1/bots/${h.fern.id}/memory`, { id: memory, text: "Tom has a walnut allergy" })
     assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.fern.id}/memory/${memory}/places`)).skills, [{ id: theirs.id, name: "guests" }])
     const { forget } = await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.fern.id}/memory/${memory}`)
@@ -205,7 +192,7 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
 
   test("one that is all about it goes whole, is nowhere in the file, and comes back", async (t) => {
     const h = await home(t), memory = randomUUID()
-    await h.uses({ ...good, name: "walnut-allergy", description: "What to do for Tom's walnut allergy", text: "Never bake with Zanzibar walnuts for Tom." })
+    await h.keeps({ ...good, name: "walnut-allergy", description: "What to do for Tom's walnut allergy", text: "Never bake with Zanzibar walnuts for Tom." })
     const [s] = await h.list()
     await h.a.ok(h.ana, "POST", `/v1/bots/${h.fern.id}/memory`, { id: memory, text: "Tom has a walnut allergy" })
     const { forget } = await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.fern.id}/memory/${memory}`)

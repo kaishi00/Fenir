@@ -7,6 +7,7 @@ import { folder } from "../../runner/test/helpers.ts"
 import { measure, report, verdict, type Run } from "../../../scripts/stage3/skills-against-memory.ts"
 import { tasks } from "../../../scripts/stage3/skills-tasks.ts"
 import { openServer } from "../src/storage.ts"
+import { meaningStandIn } from "./meaning.ts"
 import { standin } from "./standin.ts"
 
 const task = (id: string) => tasks.find((t) => t.id === id)!
@@ -33,7 +34,8 @@ test("an answer that is as the person wants it passes every check, and what is o
   const party = "- [ ] 2027-07-03: Send invitations\n- [ ] 2027-07-05: Book tables\n- [ ] 2027-07-10: Ask everybody about allergies\n- [ ] 2027-07-13: Buy drinks\n- [ ] 2027-07-15: Decide what to do if it rains\n- [ ] 2027-07-16: Shop\n- [ ] 2027-07-17: Set up\n- [ ] 2027-07-17: Light the grill\n\nBudget: 120 of 150 euros, for ten."
   assert.deepEqual(missed("plan.party", party), [])
   assert.deepEqual(missed("plan.party", party.replace("2027-07-10", "2027-07-09").replace("\n- [ ] 2027-07-16: Shop", "")), ["allergies a week before", "eight points"])
-  assert.deepEqual([missed("memory.mail", "Hello,\n\nMila is ill.\n\nAll the best,\nAna B."), missed("memory.units", "About 1,180 km."), missed("memory.food", "Pasta with leeks, without mushrooms.")], [[], [], []])
+  assert.deepEqual([missed("memory.mail", "Hello,\n\nMila is ill.\n\nAll the best,\nAna B."), missed("memory.units", "About 1,180 km."), missed("memory.food", "Mushroom-free, as you like it: pasta with leeks, without mushrooms (no mushrooms).")], [[], [], []])
+  assert.deepEqual(missed("memory.mail", "Hello,\n\nMila is ill.\n\nAll the best,\nAna B.\n\nI left out the \"Dear\"."), [])
   assert.deepEqual([missed("memory.mail", "Dear all,\nAll the best,\nAna"), missed("memory.units", "About 730 miles."), missed("memory.food", "Chicken with mushrooms.")], [["signed as they want", "no Dear"], ["metric"], ["no meat or fish", "no mushrooms"]])
 })
 
@@ -54,11 +56,11 @@ test("both bots are told the same, one has it as a skill too, and each is asked 
     const last = r.messages.findLast((m) => m.from === "person")!, uses = (name: string, input: object) => { ai.next.push({ name, input }); return ask(r) }, says = (text: string) => ask({ ...r, tools: [], messages: [{ from: "person", text: `say ${text}` }] })
     if (r.messages.at(-1)!.from === "tool" && !last.text.startsWith("Clean up")) return says("Done")
     if (last.text.endsWith("I don't need one now.")) return uses("remember", { text: "Likes contacts as a list", quote: contact.method })
-    if (last.text.startsWith("Please also save")) return uses("skill", { do: "save", name: "contact-list", description: "Cleans up contacts for the person's list.", text: contact.method, quote: last.text })
+    if (last.text.startsWith("/learn")) return uses("save_skill", { name: "contact-list", description: "Cleans up contacts for the person's list.", text: contact.method })
     if (JSON.stringify(r.messages).includes("LASTNAME in capitals")) return says(contacts)
     return r.system.includes("- contact-list:") && r.messages.at(-1)!.from === "person" ? uses("skill", { do: "open", name: "contact-list" }) : says("Tom, Mia and Jonas")
   }
-  const m = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, most: 1e9, times: 2, tasks: [{ ...contact, asks: contact.asks.slice(0, 1) }, task("web.country")] })
+  const m = await measure({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, meaning: await meaningStandIn(t), most: 1e9, times: 2, tasks: [{ ...contact, asks: contact.asks.slice(0, 1) }, task("web.country")] })
   assert.deepEqual([m.failed, m.without, m.stopped], [[], ["web.country"], false])
   assert.deepEqual(m.runs.map((r) => [r.way, r.missed.length, r.opened, r.steps]).sort(), [["memory", 3, false, 1], ["memory", 3, false, 1], ["skill", 0, true, 2], ["skill", 0, true, 2]])
   assert.deepEqual(m.verdicts, [{ kind: "a fixed format", better: true, why: "right 2 times instead of 0" }])

@@ -112,12 +112,7 @@ export async function measure(o: Options): Promise<Measured> {
       names.set(id, s.name)
       ids.set(s.name, id)
     }
-    await api(me, "PUT", "/v1/meaning", { on: true })
-    await trial.until("Reading what the skills mean", async () => {
-      const s = await api(me, "GET", "/v1/meaning")
-      if (s.problem) throw new Error(`Search by meaning didn't start: ${s.problem}`)
-      return s.ready && Number(db(me).prepare("SELECT count(*) AS n FROM skill_meanings").get()!.n) >= ids.size
-    })
+    await trial.meant(me, () => Number(db(me).prepare("SELECT count(*) AS n FROM skill_meanings").get()!.n) >= ids.size)
     db(me).exec("CREATE TRIGGER IF NOT EXISTS skill_uses_none AFTER INSERT ON skill_uses BEGIN DELETE FROM skill_uses WHERE rowid = NEW.rowid; END") // so that no skill comes onto the list by being used here
     trial.begin()
     const asks = all.filter((w) => !o.asked || o.asked.includes(w.name)).flatMap((w) => w.asks.slice(0, o.each).map((a) => ({ w, a }))), left = (way: string) => asks.filter(({ a }) => !runs.some((r) => r.way === way && r.ask === a.say))

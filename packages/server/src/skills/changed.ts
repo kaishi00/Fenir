@@ -19,7 +19,7 @@ export function changedIn(db: Db, skill: string, { gone, bots }: { gone: boolean
     if (!("found" in ref)) since(r)
     if ("saved" in ref) {
       // The call has the text that it saved. Nothing of that is left to change later.
-      db.prepare("UPDATE parts SET skill = NULL, input = ? WHERE message = ? AND nr = ?").run(JSON.stringify({ do: "save", text: "[changed since]" }), r.message, r.nr)
+      db.prepare("UPDATE parts SET skill = NULL, input = ? WHERE message = ? AND nr = ?").run(JSON.stringify({ text: "[changed since]" }), r.message, r.nr)
       if (gone) db.prepare("UPDATE parts SET result = ? WHERE message = ? AND nr = ?").run(isGone, r.message, r.nr)
       continue
     }

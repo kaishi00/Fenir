@@ -22,14 +22,18 @@ export function pickedFor(where: string): Picked[] {
 }
 export const keepPicked = (where: string, all: Picked[]): void => keep(spot(where), all.length ? JSON.stringify(all) : "")
 
+/** What isn't a skill but is picked in the same way: the bot looks back at this chat. It stands at the start of a message. */
+const learn = { id: "learn", name: "/learn", description: "Keep what was learned here, or save how this was done as a workflow" }
 /** The word that begins with "/" where one types. */
 const slash = (t: HTMLTextAreaElement) => { const m = t.selectionStart === t.selectionEnd ? /(?:^|\s)\/([^\s/]*)$/.exec(t.value.slice(0, t.selectionStart)) : null; return m ? { words: m[1]!, from: t.selectionStart - m[1]!.length - 1 } : undefined }
 /** The list over the message box. `onText`: after it changed what is written. */
 export function useSlash({ where, bot, text, onText }: { where: string; bot: Bot | undefined; text: React.RefObject<HTMLTextAreaElement | null>; onText: () => void }) {
   const [find, setFind] = useState<{ words: string; from: number }>(), [picked, setPicked] = useState(() => pickedFor(where)), [at, setAt] = useState(0), id = useId(), list = useRef<HTMLDivElement>(null)
   const all = useList("skills", !!find), mine = all?.filter((s) => bot && s.bots.includes(bot.id) && !s.off && s.fits.how !== "not-yet")
-  const good = (s: Skill, w: string) => (s.name.toLowerCase().startsWith(w) ? 0 : fits(w, s.name.replaceAll("-", " "), s.name) ? 1 : fits(w, s.description) ? 2 : 3)
-  const w = find?.words.toLowerCase() ?? "", rows = !find ? [] : (mine ?? []).filter((s) => !picked.some((p) => p.id === s.id)).map((s) => ({ s, good: w ? good(s, w) : 0 })).filter((x) => x.good < 3).sort((x, y) => x.good - y.good || Number(y.s.pinned) - Number(x.s.pinned) || (y.s.used.last ?? 0) - (x.s.used.last ?? 0) || (x.s.name < y.s.name ? -1 : 1)).slice(0, 30).map((x) => x.s)
+  const good = (s: Pick<Skill, "name" | "description">, w: string) => (s.name.toLowerCase().startsWith(w) ? 0 : fits(w, s.name.replaceAll("-", " "), s.name) ? 1 : fits(w, s.description) ? 2 : 3)
+  const w = find?.words.toLowerCase() ?? "", skills = !find ? [] : (mine ?? []).filter((s) => !picked.some((p) => p.id === s.id)).map((s) => ({ s, good: w ? good(s, w) : 0 })).filter((x) => x.good < 3).sort((x, y) => x.good - y.good || Number(y.s.pinned) - Number(x.s.pinned) || (y.s.used.last ?? 0) - (x.s.used.last ?? 0) || (x.s.name < y.s.name ? -1 : 1)).slice(0, 30).map((x) => x.s)
+  // Written out, it needs no picking, and Enter sends it.
+  const rows: (typeof learn | Skill)[] = find?.from === 0 && w !== "learn" && "learn".startsWith(w) ? [learn, ...skills] : skills
   // With words that no skill has, it is just a text with a "/" in it.
   const open = !!find && (rows.length > 0 || !w), full = picked.length >= most, now = Math.min(at, rows.length - 1)
   useLayoutEffect(() => { setPicked(pickedFor(where)); setFind(undefined) }, [where])
@@ -41,8 +45,15 @@ export function useSlash({ where, bot, text, onText }: { where: string; bot: Bot
   useLayoutEffect(() => { if (open) list.current?.querySelector("[data-chosen]")?.scrollIntoView({ block: "nearest" }) }, [now, open])
   const put = (all: Picked[]) => { keepPicked(where, all); setPicked(all) }
   const look = () => { const f = slash(text.current!); setAt(0); setFind(f); setPicked(pickedFor(where)) }
-  function choose(s: Skill): void {
+  function choose(s: typeof learn | Skill): void {
     const t = text.current!, f = find!
+    if (s === learn) {
+      t.setRangeText("/learn ", f.from, f.from + f.words.length + 1, "end")
+      setFind(undefined)
+      onText()
+      t.focus()
+      return
+    }
     if (full) return
     t.setRangeText("", f.from, f.from + f.words.length + 1, "end")
     setFind(undefined)
@@ -78,7 +89,7 @@ export function useSlash({ where, bot, text, onText }: { where: string; bot: Bot
       look()
     }}><Icon name="skill" size={18} /></button>,
     list: open && <div className="slash" ref={list} onPointerDown={(e) => e.preventDefault()}>
-      {full ? <p className="small muted" role="status">Three skills go with a message at most. Take one off first.</p>
+      {full && !rows.includes(learn) ? <p className="small muted" role="status">Three skills go with a message at most. Take one off first.</p>
         : rows.length ? <div role="listbox" id={id} aria-label="Skills">{rows.map((s, i) => <div key={s.id} id={`${id}${s.id}`} className="pick" role="option" aria-selected={i === now} {...(i === now ? { "data-chosen": "" } : {})} onClick={() => choose(s)}><b>{s.name}</b><span className="small">{s.description}</span></div>)}</div>
         : <p className="small muted" role="status">{!all ? "Loading your skills" : mine!.length ? "All of its skills go with this message already." : <>{bot?.name ?? "This bot"} has no skills yet. <a className="text-button" {...linkTo({ id: "skills" })}>Open Skills</a></>}</p>}
     </div>,
@@ -93,14 +104,13 @@ const Names = ({ of }: { of: { id: string | null; name: string | null }[] }) => 
 /** Under a message that the person picked some for. */
 export const With = ({ skills }: { skills: NonNullable<Extract<Message, { from: "person" }>["skills"]> }) => <p className="with-skills small muted">With <Names of={skills} /></p>
 
-type Done = Extract<Did, { kind: "skill" }>
-/** Those that an answer used, in one line, and each that it made or changed, with Undo. */
+/** Those that an answer used, in one line. */
 export function SkillsIn({ did }: { did: Did[] }) {
-  const all = did.filter((d) => d.kind === "skill"), used = all.filter((d) => d.what === "used")
-  return <>{used.length > 0 && <p className="remembered small muted"><Icon name="skill" size={16} /><span>Used <Names of={used.map((d) => ({ id: d.skill, name: d.name }))} /></span></p>}
-    {all.map((d) => d.what !== "used" && <Saved key={`${d.skill} ${d.version}`} of={d} />)}</>
+  return <p className="remembered small muted"><Icon name="skill" size={16} /><span>Used <Names of={did.flatMap((d) => (d.kind === "skill" ? [{ id: d.skill, name: d.name }] : []))} /></span></p>
 }
-function Saved({ of: d }: { of: Pick<Done, "skill" | "name" | "version" | "undone"> & { what: Done["what"] } }) {
+type Card = Extract<Did, { kind: "skill-card" }>
+/** What came of a card, with Undo. */
+function Saved({ of: d }: { of: Card }) {
   const [here, setHere] = useState<"undoing" | "undone">(), [problem, setProblem] = useState(""), line = useRef<HTMLParagraphElement>(null), gone = d.undone || here === "undone", name = useRef(d.name)
   if (d.name !== null) name.current = d.name // it goes with the undo
   useLayoutEffect(() => { if (here === "undone") { rise(line.current); if (document.activeElement === document.body) line.current?.focus({ preventScroll: true }) } }, [here])
@@ -122,8 +132,7 @@ function Saved({ of: d }: { of: Pick<Done, "skill" | "name" | "version" | "undon
     {problem && <p className="problem small" role="alert">{problem}</p>}</div>
 }
 
-type Card = Extract<Did, { kind: "skill-card" }>
-/** What a bot may not save by itself, as something from outside is in the chat. */
+/** What a bot suggests after "/learn". */
 export function SkillCard({ of: given, bot }: { of: Card; bot: Bot | undefined }) {
   const [here, setHere] = useState<Card>(), [saying, setSaying] = useState<"done" | "declined">(), [open, setOpen] = useState(false), [problem, setProblem] = useState(""), end = useRef<HTMLDivElement>(null), pressed = useRef(false), id = useId()
   const d = given.answer === "open" ? here ?? given : given, name = bot?.name ?? "Fenir", made = d.what === "made"

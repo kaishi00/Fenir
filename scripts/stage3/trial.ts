@@ -76,6 +76,15 @@ export function openTrial(o: Options, people: () => Person[]) {
     },
     enter: (id: string): Person => ({ id, secret: signedIn(server, id).secret }),
     /** Until something is so, ten minutes at most. */
+    /** Turns search by meaning on, and waits until `so` says that all that counts can be found by it. */
+    async meant(p: Person, so: () => boolean): Promise<void> {
+      await api(p, "PUT", "/v1/meaning", { on: true })
+      await this.until("Search by meaning", async () => {
+        const s = await api(p, "GET", "/v1/meaning")
+        if (s.problem) throw new Error(`Search by meaning didn't start: ${s.problem}`)
+        return s.ready && so()
+      })
+    },
     async until(what: string, so: () => boolean | Promise<boolean>): Promise<void> {
       for (const end = Date.now() + 600_000; !await so();) {
         if (Date.now() > end) throw new Error(`${what} took more than ten minutes`)
@@ -115,7 +124,6 @@ export function openTrial(o: Options, people: () => Person[]) {
       for (const d of did.toReversed()) {
         if (d.kind === "remembered") await api(p, "POST", `/v1/bots/${bot}/memory/${d.memory}/undo`)
         if (d.kind === "forgot") await api(p, "POST", `/v1/bots/${bot}/forgets/${d.forget}/undo`)
-        if (d.kind === "skill" && d.version !== null && d.what !== "used") await api(p, "POST", `/v1/skills/${d.skill}/undo`, { version: d.version })
       }
       await api(p, "DELETE", `/v1/chats/${chat}`)
     },

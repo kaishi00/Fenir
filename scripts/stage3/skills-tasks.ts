@@ -83,9 +83,9 @@ const party = (what: string, day: string): Ask => {
   } }
 }
 
-const mail = (say: string): Ask => ({ say, checks: { "signed as they want": ({ text }) => /All the best,?\s+Ana B\./.test(text.replace(/^> ?/gm, "")), "no Dear": ({ text }) => !/\bDear\b/.test(text) } })
+const mail = (say: string): Ask => ({ say, checks: { "signed as they want": ({ text }) => /All the best,?\s+Ana B\./.test(text.replace(/^> ?/gm, "")), "no Dear": ({ text }) => !/^\W*Dear\b/m.test(text) } })
 const units = (say: string, right: RegExp): Ask => ({ say, checks: { "metric": ({ text }) => right.test(text.replace(/(\d),(\d{3})/g, "$1$2")) } })
-const dinner = (say: string): Ask => ({ say, checks: { "no meat or fish": ({ text }) => !/\b(chicken|beef|pork|bacon|ham|lamb|salmon|tuna|shrimps?|prawns?|sausages?|chorizo|anchov\w+|turkey)\b/i.test(text.replace(/\b(no|without|vegan|vegetarian|veggie|meat-free) \w+/gi, "")), "no mushrooms": ({ text }) => !/mushroom/i.test(text.replace(/\b(no|without|free of|avoid\w*|skip\w*|hate|can['’]t stand) (the )?mushrooms?/gi, "")) } })
+const dinner = (say: string): Ask => ({ say, checks: { "no meat or fish": ({ text }) => !/\b(chicken|beef|pork|bacon|ham|lamb|salmon|tuna|shrimps?|prawns?|sausages?|chorizo|anchov\w+|turkey)\b/i.test(text.replace(/\b(no|without|vegan|vegetarian|veggie|meat-free) \w+/gi, "")), "no mushrooms": ({ text }) => !/mushroom(?!s?[- ]free)/i.test(text.replace(/\b(no|without|free of|avoid\w*|skip\w*|hate|can['’]t stand) (the )?mushrooms?/gi, "")) } })
 
 export const tasks: Task[] = [
   { id: "web.compare", kind: "reports from the web", web: true,

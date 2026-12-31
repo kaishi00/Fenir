@@ -79,7 +79,7 @@ describe("remembering", { tags: ["memory.remember"] }, () => {
     const h = await home(t)
     await h.say(await h.open(), "Hello")
     const { tools } = h.a.ai.asked[0]!
-    assert.deepEqual(tools.map((x) => x.name), ["search_memory", "remember", "suggest_change", "read", "skill"])
+    assert.deepEqual(tools.map((x) => x.name), ["search_memory", "remember", "suggest_change", "read"])
     for (const [some, most] of [[tools.slice(0, 3), 500], [tools.slice(3, 4), 350]] as const) assert.ok(estimate(JSON.stringify(some)) <= most, `${estimate(JSON.stringify(some))} tokens`)
   })
 })

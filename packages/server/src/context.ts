@@ -12,6 +12,7 @@ import { givenWith } from "./memory/lines.ts"
 import { readable } from "./memory/readable.ts"
 import type { Summary } from "./reader/summaries.ts"
 import { forAnswer } from "./reader/when.ts"
+import { learnNote, learns } from "./skills/learn.ts"
 import { resultOf, skillsWith, type SkillRef } from "./skills/shown.ts"
 import { fingerprint, type Db } from "./storage.ts"
 import { estimate } from "./tokens.ts"
@@ -150,7 +151,7 @@ function read(db: Db, chat: string, { ref, tools = [] }: For, room: number, { an
       continue
     }
     const found = givenTo(m.id), newest = !groups.length, answer = answered(!all && newest), codes = newest && !all && tools.length ? askedAbout(db, m.id) : []
-    const given = [groups.length > 1 ? withoutLike(found) : found, skillsTo(m.id), answer.before, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
+    const given = [groups.length > 1 ? withoutLike(found) : found, skillsTo(m.id), answer.before, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : []), ...(newest && !all && learns(m.text) ? [learnNote(tools.some((t) => t.name === "save_skill"))] : [])].filter((x) => x).join("\n\n")
     add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0), day: m.day, given }, ...answer.items])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }

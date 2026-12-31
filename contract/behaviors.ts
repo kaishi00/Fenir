@@ -213,7 +213,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "skill.save": {
-    promise: "A person asks a bot to save how something is done, sees what was saved and can take it back.",
+    promise: "After /learn a bot looks back at the chat and suggests a skill, or a change to one, only if a procedure that worked there is worth it. Nothing is saved until the person agrees, and they can take it back.",
     joined: true,
   },
   "skill.change": {

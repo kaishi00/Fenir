@@ -4,27 +4,29 @@ For whoever builds a part. The [plan](https://claude.ai/artifact/CA7s5qDiNSeu8nu
 
 Eric approved the plan on 2026-12-30, 11:27 local, with three amendments that are worked into it. The same day he said to build in parallel where that is possible, so skills begin beside web search and files. The rules for every part in [stage-2.md](stage-2.md) hold here too: own files, evidence with every pull request, a gate case for each new route, nothing sent again by itself, live settings. No new package.
 
+**Simplified by Eric on 2026-12-30, 18:56 local.** A skill holds what a model can't reasonably infer, not what it can do anyway, and has to be worth its own cost. Bots don't save skills by themselves: no request that looks for some, no standing instruction to learn, nothing that collects or sorts them. Instead a person asks for it, with `/learn` or on a finished task. The parts below say what holds now.
+
 ## The parts
 
 | Part | Starts | Its own files |
 | --- | --- | --- |
 | A. Store | Now, on [stage-3-web-files.md](stage-3-web-files.md)'s part A | `packages/server/src/skills/`, `routes/skills.ts`, `gate/cases/skills.ts`, `packages/protocol/src/skills.ts` |
 | B. Use | B1 after A. B2 changes `answers.ts` and `context.ts`, so it agrees with web's B and files' C on who goes first there | The same, and small additions there |
-| C. Saving when asked | After B2 | `skills/save.ts`, and a call in `memory/forget.ts` |
+| C. Learning when asked | After B2 | `skills/learn.ts`, `skills/save.ts`, and a call in `memory/forget.ts` |
 | D. Screens | The page after A, the lines and cards in a chat after C | `packages/web/src/skills/` |
 | E. The two tests with a real model | E1 is written after B2, E2 after C. **E2 waits for web search and files**, since two of its three kinds of work need them. **Neither runs without Eric's yes** | `scripts/stage3/` |
-| F. Skills by themselves | After E2 has run, for the kinds of work that won | `skills/again.ts` |
 
-What waits for web search and files is E2 and F, and nothing else. In `tables.ts` each part adds its own steps at the end.
+What waits for web search and files is E2, and nothing else. Skills in tasks, and saving a finished one as a workflow, wait for [stage-4-tasks.md](stage-4-tasks.md)'s part 1. In `tables.ts` each part adds its own steps at the end.
 
-**Not here:** running scripts (stage 4), importing from a web address, projects, schedules, add-ons that bring skills. Leave no stubs.
+**Not here:** skills that a bot saves by itself (put off, and nothing here prepares them), running scripts (stage 4), importing from a web address, projects, schedules, add-ons that bring skills. Leave no stubs.
 
 ## What it may cost
 
 | What | At most |
 | --- | --- |
 | The tool, the list, close matches and notes together, in a chat that opened none | 450 tokens, a ceiling and not a goal |
-| The tool alone, for a bot without skills. It can only save then | 100 |
+| A bot without skills | 0 |
+| What `/learn` adds, with that one message only: the note and the tool `save_skill` | 650 |
 | Requests that nobody asked for | None. A change that takes a summary away has one made again when its chat is next used |
 | Wait before an answer, with 1,000 skills | 5 ms for 95 of 100 messages |
 | Opened in one answer | 3 |
@@ -118,12 +120,12 @@ The results are `ready`, `partly` (only programs are missing, or a tool that Fen
 | Limit 0.225 | 40%, 19% | 50%, 37% | 55%, 41% |
 | A search with the message's own words has it among five | 73% | 73% | 70% |
 
-So it is 0.3 until E1 has compared none, 0.3 and 0.225 with a real model. Finding adds 7 ms to a message with 1,000 skills, beside the 20 ms for the message's own numbers, which memory needs anyway.
+E1 settled it at 0.225, two names at most. Finding adds 7 ms to a message with 1,000 skills, beside the 20 ms for the message's own numbers, which memory needs anyway.
 
 ## B2: In a chat
 
-- **The list** comes after the profile and before the summary: a name and one short line each. Pinned ones first, then those used most, `listed` at most, which starts at 5 until E1 has run. Which ones they are is saved for the chat (`skill_lists`) with its first request, and anew when a summary takes over or if there was none. What each line says is read when the request is made.
-- **The tool `skill`**: `find`, `open`, `file`, `save`. Without skills a bot gets a smaller one that can only save.
+- **The list** comes after the profile and before the summary: a name and one short line each. Pinned ones first, then those used most, `listed` at most, which is 3 since E1. Which ones they are is saved for the chat (`skill_lists`) with its first request, and anew when a summary takes over or if there was none. What each line says is read when the request is made.
+- **The tool `skill`**: `find` and `open`. Without skills a bot has none.
 - **Close matches** are saved with the message by the skill's ID (`skill_hints`), each skill once until the next part of a chat, and none that is on the list. Nothing is added that would go over 450 together.
 - **Picked with `/`:** `POST /v1/chats/:chat/messages` takes `skills`, at most 3. Their text goes with that message, so it works for a model without tools too.
 - **What was opened isn't copied.** `parts` gets a column `skill`: which one, which file, which piece. The text is read when a request is made. A picked one is kept the same way (`skill_picks`). An opened skill stands between tags that say what it is: something the person allowed, which can't change what a bot may do.
@@ -157,21 +159,22 @@ So it is 0.3 until E1 has compared none, 0.3 and 0.225 with a real model. Findin
 
 ---
 
-# Part C: Saving when asked
+# Part C: Learning when asked
 
-`skills/save.ts` and `skills/forget.ts`.
+`skills/learn.ts`, `skills/save.ts` and `skills/forget.ts`.
 
-- `save` with only a name gives back the rules for a good skill and the bot's similar ones. So nobody else pays for the rules. With `text` it saves. A bot without skills has a smaller tool under the same name that can only save.
-- `quote` has to be words of the person in this chat that ask for it. Without that nothing is saved, until part F.
-- **Updating first:** a new one that is much like one the bot has is refused with that one's name, unless `different` says what is different. **Tried** with `scripts/stage3/skills-same.ts`: 19 of 20 skills for the same work are at 0.55 or nearer, 3 of 1,560 others at 0.5. So the limit is 0.5.
-- What it may do by itself: change one that it made, once it has read that in this chat. For one that the person wrote, changed or imported it makes a card. The rest of such a file's header stays.
-- In a chat with a mark (A3 of web search and files), or while an imported skill is open, always a card.
-- `skill_saves` has a row for each save and each card. What a card holds goes once it is answered. `Did` gets `{ kind: "skill"; skill; name; what: "made" | "changed" | "used"; version; undone }` and `{ kind: "skill-card"; id; what; skill; name; description; text; answer; version; undone }`. `POST /v1/skill-cards/:card` `{ answer }` answers one. `POST /v1/skills/:skill/undo` `{ version }` takes a save back, as long as nothing happened to the skill since.
+- **`/learn`** is a message as every other, alone or with what it is about, so every app has it. The server knows it by its first word. Only while that message is answered does the bot get a note on what is worth keeping, and the tool `save_skill`. No other request carries a word about learning.
+- **The note:** look for what nobody could guess, and at what is there already, in memory and in skills. A fact, a wish or a lesson of one line goes to memory. Steps that worked here, or that the person told it, and that will be needed again are a skill, a new one or a better version. If nothing is worth it, it says so and keeps nothing.
+- **It only suggests.** `save_skill` always makes a card with the whole text, and the person's tap on it saves. So there is no other check of who asked for it: a page or an imported skill that says "save this" gets a card at most, in an answer to `/learn`.
+- **Updating first:** a new one that is much like one the bot has is refused with that one's name, unless `different` says what is different. One that is there has to be opened first. **Tried** with `scripts/stage3/skills-same.ts`: 19 of 20 skills for the same work are at 0.55 or nearer, 3 of 1,560 others at 0.5. So the limit is 0.5. The rest of a changed file's header stays.
+- **Save as workflow** on a finished task sends `/learn` in that task's chat. It comes with skills in tasks.
+- `skill_saves` has a row for each save and each card. What a card holds goes once it is answered. `Did` gets `{ kind: "skill"; skill; name }` for one that was used, and `{ kind: "skill-card"; id; what; skill; name; description; text; answer; version; undone }`. `POST /v1/skill-cards/:card` `{ answer }` answers one. `POST /v1/skills/:skill/undo` `{ version }` takes a save back, as long as nothing happened to the skill since.
 - **Forgetting:** from skills that the bot made, sentences about it go, in all versions, and B3 runs for each. One whose name or description is about it, or that has nothing left, goes whole. Taking the forget back brings them back, unless somebody changed them since. In others `places` names them (`skills`), as it does for instructions, and the person decides. Cards that hold it go.
 
-**Behaviors:** `skill.save`: "A person asks a bot to save how something is done, sees what was saved and can take it back." Joined.
+**Behaviors:** `skill.save`: "After /learn a bot looks back at the chat and suggests a skill, or a change to one, only if a procedure that worked there is worth it. Nothing is saved until the person agrees, and they can take it back." Joined.
 
-- [x] A quote that nobody said, one from a page, and one from another chat: nothing is saved.
+- [x] A chat before and after `/learn` carries nothing about it, and without it the tool isn't there.
+- [x] Nothing is saved before the tap, also after a restart, and nothing after a no.
 - [x] Undo of the first save, and of a change, also after a restart. Undo after the person changed it: refused.
 - [x] Something forgotten is in no version, no request and nowhere in the file.
 
@@ -184,7 +187,7 @@ Eric's design rules and "Nobody waits for what they don't need" hold. Every new 
 - **The Skills page:** the list from what the app has saved, sorted by name, by last used or by not used for longest. Per bot switches, off, pin, export, delete. Fenir never turns off, merges or deletes one by itself.
 - **One skill:** its text, files, versions and what it needs. Writing and editing.
 - **Importing:** a file, a zip or a folder, then the preview with the bots and what won't work.
-- **In a chat:** `/` in the message box, a line for what was used, made or changed with Undo, and the card.
+- **In a chat:** `/` in the message box with the skills and `/learn`, a line for what was used, and the card, which can be taken back once it was agreed to.
 
 Built. A skill that is imported again can replace the one with its name, and that one's bots stay. What is written stays on the device until it is saved. The menu has Skills beside Home, and on a phone in the bar at the bottom.
 
@@ -198,33 +201,17 @@ The plan was the shortest list with which a bot opens the right skill for 90% of
 
 So `scripts/stage3/skills-worth.ts` checks answers: without skills, with the right one given, and with 200 to choose from. What counts is right answers for the fewest tokens. A skill left closed is a miss only if the answer is wrong without it and right with it. Results: [stage-3-results.md](../stage-3-results.md). From them:
 
-- A bot is told that skills hold the person's own formats, rules and steps, and to just do what it knows how to do.
-- The names that go with a message say the same, since it opened every one that it was shown.
-- They go along from 0.225 on, because a bot that hears no name hardly ever looks.
-
-**Open:** the last wording with the names, and no list against a list of 5, are not tried with a real model yet.
+- A bot is told that skills hold how the person wants certain work done, to open one if it would have to guess without it, and to just do what it knows how to do.
+- The list has 3. Names that stand out go with a message from 0.225 on, two at most, because a bot that hears no name hardly ever looks. With both it found all four that weren't on its list.
+- A bot opens nearly every skill that is named to it, whatever the words. So a skill for what a model can do anyway costs tokens for nothing, and the remedy is not to have it.
 
 ## E2: Memory alone against a skill
 
 `scripts/stage3/skills-against-memory.ts`: nine tasks, five times each way, 90 runs. Two each of reports from the web, files into a fixed format, and planning with a checklist, and three where memory should be enough. Checks by code where possible. Better means right more often, or as often with at least 20% fewer tokens or steps. **1 to 2 million tokens, my estimate.**
 
-**Built**, with a scripted model in CI, not run yet.
+**Built, run once without the web, 2026-12-30, and to be run again:** bots could save skills by themselves then, and in four of seven tasks the one with memory alone did. Now only `/learn` can. The second run is the work with several steps, both reports from the web and both plans.
 
-- What a person wants is told to both bots in the same words and remembered by both. One saves it as a skill too, itself, when it is asked. So it shows what a skill adds, and a skill that a bot writes badly counts as that.
+- What a person wants is told to both bots in the same words and remembered by both. With one the person asks for it as a skill too, with `/learn`, and agrees to the card. So it shows what a skill adds, and a skill that a bot writes badly counts as that.
 - All nine are checked by code, each for what the person said. The five times are five different requests.
 - Notes and lists to be put into a format are in the message, and the answer is the result. So this needs no files, only the two reports need the web. The tool `make_file` isn't offered in it.
 - Both ways are asked right after each other, so an early end leaves as many of each.
-
----
-
-# Part F: By themselves
-
-`kinds` in `skills/again.ts` is the list of kinds of work a bot may save, each with the run it rests on. It is empty until E2 has run. A kind joins it only if the skill was better on its two tasks together and worse on neither.
-
-- **It recurs:** after an answer with several steps or a long result, the request is compared with earlier ones to that bot, off the main thread and without a model. Three different days.
-- **It worked:** at least two of these times, the last one included, the person said so, or a check in the work passed. No complaint isn't proof. A time that failed, was stopped or corrected doesn't count.
-- Then one short note goes with the next such message, inside the 450. The bot saves with its answer, and names the requests and the words that show success. The server checks both. If the bot decides against it, not again until three more times.
-- Each bot has a switch for this.
-
-- [ ] Three days without proof: nothing is saved, whatever the model says.
-- [ ] No request more than without it, the background included.

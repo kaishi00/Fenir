@@ -25,14 +25,13 @@ const main = "SKILL.md"
  * `more`: whether there are others than those that the list names. A skill is worth its tokens for what a model can't know. Told to open one even if
  * it could do without, it read them for sorting a list too, and the answers were no better (scripts/stage3/skills-worth.ts).
  */
-const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain work done, which you can't guess. Before a list, a plan, a report, a message or the like, open the skill for it with the tool skill. What they have no way of their own for, just do.${more ? " You don't see all of them: look with find." : ""}`
+const heading = (more: boolean) => `# Your skills\n\nHow the person wants certain work done, and what you can't know about it. If one is for what they ask, and you would have to guess without it, open it with the tool skill. What you know how to do, just do.${more ? " You don't see all of them: look with find." : ""}`
 
 const described = {
-  name: "skill", description: "Your skills: finds and opens saved instructions for certain work. If the person asks, saves how something is done: give only a name first, to get the rules.",
+  name: "skill", description: "Your skills: finds and opens saved instructions for certain work.",
   input: { type: "object", properties: {
-    do: { type: "string", enum: ["find", "open", "save"] }, words: { type: "string", description: "To find: what the work is" }, name: { type: "string" },
+    do: { type: "string", enum: ["find", "open"] }, words: { type: "string", description: "To find: what the work is" }, name: { type: "string" },
     file: { type: "string", description: "One of its other files" }, part: { type: "integer" },
-    description: { type: "string" }, text: { type: "string" }, quote: { type: "string" }, different: { type: "string" },
   }, required: ["do"] },
 }
 
@@ -130,7 +129,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
     there: (a, chat) => usable(chats.open(a), chats.get(a, chat).bot).some(() => true),
     async run(a, chat, input) {
       if (input.do === "find") return find(a, chat, input.words)
-      if (input.do !== "open") throw new Refused('"do" is find, open or save.')
+      if (input.do !== "open") throw new Refused('"do" is find or open.')
       const { skill, ...given } = open(a, chat, input)
       return { ...given, skill, did: { kind: "skill", id: (skill as { open: string }).open } }
     },
@@ -144,8 +143,6 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   return {
     tool, meanings,
     isOpen: (db: Db, chat: string, start: number, skill: string): boolean => openIn(db, chat, start).includes(skill),
-    /** Whether it has one that comes from somebody else. */
-    hasImported: (db: Db, chat: string, start: number): boolean => db.prepare("SELECT 1 FROM skills WHERE origin = 'imported' AND id IN (SELECT value FROM json_each(?))").get(JSON.stringify(openIn(db, chat, start))) !== undefined,
     /** What a request says of them before the summary that it begins with. */
     list: (a: Access, chat: string) => (summary: string | null): string => { const db = chats.open(a); return inList(db, chat, chats.get(a, chat).bot, summary).text },
     /** Once a request has gone out with it. In the caller's transaction. */
