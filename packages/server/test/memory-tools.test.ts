@@ -109,12 +109,12 @@ describe("remembering", { tags: ["memory.remember"] }, () => {
     assert.deepEqual(h.memories(), [])
   })
 
-  test("the tools of the memory take at most 500 tokens, those for the web 350 more, and the one for reminders 350", async (t) => {
+  test("the tools of the memory take at most 500 tokens, those for the web and files 350 more, and the one for reminders 350", async (t) => {
     for (const noticing of [true, false]) {
       const h = await home(t, { noticing })
       await h.say(await h.open(), "Hello")
       const { tools: all } = h.a.ai.asked[0]!, tools = all.filter((x) => x.name !== "reminder")
-      assert.deepEqual(tools.map((x) => x.name), ["search_memory", "remember", "suggest_change", "read"])
+      assert.deepEqual(tools.map((x) => x.name), ["search_memory", "remember", "suggest_change", "read", "make_file"])
       for (const [some, most] of [[tools.slice(0, 3), 500], [tools.slice(3), 350], [all.filter((x) => x.name === "reminder"), 350]] as const) assert.ok(estimate(JSON.stringify(some)) <= most, `${estimate(JSON.stringify(some))} tokens`)
     }
   })
@@ -282,8 +282,8 @@ describe("finding", { tags: ["memory.remember"] }, () => {
     const h = await home(t, { memory: false }), chat = await h.open()
     await h.say(chat, "say The canoe is green")
     const small = async () => { const id = await h.open(); await h.a.ok(h.ana, "PATCH", `/v1/chats/${id}`, { model: { account: "stand-in", model: "stand-in-small" } }); return id }
-    // It takes 1,050 tokens.
-    const left = 1050 - estimate(h.a.ai.asked[0]!.system, h.a.ai.notes[0]![0]!)
+    // It takes 1,200 tokens.
+    const left = 1200 - estimate(h.a.ai.asked[0]!.system, h.a.ai.notes[0]![0]!)
     for (const [spare, had] of [[80, true], [10, false]] as const) {
       const m = await h.say(await small(), `say canoe ${"x".repeat(4 * (left - spare) - 10)}`)
       assert.equal(m.state, "done")

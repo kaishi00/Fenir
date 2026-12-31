@@ -6,7 +6,7 @@ import https from "node:https"
 import net from "node:net"
 import zlib from "node:zlib"
 import { Refused } from "../commands.ts"
-import type { Home } from "../home.ts"
+import type { Home } from "@fenir/home"
 
 /** `address`: where it was in the end. `type`: as the site says, or empty. */
 export type Opened = { address: string; type: string; charset?: string; bytes: Buffer<ArrayBuffer> }
@@ -67,13 +67,14 @@ export function openOutside(home: Home, o: { names?: () => string[]; also?: { ad
     const packed = (res.headers["content-encoding"] ?? "").trim().toLowerCase(), unpack = Object.hasOwn(unpacks, packed) ? unpacks[packed]!() : undefined
     if (packed && packed !== "identity" && !unpack) throw new Refused("The site sent this packed in a way that can't be read.")
     const all: Buffer[] = []
-    let size = 0
+    let size = 0, begins = Buffer.alloc(0)
     const from = unpack ? res.pipe(unpack) : res
     res.on("error", (e) => from.destroy(e)) // also when `signal` comes
     try {
       for await (const part of from as AsyncIterable<Buffer>) {
         signal.throwIfAborted() // all can have come, and only unpacking be left
-        const most = mostBytes(type, all[0] ?? part)
+        if (begins.length < 5) begins = Buffer.concat([begins, part.subarray(0, 5)]) // its first bytes can come one by one
+        const most = mostBytes(type, begins)
         if ((size += part.length) > most) throw new Refused(`This is too large: more than ${most / 2 ** 20} MB.`)
         all.push(part)
       }

@@ -6,6 +6,7 @@ import type { Tool } from "./answers.ts"
 import { titleFor, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
+import { codeOf as longCode } from "./long/store.ts"
 import { readable } from "./memory/readable.ts"
 import { askedBefore, askedByPerson as asked, markOf, readOutside } from "./outside.ts"
 import type { Access, Db } from "./storage.ts"
@@ -27,6 +28,8 @@ export const endTask = (chats: Chats): Tool => ({
     if (how !== "done" && how !== "partly" && how !== "person") throw new Refused('"how" has to be done, partly or person.')
     if (how === "partly" && (typeof left !== "string" || !left.trim() || left.length > 500)) throw new Refused('With partly, say in "left" what is missing, in one line.')
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
+    const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
+    if (runs) throw new Refused(`A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`)
     return { text: "Write your last words now." }
   },
 })
@@ -46,7 +49,7 @@ export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: s
   return [
     {
       name: "start_task", there,
-      description: "Starts work that takes many steps, beside this chat. It runs by itself, sees nothing of this chat but the goal and the person's last words, and what comes of it arrives here. Use it when they ask for something that takes long. Answer short questions yourself.",
+      description: "Starts work that takes many steps, beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and the files with them, and what comes of it arrives here. Use it when they ask for something that takes long. Answer short questions yourself.",
       input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all that it needs to know, and how to tell that it is done"), then: words("If you need what comes of it, or of several that you start now: what you do here once all of them have ended") }, required: ["title", "goal"] },
       async run(a, chat, input) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID()

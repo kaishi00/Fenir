@@ -45,6 +45,8 @@
 .top { flex: none; display: flex; align-items: center; min-height: 64px; }
 .top .in { display: flex; align-items: center; gap: 10px; }
 .top .back { display: none; margin-left: -10px; }
+.top { container-type: inline-size; }
+@container (max-width: 15rem) { .top .in { flex-wrap: wrap; } } /* large text on a small screen */
 .top .always { display: grid; }
 .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .with, .slow { flex: none; }

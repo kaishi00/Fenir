@@ -32,8 +32,35 @@ test("a new server is set up with its code, and then its owner is in", { tag: "@
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
   await page.waitForTimeout(100)
   await button(page, "Later").click()
+
+  // Neither goes anywhere before one could read who gets the words.
+  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeFocused()
+  await expect(page.getByText(/^Parallel gets what a bot searches for/)).toBeVisible()
+  await button(page, "Turn it on").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   await expect(page.getByRole("link", { name: /^Invite someone/ })).toBeVisible()
+})
+
+test("a server that can’t say who gets the words doesn’t hold up the last step", { tag: "@web.search" }, async ({ page, open }) => {
+  let asked = 0
+  await page.route("**/v1/web", (r) => { asked++; return r.fulfill({ status: 404, json: { error: "There is nothing here." } }) })
+  await open("set-up")
+  await button(page, "Continue").click()
+  await page.getByLabel("Set-up code").fill("WRONG-CODE")
+  await button(page, "Continue").click()
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.getByLabel("Set-up code").fill("code-1")
+  await button(page, "Continue").click()
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await button(page, "Later").click()
+  await expect(page.getByText("It can be turned on later, in the settings.")).toBeVisible()
+  await expect(button(page, "Turn it on")).toHaveCount(0)
+  expect(asked).toBe(1)
+  await button(page, "Go on").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
 })
 
 test("wrong passwords say so, too many make one wait, and the right one is in", { tag: "@account.sign-in" }, async ({ page, open }) => {

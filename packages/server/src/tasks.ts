@@ -5,18 +5,21 @@
 // has something to answer, and after a restart that is all it takes to go on.
 import type { Came, Card, Choice, Did, State, Task } from "@fenir/protocol"
 import { cells, choiceOf, type Chosen } from "./bots.ts"
+import { mayBrowse } from "./browser-tool.ts"
 import { cutOff, fenirSays, nextN, owed, showAgain, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
-import { addedTo, joined, turnsOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
-import { waitsForFiles } from "./kept/rows.ts"
+import { madeIn, waitsForFiles } from "./kept/rows.ts"
+import { handOn } from "./kept/told.ts"
 import { usedIn } from "./tokens.ts"
+import { lastWords, turnsOf } from "./turns.ts"
 import { mostPages } from "./web/pages.ts"
 
-/** That many of one person's run at once. The others wait for their turn. */
-export const atOnce = 4
+/** That many of one person's run at once, unless they say otherwise. The others wait for their turn. */
+const usual = 4
+export const mostAtOnce = 16
 /** That many can be open at once, so that a bot that goes wrong can't start them without an end. */
 const mostOpen = 40
 export const mostTokens = 2_000_000
@@ -27,6 +30,9 @@ const longestAnswer = 8000
 const minute = 60_000, longestWait = 3600_000
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null }
+/** Whether something came to a chat that this answer of it hasn't read. */
+export const cameSince = (db: Db, chat: string, message: string): boolean =>
+  db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND (sender = 'person' OR wakes = 1) LIMIT 1").get({ 1: chat, 2: message }) !== undefined
 /** Why an answer of a task ends between two of its steps. "steer": there is something new to answer. "end": it said how the task came out. */
 export type Pause = "steer" | "end" | "part" | "limit"
 /** How a task came out, as it says itself. `left`: what is missing. */
@@ -46,23 +52,27 @@ const waitsFor: Record<"limit" | "model" | "stopped-twice", string> = {
   "stopped-twice": "Fenir stopped twice while this was in the same step, so it doesn't try that again by itself. It goes on when you write to it.",
 }
 
-export function openTasks(server: Server, chats: Chats, now: () => number = Date.now) {
+export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}) {
   /** Set once there is something that answers. */
-  let answers: { wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
+  let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
   const timers = new Map<string, NodeJS.Timeout>()
+  /** By space and chat: those in the middle of a step that gave up their place, and what tells them that they have one again. */
+  const places = new Map<string, () => void>()
+  const stops: ((a: Access, chat: string) => void)[] = []
   /** Where a state changed since `next` told the apps. */
   const untold = new WeakSet<Db>()
 
   chats.showsDid("task", (a, id): Did | undefined => {
     try { const { title, task } = chats.get(a, id); return task && { kind: "task", task: id, title, state: task.state } } catch (e) { if (e instanceof NotFound) return undefined; throw e }
   })
-  chats.showsCard("task", (a, card) => { const now = chats.open(a).prepare("SELECT title FROM chats WHERE id = ?").get(card.task); return { card: { ...card, ...(now ? { title: now.title as string } : { task: null }) } } })
+  chats.showsCard("task", (a, card) => { const now = chats.open(a).prepare("SELECT title FROM chats WHERE id = ?").get(card.task); const files = madeIn(chats.open(a), card.task); return { card: { ...card, ...(now ? { title: now.title as string } : { task: null }), ...(files.length ? { files } : {}) } } })
 
   /** In the caller's transaction, as all that follows here. */
   function put(db: Db, chat: string, state: Task["state"], why: Task["why"] = null, until: number | null = null): void {
     const ended = state === "done" || state === "partly" || state === "failed" || state === "stopped"
     db.prepare("UPDATE tasks SET state = ?, why = ?, until = ?, ended = ?, was = CASE WHEN ? THEN NULL ELSE was END WHERE chat = ?").run(state, why, until, ended ? now() : null, Number(ended || why === "person"), chat)
+    if (ended) db.prepare("UPDATE chats SET waits = 0 WHERE id = ?").run(chat) // nor for its browser, whoever opens it again
     touch(db, chat)
     showAgain(db, chat)
     untold.add(db)
@@ -91,7 +101,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function takeUp(db: Db, t: Row, created: number): void {
     if (!isOpen(t)) db.prepare("UPDATE tasks SET began = ?, was = ? WHERE chat = ?").run(created, JSON.stringify({ state: t.state, why: t.why }), t.chat)
     else if (t.why === "person") db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(created, t.chat)
-    if (t.state === "running" || t.state === "queued") return
+    if (t.state === "running" || t.state === "queued" || t.why === "approval") return // it reads that once the question has its answer
     if (usedIn(db, t.chat) >= t.most) (t.why === "limit" ? put(db, t.chat, "waiting", "limit") : waits(db, t.chat, "limit")) // one that waited for that had said so
     else put(db, t.chat, "queued")
   }
@@ -99,6 +109,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   // What ran when the server stopped goes on, and the request that was cut off is asked once more. Not a second time: perhaps that is what stops it.
   // The same goes for a tool that was cut off, if the model then calls it again in the same way.
   function takeUpAgain(db: Db): void {
+    // One that had its answer and only waited for a place goes on too, with nothing cut off.
+    for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued'").all() as { chat: string }[]) if (!owed(db, chat)) transaction(db, () => { goOn(db, chat); touch(db, chat) })
     for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'running'").all() as { chat: string }[]) transaction(db, () => {
       const last = db.prepare("SELECT problem, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps, (SELECT json_array(name, input) FROM parts WHERE message = m.id AND call IS NOT NULL AND result IS NULL ORDER BY nr LIMIT 1) AS at FROM messages m WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 2").all(chat) as { problem: string | null; steps: number; at: string | null }[]
       const twice = !owed(db, chat) && last.length === 2 && last.every((m) => m.problem === cutOff) && !last[0]!.steps && last[0]!.at === last[1]!.at
@@ -113,10 +125,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     for (const { id, chat, next } of db.prepare(`SELECT id, chat, next FROM together g WHERE told IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'writing')
         AND NOT EXISTS (SELECT 1 FROM tasks WHERE together = g.id AND state IN ('queued', 'running', 'waiting'))`).all() as { id: string; chat: string; next: string }[]) {
       db.prepare("UPDATE together SET told = ? WHERE id = ?").run(now(), id)
-      const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? ORDER BY t.nr").all(id) as Came[]
+      const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? ORDER BY t.nr").all(id) as unknown as Came[]
       fenirSays(db, chat, { kind: "then", tasks: all } satisfies Card, { now: now(), wakes: true, text: next })
     }
   }
+  const atOnce = (db: Db): number => Number(db.prepare("SELECT n FROM tasks_at_once").get()?.n ?? usual)
   /** Lets those begin whose turn it is, and looks again when the next one can go on. */
   function next(a: Access): void {
     if (closed || !answers) return
@@ -126,7 +139,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND until <= ?").all(now())) put(db, chat as string, "queued")
       // It may use more now, or a provider said later that it had used less.
       for (const { chat, most } of db.prepare("SELECT chat, most FROM tasks WHERE state = 'waiting' AND why = 'limit'").all() as { chat: string; most: number }[]) if (usedIn(db, chat) < most) put(db, chat, "queued")
-      const free = atOnce - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
+      const free = atOnce(db) - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
       // One whose file is still on its way has its turn once that is there.
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' ORDER BY nr").all().filter((t) => !waitsForFiles(db, t.chat as string, true)).slice(0, Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
     })
@@ -134,7 +147,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const told = db.prepare("SELECT DISTINCT m.chat FROM messages m JOIN chats c ON c.id = m.chat WHERE m.wakes = 1 AND c.kind <> 'task' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model')").all().map((r) => r.chat as string)
     begin.push(...told)
     if (untold.delete(db) || begin.length) chats.saved(a.space)
-    for (const chat of begin) answers.wake(a, chat)
+    for (const chat of begin) { const back = places.get(`${a.space}/${chat}`); if (back) back(); else answers.wake(a, chat) }
     if (untold.delete(db)) { chats.saved(a.space); return next(a) } // one that couldn't begin leaves its place to another
     clearTimeout(timers.get(a.space))
     timers.delete(a.space)
@@ -159,15 +172,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const { how, left } = JSON.parse(last.input as string) as Said
     return { how, left: how === "partly" ? left : null }
   }
-  /** Its last words, without what it said beside its steps. */
-  function lastWords(db: Db, message: string, text: string): string {
-    const turns = turnsOf(db, message), before = joined(turns)
-    return (before && text.startsWith(before) ? addedTo(before, text) : before ? "" : text) || turns.findLast((x) => x) || text
-  }
   const wasAsked = (db: Db, chat: string, since: number) => db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created > ? AND sender = 'fenir' AND card ->> 'kind' = 'how'").get(chat, since)!.at !== null
 
   return {
     next, saidIn,
+    /** What else of a task ends when it is stopped. */
+    onStop(f: (a: Access, chat: string) => void): void { stops.push(f) },
     is: (db: Db, chat: string): boolean => rowOf(db, chat) !== undefined,
     /** What answers its chats. From here on tasks run. */
     use(those: NonNullable<typeof answers>): void { answers = those; chats.onOpen(takeUpAgain) },
@@ -180,13 +190,42 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       transaction(db, () => waits(db, chat, "limit"))
       return false
     },
+    /** It asked the person something in the middle of a step. Until they answer, another one has its place. */
+    holds(a: Access, chat: string): void {
+      const db = chats.open(a)
+      if (rowOf(db, chat)?.state !== "running") return
+      transaction(db, () => put(db, chat, "waiting", "approval"))
+      next(a)
+    },
+    /** They answered. It goes on as soon as there is a place. */
+    async placeFor(a: Access, chat: string, signal: AbortSignal): Promise<void> {
+      const db = chats.open(a), at = `${a.space}/${chat}`, t = rowOf(db, chat)
+      if (!t || t.state === "running") return
+      const place = Promise.withResolvers<void>(), stop = () => place.reject(signal.reason)
+      signal.throwIfAborted()
+      places.set(at, place.resolve)
+      signal.addEventListener("abort", stop, { once: true })
+      try {
+        if (t.state === "waiting" && t.why === "approval") transaction(db, () => put(db, chat, "queued"))
+        next(a)
+        if (rowOf(db, chat)?.state !== "running") await place.promise
+      } finally { places.delete(at); signal.removeEventListener("abort", stop) }
+    },
+    /** A chat goes on in a new answer, since the one that asked the person something is gone. In a transaction. The caller then calls `next`. */
+    goesOn(db: Db, chat: string): void {
+      const t = rowOf(db, chat)
+      if (t && t.why !== "approval") return
+      goOn(db, chat)
+      if (t) put(db, chat, "queued")
+    },
+
     /** The person wrote to it, or its bot did. In that transaction. The caller then calls `next`. */
     said(db: Db, chat: string, created: number): void { const t = rowOf(db, chat); if (t) takeUp(db, t, created) },
     /** Whether an answer has to end before its next request. `context`: what its model has room for. */
     pause(db: Db, chat: string, message: string, context: number | null | undefined): Pause | undefined {
       const t = rowOf(db, chat)
       if (!t) return undefined
-      if (!waitsForFiles(db, chat, true) && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND (sender = 'person' OR wakes = 1) LIMIT 1").get({ 1: chat, 2: message })) return "steer"
+      if (!waitsForFiles(db, chat, true) && cameSince(db, chat, message)) return "steer"
       // It writes its last words beside that, or after it.
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began))) return "end"
       if (usedIn(db, chat) >= t.most) return "limit"
@@ -253,9 +292,26 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         const own: Choice | null = choiceOf(from)
         db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
         const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false, day: lastDay(db, o.from) ?? null })
+        if (o.asked) handOn(db, o.from, o.asked, said)
         if (o.next) db.prepare("INSERT INTO together (id, chat, next) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what })
         db.prepare("INSERT INTO tasks (chat, asked, state, most, began, together) VALUES (?, ?, 'queued', ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), most, created, o.next?.together ?? null)
       })
+      chats.saved(a.space)
+      next(a)
+    },
+    /** The person gave a chat's browser back. Its bot goes on if it had stopped for that, unless its task has ended or it may not use one any more. Stopping an answer or turning the browser off ends the waiting. Once, however often this is said. */
+    gaveBack(a: Access, chat: string): void {
+      const db = chats.open(a)
+      if (!db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat)) return
+      const goes = transaction(db, () => {
+        if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
+        const t = rowOf(db, chat)
+        if ((t && !isOpen(t)) || !mayBrowse(db, chat)) return false
+        const { created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
+        if (t) takeUp(db, t, created)
+        return true
+      })
+      if (!goes) return
       chats.saved(a.space)
       next(a)
     },
@@ -267,14 +323,23 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (!isOpen(t)) room(db)
       transaction(db, () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created))
       chats.saved(a.space)
+      answers?.heard(a, chat)
       next(a)
     },
     /** What it did stays, and a message goes on with it. */
     stop(a: Access, chat: string): void {
       const t = find(a, chat), db = chats.open(a)
+      for (const f of stops) f(a, chat)
       if (!isOpen(t)) return
       answers?.halt(a, chat)
       if (isOpen(find(a, chat))) { transaction(db, () => put(db, chat, "stopped")); chats.saved(a.space) }
+      next(a)
+    },
+    /** Fewer than run now stop none of them. */
+    allow(a: Access, n: number): void {
+      const db = chats.open(a)
+      transaction(db, () => { db.exec("DELETE FROM tasks_at_once"); db.prepare("INSERT INTO tasks_at_once (n) VALUES (?)").run(n) })
+      changed(a.person)
       next(a)
     },
     limit(a: Access, chat: string, most: number): void {
@@ -288,7 +353,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       next(a)
     },
     /** A page of them, the one that was used last first. `words`: all of these are in its title or in what was said in it. */
-    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; from?: string | undefined; words?: string | undefined; open?: boolean }): { tasks: ReturnType<Chats["get"]>[]; next: string | null } {
+    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; from?: string | undefined; words?: string | undefined; open?: boolean }): { tasks: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number } {
       const db = chats.open(a), [, active, row] = /^(\d{1,15})_(\d{1,15})$/.exec(o.before ?? "") ?? []
       if (o.before !== undefined && !row) throw new NotFound()
       const words = (o.words ?? "").split(/\s+/).filter(Boolean).slice(0, 10).map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`)
@@ -298,7 +363,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         ORDER BY c.active DESC, c.rowid DESC LIMIT ?7`)
         .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: o.bot ?? null, 4: o.from ?? null, 5: Number(o.open ?? false), 6: JSON.stringify(words), 7: page + 1 }) as { id: string; active: number; row: number }[]
       const some = rows.slice(0, page), last = some.at(-1)
-      return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null }
+      return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null, atOnce: atOnce(db) }
     },
 
     /** Goes on with what was open when the server stopped. */

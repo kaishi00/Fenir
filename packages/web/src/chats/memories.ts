@@ -6,7 +6,7 @@ import { me } from "../me.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { kept, store, useStore } from "../store.ts"
 import { line, onUpdate } from "./connection.ts"
-import { newId } from "./send.ts"
+import { newId } from "../ids.ts"
 import { app, asMe, askMine, onGoneBot, Over } from "./state.ts"
 
 type Page = { all: Memory[]; next: string | null }

@@ -46,10 +46,33 @@ export const behaviors: Record<string, Behavior> = {
   "work.stop": {
     promise: "A person can stop a command and all it started.",
   },
+  "work.output": {
+    promise: "All that a command of a chat printed can be read there in parts, the beginning and the end of a very long one. What is missing, still on its way or lost is always said.",
+  },
   "work.local": {
     promise: "Fenir runs its owner's commands on the computer it is installed on without pairing anything, and a device that signs in never becomes one that runs commands.",
     real: ["Linux", "Mac", "Windows"],
     open: "Not seen on a freshly set up computer yet.",
+  },
+  "work.household": {
+    promise: "On the computer Fenir is installed on, everyone but the owner can run commands too, always contained, under an account that can read neither the household's data nor the owner's files, and nothing for it runs while nobody needs it.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "Only the installation on Linux has it, and it wasn't seen on a real computer yet.",
+  },
+  "work.files-go": {
+    promise: "When a person deletes a chat or a bot, the files that its commands made or changed in their own folder go from the computer that ran them, at the latest when that computer is next connected.",
+  },
+  "work.clear": {
+    promise: "A person can clear the files that a chat's commands left on a computer, without deleting the chat, and hears whether it was done.",
+  },
+  "work.room": {
+    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
+    open: "Only on Linux, like the commands of members and guests.",
+  },
+  "work.home-closed": {
+    promise: "What a member's or a guest's command opens on Fenir's own computer is outside the home, whatever name or address it uses.",
+    real: ["Linux", "Mac", "Windows"],
+    open: "Only on Linux yet, and not seen on a real home network.",
   },
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
@@ -79,6 +102,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person gives a chat another model at any time. It takes over at the next message, or once a chat that is too long for it is summarized, or Fenir says why it can't.",
     joined: true,
   },
+  "chat.drawn": {
+    promise: "An answer shows formulas, code, diagrams, charts, tables and changes to files drawn, nothing in them can run, and what can't be drawn stands there as it was written.",
+    joined: true,
+  },
   "chat.long": {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
@@ -86,17 +113,14 @@ export const behaviors: Record<string, Behavior> = {
   "web.search": {
     promise: "A bot can search the web, and the person sees what it searched for and which pages it read.",
     joined: true,
-    open: "A test with the real app is missing, since the app doesn't show it yet.",
   },
   "web.read": {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
     joined: true,
-    open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
   },
   "web.outside": {
     promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question, and so is a line for About you or a bot's personality.",
     joined: true,
-    open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },
   "settings.live": {
     promise: "A changed setting counts from then on, without a restart, and nobody's running answer is interrupted by it.",
@@ -124,10 +148,16 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
   },
   "task.run": {
-    promise: "A bot does long work in a task of its own, up to four of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+    promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
   },
   "task.steer": {
     promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped never by itself.",
+  },
+  "task.find": {
+    promise: "Beside each chat stand all tasks of its bot, those that need the person first, with what each wrote last. A finished one is found again by its name or by what was said in it, and goes on with the next message.",
+  },
+  "task.start": {
+    promise: "A person can also start a task themselves, and says how many of all of theirs run at once.",
   },
   "task.together": {
     promise: "When a bot starts several tasks for one thing, it goes on once, when all of them have ended.",
@@ -223,12 +253,14 @@ export const behaviors: Record<string, Behavior> = {
   "file.add": {
     promise: "A person can add a file to a message, and it arrives whole after a lost connection.",
     joined: true,
-    open: "The server keeps it whole and answers once it is there. No screen adds one yet, so no test joins the two.",
   },
   "file.read": {
     promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
     joined: true,
-    open: "PDF, Word, Excel, pictures, text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
+  },
+  "file.make": {
+    promise: "A bot can make a file that the person can open and download, and a change makes a new version.",
+    joined: true,
   },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
@@ -259,26 +291,52 @@ export const behaviors: Record<string, Behavior> = {
   "memory.meaning": {
     promise: "Bots also find memories that say something in other words, unless the owner turns that off. Without it, or while it is downloading or fails, they find them by their words.",
   },
+  "commands.run": {
+    promise: "A bot runs commands on Fenir's own computer, in a folder of its chat, and the person sees exactly what ran, how it ended and what it printed. A long output reaches the bot shortened, and says so.",
+  },
+  "commands.long": {
+    promise: "A command that takes long holds up nobody: the bot hears that it still runs, can do something else, and comes back to it. Whoever stops the answer or the task stops it too, and a task isn't done while one runs.",
+  },
+  "commands.restart": {
+    promise: "When the server stops, a bot's commands go on and it can find each of them again. A question about one still waits, and a yes runs it once.",
+    joined: true,
+  },
+  "commands.see": {
+    promise: "Under an answer, a person sees its commands, opens each for all of it, and stops one that runs.",
+    joined: true,
+  },
+  "commands.choose": {
+    promise: "A person chooses for each bot whether its commands are off, in a box, each asked about first, or, for the owner's, never asked about. That counts from its next command on.",
+    joined: true,
+  },
+  "commands.ask": {
+    promise: "A bot that has to ask shows the exact command and runs it only after a press on yes: once, for this chat or always. Nothing written, by the person or on a page, is a yes, and a changed command is asked about again.",
+    joined: true,
+  },
+  "commands.box": {
+    promise: "In its box a bot's command changes only the folder of its chat and reaches only sites that the person allowed. The bots of everyone but the owner have no other way.",
+  },
+  "commands.doubt": {
+    promise: "When nobody knows how a bot's command ended and it could have done anything, the person says whether it happened, and it runs again only if they want that.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],
     joined: true,
-    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+    open: "Tested on Linux. It hasn't been tried on a real computer with the household's own filter yet, and Mac and Windows have no browser for bots.",
   },
   "browser.use": {
     promise: "A bot reads a page as text and acts on what it read. If the page has become another one since, nothing happens and it reads again. Its sign-ins and open pages are there again after a stop.",
     joined: true,
-    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
     real: ["Phone"],
     joined: true,
-    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
+    open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
   },
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
     joined: true,
-    open: "The part that runs Chromium is built and tested on Linux. Nothing in the app uses it yet, and nobody can turn it on.",
   },
 }

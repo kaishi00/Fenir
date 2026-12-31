@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -225,7 +227,7 @@
       "name": "Small stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": 4000,
+      "context": 4140,
       "efforts": [],
       "guessed": false,
       "effort": null,
@@ -500,7 +502,7 @@
       "name": "Small stand-in",
       "accountName": "Stand-in",
       "from": null,
-      "context": 4000,
+      "context": 4140,
       "efforts": [],
       "guessed": false,
       "effort": null,

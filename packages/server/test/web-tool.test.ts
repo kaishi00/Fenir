@@ -256,6 +256,9 @@ test("networks that the owner adds are home from the next page on", { tags: ["we
   const h = await home(t), chat = await h.a.chat(h.ana), read = async () => { h.a.ai.next.push({ name: "read", input: { what: "http://203.0.112.7/" } }); return (await h.say(h.ana, chat, "Read http://203.0.112.7/")).text }
   assert.match(await h.refused({ home: ["my network"] }), /isn't a network/)
   assert.deepEqual((await h.set({ home: ["203.0.112.0/24", "203.0.112.0/24"] })).owner!.home, ["203.0.112.0/24"])
+  // One that was added on another device meanwhile isn't lost.
+  assert.match(await h.refused({ home: ["203.0.115.0/24"], was: [] }), /changed somewhere else/)
+  assert.deepEqual((await h.set({ home: ["203.0.112.0/24", "203.0.115.0/24"], was: ["203.0.112.0/24"] })).owner!.home, ["203.0.112.0/24", "203.0.115.0/24"])
   assert.match(await read(), /inside the home/)
 })
 
@@ -318,7 +321,7 @@ test("a bot can start tasks only while they would have something to work with, a
   h.a.ai.next.push({ name: "start_task", input: { title: "Beans", goal: `use search_web 1 ${JSON.stringify(q)} // say In the middle of May` } })
   await h.a.send(h.ana, chat, "When do I sow beans?") // what came of it can be there before one looks for the answer
   await until("what came of it", async () => (await h.a.messages(h.ana, chat)).some((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.state === "done" && m.text === "In the middle of May"))
-  assert.deepEqual(h.a.ai.asked.at(-1)!.tools.map((x) => x.name).toSorted(), ["end_task", "read", "search_web"])
+  assert.deepEqual(h.a.ai.asked.at(-1)!.tools.map((x) => x.name).toSorted(), ["end_task", "make_file", "read", "search_web"])
   const db = h.a.db(h.ana)
   assert.equal(db.prepare("SELECT outside FROM messages WHERE chat = ? AND sender = 'fenir'").get(chat)!.outside, 1)
   await h.a.ok(h.ana, "PATCH", `/v1/bots/${bot.id}`, { web: false })

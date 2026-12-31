@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -1534,7 +1536,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 2850,
+         "input": 2837,
          "output": 2100,
          "cached": null
         }

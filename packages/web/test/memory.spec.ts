@@ -91,11 +91,12 @@ test("a list that was asked for before one was saved, and comes after it, doesn'
   await page.getByRole("textbox", { name: "What Fenir should remember" }).fill("The bins go out on Thursday")
   await button(page, "Remember it").click()
   await expect(all(page).first()).toContainText("Not saved yet")
-  server.down = false
   const saved = Promise.withResolvers<void>(), read = Promise.withResolvers<void>()
-  let lists = 0
+  let lists = 0, fresh = false
+  page.on("framenavigated", () => { fresh = true })
   page.on("response", (r) => { if (r.request().method() === "POST" && r.url().endsWith("/memory")) saved.resolve() })
   await page.route("**/v1/bots/bot-1/memory", async (route) => {
+    if (!fresh) return route.abort() // The page before the reload tries again by itself, and its answer would be lost with it.
     if (route.request().method() === "POST") await read.promise
     if (route.request().method() !== "GET" || lists++) return route.continue()
     const old = await route.fetch()
@@ -104,6 +105,7 @@ test("a list that was asked for before one was saved, and comes after it, doesn'
     await new Promise((go) => setTimeout(go, 100))
     await route.fulfill({ response: old })
   })
+  server.down = false
   await page.reload()
   await saved.promise
   await page.waitForTimeout(500) // until the old list is there too

@@ -1,0 +1,151 @@
+// What a bot may only do with the person's yes, while it waits for that inside
+// the tool that asked. No model is asked again for it. What the person sees is
+// saved as it is, with an ID, and an answer counts for that ID alone. Words in
+// the chat are never a yes: whatever the person writes meanwhile takes the
+// question back. Whoever carries it out checks for itself what was allowed. One that says
+// what is done after a yes stays open when the server stops, and can be answered later.
+import { randomUUID } from "node:crypto"
+import type { Did } from "@fenir/protocol"
+import { addDid, nextN, showAgain, touch, type Chats } from "./chats.ts"
+import { unread } from "./notices/store.ts"
+import { NotFound, transaction, type Access, type Db } from "./storage.ts"
+
+type Shown = Extract<Did, { kind: "approval" }>
+/** `value`: exactly what it is for, never a pattern. Several sites have a space between them, and each is allowed by itself. `title`: what the person reads. `may`: which kinds of yes there are, besides no. */
+export type Question = { of: Shown["of"]; value: string; title: string; may: Shown["may"]; later?: Later }
+/** `part`: the call in the answer that asked. `what`: all that is needed to do it without that answer. `command`: what the person is shown of it. */
+export type Later = { part: number; what: object; command: string }
+export type Said = Shown["may"][number] | "declined" | "withdrawn"
+/** Why everything ends when the server does. What waits for the person then isn't taken back. */
+export const closing = new Error("The server stops")
+export type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; title: string; may: string; answer: Said | null; part: number | null; later: string | null; goes: number }
+
+const rows = "SELECT x.*, m.chat, c.bot FROM approvals x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat"
+
+export function openApprovals(chats: Chats, now: () => number = Date.now) {
+  /** By space and ID. One that is open and isn't here waited when the server stopped. */
+  const waiting = new Map<string, { end: (said: Said) => void }>()
+  const key = (a: Access, id: string) => `${a.space}/${id}`
+  const find = (db: Db, id: string) => db.prepare(`${rows} WHERE x.id = ?`).get(id) as Row | undefined
+  /** By kind: does what was asked, once the answer that asked is gone. In the transaction that saves what the person said. What it gives is done after that. */
+  const late = new Map<Shown["of"], (a: Access, db: Db, r: Row, said: Said) => () => void>()
+  const isOpen = (a: Access, r: Row) => r.answer === null && (r.later !== null || waiting.has(key(a, r.id)))
+  const shown = (a: Access, r: Row): Shown => ({
+    kind: "approval", id: r.id, of: r.of, value: r.value, title: r.title, may: JSON.parse(r.may) as Shown["may"],
+    ...(r.later !== null && r.of !== "command" ? { command: (JSON.parse(r.later) as Later).command } : {}), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
+  })
+  const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
+  chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
+
+  /** Looked up each time, so that taking it back counts at once. */
+  function allowed(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
+    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v))
+    return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
+  }
+  function one(a: Access, chat: string, of: Shown["of"], value: string): "chat" | "always" | undefined {
+    const row = chats.open(a).prepare(`SELECT g.chat FROM allowed g JOIN chats c ON c.bot = g.bot WHERE c.id = ?1 AND g.of = ?2 AND g.value = ?3 AND (g.chat = ?1 OR g.chat IS NULL) ORDER BY g.chat IS NULL DESC LIMIT 1`).get(chat, of, value)
+    return row && (row.chat === null ? "always" : "chat")
+  }
+
+  /** What it may do is part of what the apps show of a bot. */
+  const news = (db: Db, bot: string) => { db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) }
+  /** The first answer counts, whoever gives it. In the caller's transaction. Gives what to do once that is saved, or nothing if it was answered already. */
+  function settling(a: Access, db: Db, id: string, answered: Said): (() => void) | undefined {
+    const w = waiting.get(key(a, id)), r = find(db, id)
+    if (r?.answer !== null || !isOpen(a, r)) return undefined
+    // Something in it was forgotten meanwhile, so the yes counts this once and nothing is kept.
+    const said: Said = r.goes && (answered === "chat" || answered === "always") ? "once" : answered
+    db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
+    if (said === "chat" || said === "always") {
+      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
+      news(db, r.bot)
+    }
+    unread(db, r.message, false, now())
+    showAgain(db, id)
+    const after = w ? undefined : late.get(r.of)?.(a, db, r, said)
+    db.prepare("UPDATE approvals SET value = '', later = NULL WHERE id = ? AND goes = 1").run(id)
+    return () => {
+      waiting.delete(key(a, id))
+      chats.saved(a.space)
+      w?.end(said)
+      after?.()
+    }
+  }
+  function settle(a: Access, id: string, said: Said): void {
+    const db = chats.open(a), it = find(db, id), done = transaction(db, () => settling(a, db, id, said))
+    if (!done || !it) return
+    done()
+    // Nobody has to say the same again in the bot's other chats.
+    if (said !== "always") return
+    for (const other of open(db)) if (other.bot === it.bot && other.of === it.of && allowed(a, other.chat, other.of, other.value) === "always") settle(a, other.id, "always")
+  }
+
+  const open = (db: Db) => db.prepare(`${rows} WHERE x.answer IS NULL`).all() as Row[]
+
+  return {
+    allowed,
+    /** What does it when the answer that asked is gone. */
+    late: (of: Shown["of"], f: (a: Access, db: Db, r: Row, said: Said) => () => void): void => { late.set(of, f) },
+    /** Waits for the person, without an end unless `mostMs` says so. `waits` hears when that begins, and when it is over. */
+    async ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, o: { mostMs?: number; waits?: (on: boolean) => void } = {}): Promise<Said> {
+      const before = allowed(a, chat, q.of, q.value)
+      if (before) return before
+      signal.throwIfAborted()
+      const db = chats.open(a), id = randomUUID(), said = Promise.withResolvers<Said>()
+      const back = () => { if (signal.reason === closing && q.later) { waiting.delete(key(a, id)); said.reject(closing) } else settle(a, id, "withdrawn") }
+      waiting.set(key(a, id), { end: said.resolve })
+      try {
+        transaction(db, () => {
+          db.prepare("INSERT INTO approvals (id, message, of, value, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.title, JSON.stringify(q.may), q.later?.part ?? null, q.later ? JSON.stringify(q.later) : null)
+          addDid(db, message, { kind: "approval", id })
+          touch(db, chat)
+          unread(db, message, true, now())
+        })
+      } catch (e) { waiting.delete(key(a, id)); throw e }
+      chats.saved(a.space)
+      const late = o.mostMs === undefined ? undefined : setTimeout(back, o.mostMs).unref()
+      signal.addEventListener("abort", back, { once: true })
+      o.waits?.(true)
+      try { return await said.promise } finally {
+        clearTimeout(late)
+        signal.removeEventListener("abort", back)
+        o.waits?.(false)
+      }
+    },
+    /** The person's answer. A second one, or one that comes too late, changes nothing and gets what counts. */
+    answer(a: Access, id: string, said: Exclude<Said, "withdrawn">): Shown {
+      const db = chats.open(a), r = find(db, id)
+      if (!r) throw new NotFound()
+      if (said === "declined" || (JSON.parse(r.may) as Said[]).includes(said)) settle(a, id, said)
+      return shown(a, find(db, id)!)
+    },
+    /** The person wrote something in this chat, or it is gone. */
+    withdraw(a: Access, chat: string): void {
+      for (const r of open(chats.open(a))) if (r.chat === chat) settle(a, r.id, "withdrawn")
+    },
+    /** The same, only for what an answer had asked that is gone. In the caller's transaction, so that whoever reads the message knows. */
+    withdrawLate(a: Access, chat: string): () => void {
+      const db = chats.open(a), done = open(db).filter((r) => r.chat === chat && !waiting.has(key(a, r.id))).map((r) => settling(a, db, r.id, "withdrawn"))
+      return () => { for (const f of done) f?.() }
+    },
+    /** What a bot asked about something that the person just decided anew. */
+    withdrawOf(a: Access, bot: string, kinds: Shown["of"][]): void {
+      for (const r of open(chats.open(a))) if (r.bot === bot && kinds.includes(r.of)) settle(a, r.id, "withdrawn")
+    },
+    /** What they said last of something, if they did. */
+    said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,
+    /** What a bot may do without asking. `chat`: only in some of its chats. */
+    always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean }[] => {
+      chats.bot(a, bot)
+      return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat FROM allowed WHERE bot = ? GROUP BY of, value ORDER BY of, value").all(bot).map((r) => ({ ...r, chat: r.chat === 1 })) as never
+    },
+    /** Also where it was said for one chat only. */
+    takeBack(a: Access, bot: string, of: string, value: string): void {
+      chats.bot(a, bot)
+      const db = chats.open(a)
+      transaction(db, () => { if (db.prepare("DELETE FROM allowed WHERE bot = ? AND of = ? AND value = ?").run(bot, of, value).changes) news(db, bot) })
+      chats.saved(a.space)
+    },
+  }
+}
+export type Approvals = ReturnType<typeof openApprovals>

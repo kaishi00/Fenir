@@ -4,7 +4,7 @@ import { apply, emptyState, loaded, parseBot, parseModels, type AppState, type B
 import { ask } from "../server.ts"
 import { store } from "../store.ts"
 import * as saves from "./saves.ts"
-import type { Head, Read, Unsent } from "./saves.ts"
+import type { Head, Read, Unsent, Upload } from "./saves.ts"
 
 export type App = {
   person: string
@@ -18,13 +18,15 @@ export type App = {
   older: Record<string, string | null>
   models: Models | undefined
   unsent: Unsent[]
+  /** Files on their way from this device, and those in a message box. */
+  uploads: Upload[]
   /** For each chat, the last answer that was read here and that the server doesn't know of yet. */
   reads: Record<string, Read>
   /** Pins that were pressed and that the server hasn't answered yet, on top of what it said last. So one that it refuses leaves that as it is. */
   presses: Press[]
 }
 export type Press = { model: Choice; on: boolean }
-const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], reads: {}, presses: [] }
+const nothing: App = { person: "", data: emptyState, place: undefined, listed: false, next: null, older: {}, models: undefined, unsent: [], uploads: [], reads: {}, presses: [] }
 export const app = store<App>(nothing)
 /** The chat on the screen. */
 export const shown = { chat: undefined as string | undefined }
@@ -51,19 +53,19 @@ export async function open(person: string, still: () => boolean, late: () => voi
   // Nobody waits longer for the history, which the server has too. What wasn't sent, or read and not told, is only here.
   if (!saved) void reading.then((s) => {
     const more = onTheirWay(s?.unsent ?? []).filter((u) => !app.get().unsent.some((x) => x.id === u.id))
-    const reads = s?.head.reads ?? {}
-    if (!(more.length || Object.keys(reads).length) || app.get().person !== person) return
-    change((a) => ({ ...a, unsent: [...more, ...a.unsent], reads: { ...reads, ...Object.fromEntries(Object.entries(a.reads).filter(([c, r]) => !(reads[c]?.created! > r.created))) } }))
+    const files = (s?.uploads ?? []).filter((u) => !app.get().uploads.some((x) => x.id === u.id)), reads = s?.head.reads ?? {}
+    if (!(more.length || files.length || Object.keys(reads).length) || app.get().person !== person) return
+    change((a) => ({ ...a, unsent: [...more, ...a.unsent], uploads: [...files, ...a.uploads], reads: { ...reads, ...Object.fromEntries(Object.entries(a.reads).filter(([c, r]) => !(reads[c]?.created! > r.created))) } }))
     late()
   })
   if (!saved) { app.set({ ...nothing, person }); return }
-  const { head: { bots: were, chats, reload, old, gone, goneBots = [], person: _, ...head }, messages, unsent } = saved
+  const { head: { bots: were, chats, reload, old, gone, goneBots = [], person: _, ...head }, messages, unsent, uploads } = saved
   try {
     const bots = Object.fromEntries(Object.entries(were).map(([id, b]) => [id, parseBot(b)])) // an older version of the app saved less of each
     // A copy from an older version of the app, or half a one. Loading again costs less than an app that won't open.
     for (const c of Object.values(chats)) if (typeof c.active !== "number" || !Object.hasOwn(bots, c.bot)) throw new Error("not whole")
-    app.set({ ...nothing, ...head, models: head.models && parseModels(head.models), person, data: { bots, chats, messages, reload, old, gone, goneBots }, unsent: onTheirWay(unsent) })
-  } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent) }) }
+    app.set({ ...nothing, ...head, models: head.models && parseModels(head.models), person, data: { bots, chats, messages, reload, old, gone, goneBots }, unsent: onTheirWay(unsent), uploads })
+  } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent), uploads }) }
 }
 /** Nothing of this person stays on the device. */
 export async function forget(): Promise<void> {
@@ -89,7 +91,7 @@ function saveNow(): void {
   if (!mine || (saving === undefined && !dirty.size)) return // what couldn't be saved before is tried once more when the page goes
   clearTimeout(saving)
   saving = undefined
-  const { person, data: { messages, ...data }, unsent: _, presses: _p, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
+  const { person, data: { messages, ...data }, unsent: _, uploads: _u, presses: _p, ...rest } = app.get(), head: Head = { ...data, ...rest, person }
   if (!person) return
   const changed = [...dirty].map((c) => [c, messages[c]] as [string, Message[] | undefined])
   dirty.clear()
@@ -127,6 +129,8 @@ export function onGoneBot(f: (bot: string) => void): void {
   })
 }
 
+/** What didn't go away with something that was deleted. */
+export const left = store("")
 /** What came over the connection, in order. Several at once are one drawing. */
 export function take(updates: { place?: string; update: Update }[]): void {
   change((a) => {
@@ -164,7 +168,8 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     let { data } = a
     if (first && !a.listed) {
       const oldest = next === null ? 0 : Math.min(...chats.filter((c) => c.kind === "session").map((c) => c.active)), has = new Set(chats.map((c) => c.id))
-      const stay = (c: Chat) => has.has(c.id) || c.id === shown.chat || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
+      // The first page has all open tasks, and none that has ended. So one that was open here has ended or is gone, and is asked for by itself.
+      const stay = (c: Chat) => c.kind === "task" || has.has(c.id) || c.id === shown.chat || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
       const kept = Object.values(data.chats).filter(stay)
       if (kept.length !== Object.keys(data.chats).length) data = { ...data, chats: Object.fromEntries(kept.map((c) => [c.id, c])) }
     }
@@ -173,6 +178,16 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     if (some.length) data = { ...data, chats: { ...data.chats, ...Object.fromEntries(some.map((c) => [c.id, c])) } }
     if (first && begins) { begins = false; data = wentOn(data, chats) }
     return { ...a, data, next, listed: first ? true : a.listed }
+  })
+}
+/** A page of a bot's tasks, after the one with `below`. `known`: those that were here when it was asked for. What it should have and hasn't is gone. */
+export function putTasks(bot: string, tasks: Chat[], next: string | null, below: number, known: ReadonlySet<string>): void {
+  const has = new Set(tasks.map((c) => c.id)), least = next === null ? 0 : Math.min(...tasks.map((c) => c.active))
+  change((a) => {
+    const kept = Object.values(a.data.chats).filter((c) => !(c.kind === "task" && c.bot === bot && known.has(c.id) && !has.has(c.id) && c.id !== shown.chat && c.active > least && c.active < below))
+    const chats = Object.fromEntries(kept.map((c) => [c.id, c]))
+    for (const c of tasks) if (!a.data.gone.includes(c.id) && !((chats[c.id]?.n ?? -1) >= c.n)) chats[c.id] = c
+    return { ...a, data: { ...a.data, chats } }
   })
 }
 export function putMessages(chat: string, messages: Message[], next: string | null, page: "latest" | "older"): void {
@@ -206,7 +221,7 @@ export function chatIn(a: App, id: string): Chat | undefined {
   if (!first) return undefined
   // The same one each time, or it would look like a change.
   let c = begun.get(id)
-  if (!c) begun.set(id, c = { id, bot: first.make!.bot, kind: "session", n: -1, title: lineOf(first.text), model: first.make!.model ?? null, created: first.created, active: first.created, doing: "nothing", ended: null, read: 0, answered: null })
+  if (!c) begun.set(id, c = { id, bot: first.make!.bot, kind: "session", n: -1, title: lineOf(first.text) || first.files?.[0]?.name || "", model: first.make!.model ?? null, created: first.created, active: first.created, doing: "nothing", ended: null, read: 0, answered: null })
   return c
 }
 const begun = new Map<string, Chat>()
@@ -225,6 +240,12 @@ export function sessions(a: App): Chat[] {
 /** The oldest first, so that a new one moves none of the others. */
 export const inOrder = (bots: Record<string, Bot>): Bot[] => Object.values(bots).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1))
 const noMessages: Message[] = []
+/** How many files are still on their way that an answer in this chat waits for. */
+export const waitsFor = (all: Message[]): number => {
+  let n = 0
+  for (const m of all.toReversed()) { if (m.from === "model") break; if (m.from === "person") for (const f of m.files ?? []) if (f.state === "arriving" || f.state === "stalled" || f.state === "reading") n++ }
+  return n
+}
 export const messagesIn = (a: App, chat: string): Message[] => (Object.hasOwn(a.data.messages, chat) ? a.data.messages[chat]! : noMessages)
 export const modelFor = (a: App, chat: Chat | undefined, bot: Bot | undefined): Choice | null => chat?.model ?? bot?.model ?? null
 export const same = (x: ModelRef | null | undefined, y: ModelRef | null | undefined): boolean => x?.account === y?.account && x?.model === y?.model
