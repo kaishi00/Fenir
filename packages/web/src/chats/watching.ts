@@ -64,7 +64,7 @@ export function useWatching(chat: string) {
       while (doing.queue.length) {
         const inputs = doing.queue.splice(0, 100), { done } = await askMine("POST", `${at(chat)}/input`, { inputs }) as { done: boolean }
         set((w) => { const { trouble: _, ...rest } = w; return done ? rest : { ...rest, trouble: "The page didn’t take that." } })
-        if (!done) doing.queue = []
+        if (!done) { doing.queue = []; doing.asks = doing.asked }
       }
     } catch (e) {
       doing.queue = [] // never into a page that may be another one by then

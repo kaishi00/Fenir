@@ -117,11 +117,13 @@ test("a page's own question is answered, and a connection that breaks comes back
   await expect.poll(() => s.acts.at(-1)).toEqual({ do: "answer", yes: true, text: "Bea" })
   // One that didn't arrive is still open, so nothing else goes to the page.
   s.show({ picture: { ...s.picture, n: 4, turn: "person", asks: "Leave this page?" } })
-  await page.route("**/browser/input", (r) => r.abort(), { times: 1 })
-  await asks.getByRole("button", { name: "Cancel" }).click()
-  await expect(s.panel.getByRole("alert")).toContainText("It isn’t known whether that arrived.")
-  await button(page, "Back").click()
-  await expect(s.panel.getByRole("alert")).toHaveText("Answer the page’s question first.")
+  for (const [refused, says] of [[false, "It isn’t known whether that arrived."], [true, "The page didn’t take that."]] as const) {
+    await page.route("**/browser/input", (r) => (refused ? r.fulfill({ json: { done: false } }) : r.abort()), { times: 1 })
+    await asks.getByRole("button", { name: "Cancel" }).click()
+    await expect(s.panel.getByRole("alert")).toContainText(says)
+    await button(page, "Back").click()
+    await expect(s.panel.getByRole("alert")).toHaveText("Answer the page’s question first.")
+  }
   s.down = true
   await expect(s.panel.getByText("Connecting again")).toBeVisible()
   s.down = false
