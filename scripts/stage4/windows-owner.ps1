@@ -28,10 +28,11 @@ Check ([regex]::Match((Get-Content -Raw "$env:ProgramData\Fenir\server.log"), 'S
 $main = 'packages\server\src\main.ts'
 $told = Join-Path $env:TEMP 'fenir-told.txt'
 $whole = [IO.File]::ReadAllText((Resolve-Path $main))
-[IO.File]::WriteAllText((Resolve-Path $main), 'process.exit(1)')
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -Node (node -p process.execPath) -Said $told
-if ($LASTEXITCODE -ne 1 -or "$(Get-Content $told)" -notmatch "couldn't make a secret") { throw "A failed update didn't say so: $(Get-Content $told)" }
-[IO.File]::WriteAllText((Resolve-Path $main), $whole)
+try {
+  [IO.File]::WriteAllText((Resolve-Path $main), 'process.exit(1)')
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -Node (node -p process.execPath) -Said $told
+  if ($LASTEXITCODE -ne 1 -or "$(Get-Content $told)" -notmatch "couldn't make a secret") { throw "A failed update didn't say so: $(Get-Content $told)" }
+} finally { [IO.File]::WriteAllText((Resolve-Path $main), $whole) }
 Wait-Both
 'An update that failed left the version before it running.'
 

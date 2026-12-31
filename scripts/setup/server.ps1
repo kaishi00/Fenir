@@ -56,10 +56,13 @@ function Install-Fenir {
     Start-Sleep 1
   }
 
+  # The old secret counts until there is a new one, so it is tried first whether that can be written.
+  Assert-NoLinks
+  New-Item -ItemType Directory -Force $local | Out-Null
+  [IO.File]::Open((Join-Path $local 'identity.json'), 'OpenOrCreate', 'Write').Close()
   # The runner's secret, new each time. Only the owner, the system and administrators can read the owner's folder.
   $secret = & $run (Join-Path $app 'packages\server\src\main.ts') local-runner local --dir $data
   if ($LASTEXITCODE -or -not $secret) { throw "The server couldn't make a secret for the runner." }
-  New-Item -ItemType Directory -Force $local | Out-Null
   Assert-NoLinks
   [IO.File]::WriteAllText((Join-Path $local 'identity.json'), (ConvertTo-Json -Compress @{ address = $at; secret = "$secret"; server = $data }))
 
