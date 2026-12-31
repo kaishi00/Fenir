@@ -1,5 +1,6 @@
 // Long chats: the older part goes to the model in short, and nobody waits for that.
 import assert from "node:assert/strict"
+import type { Parts } from "../src/context.ts"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
 import { EngineError, type Answer as Answered, type AskRequest } from "@fenir/engine"
@@ -32,6 +33,8 @@ async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}, ref: Mod
   return { a, ana, chat, db: a.db(ana), ready: () => until("a summary", () => waiting(a.db(ana), chat)) }
 }
 const rows = (a: App, d: Device, sql: string) => a.db(d).prepare(sql).all().map((r) => ({ ...r }))
+/** What the answers' requests were made of. */
+const partsOf = (a: App, d: Device) => rows(a, d, "SELECT parts FROM requests WHERE purpose = 'chat' ORDER BY rowid").map((r) => JSON.parse(r.parts as string) as Parts)
 const summaries = (a: App, d: Device) => rows(a, d, "SELECT state, counted FROM requests WHERE purpose = 'summary' ORDER BY rowid").map((r) => `${r.state} ${r.counted}`)
 const hour = 3600_000
 
@@ -62,7 +65,8 @@ describe("a long chat", { tags: ["chat.long"] }, () => {
     assert.ok(text(a.ai.read[0]!).includes("Message 1:") && !text(a.ai.read[0]!).includes("Message 5:"))
     assert.ok(fromFenir(a.ai.read[0]!))
     assert.deepEqual(summaries(a, ana), ["done final"])
-    assert.ok((await a.ok(ana, "GET", `/v1/tokens?since=0&zone=UTC`)).days.some((d: any) => d.purpose === "summary"))
+    assert.ok((await a.ok(ana, "GET", `/v1/tokens?since=0&zone=UTC`)).days.some((d: any) => d.purpose === "summary" && d.made.parts.chat > d.made.parts.rules))
+    assert.ok(partsOf(a, ana).at(-1)!.summary! > 0, "the answer after it says how much of it was the summary")
   })
 
   test("what the person asked for goes on word for word through 50 summaries, which add 50 rows", async (t) => {

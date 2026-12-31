@@ -5,7 +5,7 @@
 // one starts with all of it, so that a provider can reuse what it has read.
 import fs from "node:fs"
 import type { Message as Said, Request, Tool } from "@fenir/engine"
-import type { Came, Card, Choice, Message, ModelRef } from "@fenir/protocol"
+import type { Came, Card, Choice, Message, ModelRef, Part } from "@fenir/protocol"
 import { titleFor } from "./chats.ts"
 import { inWords } from "./days.ts"
 import { askedAbout, withoutLike } from "./memory/given.ts"
@@ -93,7 +93,10 @@ const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM 
 type Row = { id: string; sender: Message["from"]; created: number; card: string | null; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null }
 type PartRow = { kept: string | null; text: string; call: string | null; name: string; input: string; result: string | null; failed: number | null }
 /** `size`: our estimate. `row`: at the last thing that a model said in an answer, that answer. `day`: when the person said it. `given`: what was found for it. `files`: what went along of its files. `pictures`: those that go with it. */
-type Item = { id: string; said: Said; size: number; pictures?: Shown[]; row?: Row; day?: string | null; given?: string; files?: string; /** How many of its pictures don't go with it, the first ones. */ hides?: number; /** Fenir says it, and nobody has to answer it. */ told?: true }
+type Item = { id: string; said: Said; size: number; pictures?: Shown[]; row?: Row; day?: string | null; given?: string; files?: string; /** How many of its pictures don't go with it, the first ones. */ hides?: number; /** Fenir says it, and nobody has to answer it. */ told?: true; /** What of its size isn't what was said. */ of?: Parts }
+/** Our estimate of the tokens of each part of a request. Together they are its `raw`. */
+export type Parts = Partial<Record<Part, number>>
+function put(to: Parts, part: Part, n: number): void { if (n) to[part] = (to[part] ?? 0) + n }
 
 const roomIn = (context: number | null) => (context === null ? Infinity : context - forAnswer(context))
 /** How much of the room a chat's messages take after some were left out. The rest is for what comes, so that each request goes on from the one before for a while. */
@@ -110,6 +113,7 @@ export type Fit = Omit<Request, "model"> & {
   needs: number
   /** Our estimate before it was corrected by what the provider counted. */
   raw: number
+  parts: Parts
   /** Of all that stands in front, so that a provider that has read this can use that again if the next one has the same. */
   began: string
 }
@@ -161,6 +165,7 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: Fo
       for (const p of steps) {
         if (p.call === null) put({ from: "model", kept: p.kept! }, p.text)
         else put({ from: "tool", call: p.call, name: p.name, text: p.result ?? unfinished, ...(p.failed || p.result === null ? { failed: true } : {}) }, p.input, p.result ?? unfinished)
+        if (p.call !== null) items.at(-1)!.of = { results: items.at(-1)!.size }
       }
       if (m === shown) {
         const text = addedTo(joined(steps.filter((p) => p.call === null).map((p) => p.text)), m.text)
@@ -191,14 +196,15 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: Fo
     // What Fenir tells the person, such as what came of a task, is there for the bot too, but asks nothing of it.
     if (m.sender === "fenir") {
       const { text, asks: wakes } = fromCard(db, chat, m, room), said = fromFenir(text), files = told(m.id) // a task begins with the pictures it was started for
-      add([{ id: m.id, said: { from: "person", text: said, fenir: true }, size: estimate(said) + estimate(files), day: m.day, files, pictures: seen(m.id), ...(wakes ? {} : { told: true }) }, ...answered(!all && !asks)])
+      add([{ id: m.id, said: { from: "person", text: said, fenir: true }, size: estimate(said) + estimate(files), of: { files: estimate(files) }, day: m.day, files, pictures: seen(m.id), ...(wakes ? {} : { told: true }) }, ...answered(!all && !asks)])
       if (wakes) asks++
       if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
       continue
     }
     const found = givenTo(m.id), files = told(m.id), pictures = seen(m.id), newest = !asks++, codes = newest && !task && !all && tools.length ? askedAbout(db, m.id) : []
     const given = [asks > 2 ? withoutLike(found) : found, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
-    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0) + estimate(files), day: m.day, given, files, pictures }, ...answered(!all && newest)])
+    const memory = given ? estimate(notesOf(undefined, given)) : 0
+    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + memory + estimate(files), of: { memory, files: estimate(files) }, day: m.day, given, files, pictures }, ...answered(!all && newest)])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
   }
@@ -209,9 +215,11 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: Fo
   for (const i of items) if (i.pictures?.length) {
     i.hides = Math.min(out, i.pictures.length)
     out -= i.hides
-    i.size += (i.hides ? estimate(unseen(i.hides < i.pictures.length)) : 0) + i.pictures.slice(i.hides).reduce((n, p) => n + pictureSize(p), 0)
+    const size = (i.hides ? estimate(unseen(i.hides < i.pictures.length)) : 0) + i.pictures.slice(i.hides).reduce((n, p) => n + pictureSize(p), 0)
+    i.size += size
+    put(i.of ??= {}, "files", size)
   }
-  for (const [i] of newDays(items).slice(1)) items[i]!.size += dateSize // the first is counted with the system prompt, since a request begins with one wherever it begins
+  for (const [i] of newDays(items).slice(1)) { items[i]!.size += dateSize; put(items[i]!.of ??= {}, "rules", dateSize) } // the first is counted with the system prompt, since a request begins with one wherever it begins
   return { items, whole, goesOn }
 }
 
@@ -278,6 +286,27 @@ function sizes(db: Db, chat: string, system: number, { items, whole }: Read, ref
   return { raw, size: (i) => Math.ceil((far ?? 1) * raw(i)) }
 }
 
+/** What stands in front, by what it is. What is left of it is Fenir's own. */
+function frontOf(size: number, { bot, task, tools = [] }: For, summary: string | undefined, said: Words[]): Parts {
+  const of: Parts = {}, has = (part: Part, ...texts: (string | undefined)[]) => put(of, part, Math.min(size - total(of), estimate(...texts.map((t) => t ?? ""))))
+  if (tools.length) has("tools", JSON.stringify(tools))
+  has("summary", summary)
+  if (task) has("chat", task.goal, ...task.asked, ...said.map((m) => m.text))
+  else { has("bot", bot.personality, bot.instructions); has("about", bot.profile) }
+  put(of, "rules", size - total(of))
+  return of
+}
+const total = (of: Parts) => Object.values(of).reduce((x, n) => x + n, 0)
+/** The same with what was said. */
+function partsOf(front: Parts, items: Item[]): Parts {
+  const all = { ...front }
+  for (const { size, of = {} } of items) {
+    for (const [part, n] of Object.entries(of) as [Part, number][]) put(all, part, n)
+    put(all, "chat", size - total(of))
+  }
+  return all
+}
+
 const systemSize = (system: string, tools: Tool[]) => dateSize + estimate(system, ...(tools.length ? [JSON.stringify(tools)] : []))
 
 /**
@@ -285,8 +314,8 @@ const systemSize = (system: string, tools: Tool[]) => dateSize + estimate(system
  * fits, the model gets the newest messages that do, and `since` says from where.
  */
 export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
-  const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), system = to.task ? taskSystem(bot.name, to.task, summary?.text, summary ? saidIn(db, chat, -1, summary.upto, room) : []) : systemOf(bot, summary?.text)
-  const found = read(db, chat, to, room, o), { items, whole, goesOn } = found, { size, raw } = sizes(db, chat, systemSize(system, tools), found, ref, summary)
+  const { bot, ref, tools = [], context = null } = to, { summary } = o, room = roomIn(context), said = to.task && summary ? saidIn(db, chat, -1, summary.upto, room) : [], system = to.task ? taskSystem(bot.name, to.task, summary?.text, said) : systemOf(bot, summary?.text)
+  const found = read(db, chat, to, room, o), { items, whole, goesOn } = found, front = systemSize(system, tools), { size, raw } = sizes(db, chat, front, found, ref, summary)
   const needs = whole ? size(0) : Infinity
   function given(i: number, full?: true): Fit {
     const from = items.slice(i), days = new Map(newDays(from))
@@ -297,7 +326,7 @@ export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
       return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(shown.length ? { pictures: shown.map(sent) } : {}) }
     })
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))
-    return { system, messages, tools, estimate: size(i), needs, raw: raw(i), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
+    return { system, messages, tools, estimate: size(i), needs, raw: raw(i), parts: partsOf(frontOf(front, to, summary?.text, said), from), began, ...(i || !whole ? { since: items[i]!.id } : {}), ...(full ? { full } : {}) }
   }
   if ((whole || goesOn) && size(0) <= room) return given(0)
   const newest = Math.max(0, items.findLastIndex((p) => p.said.from === "person" && !p.told)) // an empty chat has only the instructions

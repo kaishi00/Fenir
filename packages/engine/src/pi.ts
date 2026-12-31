@@ -366,7 +366,7 @@ function counted({ usage: u }: AssistantMessage, saidCached: boolean): Partial<T
   // Pi counts cached tokens apart from the rest of the input.
   const input = u.input + u.cacheRead + u.cacheWrite
   if (!input && !u.output) return undefined
-  return { ...(input ? { input } : {}), ...(u.cacheRead || (input && saidCached) ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
+  return { ...(input ? { input } : {}), ...(u.cacheRead || (input && saidCached) ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}), ...(u.reasoning ? { thought: u.reasoning } : {}) } // it also says 0 when it wasn't told
 }
 
 /** Passes on the id and the counts whenever they change. */
@@ -412,7 +412,7 @@ function answer(m: AssistantMessage, saidCached: boolean): Answer {
   const tokens = counted(m, saidCached)
   return {
     text: textIn(m.content), calls: callsIn(m.content),
-    tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null },
+    tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null, ...(tokens.thought ? { thought: tokens.thought } : {}) },
     cut: m.stopReason === "length",
     kept: JSON.stringify(m),
   }

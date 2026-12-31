@@ -6,7 +6,7 @@ import { EngineError, type Answer, type Request, type Wait } from "@fenir/engine
 import type { Choice, ModelRef } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
-import { contextOf, type For } from "../context.ts"
+import { contextOf, type For, type Parts } from "../context.ts"
 import { forgotIn, readable } from "../memory/readable.ts"
 import { withoutSecrets } from "../memory/secrets.ts"
 import type { Boundary as Memory } from "../memory/boundary.ts"
@@ -18,7 +18,7 @@ import { askAfter, askWith, bytesOf, draftOf, parse, transcript, type Beside, ty
 import { limitsOf } from "./next.ts"
 import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type From, type Unread as Part, type Talk } from "./notice.ts"
 import { mostScoped, scopeSystem, scopesIn, scopeText } from "./scope.ts"
-import { add, exchanges, inUse, older, sizeOf, waiting, type Exchange, type Summary } from "./summaries.ts"
+import { add, exchanges, inUse, older, sizeOf, waiting, written, type Exchange, type Summary } from "./summaries.ts"
 import { againAfter, dueAt, type Limits } from "./when.ts"
 
 const day = 24 * 3600_000
@@ -51,7 +51,8 @@ type Unread = { db: Db; ref: Choice; chats: string[]; at: number }
 type Unscoped = { db: Db; ref: Choice; at: number }
 /** What to look at: a chat for its summary, or a bot for what its chats have that wasn't read, and for when its memories matter. */
 type Work = { a: Access; kind: "chat" | "bot"; id: string }
-type Sent = Omit<Request, "model"> & { began?: string; summary?: string | null }
+/** `parts`: what it is made of. Without `rules`, those are all that is left. */
+type Sent = Omit<Request, "model"> & { began?: string; summary?: string | null; parts: Parts }
 type Got = { id: string; text: string; end(how: "done" | "failed"): void }
 
 export function openReader(server: Server, chats: Chats, models: Models, memory: Pick<Memory, "find" | "notice" | "forgot" | "unscoped" | "scoped">, talk: Talk, by: (a: Access, chat: string, ref: Choice) => For, o: { now?: () => number; readEveryMs?: number } = {}): Reader {
@@ -158,8 +159,9 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
 
   /** One request, from its row to its end. The text of the answer, or undefined if there is none that can be used. `chat`: null if it is about several. `bot`: whose chats it reads only to notice something, or with `scope`, whose memories. */
   async function ask(a: Access, { chat, bot = null, scope = false }: { chat: string | null; bot?: string | null; scope?: boolean }, ref: Choice, request: Sent, signal: AbortSignal): Promise<Got | undefined> {
-    const db = chats.open(a), id = randomUUID(), { began = null, summary = null, ...sent } = request, size = estimate(sent.system, JSON.stringify(sent.tools), ...sent.messages.map((m) => ("kept" in m ? m.kept : m.text)))
-    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, bot) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, chat, ref.account, ref.model, bot === null ? "summary" : scope ? "scope" : "notice", size, now(), summary, began, bot)
+    const db = chats.open(a), id = randomUUID(), { began = null, summary = null, parts, ...sent } = request, size = estimate(sent.system, JSON.stringify(sent.tools), ...sent.messages.map((m) => ("kept" in m ? m.kept : m.text)))
+    const made: Parts = { ...parts, rules: parts.rules ?? Math.max(1, size - Object.values(parts).reduce((n, x) => n + x, 0)) }
+    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, bot, parts) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, chat, ref.account, ref.model, bot === null ? "summary" : scope ? "scope" : "notice", size, now(), summary, began, bot, JSON.stringify(made))
     const settled = (text: string, how: How) => models.counted(id, settle(db, id, text, how))
     let text = ""
     try {
@@ -197,7 +199,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? AND substr(text, 1, 100) = substr(?, 1, 100) LIMIT 1").get(chat, from?.upto ?? -1, cover[0]!.upto, stays)) return undefined
     const { text, tooMany } = askAfter(db, chat, from, stays, l.most, beside)
     if (fit.estimate + estimate(text) > own.room) return undefined
-    return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text, fenir: true }], began: fit.began, summary: from?.id ?? null } }
+    return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text, fenir: true }], began: fit.began, summary: from?.id ?? null, parts: { ...fit.parts, rules: (fit.parts.rules ?? 0) + estimate(text) } } }
   }
 
   /** How the bot talks, as much of it as a small model has room for. */
@@ -247,7 +249,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     while (mark) {
       const beside = whole ? besideOf(a, db, chat, mark.created, end, own.room) : undefined, bare = askWith(db, chat, draft, "", l.most, beside?.beside), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
       const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most, beside?.beside)
-      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text, fenir: true }] }, signal)
+      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text, fenir: true }], parts: { chat: estimate(part.text), ...(draft ? { summary: estimate(written([], draft.words)) } : {}) } }, signal)
       draft = got && keep(got, beside, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto, part.next ? part.next.created - 1 : end)
       if (!draft) return false
       if (part.upto !== undefined) saved = waiting(db, chat)
@@ -263,7 +265,8 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
    */
   async function remember(a: Access, bot: string, { db, ref }: Unread, { messages, last }: Part, signal: AbortSignal, done: () => void): Promise<boolean> {
     const { ids, lines } = known(memory, a, bot, messages.map((m) => m.text), limitsOf(db, ref, models.known(a, ref)).room), forgot = memory.forgot(a, bot)
-    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", fenir: true, text: noticeText(messages, lines, talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room)) }] }, signal)
+    const how = talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room), parts: Parts = { chat: estimate(...messages.map((m) => m.text)), memory: estimate(lines), bot: estimate(how) }
+    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", fenir: true, text: noticeText(messages, lines, how) }], parts }, signal)
     if (!got) return false
     const saved = transaction(chats.open(a), () => {
       const found = noticedIn(got.text)
@@ -294,7 +297,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     const { room } = limitsOf(db, ref, models.known(a, ref)), forgot = memory.forgot(a, bot), all = memory.unscoped(a, bot, mostScoped)
     while (all.length > 1 && estimate(scopeText(all)) > room / 2) all.pop()
     if (!all.length) return
-    const got = await ask(a, { chat: null, bot, scope: true }, ref, { system: scopeSystem, tools: [], messages: [{ from: "person", fenir: true, text: scopeText(all) }] }, signal)
+    const got = await ask(a, { chat: null, bot, scope: true }, ref, { system: scopeSystem, tools: [], messages: [{ from: "person", fenir: true, text: scopeText(all) }], parts: { memory: estimate(scopeText(all)) - estimate(scopeText([])) } }, signal)
     if (!got) return
     transaction(chats.open(a), () => {
       const said = scopesIn(got.text, all)
