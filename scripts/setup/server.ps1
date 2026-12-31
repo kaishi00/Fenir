@@ -68,8 +68,9 @@ function Install-Fenir {
 
   # Everyone else's commands need Linux, so they are in a small machine of their own. The server makes it when the first of them needs it.
   $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
-  $linux = (Test-Path $wsl) -and $(try { & $wsl --version 2>&1 | Out-Null; $LASTEXITCODE -eq 0 } catch { $false })
-  if ($linux) {
+  $linux = (Test-Path $wsl) -and $(try { & $wsl --version 2>&1 | Out-Null; $LASTEXITCODE -eq 0 } catch { $false }) -and (Get-CimInstance Win32_OptionalFeature -Filter "Name = 'VirtualMachinePlatform'").InstallState -eq 1 -and (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
+  # One that was made before is planned again, since the plan names this version's folder.
+  if ($linux -or (Test-Path (Join-Path $data 'household.json'))) {
     & $run (Join-Path $app 'packages\server\src\vm-make.ts') $data plan
     if ($LASTEXITCODE) { throw "The household's machine couldn't be planned." }
   }

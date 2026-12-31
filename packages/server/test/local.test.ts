@@ -130,7 +130,16 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     assert.deepEqual([v.outcome, v.output.head.trim()], [{ kind: "ended", exitCode: 0 }, "hello"])
     // It got as far as the filter, which is outside, and no further. No such site exists.
     assert.match((await run("curl -s -m 20 http://nothing.invalid/", ["nothing.invalid"])).output.head, /inside the home, or there is none/)
+    // It breaks down in the middle of a command. Another is started by itself, which says that nobody knows how it went.
+    const broken = run("touch here; sleep 300")
+    await until("the command", () => fs.existsSync(path.join(at, "jobs", space, "j1", "work", "here")))
+    fs.rmSync(stopped, { force: true })
+    execFileSync("pkill", ["-9", "-f", "--", `--line --dir ${at}`])
+    execFileSync("pkill", ["-9", "-f", `holder.ts ${at}`])
+    assert.equal((await broken).outcome.kind, "unknown")
+    assert.ok(fs.existsSync(stopped))
     const ended = once(h.server, "exit")
+    fs.rmSync(stopped)
     h.server.kill("SIGTERM")
     await ended
     await until("the machine to be stopped", () => fs.existsSync(stopped))

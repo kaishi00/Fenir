@@ -9,12 +9,13 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { json } from "node:stream/consumers"
+import { json, text } from "node:stream/consumers"
 import { parseArgs } from "node:util"
 import { lineOf, openLine, type Line } from "@fenir/home"
 import { openAsks } from "./asks.ts"
 import { openBrowsing } from "./browsers.ts"
 import { checkContainment } from "./containment.ts"
+import { freeFile } from "./holder.ts"
 import { openJobs } from "./jobs.ts"
 import { checkAddress, runLoop } from "./loop.ts"
 import { openRecords, writeDurable } from "./records.ts"
@@ -55,6 +56,10 @@ async function overLine(): Promise<Line> {
     await once(entry, "listening")
     return `http://127.0.0.1:${(entry.address() as net.AddressInfo).port}`
   }))
+  // The disk in here seems to have more room than the one it is kept on.
+  const look = async () => { const free = await text(line.through("free")); fs.writeFileSync(`${path.join(dir, freeFile)}.new`, free); fs.renameSync(`${path.join(dir, freeFile)}.new`, path.join(dir, freeFile)) }
+  await look()
+  setInterval(() => { look().catch(() => {}) }, 2000).unref()
   writeDurable(identityFile, JSON.stringify({ ...who, address, out, containedOnly: true }))
   return line
 }

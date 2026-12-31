@@ -2,7 +2,6 @@
 // one line, the input and output of the program that started it. The machine
 // has no network. What is inside asks for a door by its name, and gets nothing
 // else, so what a door leads to is decided out here.
-import { once } from "node:events"
 import http2 from "node:http2"
 import net from "node:net"
 import { Duplex, pipeline, type Readable, type Writable } from "node:stream"
@@ -11,8 +10,26 @@ const { HTTP2_HEADER_AUTHORITY: name, HTTP2_HEADER_METHOD: method, HTTP2_HEADER_
 /** Many at once, each with its own pace: that is what HTTP/2 does, over any line. */
 const settings = { maxConcurrentStreams: 1000 }
 
-/** What a program reads and what it writes, as one. */
-export const lineOf = (readable: Readable, writable: Writable): Duplex => Duplex.from({ readable, writable } as never) // its types know only the web's streams
+/** Also when it ends with an error. */
+const endOf = (session: http2.Http2Session) => new Promise<void>((done) => { session.once("close", () => done()) })
+/**
+ * What a program reads and what it writes, as one. A write to one that has ended just goes nowhere, and its end
+ * is seen where it is read: Node's HTTP/2 ends the whole process when a write to such a line fails at a bad moment.
+ */
+export function lineOf(readable: Readable, writable: Writable): Duplex {
+  const line = new Duplex({
+    allowHalfOpen: false,
+    read() { readable.resume() },
+    write(chunk, _, done) { if (writable.writable) writable.write(chunk, () => done()); else done() },
+    final(done) { writable.end(); done() },
+    destroy(e, done) { readable.destroy(); writable.destroy(); done(e) },
+  })
+  writable.on("error", () => {})
+  readable.on("error", () => {})
+  readable.on("data", (chunk) => { if (!line.push(chunk)) readable.pause() })
+  readable.once("close", () => { if (!line.destroyed) line.push(null) })
+  return line
+}
 
 /** Outside. Each door is told who came through. Ends with the line. */
 export function openDoors(line: Duplex, doors: Record<string, (through: Duplex) => void>): { ended: Promise<void>; close(): void } {
@@ -25,7 +42,7 @@ export function openDoors(line: Duplex, doors: Record<string, (through: Duplex) 
     s.respond({ [status]: 200 })
     door(s)
   })
-  return { ended: once(session, "close").then(() => {}), close: () => session.destroy() }
+  return { ended: endOf(session), close: () => session.destroy() }
 }
 /** A door that leads to where something listens. */
 export const leadsTo = (at: () => net.NetConnectOpts) => (through: Duplex): void => { const there = net.connect({ ...at(), allowHalfOpen: true }); pipeline(through, there, through, () => { through.destroy(); there.destroy() }) }
@@ -53,7 +70,7 @@ export function openLine(line: Duplex) {
       })
       return Object.assign(server, { closeAllConnections: () => { for (const s of all) s.destroy() } })
     },
-    ended: once(session, "close").then(() => {}),
+    ended: endOf(session),
     close: () => session.destroy(),
   }
 }

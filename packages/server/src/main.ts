@@ -96,8 +96,8 @@ if (action === "reset-password") {
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   const server = openServer(values.dir), people = openPeople(server)
-  const web = serve(server, { people, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   const pairing = openPairing(server), local = openLocal(server, pairing), vm = openVm(server, pairing)
+  const web = serve(server, { people, vm, goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", "::1": "[::1]" } as Record<string, string>)[values.host] ?? values.host
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)

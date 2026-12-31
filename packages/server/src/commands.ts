@@ -113,6 +113,21 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       return runner
     },
 
+    /** Why that runner isn't there yet, if it takes longer than a moment. */
+    preparing: (runner: string): string | undefined => kindOf(runner) === "household" ? says() : undefined,
+    /** Says why the household's commands wait, or with nothing that they don't. The chats that show one get it again. */
+    sayWhy(what?: string): void {
+      if (what === undefined) db.prepare("DELETE FROM settings WHERE name = ?").run(householdSays)
+      else server.changeSetting(householdSays, what)
+      const own = db.prepare("SELECT id FROM runners WHERE kind = 'household' AND fingerprint IS NOT NULL").get()?.id as string | undefined
+      if (own) for (const space of server.runnerSpaces(own)) {
+        const s = server.space(server.runnerAccess(own, space)), ids = s.prepare("SELECT id FROM commands WHERE runner = ? AND state <> 'settled'").all(own).map((r) => r.id as string)
+        if (!ids.length) continue
+        transaction(s, () => showAgain(s, ...ids))
+        changed(space, ids)
+      }
+    },
+
     /** Without a runner, on the server's own computer. `chat`: the one that asked for it. It keeps the whole output, and the command goes with it. */
     queue(a: Access, runner: string | undefined, c: Omit<Command, "id" | "space">, chat?: string, asked?: Asked): string {
       const s = server.space(a)

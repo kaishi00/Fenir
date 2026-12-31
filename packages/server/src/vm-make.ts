@@ -95,7 +95,7 @@ async function windows(data: string): Promise<void> {
 
 const limaVersion = "2.3.2", limaSums = { arm64: "40fcf4757d218735382c25ac69b82eb6cff87e85f55eb476352372080d92cf51", x64: "ee8fdd7001c04ae27056b212cef451a5453fa9533858a2d74773dc8a179f9f6f" }
 async function mac(data: string): Promise<void> {
-  const processor = process.arch === "arm64" ? "arm64" : "x64", at = path.join(data, "lima"), version = path.join(at, "version")
+  const processor = process.arch === "arm64" || os.cpus()[0]?.model.includes("Apple") ? "arm64" : "x64", at = path.join(data, "lima"), version = path.join(at, "version")
   const lima = (...words: string[]) => ["/usr/bin/env", ...limaEnv(data), path.join(at, "bin", "limactl"), ...words]
   if (!fs.existsSync(version) || fs.readFileSync(version, "utf8") !== limaVersion) {
     if (fs.existsSync(version)) await run(lima("stop", "-f", name))

@@ -198,6 +198,12 @@ async function hold(recordDir: string): Promise<void> {
   server.close()
 }
 
+/** The runner keeps it there (main.ts), if this computer is a machine inside another. */
+export const freeFile = "free"
+function freeOutside(runner: string): number {
+  try { return Number(fs.readFileSync(path.join(runner, freeFile), "utf8")) } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return Infinity; throw e }
+}
+
 async function run(c: Command, runner: string, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
   const refused = (e: unknown): Outcome => ({ kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
   const job = path.join(runner, "jobs", c.space, c.job), work = path.join(job, "work")
@@ -210,7 +216,7 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     if (containedOnly && process.platform === "linux") {
       const records = openRecords(path.join(runner, "records")), theirs = () => records.open().filter((id) => records.command(id).space === c.space)
       const alone = !theirs().some((id) => id !== c.id && records.stage(id) === "claimed")
-      room = await openRoom({ folder: path.join(runner, "jobs", c.space), outputs: () => theirs().map((id) => path.join(records.folder(id), "output.log")).filter((f) => fs.existsSync(f)), alone, ...(most === undefined ? {} : { most }) })
+      room = await openRoom({ folder: path.join(runner, "jobs", c.space), outputs: () => theirs().map((id) => path.join(records.folder(id), "output.log")).filter((f) => fs.existsSync(f)), alone, outside: () => freeOutside(runner), ...(most === undefined ? {} : { most }) })
       if ("why" in room) return { kind: "refused", why: room.why }
     }
     const answer = await plan(c, runner, job, work, outputFile)

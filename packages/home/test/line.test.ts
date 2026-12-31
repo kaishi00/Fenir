@@ -1,5 +1,6 @@
 // The one line between Fenir and its virtual machine.
 import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { once } from "node:events"
 import http from "node:http"
@@ -7,7 +8,7 @@ import net, { type AddressInfo } from "node:net"
 import { duplexPair } from "node:stream"
 import { buffer, text } from "node:stream/consumers"
 import { test, type TestContext } from "node:test"
-import { leadsTo, openDoors, openLine } from "../src/line.ts"
+import { leadsTo, lineOf, openDoors, openLine } from "../src/line.ts"
 
 async function listening(t: TestContext, s: net.Server): Promise<number> {
   s.listen(0, "127.0.0.1")
@@ -47,4 +48,12 @@ test("a door that leads nowhere ends what came, and the line's end ends everythi
   const late = net.connect((near.address() as AddressInfo).port, "127.0.0.1")
   late.on("error", () => {})
   await once(late, "close")
+})
+
+test("a program that says something else, or ends at once, only ends the line", async () => {
+  for (const code of ["", "console.log('There is no machine with this name'); process.exitCode = 1", "process.stdin.destroy(); setTimeout(() => {}, 200)", "process.stdout.write('PRI * HTTP/2.0\\r\\n\\r\\nSM\\r\\n\\r\\n')"]) {
+    const p = spawn(process.execPath, ["-e", code], { stdio: ["pipe", "pipe", "inherit"] })
+    await openDoors(lineOf(p.stdout, p.stdin), {}).ended
+    p.kill()
+  }
 })
