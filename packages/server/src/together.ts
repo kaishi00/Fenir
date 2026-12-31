@@ -5,7 +5,7 @@ import type { Group, Step, Task } from "@fenir/protocol"
 import { titleFor } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import type { Db } from "./storage.ts"
-import { usedIn } from "./tokens.ts"
+import { usedByGroup, usedIn } from "./tokens.ts"
 
 /** So often the bot can go on with what it started for one thing without the person. */
 const mostRepairs = 2
@@ -68,14 +68,15 @@ export const groupRow = (db: Db, group: string) => db.prepare("SELECT id, chat, 
 /** Whether all that may be used is. `most`: 0 for as much as it needs. */
 export const isUsedUp = (used: number, most: number | null): boolean => !!most && used >= most
 const membersOf = (db: Db, group: string) => db.prepare("SELECT chat FROM tasks WHERE together = ? ORDER BY nr").all(group).map((t) => t.chat as string)
+/** Also by those that were deleted. */
+export const usedInGroup = (db: Db, g: GroupRow): number => usedByGroup(db, g.id) + g.gone
 export function groupOf(db: Db, g: GroupRow): Group {
-  const tasks = membersOf(db, g.id)
-  return { id: g.id, from: g.chat, tasks, most: g.most || null, used: tasks.reduce((n, t) => n + usedIn(db, t), g.gone) }
+  return { id: g.id, from: g.chat, tasks: membersOf(db, g.id), most: g.most || null, used: usedInGroup(db, g) }
 }
 /** The group of a task, if that has used all that it may use together. That also holds for one that goes on after its bot was told. */
 export function atLimit(db: Db, chat: string): GroupRow | undefined {
   const g = db.prepare("SELECT g.id, g.chat, g.told, g.most, g.repairs, g.gone FROM together g JOIN tasks t ON t.together = g.id WHERE t.chat = ?").get(chat) as GroupRow | undefined
-  return g?.most && isUsedUp(groupOf(db, g).used, g.most) ? g : undefined
+  return g?.most && isUsedUp(usedInGroup(db, g), g.most) ? g : undefined
 }
 /** The bot goes on with a group in an answer that Fenir began. If the group was at rest, it isn't any more, and that happens only so often. */
 export function repair(db: Db, group: string): void {

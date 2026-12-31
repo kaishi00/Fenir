@@ -71,12 +71,27 @@ test("one that has used up its tokens says so, and gets more at a press", { tag:
   let most: unknown
   await open(said, { ...beside, path: "/chat/chat-5" })
   await page.route("**/v1/tasks/chat-5", (r) => { most = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { error: "Not now." } }) })
-  await expect(page.getByText("It has used the 2 million tokens that it may use.")).toBeVisible()
+  await expect(page.getByText("It has used 2 million tokens, and may use 2 million.")).toBeVisible()
   await button(page, "Allow 2 million more").click()
   await expect(problem(page)).toHaveText("Not now.")
   expect(most).toEqual({ most: 4_000_000 })
   await button(page, "No limit").click()
   await expect.poll(() => most).toEqual({ most: null })
+  // Beside it, any number can be chosen, also after there was none.
+  await button(page, "Profile").click()
+  await button(page, "2 million tokens, change for this task").click()
+  await page.getByRole("menuitemradio", { name: "16 million tokens" }).click()
+  await expect.poll(() => most).toEqual({ most: 16_000_000 })
+})
+
+test("tasks that go on without a limit can get one again in the chat they belong to", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.from === "fenir" && x.card?.kind === "task" && x.card.why === "person" ? { ...x, card: { kind: "limit", group: "group-1", now: null } } : x)) as ReturnType<typeof recording>
+  await open(said, beside)
+  let most: unknown
+  await page.route("**/v1/groups/group-1", (r) => { most = r.request().postDataJSON(); return r.fulfill({ json: {} }) })
+  await button(page, "No limit, change for these tasks").click()
+  await page.getByRole("menuitemradio", { name: "8 million tokens" }).click()
+  await expect.poll(() => most).toEqual({ most: 8_000_000 })
 })
 
 test("one that waits for others says for which, needs nobody, and begins at a press", { tag: "@task.wait" }, async ({ page, open }) => {

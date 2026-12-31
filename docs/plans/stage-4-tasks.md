@@ -54,10 +54,10 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 | Open at once, of one person | No limit |
 | Tokens of a task on its own | 2,000,000. What a provider reused counts a tenth |
 | Tokens of tasks for one thing, together | 4,000,000. None of them has a limit of its own |
-
-The person changes both numbers of tokens, or takes them away, for one of them or for all. At the number a task waits with all that it did, says why, and goes on from there with more. No number of tasks or of rounds ends work: only work that gets nowhere is ended.
 | Steps in one answer | 8,000 tokens, or a quarter of the model's room if that is less |
 | The goal | 8,000 characters |
+
+The person changes both numbers of tokens, or takes them away, for one of them or for all. One that they changed for a task or a group itself stays when they change it for all. At the number a task waits with all that it did, says how much it used, and goes on from there with more. No number of tasks or of rounds ends work: only work that gets nowhere is ended.
 
 ### Routes
 
@@ -65,7 +65,7 @@ The person changes both numbers of tokens, or takes them away, for one of them o
 | --- | --- |
 | `GET /v1/tasks` | `before`, `bot`, `from`, `words`, `open`. Says `atOnce` too |
 | `PUT /v1/tasks/at-once` | `n` |
-| `PATCH /v1/tasks/budget` | `one` and `together`, in tokens, or null for no limit. Counts for the next ones, and for those that still have the number from before |
+| `PATCH /v1/tasks/budget` | `one` and `together`, in tokens, or null for no limit. Counts for the next ones, and for those that there are, unless the person gave them a number of their own |
 | `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`. The same ID never starts two |
 | `PATCH /v1/tasks/:task` | `most` |
 | `POST /v1/tasks/:task/stop` | |
