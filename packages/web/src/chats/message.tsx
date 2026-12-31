@@ -97,7 +97,7 @@ function Again({ of: m, word = "Ask again" }: { of: Message; word?: string }) {
 /** Under the last question, when the server stopped before it came to that one, or one of its files won’t come. */
 export function Unanswered({ of }: { of: Message }) {
   const lost = of.from === "person" ? of.files?.filter((f) => f.state === "failed" || f.state === "gone") ?? [] : []
-  if (lost.length) return <div className="ended"><Sign of="failed" /><div><p><b>This waits for you.</b><span className="muted">{lost.length === 1 ? `“${lost[0]!.name}” isn’t there to read.` : `${lost.length} of its files aren’t there to read.`} Add {lost.length === 1 ? "it" : "them"} again with a new message, or have this one answered without {lost.length === 1 ? "it" : "them"}.</span></p><Again of={of} word="Answer without" /></div></div>
+  if (lost.length) return <div className="ended"><Sign of="attention" /><div><p><b>This waits for you.</b><span className="muted">{lost.length === 1 ? `“${lost[0]!.name}” isn’t there to read.` : `${lost.length} of its files aren’t there to read.`} Add {lost.length === 1 ? "it" : "them"} again with a new message, or have this one answered without {lost.length === 1 ? "it" : "them"}.</span></p><Again of={of} word="Answer without" /></div></div>
   return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
 }
 
