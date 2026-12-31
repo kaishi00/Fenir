@@ -32,7 +32,7 @@ export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }
   }
   return all.length ? <ul className="files in-box" ref={list} aria-label="Files that go with it">{all.map((u) => <li key={u.id} className="file" data-glide={u.id}>
     <Small of={u} /><div><p className="cut">{u.name}</p>
-      <p className={u.state === "refused" ? "small problem" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : sizeOf(u.size)}</p>
+      <p className={u.state === "refused" ? "small broken" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : sizeOf(u.size)}</p>
       {u.state === "going" && <Way of={u} />}</div>
     <button type="button" className="tool" aria-label={`Take out ${u.name}`} title="Take it out" onClick={() => out(u)}><Icon name="close" size={16} /></button>
   </li>)}</ul> : null
