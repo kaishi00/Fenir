@@ -1,0 +1,167 @@
+// Commands on another machine over SSH, against a real SSH server on this computer.
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import fs from "node:fs"
+import path from "node:path"
+import { test, type TestContext } from "node:test"
+import type { Command, MachineAt } from "@fenir/protocol"
+import { CantDo } from "../src/asks.ts"
+import { askToStop, startHolder } from "../src/holder.ts"
+import { wholeOutput } from "../src/output.ts"
+import { look, suggestions } from "../src/ssh.ts"
+import { folder, holderFile, kill, lines, received, tally, until } from "./helpers.ts"
+import { machine, noMachine } from "./machine.ts"
+
+const never = new AbortController().signal, skip = noMachine
+
+/** A runner that the machine lets in, and what it needs to run commands there. */
+async function pair(t: TestContext, o: Parameters<typeof machine>[1] = {}) {
+  const m = await machine(t, o), dir = folder(t), first = await look(dir, m.at(), never)
+  assert.equal(first.in, false)
+  assert.equal(first.key, m.key)
+  m.let(first.line!)
+  const give = (id: string, command: string, change: Partial<Command> = {}, at: MachineAt = m.at()) => received(dir, id, command, { machine: at, shell: "bash", ...change })
+  return { m, dir, give, run(...x: Parameters<typeof give>) { const c = give(...x); startHolder(c.at); return { ...c, end: async () => { await until("the end", () => c.records.stage(x[0]) === "ended"); return c.records.outcome(x[0])! } } } }
+}
+const holder = (at: string, ...more: string[]) => spawn(process.execPath, [holderFile, at, ...more], { stdio: "inherit" })
+
+test("a machine is looked at without signing in first, and Fenir's own key is made when it needs one", { skip }, async (t) => {
+  const { m, dir } = await pair(t), again = await look(dir, m.at(), never)
+  assert.equal(again.in, true)
+  assert.equal(again.plain, undefined)
+  assert.match(again.system!, /\w+ \w+/)
+  assert.match(again.fingerprint, /^SHA256:[\w+/]{43}$/)
+  assert.deepEqual(fs.readdirSync(path.join(dir, "ssh")).sort(), ["id_ed25519", "id_ed25519.pub"])
+  await assert.rejects(look(dir, { host: "127.0.0.1", port: 1 }, never), (e) => e instanceof CantDo && /can't be reached/.test(e.message))
+})
+
+test("a command there gives its exit code and all that it printed, and leaves nothing behind", { skip }, async (t) => {
+  const { m, run } = await pair(t)
+  const c = run("c1", `echo "it's \\$HOME: $HOME"; cat <<'EOF'\nfrom here\nEOF\npwd; echo wrong >&2; read x || echo nobody types; exit 7`)
+  const { outcome, output } = await c.end()
+  assert.deepEqual(outcome, { kind: "ended", exitCode: 7 })
+  assert.equal(output!.head, `it's $HOME: ${m.home}\nfrom here\n${m.home}\nwrong\nnobody types\n`)
+  await until("the folder there to be gone", () => !fs.existsSync(m.folder("c1")))
+})
+
+test("one that loses its connection goes on, its result is picked up, and it runs once", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, run } = await pair(t), file = path.join(dir, "tally")
+  const c = run("c1", `${tally(file)}\nsleep 4\n${tally(file)}\necho done`)
+  await until("it to run", () => lines(file).length === 1)
+  m.cut(true)
+  await until("it to be known as away", () => fs.existsSync(path.join(c.at, "away")))
+  await until("it to end there", () => fs.existsSync(path.join(m.folder("c1"), "end")))
+  assert.equal(c.records.stage("c1"), "claimed")
+  m.back()
+  const { outcome, output } = await c.end()
+  assert.deepEqual([outcome, output!.head], [{ kind: "ended", exitCode: 0 }, "done\n"])
+  assert.equal(lines(file).length, 2)
+  assert.equal(fs.existsSync(path.join(c.at, "away")), false)
+})
+
+test("a connection that is cut again and again, at any moment, starts it once", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, run } = await pair(t), file = path.join(dir, "tally")
+  for (let i = 0; i < 6; i++) {
+    const id = `c${i}`, c = run(id, `echo ${id} >> '${file}'; echo ${id}`)
+    const before = m.met()
+    await until("a connection", () => m.met() > before)
+    await new Promise((r) => setTimeout(r, 60 + i * 60))
+    m.cut()
+    const { outcome, output } = await c.end()
+    assert.deepEqual([outcome, output!.head], [{ kind: "ended", exitCode: 0 }, `${id}\n`])
+  }
+  assert.deepEqual(lines(file), ["c0", "c1", "c2", "c3", "c4", "c5"])
+})
+
+test("a new holder takes up what the last one, killed, had started there", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { dir, give } = await pair(t), file = path.join(dir, "tally")
+  const c = give("c1", `${tally(file)}\nsleep 2\necho done`), first = holder(c.at)
+  await until("it to run", () => lines(file).length === 1)
+  await kill(first)
+  await once(holder(c.at, "again"), "close")
+  assert.deepEqual(c.records.outcome("c1"), { outcome: { kind: "ended", exitCode: 0 }, output: { bytes: 5, head: "done\n", tail: "" } })
+  assert.equal(lines(file).length, 1)
+})
+
+test("one whose folder there is gone isn't started again: nobody knows how it ended", { skip, tags: ["machine.lost"] }, async (t) => {
+  const { m, dir, run } = await pair(t), file = path.join(dir, "tally"), c = run("c1", `${tally(file)}\nsleep 3`)
+  await until("it to run", () => lines(file).length === 1 && fs.existsSync(path.join(c.at, "there.json")))
+  m.cut(true)
+  fs.rmSync(m.folder("c1"), { recursive: true })
+  m.back()
+  assert.deepEqual((await c.end()).outcome, { kind: "unknown", why: "machine-lost" })
+  assert.equal(lines(file).length, 1)
+})
+
+test("a machine that nobody can reach, or that shows another identity, gets nothing", { skip, tags: ["machine.identity"] }, async (t) => {
+  const { m, dir, run } = await pair(t), file = path.join(dir, "tally"), was = m.at()
+  m.cut(true)
+  const { outcome } = await run("c1", tally(file)).end()
+  assert.equal(outcome.kind, "refused")
+  assert.match((outcome as { why: string }).why, /^nas can't be reached/)
+  m.back()
+  await m.other()
+  const { outcome: other } = await run("c2", tally(file), {}, was).end()
+  assert.match((other as { why: string }).why, /^nas shows another identity/)
+  assert.equal(lines(file).length, 0)
+  // Confirmed, it works again.
+  assert.deepEqual((await run("c3", tally(file)).end()).outcome, { kind: "ended", exitCode: 0 })
+})
+
+test("a person can stop one there, with all that it started, and one that takes too long is ended there", { skip }, async (t) => {
+  const { m, run } = await pair(t), beat = (name: string) => `(while :; do date +%s%N > "$HOME/${name}"; sleep 0.1; done) & wait`, still = async (name: string) => {
+    const now = fs.readFileSync(path.join(m.home, name), "utf8")
+    await new Promise((r) => setTimeout(r, 500))
+    assert.equal(fs.readFileSync(path.join(m.home, name), "utf8"), now)
+  }
+  const c = run("c1", `echo begun; ${beat("one")}`)
+  await until("it to run", () => fs.existsSync(path.join(m.home, "one")))
+  await askToStop(c.at, "person")
+  const end = await c.end()
+  assert.deepEqual([end.outcome, end.output!.head], [{ kind: "stopped", by: "person" }, "begun\n"])
+  await still("one")
+  assert.deepEqual((await run("c2", beat("two"), { timeoutMs: 1000 }).end()).outcome, { kind: "stopped", by: "timeout" })
+  await still("two")
+})
+
+test("a very long output is kept as one from here would be", { skip }, async (t) => {
+  const { run } = await pair(t), c = run("c1", "awk 'BEGIN { for (i = 1; i <= 2000000; i++) print i }'"), { output } = await c.end(), all = Array.from({ length: 2_000_000 }, (_, i) => `${i + 1}\n`).join("")
+  assert.equal(output!.bytes, all.length)
+  assert.deepEqual([output!.head.slice(0, 4), output!.tail.slice(-8)], ["1\n2\n", "2000000\n"])
+  const { text, gap } = await wholeOutput(c.records, "c1"), kept = text.split("\n[…]\n")
+  assert.equal(kept.length, 2)
+  assert.deepEqual([Number(kept[0]!.split("\n").at(-1)) + 1, Number(kept[1]!.split("\n")[0]) - 1], [gap!.from, gap!.to])
+  assert.equal(gap!.bytes, all.length - Buffer.byteLength(`${kept[0]}\n${kept[1]}`))
+})
+
+test("a machine without an ordinary shell gets the command as it is, and a lost connection leaves it unknown", { skip }, async (t) => {
+  const dir = folder(t), shell = path.join(dir, "router")
+  fs.writeFileSync(shell, `#!/bin/sh\ncase "$SSH_ORIGINAL_COMMAND" in\n"show time") echo noon; exit 3;;\nwait) echo waiting; sleep 20;;\n*) echo "bad command";;\nesac\n`, { mode: 0o755 })
+  const { m, dir: runner, run } = await pair(t, { shell })
+  assert.equal((await look(runner, m.at(), never)).plain, true)
+  const at: MachineAt = { ...m.at("router"), plain: true }, one = await run("c1", "show time", {}, at).end()
+  assert.deepEqual([one.outcome, one.output!.head], [{ kind: "ended", exitCode: 3 }, "noon\n"])
+  const two = run("c2", "wait", {}, at)
+  await until("it to run", () => fs.existsSync(path.join(two.at, "output.log")) && fs.readFileSync(path.join(two.at, "output.log"), "utf8") === "waiting\n")
+  m.cut()
+  assert.deepEqual((await two.end()).outcome, { kind: "unknown", why: "machine-lost" })
+  m.cut(true)
+  assert.equal((await run("c3", "show time", {}, at).end()).outcome.kind, "refused")
+})
+
+test("the runner for everyone else uses no machine, whatever it is sent", { skip, tags: ["machine.owner"] }, async (t) => {
+  const { m, dir, run } = await pair(t), before = m.met()
+  assert.equal((await run("c1", "true", { level: "contained" }).end()).outcome.kind, "refused")
+  fs.writeFileSync(path.join(dir, "identity.json"), JSON.stringify({ containedOnly: true }))
+  assert.equal((await run("c2", "true").end()).outcome.kind, "refused")
+  assert.equal(m.met(), before)
+})
+
+test("suggestions are the machines in the owner's SSH settings, and not those for Git", (t) => {
+  const home = folder(t), ssh = path.join(home, ".ssh")
+  fs.mkdirSync(path.join(ssh, "more"), { recursive: true })
+  fs.writeFileSync(path.join(ssh, "config"), `Include more/*\nHost nas backup\n  HostName 192.168.1.5\n  User eve\nHost github.com\n  User git\nHost *.lan !x\n  User y\nHost -oProxyCommand=x\nHost "plain"\nHost *\n  ServerAliveInterval 5\n`)
+  fs.writeFileSync(path.join(ssh, "more", "one"), "Host pi\n  Hostname=pi.local\n")
+  assert.deepEqual(suggestions(home), [{ host: "pi", at: "pi.local" }, { host: "nas", at: "192.168.1.5" }, { host: "backup", at: "192.168.1.5" }, { host: "plain" }])
+})

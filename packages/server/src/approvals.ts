@@ -184,6 +184,11 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
       chats.bot(a, bot)
       return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat, giver FROM allowed WHERE bot = ? GROUP BY of, value, giver ORDER BY of, value, giver").all(bot).map(({ giver, ...r }) => ({ ...r, chat: r.chat === 1, ...(giver === null ? {} : { giver }) })) as never
     },
+    /** What it was for is gone, so nobody's yes to it counts any more. In the transaction of whoever removes it. */
+    forget(db: Db, of: Shown["of"], value: string): void {
+      const bots = db.prepare("DELETE FROM allowed WHERE of = ? AND value = ? RETURNING bot").all(of, value)
+      for (const bot of new Set(bots.map((r) => r.bot as string))) news(db, bot)
+    },
     /** Also where it was said for one chat only. */
     takeBack(a: Access, bot: string, of: string, value: string, giver: string | null = null): void {
       chats.bot(a, bot)

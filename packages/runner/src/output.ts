@@ -49,14 +49,16 @@ export async function wholeOutput(records: Records, id: string): Promise<{ text:
       for (let read = 1; at < length && read; at += read) read = (await file.read(all, at, length - at, from + at)).bytesRead
       return all.subarray(0, at)
     }
-    if (size <= keptOfBeginning + keptOfEnd) return { text: plain((await part(0, size)).toString("utf8")) }
+    // Of one from another machine, the middle may have stayed there, with the number of lines that end in it (far.ts).
+    const left = await fs.readFile(path.join(records.folder(id), "cut.json"), "utf8").then((t) => JSON.parse(t) as { bytes: number; lines: number }, () => ({ bytes: 0, lines: 0 }))
+    if (size <= keptOfBeginning + keptOfEnd && !left.bytes) return { text: plain((await part(0, size)).toString("utf8")) }
     const head = await part(0, keptOfBeginning + 1), tail = await part(size - keptOfEnd, keptOfEnd)
     let to = head.lastIndexOf(10, keptOfBeginning - 1) + 1, skip = tail.indexOf(10) + 1
     const atLine = to > keptOfBeginning - near
     if (!atLine) for (to = keptOfBeginning; to > keptOfBeginning - 3 && inCharacter(head[to]);) to--
     if (!skip || skip > near) for (skip = 0; skip < 3 && inCharacter(tail[skip]);) skip++
-    const from = size - tail.length + skip, before = await linesIn(file, 0, to), last = before + await linesIn(file, to, from)
+    const from = size - tail.length + skip, before = await linesIn(file, 0, to), last = before + await linesIn(file, to, from) + left.lines
     const first = before + (atLine ? 1 : 2) // of the lines that are missing as a whole
-    return joined(head.subarray(0, to).toString("utf8"), { ...(first <= last ? { from: first, to: last } : {}), bytes: from - to }, tail.subarray(skip).toString("utf8"))
+    return joined(head.subarray(0, to).toString("utf8"), { ...(first <= last ? { from: first, to: last } : {}), bytes: from - to + left.bytes }, tail.subarray(skip).toString("utf8"))
   } finally { await file.close() }
 }

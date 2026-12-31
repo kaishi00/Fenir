@@ -964,4 +964,12 @@ CREATE TABLE admin_changes (
 ) STRICT;
 CREATE INDEX admin_changes_message ON admin_changes (message);
 ` },
+  // Other machines, only the owner's. `key`: what each has to show. `away`: a command's machine can't be reached for now.
+  { name: "machines", sql: `
+CREATE TABLE machines (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, host TEXT NOT NULL, user TEXT, port INTEGER, key TEXT NOT NULL,
+  plain INTEGER NOT NULL CHECK (plain IN (0, 1)), here INTEGER NOT NULL DEFAULT 0 CHECK (here IN (0, 1)), system TEXT, created INTEGER NOT NULL
+) STRICT;
+ALTER TABLE commands ADD COLUMN away INTEGER NOT NULL DEFAULT 0 CHECK (away IN (0, 1));
+` },
 ]

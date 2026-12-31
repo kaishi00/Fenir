@@ -40,6 +40,7 @@ import * as commands from "./cases/commands.ts"
 import * as follows from "./cases/follows.ts"
 import * as files from "./cases/files.ts"
 import * as handing from "./cases/handing.ts"
+import * as machines from "./cases/machines.ts"
 import * as memory from "./cases/memory.ts"
 import * as models from "./cases/models.ts"
 import * as newer from "./cases/newer.ts"
@@ -80,6 +81,8 @@ export type Person = {
   repository: string
   /** What a bot of theirs wants to save as a skill, which waits for their answer. */
   skillCard: string
+  /** Another machine, only the owner's. */
+  machine?: string
   /** What Claude Code saved for them. Gia has nothing. */
   claude?: string
 }
@@ -87,7 +90,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, newer, people, commands, chats, tasks, code, schedules, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, newer, people, commands, chats, tasks, code, machines, schedules, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -263,6 +266,8 @@ export async function household(t: TestContext) {
     p.repository = randomUUID()
     mine.open(a).prepare("INSERT INTO repositories (id, name, address, base, remote, setup, sites, files, created) VALUES (?, ?, ?, 'main', ?, ?, '[]', ?, 1)")
       .run(p.repository, mark(p.name, "repository's name"), `https://example.org/${mark(p.name, "repository's address")}`, `https://example.org/${mark(p.name, "where a repository is from")}`, `echo ${mark(p.name, "set-up command")}`, JSON.stringify([mark(p.name, "file to copy")]))
+    if (p.name === "ana") mine.open(a).prepare("INSERT INTO machines (id, name, host, user, key, plain, system, created) VALUES (?, ?, ?, ?, ?, 0, ?, 1)")
+      .run(p.machine = randomUUID(), mark(p.name, "machine's name"), `${mark(p.name, "machine's address")}.example`, mark(p.name, "name on a machine"), `ssh-ed25519 ${mark(p.name, "machine's key")}`, mark(p.name, "machine's system"))
     p.skill = randomUUID()
     const skill = () => [["SKILL.md", `---\nname: ${named}\ndescription: ${mark(p.name, "skill's description")}\n---\n${mark(p.name, "skill's text")}`], ["notes.md", mark(p.name, "skill's file")]].map(([path, text]) => ({ path, data: Buffer.from(text!).toString("base64") })), named = mark(p.name, "skill's name")
     await ok(p.key, "POST", "/v1/skills", { id: p.skill, bots: [p.bot], files: skill() })

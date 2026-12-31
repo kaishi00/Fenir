@@ -1,6 +1,7 @@
 // What the server and a runner say to each other. Both check everything they
 // are sent, and keep only the fields named here.
 
+import { parseMachineAt, type MachineAt } from "./machines.ts"
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 
 export * from "./app.ts"
@@ -8,6 +9,7 @@ export * from "./asks.ts"
 export * from "./browser.ts"
 export * from "./code.ts"
 export { charts, nameDrawings, readChart, type Chart } from "./chart.ts"
+export * from "./machines.ts"
 export * from "./media.ts"
 export * from "./schedules.ts"
 export * from "./follows.ts"
@@ -40,6 +42,8 @@ export type Command = {
   key?: string
   /** What its person may take, where several use that computer. */
   portion?: Portion
+  /** Run there over SSH, and not on the runner's own computer. Only for its owner. */
+  machine?: MachineAt
 }
 export type Outcome =
   | { kind: "ended"; exitCode: number }
@@ -47,7 +51,7 @@ export type Outcome =
   | { kind: "stopped"; by: "person" | "timeout" | "disk" }
   | { kind: "refused"; why: string }
   /** The command's effect may or may not have happened. It is never run again automatically. */
-  | { kind: "unknown"; why: "holder-lost" | "record-lost" | "stop-unconfirmed" | "shutdown" | "computer-removed" }
+  | { kind: "unknown"; why: "holder-lost" | "record-lost" | "stop-unconfirmed" | "shutdown" | "computer-removed" | "machine-lost" }
 /** Of a short one, `head` is all of it. */
 export type Output = { bytes: number; head: string; tail: string }
 /** What of a very long output wasn't kept: its lines, if whole ones are missing, and its bytes. */
@@ -61,6 +65,8 @@ export type Report = {
   id: string; space: string
   state: "received" | "running" | "settled"
   outcome?: Outcome; output?: Output
+  /** It runs on another machine, which can't be reached for now. */
+  away?: true
 }
 /**
  * `reports` lists every command the server hasn't confirmed as settled.
@@ -90,6 +96,7 @@ export function parseCommand(x: unknown): Command {
     ...(c.home === undefined ? {} : { home: list(c.home, "home", (n) => text(n, "network")) }),
     ...(c.key === undefined ? {} : { key: text(c.key, "key") }),
     ...(c.portion === undefined ? {} : { portion: parsePortion(c.portion) }),
+    ...(c.machine === undefined ? {} : { machine: parseMachineAt(c.machine) }),
   }
 }
 
@@ -101,7 +108,7 @@ export function parseOutcome(x: unknown): Outcome {
     case "ended": return { kind, exitCode: integer(o.exitCode, "exitCode", Number.MIN_SAFE_INTEGER) }
     case "stopped": return { kind, by: oneOf(o.by, "by", ["person", "timeout", "disk"]) }
     case "refused": return { kind, why: text(o.why, "why") }
-    case "unknown": return { kind, why: oneOf(o.why, "why", ["holder-lost", "record-lost", "stop-unconfirmed", "shutdown", "computer-removed"]) }
+    case "unknown": return { kind, why: oneOf(o.why, "why", ["holder-lost", "record-lost", "stop-unconfirmed", "shutdown", "computer-removed", "machine-lost"]) }
   }
 }
 
@@ -115,8 +122,9 @@ function parseReport(x: unknown): Report {
   const state = oneOf(r.state, "state", ["received", "running", "settled"])
   if ((state === "settled") !== (r.outcome !== undefined)) bad("an outcome goes with a settled command only")
   if (state !== "settled" && r.output !== undefined) bad("output goes with a settled command only")
+  if (r.away !== undefined && (r.away !== true || state !== "running")) bad("away")
   return {
-    id: id(r.id), space: id(r.space, "space"), state,
+    id: id(r.id), space: id(r.space, "space"), state, ...(r.away ? { away: true } : {}),
     ...(r.outcome === undefined ? {} : { outcome: parseOutcome(r.outcome) }),
     ...(r.output === undefined ? {} : { output: parseOutput(r.output) }),
   }

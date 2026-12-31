@@ -20,7 +20,8 @@ import { openClaude, type Claude } from "./claude.ts"
 import { openPlaces } from "./code/adding.ts"
 import { codeTools } from "./code/tools.ts"
 import { openWork, type Work } from "./code/work.ts"
-import { commandTool, levelFor, levelsIn, narrowest } from "./command-tool.ts"
+import { openMachines, type Machines } from "./machines.ts"
+import { commandTool, levelFor, levelsIn, narrowest, whyBoxed } from "./command-tool.ts"
 import { HasSecret, openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
@@ -84,7 +85,7 @@ export const onlyToSave = { "cache-control": "no-store", "x-content-type-options
 class OtherSite extends Error {}
 
 export type Context = {
-  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
+  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
   chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; follows: FollowUps; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
@@ -178,12 +179,13 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   const skills = openSkills(chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf), levelsOf = levelsIn(server, chats, pairing), levelOf = (a: Access, chat: string, doer?: string) => narrowest(levelsOf(a, chat, doer))
   const work = openWork(server, chats, commands, runnerAsks, tasks, { ...o, levelOf, home: onWeb.home, changed: (person) => updates.tell("repositories", person) })
+  const machines = openMachines(server, chats, commands, runnerAsks, approvals, { now: o.now, onlyBoxed: () => whyBoxed(pairing), changed: (person) => updates.tell("machines", person) })
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
   const schedules = openSchedules(server, chats, tasks, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o)
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
   const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, tasks, shares, left: (a, chat) => answers.left(a, chat) }, o)
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, o), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks)]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks)), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, o), ...codeTools(chats, work, approvals, tasks, levelOf), makeTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks)]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)
@@ -221,7 +223,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, appAsks, jobs, browser, work, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, follows, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, follows, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

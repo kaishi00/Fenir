@@ -51,7 +51,7 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
   return "send" // it never started. The runner starts an ID only once
 }
 
-type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null }
+type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; whole: Whole | null; away: number }
 
 /** `save`: keeps a long text for the tool `read`. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
 export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; changed?: (space: string) => void } = {}) {
@@ -172,13 +172,13 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (!row) throw new NotFound()
       const whole = row.whole === "saved" && !s.prepare("SELECT 1 FROM long WHERE id = ? AND whole = 1").get(id) ? "lost" : row.whole // it was forgotten since
       const c = connection(row.runner)
-      const started = row.state !== "queued" && row.state !== "settled"
+      const started = row.state !== "queued" && row.state !== "settled", machine = row.away && row.state === "running" ? (JSON.parse(row.command) as Command).machine?.name : undefined
       return {
         id, state: row.state, connection: c,
         ...(row.outcome ? { outcome: JSON.parse(row.outcome) } : {}),
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
         ...(whole ? { whole } : {}), ...(row.chat === null ? {} : { code: codeOf(id) }),
-        ...(row.state === "settled" || c === "connected" ? {}
+        ...(machine !== undefined && c === "connected" ? { waiting: `${machine} is out of reach. It goes on there, and Fenir gets the result when it is back.` } : row.state === "settled" || c === "connected" ? {}
           : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? "The computer is out of reach. This may still be running." : kindOf(row.runner) === "household" ? says() ?? "This starts in a moment." : "This starts when the computer is back." }),
       }
     },
@@ -186,7 +186,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     /** What each person but the owner may take of Fenir's own computer. */
     portion: () => portionOf(server),
     /** Why this may not run there for this person, before anyone is asked about it. */
-    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs">): string | undefined => refusal(server, a.person, c, true),
+    refuses: (a: Access, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">): string | undefined => refusal(server, a.person, c, true),
     /** These were deleted, so whoever waits for one is told at once. */
     gone(ids: string[]): void { for (const id of ids) for (const f of [...watching.get(id) ?? []]) f() },
     /** Its state, as soon as `enough` says so, but no later than after `ms`, or once one of `ends` says that nobody waits any more. It asks no model and nobody's computer. */
@@ -251,6 +251,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
               case "take":
                 if (report!.state === "running") {
                   if (row.state !== "running") set("running")
+                  if (Number(report!.away === true) !== row.away) { s.prepare("UPDATE commands SET away = ? WHERE id = ?").run(Number(report!.away === true), row.id); showAgain(s, row.id); news.push(row.id) }
                   if (row.stop) answer.stop.push(row.id)
                 } else {
                   const whole = wholeOf(s, row, report!.output)

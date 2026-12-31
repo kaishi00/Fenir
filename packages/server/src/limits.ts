@@ -6,10 +6,12 @@ import { portionOf } from "./portion.ts"
 import type { Server } from "./storage.ts"
 
 /** Why this command may not run there, if it may not. `shared`: there is Fenir's own computer, which the owner shares out. */
-export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs">, shared: boolean): string | undefined {
+export function refusal(server: Server, person: string, c: Pick<Command, "level" | "hosts" | "timeoutMs" | "machine">, shared: boolean): string | undefined {
   const owner = server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role === "owner"
   // Anything less than contained can reach all that its computer's account can. On the server's own, its runner sees to it that this isn't the server's data.
   if (c.level !== "contained" && !owner) return "Only Fenir's owner can run commands without containment"
+  // Another machine is reached with the owner's own keys, and there is no box there.
+  if (c.machine && (!owner || c.level === "contained")) return "Only Fenir's owner can use other machines"
   if (owner) return undefined
   const closed = c.hosts.find((h) => !hasPublicName(h))
   if (closed !== undefined) return `Only Fenir's owner can let a command reach ${closed}. For everyone else, sites need a public name`

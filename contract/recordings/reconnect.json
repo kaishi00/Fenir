@@ -434,6 +434,12 @@
      }
     },
     {
+     "update": {
+      "kind": "changed",
+      "what": "machines"
+     }
+    },
+    {
      "place": "place-8",
      "update": {
       "kind": "chat",
@@ -684,6 +690,12 @@
      "update": {
       "kind": "changed",
       "what": "repositories"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "machines"
      }
     },
     {

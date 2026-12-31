@@ -3,6 +3,7 @@ import path from "node:path"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import { coding, kitchen } from "./coding.ts"
+import { looks, machines, nas } from "./machining.ts"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
@@ -108,6 +109,8 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await button(page, "Open something beside this").click()
     await page.getByRole("menuitem", { name: "Home" }).click()
   },
+  "Machines": async (page, open) => { await machines(page, open, [nas], () => looks.other); await page.getByText("Shows another identity").waitFor(); await button(page, "Remove nas").click() },
+  "adding a machine": async (page, open) => { await machines(page, open, [nas], () => looks.out, [{ host: "backup" }]); await button(page, "Add a machine").click(); await page.getByLabel("Address").fill("pi.local"); await button(page, "Look at it").click(); await page.getByText("Line to add", { exact: true }).last().waitFor() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })

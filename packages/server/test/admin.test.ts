@@ -48,8 +48,8 @@ async function home(t: TestContext, o: { log?: Log; small?: number; role?: Role;
       return await r.json() as SyncResponse
     },
     /** What the runner is sent when the bot runs a command. */
-    async sent() {
-      a.ai.next.push({ name: "run", input: { command: "echo x" } })
+    async sent(more: object = {}) {
+      a.ai.next.push({ name: "run", input: { command: "echo x", ...more } })
       await a.send(ana, chat, "Go on")
       let c: SyncResponse["run"][number] | undefined
       await until("the command", async () => (c = (await h.sync()).run.at(-1)) !== undefined)
@@ -346,6 +346,17 @@ describe("the key of a command", { tags: ["admin.allow"] }, () => {
     // Another command's ID with this one's sign opens nothing.
     const [space, , sign] = c.key!.split(".")
     assert.equal((await h.admin(`${space}.${randomUUID()}.${sign}`, { do: "status" })).status, 401)
+  })
+
+  test("a command on another machine gets none, also where that is Fenir's own computer", async (t) => {
+    for (const here of [0, 1]) {
+      const h = await home(t)
+      h.db.prepare("INSERT INTO machines (id, name, host, port, key, plain, here, created) VALUES ('m', 'nas', '127.0.0.1', 22, 'k', 0, ?, 1)").run(here)
+      const c = await h.sent({ machine: "nas" })
+      assert.equal(c.machine?.name, "nas")
+      assert.ok(!("key" in c))
+      assert.ok((await h.sent()).key, "one on Fenir's computer still does")
+    }
   })
 
   test("a command in a box gets none, nor one of a bot without the switch, of a member's bot, or on a paired computer", async (t) => {

@@ -84,6 +84,8 @@
 .share, .limits { display: grid; gap: 12px; min-width: 0; }
 .share[hidden] { display: none; }
 .link.unfolds > .share { max-width: 62ch; }
+.keys { display: grid; gap: 2px; margin: 0; }
+.keys dd { margin: 0 0 6px; }
 .limits li { min-height: 0; padding: 4px 0; }
 .limits .unfolds { flex-basis: 100%; padding: 8px 0; }
 .adds { display: grid; gap: 12px; }

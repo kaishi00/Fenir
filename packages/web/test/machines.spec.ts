@@ -1,0 +1,85 @@
+// Other machines: adding one, what it takes to let Fenir in, and what is said when another one answers in its place.
+import type { MachineLook } from "@fenir/protocol"
+import { button, expect, problem, test } from "./app.ts"
+import { coding } from "./coding.ts"
+import { key, line, looks, machines, nas, other } from "./machining.ts"
+
+test("a machine is looked at, let in and added by the name that bots call it", { tag: "@machine.add" }, async ({ page, open }) => {
+  let found: MachineLook = looks.out
+  const sent = await machines(page, open, [], () => found, [{ host: "backup", at: "192.168.1.5" }, { host: "pi" }])
+  await button(page, "Add a machine").click()
+  await button(page, "backup").click()
+  await expect(page.getByLabel("Address")).toHaveValue("backup")
+  await button(page, "Look at it").click()
+  await expect(page.getByText(line)).toBeVisible()
+  await expect(page.getByText(nas.fingerprint)).toBeVisible()
+  expect(sent).toEqual([{ at: "look", body: { host: "backup" } }])
+  found = looks.in
+  await button(page, "Look again").click()
+  await expect(page.getByLabel("Name, as you call it to your bots")).toHaveValue("backup")
+  await expect(page.getByLabel("Name, as you call it to your bots")).toBeFocused()
+  await page.getByLabel("Name, as you call it to your bots").fill("nas")
+  await button(page, "Add it").click()
+  await expect(page.getByText("nas is added. You can tell a bot to run something there now.")).toBeVisible()
+  expect(sent.at(-1)).toMatchObject({ at: "add", body: { name: "nas", host: "backup", key } })
+  await expect(page.getByRole("listitem").filter({ hasText: "nas" })).toContainText("Ready")
+})
+
+test("Fenir's own computer says what a command there can do before it is added, and which bots can't use it after", { tag: "@machine.here" }, async ({ page, open }) => {
+  await machines(page, open, [{ ...nas, here: true }], () => ({ ...looks.in, here: true }))
+  await expect(page.getByRole("listitem").filter({ hasText: "nas" })).toContainText("Bots that stay in a box can’t use it.")
+  await button(page, "Add a machine").click()
+  await page.getByLabel("Address").fill("localhost")
+  await button(page, "Look at it").click()
+  await expect(page.getByText("This is the computer that Fenir runs on.")).toBeVisible()
+  await expect(page.getByText("can do all that this account can, also to Fenir itself")).toBeVisible()
+  await expect(button(page, "Add it")).toBeVisible()
+})
+
+test("what was seen counts for the address that it was seen at", { tag: "@machine.add" }, async ({ page, open }) => {
+  await machines(page, open, [], () => ({ ...looks.in, before: "other" }))
+  await button(page, "Add a machine").click()
+  await page.getByLabel("Address").fill("nas.local")
+  await page.getByLabel("Port, if it isn’t 22").fill("ssh")
+  await button(page, "Look at it").click()
+  await expect(problem(page)).toHaveText("The port is a number, 22 if you leave it empty.")
+  await page.getByLabel("Port, if it isn’t 22").fill("2222")
+  await button(page, "Look at it").click()
+  await expect(page.getByText("knows another machine under this address")).toBeVisible()
+  await page.getByLabel("Address").fill("pi.local")
+  await expect(button(page, "Add it")).toHaveCount(0)
+  await expect(button(page, "Look at it")).toBeVisible()
+})
+
+test("another identity is shown beside the one from before, and only a press confirms it", { tag: "@machine.identity" }, async ({ page, open }) => {
+  const sent = await machines(page, open, [nas], () => looks.other)
+  await expect(page.getByText("Shows another identity")).toBeVisible()
+  await expect(page.getByText(nas.fingerprint)).toBeVisible()
+  await expect(page.getByText(looks.other.fingerprint)).toBeVisible()
+  expect(sent).toEqual([])
+  await button(page, "It’s the same machine").click()
+  await expect(page.getByText("Ready")).toBeVisible()
+  expect(sent).toEqual([{ at: "key", body: other }])
+})
+
+test("removing one says first what that means", { tag: "@machine.ask" }, async ({ page, open }) => {
+  await machines(page, open, [nas], () => looks.in)
+  await page.route("**/v1/machines/*", (r) => r.fulfill({ json: {} }))
+  await button(page, "Remove nas").first().click()
+  await expect(page.getByText("If you add it again, your bots ask again.")).toBeVisible()
+  await button(page, "Remove nas").last().click()
+  await expect(page.getByText("nas is removed.")).toBeVisible()
+  await expect(button(page, "Add a machine")).toBeFocused()
+})
+
+test("a bot asks before a command there, and the answer says where it ran", { tag: "@machine.ask" }, async ({ page, open }) => {
+  const s = await coding(page, open)
+  await s.did([{ kind: "approval", id: "approval-1", of: "machine", value: "nas", title: "Fenir wants to run a command on nas.", command: "docker compose pull", may: ["once", "chat", "always"], answer: "open" }], true)
+  const card = page.getByRole("group", { name: "Fenir asks first" })
+  await expect(card).toContainText("docker compose pull")
+  await expect(card).toContainText("It can do all that the account there can.")
+  await expect(button(card, "Always on this machine")).toBeVisible()
+  await s.did([{ kind: "command", id: "c1", text: "docker compose pull", machine: "nas", boxed: false, sites: [], state: "running", code: null, why: "nas is out of reach. It goes on there, and Fenir gets the result when it is back.", output: null }], true)
+  await expect(page.getByRole("button", { name: /^Running on nas/ })).toBeVisible()
+  await expect(page.getByText("nas is out of reach.")).toBeVisible()
+})
