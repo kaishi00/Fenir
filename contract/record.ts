@@ -56,7 +56,7 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
@@ -122,7 +122,7 @@ async function house(dir: string, can: string[]) {
         let state = emptyState
         if (!people.check(cookie.split("=")[1] ?? "")) return state
         for (const bot of parseBots(tidy(await get("/v1/bots"), ""))) state = apply(state, { kind: "bot", bot })
-        const chats = await get("/v1/chats")
+        const chats = { chats: [...(await get("/v1/chats")).chats, ...(await get("/v1/tasks")).tasks] }
         for (const chat of parseChats(tidy(chats, ""))) state = apply(state, { kind: "chat", chat })
         for (const { id } of parseChats(chats)) state = loaded(state, name(id, "chat"), parseMessages(tidy(await get(`/v1/chats/${id}/messages`), "")))
         return state
@@ -426,6 +426,21 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     }
     await ana.ask("GET", `${one}/requests`)
     await ana.ask("GET", `${one}/messages`)
+  },
+  // A task that a chat has, from its start to what came of it.
+  "task": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), id = randomUUID()
+    await say(ana, one, "say I can look into that")
+    await ana.updates(done)
+    await ana.ask("POST", "/v1/tasks", { id, from: one.split("/").at(-1), title: "Compare boilers", goal: "slow The first one is cheaper to run." })
+    await ana.updates(kind("chat"))
+    await h.more(6)
+    await ana.updates((u) => u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task")
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("GET", `/v1/chats/${id}/messages`)
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("PUT", `${one}/read`, { message: (await ana.ask("GET", `${one}/messages`)).messages.at(-1).id })
+    await ana.updates(kind("chat"))
   },
   // One that the bot saves, one that is taken back, one from a message, and one that is typed in, corrected and put back.
   "memory": async (h, ana) => {

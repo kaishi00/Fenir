@@ -18,15 +18,20 @@ export function* addressesIn(text: string): Generator<string> {
   }
 }
 
-/** The address in one form if it may be opened in this chat. */
+/** The address in one form if it may be opened in this chat. A task may open what the chats that it came from and that told it something may, and what is in a goal that the person wrote. */
 export function known(db: Db, chat: string, address: string): string | undefined {
+  const others = db.prepare("SELECT parent AS chat FROM chats WHERE id = ?1 AND kind = 'task' UNION SELECT card ->> 'from' FROM messages WHERE chat = ?1 AND card ->> 'kind' = 'told'").all({ 1: chat }).map((r) => r.chat as string)
+  for (const c of [chat, ...others]) { const it = knownIn(db, c, address); if (it) return it }
+  return undefined
+}
+function knownIn(db: Db, chat: string, address: string): string | undefined {
   const it = tidy(address)
   if (it === undefined) return undefined
   if (db.prepare("SELECT 1 FROM links k JOIN long l ON l.id = k.long WHERE k.address = ? AND l.chat = ? AND l.whole = 1").get(it, chat)) return it
   // Most messages can be passed over by the name of the site, but one that isn't plain letters can be written in several ways.
   const { hostname } = new URL(it), site = /^[a-z][a-z0-9.-]*$/.test(hostname) && !hostname.includes("xn--") ? hostname : ""
   const read = readable(db, "\0") // what is left of an address isn't another one
-  for (const { id, text } of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' AND instr(lower(text), ?) AND (instr(text, '.') OR instr(text, '://')) ORDER BY created DESC").iterate(chat, site) as Iterable<{ id: string; text: string }>) {
+  for (const { id, text } of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND (sender = 'person' OR id IN (SELECT value FROM tasks, json_each(asked) WHERE chat = messages.chat)) AND instr(lower(text), ?) AND (instr(text, '.') OR instr(text, '://')) ORDER BY created DESC").iterate(chat, site) as Iterable<{ id: string; text: string }>) {
     for (const said of addressesIn(read(id, text))) if (said === it) return it
   }
   return undefined

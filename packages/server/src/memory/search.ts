@@ -12,7 +12,7 @@ const mostChats = 5, eachChat = 2, longest = 600
 const counts = [1, 0.7, 0.5, 0.3]
 
 /** Only what is in the index, since that holds what a model may read. The bot is given by the server. */
-const from = "message_words w JOIN indexed i ON i.nr = w.rowid JOIN messages m ON m.id = i.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?2"
+const from = "message_words w JOIN indexed i ON i.nr = w.rowid JOIN messages m ON m.id = i.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?2 AND c.kind <> 'task' AND m.sender <> 'fenir'"
 
 /** The best passages, of a few chats. */
 export function passagesOf(db: Db, bot: string, words: string[]): Passage[] {

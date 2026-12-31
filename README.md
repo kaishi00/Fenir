@@ -15,10 +15,10 @@ shares. Stage 1 was [tried on real computers](scripts/stage1/README.md), stage 2
 - **Personal agent and coding first.** Every other feature gives way to these
   two.
 - **Private by construction.** Each person owns their chats, memory,
-  credentials, files and jobs. Sharing a project never shares anything
+  credentials, files and tasks. Sharing a project never shares anything
   personal.
 - **Small context.** A new personal chat aims to start at about 3,000 tokens.
-- **Work anywhere.** A job runs on whichever of your computers suits it, not
+- **Work anywhere.** A task runs on whichever of your computers suits it, not
   only on the server.
 - **Little upkeep.** One command installs it, it updates itself, and a bad
   update undoes itself.

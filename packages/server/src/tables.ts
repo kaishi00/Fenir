@@ -490,4 +490,39 @@ CREATE INDEX file_bots_bot ON file_bots (bot);
 ALTER TABLE long ADD COLUMN file TEXT REFERENCES files ON DELETE CASCADE;
 CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
 ` },
+  // Tasks: chats that belong to another chat, `parent`, and go with it. A table that others point to can't be made anew without
+  // losing what points there, so the two columns whose values are fixed are.
+  // `card`: what kind of thing Fenir itself says in a message, as JSON. `wakes`: it is there for the bot, which answers it as it does a person.
+  // `tasks`: `asked`: the messages of the person that it came from, as JSON. `why` and `until`: what it waits for. `most`: tokens.
+  // `was`: how it had come out before someone wrote to it again, as JSON.
+  // `began`: the `created` of the message that it works on since it began, or was taken up again. The goal is the chat's first message.
+  // `together`: tasks that a bot started for one thing. `id`: the answer that did. `next`: what the bot does once all of them have ended. `told`: when it was told.
+  { name: "tasks", sql: `
+DROP INDEX bot_chat;
+DROP INDEX chats_active;
+ALTER TABLE chats ADD COLUMN sort TEXT NOT NULL DEFAULT 'session' CHECK (sort IN ('bot-chat', 'session', 'task'));
+UPDATE chats SET sort = kind;
+ALTER TABLE chats DROP COLUMN kind;
+ALTER TABLE chats RENAME COLUMN sort TO kind;
+ALTER TABLE chats ADD COLUMN parent TEXT REFERENCES chats ON DELETE CASCADE;
+CREATE UNIQUE INDEX bot_chat ON chats (bot) WHERE kind = 'bot-chat';
+CREATE INDEX chats_active ON chats (active) WHERE kind = 'session';
+CREATE INDEX chats_tasks ON chats (active) WHERE kind = 'task';
+CREATE INDEX chats_parent ON chats (parent) WHERE parent IS NOT NULL;
+ALTER TABLE messages ADD COLUMN by_whom TEXT NOT NULL DEFAULT 'person' CHECK (by_whom IN ('person', 'model', 'fenir'));
+UPDATE messages SET by_whom = sender;
+ALTER TABLE messages DROP COLUMN sender;
+ALTER TABLE messages RENAME COLUMN by_whom TO sender;
+ALTER TABLE messages ADD COLUMN card TEXT;
+ALTER TABLE messages ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE together (id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, next TEXT NOT NULL, told INTEGER) STRICT;
+CREATE TABLE tasks (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE REFERENCES chats ON DELETE CASCADE, asked TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'waiting', 'done', 'partly', 'failed', 'stopped')),
+  why TEXT, was TEXT, until INTEGER, most INTEGER NOT NULL, began INTEGER NOT NULL, ended INTEGER, together TEXT REFERENCES together
+) STRICT;
+CREATE INDEX messages_wakes ON messages (chat) WHERE wakes = 1;
+CREATE INDEX tasks_together ON tasks (together) WHERE together IS NOT NULL;
+CREATE INDEX tasks_open ON tasks (state) WHERE state IN ('queued', 'running', 'waiting');
+` },
 ]

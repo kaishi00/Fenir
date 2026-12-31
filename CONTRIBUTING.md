@@ -6,7 +6,7 @@ what it is for.
 ## Rules every change keeps
 
 - **Household isolation is a release gate.** One person's chats, memory,
-  credentials, files and jobs never reach another person. That covers
+  credentials, files and tasks never reach another person. That covers
   databases, file access, add-on processes, runner credentials and background
   work such as retrieval and schedules. A change to any of these comes with
   tests that try to cross between two people and fail. Those tests are never
