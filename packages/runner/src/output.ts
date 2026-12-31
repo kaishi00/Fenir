@@ -1,17 +1,25 @@
 // All that a command printed, as the server keeps it.
 import fs from "node:fs/promises"
 import path from "node:path"
-import { notKept, type Gap } from "@fenir/protocol"
+import type { Gap } from "@fenir/protocol"
 import type { Records } from "./records.ts"
 
 /** Of a longer one, this much of its beginning and of its end is kept. */
 export const keptOfBeginning = 2 * 2 ** 20, keptOfEnd = 8 * 2 ** 20
+/** It is cut between two lines if there is an end of one this near, and else between two characters. */
+const near = 2 ** 16
 
 /** Without colors, and of a line that was written over again and again, as progress is, only how it ended. */
 const plain = (text: string): string =>
-  text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\r+\n/g, "\n").replace(/[^\r\n]*\r(?=[^\r\n])/g, "")
+  text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").split("\n").map((line) => {
+    let end = line.length // a pattern for this would take minutes for a line of some megabytes
+    while (line[end - 1] === "\r") end--
+    return line.slice(line.lastIndexOf("\r", end - 1) + 1, end)
+  }).join("\n")
 
-const joined = (head: string, gap: Gap, tail: string) => ({ text: `${plain(head).replace(/\n$/, "")}\n[Fenir] ${notKept(gap)}\n${plain(tail)}`, gap })
+/** Where something is missing. What it is goes along as `gap`: in here, a search would find its words. */
+const joined = (head: string, gap: Gap, tail: string) => ({ text: `${plain(head).replace(/\n$/, "")}\n[…]\n${plain(tail)}`, gap })
+const inCharacter = (byte: number | undefined) => byte !== undefined && (byte & 0xc0) === 0x80
 /** How many lines end in this part of a file. It can be much longer than what fits in memory. */
 async function linesIn(file: fs.FileHandle, from: number, to: number): Promise<number> {
   const some = Buffer.alloc(2 ** 20)
@@ -42,9 +50,13 @@ export async function wholeOutput(records: Records, id: string): Promise<{ text:
       return all.subarray(0, at)
     }
     if (size <= keptOfBeginning + keptOfEnd) return { text: plain((await part(0, size)).toString("utf8")) }
-    // Between two lines, if there is an end of one near.
-    const head = await part(0, keptOfBeginning), tail = await part(size - keptOfEnd, keptOfEnd), lastEnd = head.lastIndexOf(10) + 1, firstEnd = tail.indexOf(10) + 1
-    const to = lastEnd || head.length, from = size - tail.length + firstEnd, before = await linesIn(file, 0, to), lines = await linesIn(file, to, from)
-    return joined(head.subarray(0, to).toString("utf8"), { ...(lastEnd && firstEnd ? { from: before + 1, to: before + lines } : {}), bytes: from - to }, tail.subarray(firstEnd).toString("utf8"))
+    const head = await part(0, keptOfBeginning + 1), tail = await part(size - keptOfEnd, keptOfEnd)
+    let to = head.lastIndexOf(10, keptOfBeginning - 1) + 1, skip = tail.indexOf(10) + 1
+    const atLine = to > keptOfBeginning - near
+    if (!atLine) for (to = keptOfBeginning; to > keptOfBeginning - 3 && inCharacter(head[to]);) to--
+    if (!skip || skip > near) for (skip = 0; skip < 3 && inCharacter(tail[skip]);) skip++
+    const from = size - tail.length + skip, before = await linesIn(file, 0, to), last = before + await linesIn(file, to, from)
+    const first = before + (atLine ? 1 : 2) // of the lines that are missing as a whole
+    return joined(head.subarray(0, to).toString("utf8"), { ...(first <= last ? { from: first, to: last } : {}), bytes: from - to }, tail.subarray(skip).toString("utf8"))
   } finally { await file.close() }
 }

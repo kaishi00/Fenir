@@ -193,9 +193,10 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
   for (const w of webGoes) db.prepare(w.kind === "search" ? "UPDATE web SET text = NULL WHERE nr = ?" : "DELETE FROM web WHERE nr = ?").run(w.nr)
 
-  // The beginning and the end that are kept with a command itself go too.
-  const printed = could<Said>(db, "SELECT c.id, c.output AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.output IS NOT NULL AND h.bot = ?", "c.output", facts, bot), prints = about(db, facts, printed.map((p) => p.text))
-  for (const [i, p] of printed.entries()) if (prints[i]) db.prepare("UPDATE commands SET output = NULL WHERE id = ?").run(p.id)
+  // The beginning and the end that are kept with a command itself go too. A whole output that is still on its way isn't taken any more.
+  const ends = "((c.output ->> 'head') || char(10) || (c.output ->> 'tail'))", printed = could<Said>(db, `SELECT c.id, ${ends} AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.output IS NOT NULL AND h.bot = ?`, ends, facts, bot), prints = about(db, facts, printed.map((p) => p.text))
+  for (const [i, p] of printed.entries()) if (prints[i]) db.prepare("UPDATE commands SET output = NULL, whole = iif(whole = 'shown', 'lost', whole) WHERE id = ?").run(p.id)
+  db.prepare("UPDATE commands SET whole = 'lost' WHERE whole = 'coming' AND chat IN (SELECT id FROM chats WHERE bot = ?)").run(bot)
 
   db.prepare("INSERT INTO schedule_forgets (schedule, forget) SELECT value, ? FROM json_each(?)").run(id, JSON.stringify(reminded))
   drop(db, id, memories)

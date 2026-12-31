@@ -2,7 +2,7 @@
 // because an answer from the server lists it, never from the record alone.
 import { randomUUID } from "node:crypto"
 import { parseSyncResponse, type Command, type Report, type SyncRequest, type SyncResponse } from "@fenir/protocol"
-import { askToStop, inTheWay, probe, startHolder } from "./holder.ts"
+import { askToStop, inTheWay, probe, readOutput, startHolder } from "./holder.ts"
 import { wholeOutput } from "./output.ts"
 import type { Records } from "./records.ts"
 
@@ -70,7 +70,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
         const holder = await probe(records.folder(id)).catch(() => "alive")
         stage = records.stage(id)
         if (stage === "claimed" && holder === "gone") {
-          records.settle(id, { kind: "unknown", why: "holder-lost" })
+          records.settle(id, { kind: "unknown", why: "holder-lost" }, readOutput(records.folder(id)))
           stage = "ended"
         }
       }
@@ -121,8 +121,11 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
     await until(5000, () => records.stage(c.id) !== "received")
   }
 
+  /** The server has saved how these ended, and wants nothing more of them. */
+  const done = (a: SyncResponse) => records.confirm(a.settled.filter((id) => !a.send.includes(id)))
+
   async function follow(a: SyncResponse): Promise<void> {
-    records.confirm(a.settled.filter((id) => !a.send.includes(id)))
+    done(a)
     for (const id of a.send) {
       if (sending.has(id) || records.stage(id) !== "ended") continue
       sending.add(id)
@@ -182,6 +185,6 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   await stopAll("shutdown")
   const last = await survey()
   if (last.some((r) => r.state === "running")) return // not a confirmed shutdown, so the server isn't told it is one
-  await post(last, new AbortController().signal, true).then((a) => { records.confirm(a.settled) })
+  await post(last, new AbortController().signal, true).then(done) // what it wants the output of is reported again at the next start
     .catch(() => o.log("The server didn't hear about this shutdown. It learns the rest at the next start"))
 }

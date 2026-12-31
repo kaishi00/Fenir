@@ -86,7 +86,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
           const end = performance.now() + stretchMs, put = db.prepare("INSERT INTO pieces (long, at, heading, page, text) VALUES (?, ?, ?, ?, ?)")
           for (let next = pieces.next(); !next.done; next = pieces.next()) { // a `for` would end it at the first break
             const p = next.value
-            put.run(id, ++at, p.heading, p.page ?? null, p.text)
+            put.run(id, ++at, kind === "output" ? null : p.heading, p.page ?? null, p.text) // a line with # in an output is no heading
             tokens += estimate(p.text)
             if (performance.now() > end) return true
           }

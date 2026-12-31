@@ -100,6 +100,27 @@ describe("a command's whole output", { tags: ["work.output"] }, () => {
     assert.equal(h.view(id).whole, "lost")
   })
 
+  test("one that went with the computer's old record is lost", async (t) => {
+    const h = await home(t), id = h.queue("x"), sync = (record: string) => h.commands.sync(h.runner, { protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: 0 }, reports: [] })
+    h.settle(id)
+    sync("r")
+    assert.equal(h.view(id).whole, "coming")
+    sync("another")
+    assert.equal(h.view(id).whole, "lost")
+  })
+
+  test("a short one that tells what is forgotten goes, also if it only ends after that, and one that doesn't stays", { tags: ["memory.forget"] }, async (t) => {
+    const h = await home(t), memory = `/v1/bots/${h.bot.id}/memory`, [tells, other, later, coming] = ["x", "y", "z", "w"].map((c) => h.queue(c)) as [string, string, string, string], text = "All:\nwalnuts\nallergic", all = (head: string) => ({ bytes: Buffer.byteLength(head), head, tail: "" })
+    h.settle(tells, all(text))
+    h.settle(other, all("the head of it"))
+    h.settle(coming)
+    const m = (await h.a.ok(h.ana, "POST", memory, { id: randomUUID(), text: "Allergic to walnuts" })).memory
+    await h.a.ok(h.ana, "DELETE", `${memory}/${m.id}`)
+    assert.equal(h.view(coming).whole, "lost", "nobody waits for it any more")
+    h.settle(later, all(text))
+    assert.deepEqual([tells, other, later].map((id) => [h.view(id).whole, h.view(id).output?.head]), [["lost", undefined], ["shown", "the head of it"], ["lost", undefined]])
+  })
+
   test("what is forgotten goes from it, and doesn't come back with one that was on its way", { tags: ["memory.forget"] }, async (t) => {
     const h = await home(t), memory = `/v1/bots/${h.bot.id}/memory`, saved = h.queue("x"), coming = h.queue("y"), text = "Allergic to walnuts since May."
     h.settle(saved, { bytes: 90_000, head: text, tail: "" })

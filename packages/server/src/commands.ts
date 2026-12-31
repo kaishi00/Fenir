@@ -54,8 +54,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   const saving = new Map<string, Promise<void>>()
   /** What becomes of the whole of an output that came just now. */
   const wholeOf = (space: Db, row: Row, output?: Output): Whole | null =>
-    row.chat === null || !output ? null : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : forgotIn(space, row.chat) === row.forgot ? "coming" : "lost"
-  const become = (space: Db, id: string, whole: Whole) => space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id)
+    row.chat === null || !output ? null : forgotIn(space, row.chat) !== row.forgot ? "lost" : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : "coming"
+  const become = (space: Db, id: string, whole: Whole) => space.prepare("UPDATE commands SET whole = ? WHERE id = ?").run(whole, id)
   const settle = (space: Db, id: string, outcome: Outcome, output?: Output) =>
     space.prepare("UPDATE commands SET state = 'settled', outcome = ?, output = ? WHERE id = ? AND state <> 'settled'")
       .run(JSON.stringify(outcome), output ? JSON.stringify(output) : null, id)
@@ -182,7 +182,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   if (row.stop) answer.stop.push(row.id)
                 } else {
                   const whole = wholeOf(s, row, report!.output)
-                  settle(s, row.id, report!.outcome!, report!.output)
+                  settle(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it
                   s.prepare("UPDATE commands SET whole = ? WHERE id = ?").run(whole, row.id)
                   answer.settled.push(row.id)
                   if (whole === "coming") answer.send.push(row.id)
@@ -197,6 +197,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                 if (report?.state === "settled" && row.whole === "coming") answer.send.push(row.id)
             }
           }
+          // The old record is gone, and with it what it still had.
+          if (record === "replaced") s.prepare("UPDATE commands SET whole = 'lost' WHERE runner = ? AND whole = 'coming' AND id NOT IN (SELECT value FROM json_each(?))").run(runner, JSON.stringify(answer.send))
         })
       }
       answer.notFound.push(...reports.keys())
