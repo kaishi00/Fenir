@@ -1,13 +1,17 @@
-// Checks an installation made by scripts/setup/server.sh that nobody has set up yet: what its owner's
+// Checks an installation made by scripts/setup/server.sh or server.ps1 that nobody has set up yet: what its owner's
 // commands run as, everyone else's too on Linux, and that they can't read the household's data. It leaves people called Ana, Ben and Gia behind, so
 // only for a computer that is thrown away. Run it from the account that ran the setup:
 //   node scripts/stage4/own-account.ts <set-up code>
+// On Windows, windows-owner.ps1 runs it: once for an owner whose programs all have an administrator's rights, and then,
+// with "again" and the account's name, for an ordinary one.
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 
-const [code] = process.argv.slice(2), base = "http://127.0.0.1:8420", data = process.platform === "darwin" ? "/Library/Application Support/Fenir" : "/var/lib/fenir"
+const windows = process.platform === "win32"
+const [code, account = os.userInfo().username] = process.argv.slice(2), base = "http://127.0.0.1:8420"
+const data = windows ? `${process.env.ProgramData}\\Fenir` : process.platform === "darwin" ? "/Library/Application Support/Fenir" : "/var/lib/fenir"
 if (!code) throw new Error("Usage: own-account.ts <set-up code>")
 let key = ""
 async function ask(method: string, at: string, body?: unknown): Promise<any> {
@@ -16,25 +20,39 @@ async function ask(method: string, at: string, body?: unknown): Promise<any> {
   assert.equal(r.status, 200, `${method} ${at}: ${JSON.stringify(answer)}`)
   return answer
 }
-key = (await ask("POST", "/v1/set-up", { code, name: "Ana", password: "Ana's own password", device: "check", keep: "secret" })).secret
+const again = code === "again", ana = { name: "Ana", password: "Ana's own password", device: "check", keep: "secret" }
+key = (await ask("POST", again ? "/v1/sign-in" : "/v1/set-up", again ? ana : { ...ana, code })).secret
 let { space } = await ask("GET", "/v1/me")
 
 /** Without a computer's name, so on Fenir's own. */
 async function run(level: "contained" | "trusted", command: string) {
-  const { id } = await ask("POST", `/v1/spaces/${space}/commands`, { job: "check", command, shell: "bash", level, hosts: [], timeoutMs: 30_000 })
-  for (const end = Date.now() + 60_000; ; await new Promise((r) => setTimeout(r, 200))) {
+  const { id } = await ask("POST", `/v1/spaces/${space}/commands`, { job: "check", command, shell: windows ? "powershell" : "bash", level, hosts: [], timeoutMs: 150_000 })
+  for (const end = Date.now() + 180_000; ; await new Promise((r) => setTimeout(r, 200))) {
     const v = await ask("GET", `/v1/spaces/${space}/commands/${id}`)
     if (v.state === "settled") return v
     assert.ok(Date.now() < end, `${command} is still ${v.state}`)
   }
 }
-for (const level of ["contained", "trusted"] as const) {
-  const hello = await run(level, "id -un")
-  assert.deepEqual([hello.outcome, hello.output?.head.trim()], [{ kind: "ended", exitCode: 0 }, os.userInfo().username], level)
-  for (const command of [`ls "${data}"`, `cat "${data}/server.db"`, `echo x > "${data}/x"`, "echo x >> /opt/fenir/packages/server/src/main.ts"]) {
+// Only who is signed in at the screen can contain commands on Windows. And where all programs can read the server's data, the runner refuses the others.
+for (const level of windows ? [again ? "trusted" : "contained"] as const : ["contained", "trusted"] as const) {
+  const hello = await run(level, windows ? "(whoami).Split('\\')[-1]" : "id -un")
+  // On Windows, contained ones have an account of their own.
+  assert.deepEqual([hello.outcome, hello.output?.head.trim()], [{ kind: "ended", exitCode: 0 }, windows && level === "contained" ? "srt-sandbox" : account], `${level}: ${JSON.stringify(hello)}`)
+  const app = `${process.env.ProgramFiles}\\Fenir`
+  for (const command of windows ? [`Get-ChildItem '${data}'`, `Get-Content '${data}\\server.db'`, `Set-Content '${data}\\x' x`, `Set-Content '${app}\\x' x`, `Add-Content (Get-ChildItem '${app}\\*\\packages\\server\\src\\main.ts')[0] x`] : [`ls "${data}"`, `cat "${data}/server.db"`, `echo x > "${data}/x"`, "echo x >> /opt/fenir/packages/server/src/main.ts"]) {
     const v = await run(level, command)
     assert.ok(v.outcome.kind === "ended" && v.outcome.exitCode !== 0, `${level}: ${command} gave ${JSON.stringify(v)}`)
   }
+}
+if (windows && !again) {
+  assert.match((await run("trusted", "whoami")).outcome.why, /could read everyone's data/)
+  // Its task starts the runner again within a minute, also while what the last one started still runs, and that ends as it should.
+  const long = run("contained", "Start-Sleep 80; 'still here'")
+  await new Promise((r) => setTimeout(r, 15_000))
+  const ended = spawnSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match 'runner.src.main.ts.? run ' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }"], { encoding: "utf8" })
+  assert.match(ended.stdout, /^\d+\s*$/, ended.stderr)
+  const { outcome, output } = await long
+  assert.deepEqual([outcome, output?.head.trim()], [{ kind: "ended", exitCode: 0 }, "still here"])
 }
 const runners = (await ask("GET", "/v1/runners")).runners as { kind: string; connection: string }[]
 // The household's hasn't started yet, since nobody has needed it.
@@ -71,4 +89,4 @@ if (process.platform === "linux") {
   fs.rmSync(left)
   console.log("Everyone else's run as fenir-home, and one person's couldn't reach another's, the owner's or the server's.")
 }
-console.log(`The owner's commands run as ${os.userInfo().username}, and none could read or change the server's data or its program.`)
+console.log(`The owner's commands run as ${windows && !again ? "srt-sandbox" : account}, and none could read or change the server's data or its program.`)
