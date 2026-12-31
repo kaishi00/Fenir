@@ -27,7 +27,9 @@ export function noteReminder(db: Db, message: string, slot: string, now: number)
 export const noMore = (db: Db, slot: string): void => { db.prepare("DELETE FROM notices WHERE slot = ?").run(slot) }
 
 /** `at`: when its answer was made, which is also what a chat was read up to. */
-export type Notice = { id: string; chat: string; slot: string | null; at: number; bot: string; why: Why; text: string; problem: string | null; created: number }
+export type Notice = { id: string; chat: string; slot: string | null; at: number; bot: string; why: Why; text: string; problem: string | null; created: number; asks: Asks | null }
+/** A question that waits for the person. `what`: all of what they say yes to, as the app shows it. `sites`: what it wants to reach. */
+export type Asks = { id: string; of: string; title: string; what: string; sites: string | null; may: string[] }
 export type Delivery = { notice: string; chat: string; slot: string | null; device: string; tries: number; again: number }
 
 /** Takes away what was read by now or is old. */
@@ -50,10 +52,32 @@ const drop = (db: Db) => db.prepare("DELETE FROM notices WHERE shared = 1 AND NO
 export const deliveries = (db: Db): Delivery[] => db.prepare("SELECT d.notice, n.chat, n.slot, d.device, d.tries, d.again FROM deliveries d JOIN notices n ON n.id = d.notice ORDER BY d.again, n.created").all() as Delivery[]
 /** When the oldest that nobody was told of yet was made. */
 export const waiting = (db: Db): number | undefined => (db.prepare("SELECT min(created) AS first FROM notices WHERE shared = 0").get()!.first ?? undefined) as number | undefined
-export const notice = (db: Db, id: string): Notice | undefined => db.prepare(`
-  SELECT n.id, n.chat, n.slot, m.created AS at, b.name AS bot, n.why, m.text, coalesce(m.problem, (SELECT title FROM approvals WHERE message = m.id AND answer IS NULL)) AS problem, n.created FROM notices n JOIN messages m ON m.id = n.message JOIN chats c ON c.id = n.chat JOIN bots b ON b.id = c.bot WHERE n.id = ?`).get(id) as Notice | undefined
+export function notice(db: Db, id: string): Notice | undefined {
+  const n = one(db, id)
+  return n && { ...n, asks: asking(db, n.message) }
+}
+/** The newest question in a message that is still open. */
+function asking(db: Db, message: string): Asks | null {
+  const r = db.prepare("SELECT id, of, value, title, may, later FROM approvals WHERE message = ? AND answer IS NULL ORDER BY rowid DESC LIMIT 1").get(message) as { id: string; of: string; value: string; title: string; may: string; later: string | null } | undefined
+  if (!r) return null
+  const command = r.later === null ? undefined : (JSON.parse(r.later) as { command: string }).command
+  return { id: r.id, of: r.of, title: r.title, what: r.of === "command" ? r.value : command ?? "", sites: r.of === "site" ? r.value : null, may: JSON.parse(r.may) as string[] }
+}
+const one = (db: Db, id: string) => db.prepare(`
+  SELECT n.id, n.message, n.chat, n.slot, m.created AS at, b.name AS bot, n.why, m.text, coalesce(m.problem, (SELECT title FROM approvals WHERE message = m.id AND answer IS NULL)) AS problem, n.created FROM notices n JOIN messages m ON m.id = n.message JOIN chats c ON c.id = n.chat JOIN bots b ON b.id = c.bot WHERE n.id = ?`).get(id) as (Omit<Notice, "asks"> & { message: string }) | undefined
 export const over = (db: Db, d: Delivery): void => transaction(db, () => { db.prepare("DELETE FROM deliveries WHERE notice = ? AND device = ?").run(d.notice, d.device); drop(db) })
 export const later = (db: Db, d: Delivery, again: number): void => { db.prepare("UPDATE deliveries SET tries = tries + 1, again = ? WHERE notice = ? AND device = ?").run(again, d.notice, d.device) }
+
+/** What stands on a device now, in the place of the one that was there for the same. */
+export const stands = (db: Db, device: string, n: Notice): void => { db.prepare("INSERT OR REPLACE INTO notices_shown (device, place, notice, chat, at, asks) VALUES (?, ?, ?, ?, ?, ?)").run(device, n.slot ?? n.chat, n.id, n.chat, n.at, n.asks?.id ?? null) }
+/** What stands on devices and is no news any more: it was read, its question was answered or taken back, or its chat is gone. */
+export const outdated = (db: Db): { device: string; notice: string }[] => db.prepare(`
+  SELECT s.device, s.notice FROM notices_shown s LEFT JOIN chats c ON c.id = s.chat
+  WHERE c.id IS NULL OR c.read >= s.at OR (s.asks IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals WHERE id = s.asks AND answer IS NULL)) ORDER BY s.rowid`).all() as { device: string; notice: string }[]
+export const takenBack = (db: Db, device: string, notices?: string[]): void => transaction(db, () => {
+  if (!notices) db.prepare("DELETE FROM notices_shown WHERE device = ?").run(device)
+  else for (const n of notices) db.prepare("DELETE FROM notices_shown WHERE device = ? AND notice = ?").run(device, n)
+})
 
 export type Target = { id: string; session: string; transport: string; address: string; preview: boolean }
 /** Each belongs to a session and goes with it, whoever ends that. An app makes its ID, so two people can have the same one. */

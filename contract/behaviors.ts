@@ -218,6 +218,12 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Phone"],
     joined: true,
   },
+  "notify.iphone": {
+    promise: "An iPhone is told without anyone between it and the household's server being able to read it, a question comes with all that a yes would allow, and what was read or answered elsewhere is taken away again.",
+    real: ["Phone"],
+    joined: true,
+    open: "The app can't show them yet, and the relay isn't online.",
+  },
   "app.saved-copy": {
     promise: "Opening Fenir, a bot or a chat shows the saved copy at once, and what changed since follows.",
     real: ["Phone"],

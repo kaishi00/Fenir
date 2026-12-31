@@ -738,4 +738,9 @@ ALTER TABLE together RENAME COLUMN repairs TO idle;
 UPDATE together SET idle = 0;
 ALTER TABLE together ADD COLUMN counted INTEGER;
 ` },
+  // What stands on a device that can take a notification away again, the last of each chat or reminder. `at`: when its answer was made. `asks`: the question in it.
+  // It stays without its chat, or nobody would know that there is something to take away.
+  { name: "notices-shown", sql: `
+CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TEXT NOT NULL, chat TEXT NOT NULL, at INTEGER NOT NULL, asks TEXT, PRIMARY KEY (device, place)) STRICT;
+` },
 ]
