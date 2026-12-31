@@ -194,6 +194,19 @@ describe("a bot that gets nowhere", { tags: ["work.loops"] }, () => {
     assert.equal(a.ai.asked.at(-1)!.answerNow, undefined)
   })
 
+  test("one that was corrected twice and then gets nowhere isn't told to do the rest, which it can't", async (t) => {
+    const { a, ana, chat, calls, get } = await setup(t, async () => {
+      // The person writes while the first and the second one run.
+      if (calls.length <= 2) await a.send(ana, id, "use note 20 this / // quiet It is gone")
+      return { text: "Gone", failed: true }
+    }), id = crypto.randomUUID()
+    await a.ok(ana, "POST", "/v1/tasks", { id, from: chat, goal: "use note 20 this / // quiet It is gone" })
+    await until("its question", async () => (await get(id)).task.state === "waiting")
+    assert.deepEqual([(await get(id)).task.why, calls.length], ["person", 5])
+    assert.deepEqual((await a.messages(ana, id)).flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), ["goal"])
+    assert.equal((await a.messages(ana, chat)).at(-1)!.text, "It is gone")
+  })
+
   test("follow-up rounds go on without the person as long as they bring something, and no request is made while they run", async (t) => {
     const { a, ana, chat, tasks } = await rounds(t, 12, (n) => `say Result ${n}`)
     await a.send(ana, chat, "Do all of it while I'm away")

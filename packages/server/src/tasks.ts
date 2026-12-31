@@ -127,7 +127,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   /**
    * Whether this answer may have lost sight of something that was written to it, since what it works on or since it last went through that:
    * after the answer to that it did something else, or was written to again. Its last words are no more than that answer where it did nothing since,
-   * so to go through everything would only bring them again.
+   * so to go through everything would only bring them again. What it did within that answer doesn't count either: it read what was written right before all of it.
    */
   const mayMiss = (db: Db, chat: string, began: number) => db.prepare(`SELECT 1 FROM messages w JOIN messages x ON x.chat = w.chat
     WHERE w.chat = ?1 AND w.created > max(?2, coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'check'), 0)) AND (w.sender = 'person' OR w.card ->> 'kind' = 'told')
@@ -342,7 +342,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       }
       if (owed(db, chat)) return true
       const good = end.state === "done" || end.state === "too-long"
-      if (good && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
+      if (good && !stuck(db, chat) && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
       // One that got nowhere has said what is in its way, and waits like one that asks.
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.

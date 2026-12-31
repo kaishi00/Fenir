@@ -277,6 +277,16 @@ describe("steering a task", { tags: ["task.steer"] }, () => {
     assert.deepEqual([a.ai.asked.length, await reports()], [2, [[task, "done", "Verde"]]])
   })
 
+  test("one that it works on right away, and then ends, isn't asked about again", async (t) => {
+    const g = gate(), { a, ana, calls, start, is, reports } = await setup(t, { go: g.go }), task = await start("use note 1 x // say Green")
+    await until("the step", () => calls.length === 1)
+    await a.send(ana, task, "use note 2 y%n / I will // say Verde")
+    await g.next(3)
+    await is(task, "done")
+    assert.deepEqual((await a.messages(ana, task)).flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), ["goal"])
+    assert.deepEqual([calls, (await reports()).length], [["x", "y1", "y2"], 1])
+  })
+
   test("one that is answered without saying how the task came out is asked for that alone", async (t) => {
     const g = gate(), { a, ana, calls, start, is, reports } = await setup(t, { go: g.go }), task = await start("use note 1 x // forgets Green")
     await until("the step", () => calls.length === 1)
