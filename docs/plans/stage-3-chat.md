@@ -33,7 +33,7 @@ What holds for all of them:
 - **What can't be drawn stands there as it was written,** also while its part of the app hasn't come yet.
 - **A chart or a diagram is drawn once, when its block is complete.** Until then a line says that it is being drawn.
 - **Who needs none of it fetches none of it.** KaTeX, highlight.js and Mermaid each come with the first answer that needs them and stay on the device. `keep.js` leaves them out of what every device fetches (`later` in `vite.config.ts`).
-- **It costs every request about 105 tokens** in the instructions for bots. A test holds all of those under 660.
+- **It costs every request about 80 tokens** in the instructions for bots. A test holds all of those under 660.
 - Colors tell series apart, but never alone: names stand beside them and "Show the numbers" has all of them. The eight colors are in `colors.css` and stay the same in every scheme.
 
 Limits: 1,000 places and 8 series in a chart, 8 parts in a share, 20,000 characters in a diagram, colors for code up to 30,000 characters.
