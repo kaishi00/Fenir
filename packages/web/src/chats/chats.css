@@ -238,3 +238,28 @@
 .ticks a { flex: none; padding: 4px; }
 .known-take { display: grid; gap: 10px; }
 .drop.to .icon { rotate: -90deg; }
+
+/* Reminders: in a chat, on Home and on their page. */
+.reminder { display: grid; gap: 4px; width: 100%; overflow-wrap: anywhere; }
+.reminder .buttons { padding-top: 8px; }
+.reminder b { font-weight: 600; }
+.reminder p:focus { outline: 0; }
+.came { font-size: 1.125rem; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.came[data-done] { font-weight: 500; color: var(--muted); }
+.soon { display: grid; gap: 14px; }
+.soon .soon-days { display: grid; gap: 16px; padding-top: 0; }
+.soon .day-of { font-weight: 600; padding-bottom: 4px; }
+.soon .soon-times { display: grid; gap: 6px; padding-top: 0; }
+.soon .soon-times li { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: 0 10px; overflow-wrap: anywhere; }
+.soon .soon-times time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.soon .text-button { text-decoration: none; }
+.coming { display: grid; gap: 28px; padding: 6px 0 24px; }
+.coming > .muted { max-width: 62ch; }
+.coming h2 { padding-bottom: 12px; }
+.coming section > ul { display: grid; gap: 20px; }
+.coming .reminder .buttons { gap: 4px 18px; padding-top: 2px; }
+.coming .fact .buttons { gap: 8px; padding-top: 4px; }
+.fact.reminds { max-width: none; gap: 14px; }
+.reminds .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 14px; }
+.reminds .input { background: var(--bg); font-family: inherit; font-size: 1rem; }
+.reminds select.input { appearance: none; padding-right: 36px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 18px; }

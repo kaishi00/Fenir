@@ -32,7 +32,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     const { p, a, ana, ben, gia, id, at, chats } = await house(t)
     for (const [d, c] of [[ben, chats.ben], [gia, chats.gia]] as const) {
       const { models } = await shown(a, d)
-      assert.deepEqual(models[0], { ref: { account: id, model: "small" }, name: "Small", accountName: "Family", from: "Ana", context: 32_000, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true, effort: null, fast: null, tools: true })
+      assert.deepEqual(models[0], { ref: { account: id, model: "small" }, name: "Small", accountName: "Family", from: "Ana", context: 32_000, efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], guessed: true, effort: null, fast: null, tools: true, sees: null })
       assert.equal((await said(a, d, c, "say Hello")).text, "Hello")
       assert.deepEqual(parseAccounts(await a.ok(d, "GET", "/v1/accounts")), [])
       for (const [method, where, body] of [["PUT", at, { name: "Mine" }], ["DELETE", at], ["PUT", `${at}/share`, { on: false }], ["GET", `${at}/uses`]] as const) assert.equal((await a.call(d, method, where, body)).status, 404)

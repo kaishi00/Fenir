@@ -1,19 +1,15 @@
-// The release gate: one person's things never reach another. Never skip these.
+// The release gate: one person's things never reach another. Never skip these. Each route by itself is in routes-1 to routes-4.
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { describe, test } from "node:test"
+import { test } from "node:test"
 import { computer } from "../packages/runner/test/contained.ts"
 import { askToStop } from "../packages/runner/src/holder.ts"
 import { folder, until, windows } from "../packages/runner/test/helpers.ts"
 import { openChats } from "../packages/server/src/chats.ts"
 import { cases, household, type Captured, type Marker } from "./household.ts"
-
-describe("each route", { tags: ["household.isolation"] }, () => {
-  for (const [name, crossing] of Object.entries(cases)) test(name, async (t) => crossing(await household(t)))
-})
 
 /** The marker as it is, and in the forms it could be passed on in. */
 function holds(text: string, m: Marker): boolean {
@@ -46,7 +42,7 @@ test("no model request holds two people's things, and a plan gets only its owner
   // Ben and Gia each opened another chat, so what they said in the ones before is read beside it.
   await until("the reader", () => h.asked().filter(reads).length >= 2)
   const asked = h.asked()
-  assert.equal(asked.filter((r) => !reads(r)).length, 6)
+  assert.equal(asked.filter((r) => !reads(r)).length, 9)
   for (const { token, text } of asked) {
     const owners = [...new Set(h.markers.filter((m) => holds(text, m)).map((m) => m.owner))], plan = h.markers.find((m) => m.text === token)
     assert.equal(owners.length, 1, text)
@@ -145,10 +141,10 @@ if (!process.env.FENIR_GATE_COPY)
       }
       const link = (from: string, to: string) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.symlinkSync(from, to, "junction") }
       for (const p of ["protocol", "engine"]) link(path.join(copy, "packages", p), path.join(copy, "node_modules", "@fenir", p))
-      for (const [p, ...library] of [["runner", "@anthropic-ai", "sandbox-runtime"], ["engine", "@earendil-works", "pi-ai"]] as const)
+      for (const [p, ...library] of [["runner", "@anthropic-ai", "sandbox-runtime"], ["engine", "@earendil-works", "pi-ai"], ["server", "pdfjs-dist"]] as const)
         link(fs.realpathSync(path.join(root, "packages", p, "node_modules", ...library)), path.join(copy, "node_modules", ...library))
       const { NODE_TEST_CONTEXT: _, ...env } = process.env // set in here, it would keep the inner run from testing
-      const run = () => spawnSync(process.execPath, ["--test", "--test-reporter=tap", `--test-name-pattern=each route ${crossing}$`, "gate/crossing.test.ts"], { cwd: copy, encoding: "utf8", env: { ...env, FENIR_GATE_COPY: "1" } })
+      const run = () => spawnSync(process.execPath, ["--test", "--test-reporter=tap", `--test-name-pattern=each route ${crossing}$`, "gate/routes-1.test.ts"], { cwd: copy, encoding: "utf8", env: { ...env, FENIR_GATE_COPY: "1" } })
       const before = run()
       assert.equal(before.status, 0, before.stdout)
       assert.match(before.stdout, new RegExp(`ok \\d+ - ${crossing}`))

@@ -63,6 +63,10 @@ CREATE UNIQUE INDEX runners_local ON runners (kind) WHERE kind = 'local';
   { name: "web", sql: `
 CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (person, day)) STRICT, WITHOUT ROWID;
 ` },
+  // How much a person's files may take. Without a row, as much as there is.
+  { name: "file-limits", sql: `
+CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
+` },
 ]
 
 /** Each space.db */
@@ -460,4 +464,105 @@ CREATE INDEX web_long ON web (long);
 ` },
   // Whether a bot may search the web and open addresses.
   { name: "web-bots", sql: `ALTER TABLE bots ADD COLUMN web INTEGER NOT NULL DEFAULT 1` },
+  // A person's files. The bytes are in the folder `files` beside this database, under `disk`, a name that the server makes. What the person and
+  // the app call one is only ever text. `type`: told by its bytes, so null until they are there. `has`: how many arrived, and `last`: when the last
+  // did. `small_of`: the picture that this is the model's copy of. `sent`: it was in a message once. `file_bots`: who it was given to.
+  // In `message_files`, without `file` it was deleted. `told`: what went to the model of it with the message, which stays the same. `went` and `whole`:
+  // how many tokens of how many, if the model couldn't read on by itself.
+  { name: "files", sql: `
+CREATE TABLE files (
+  id TEXT PRIMARY KEY, disk TEXT NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT,
+  size INTEGER NOT NULL, has INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL,
+  small_of TEXT REFERENCES files ON DELETE CASCADE, sent INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('arriving', 'reading', 'ready', 'failed')), problem TEXT
+) STRICT;
+CREATE INDEX files_small_of ON files (small_of) WHERE small_of IS NOT NULL;
+CREATE INDEX files_created ON files (created);
+CREATE TABLE message_files (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, told TEXT, went INTEGER, whole INTEGER,
+  PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX message_files_file ON message_files (file);
+CREATE INDEX message_files_untold ON message_files (message) WHERE told IS NULL;
+CREATE TABLE file_bots (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, PRIMARY KEY (file, bot)) STRICT;
+CREATE INDEX file_bots_bot ON file_bots (bot);
+ALTER TABLE long ADD COLUMN file TEXT REFERENCES files ON DELETE CASCADE;
+CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
+` },
+  // Tasks: chats that belong to another chat, `parent`, and go with it. A table that others point to can't be made anew without
+  // losing what points there, so the two columns whose values are fixed are.
+  // `card`: what kind of thing Fenir itself says in a message, as JSON. `wakes`: it is there for the bot, which answers it as it does a person.
+  // `tasks`: `asked`: the messages of the person that it came from, as JSON. `why` and `until`: what it waits for. `most`: tokens.
+  // `was`: how it had come out before someone wrote to it again, as JSON.
+  // `began`: the `created` of the message that it works on since it began, or was taken up again. The goal is the chat's first message.
+  // `together`: tasks that a bot started for one thing. `id`: the answer that did. `next`: what the bot does once all of them have ended. `told`: when it was told.
+  { name: "tasks", sql: `
+DROP INDEX bot_chat;
+DROP INDEX chats_active;
+ALTER TABLE chats ADD COLUMN sort TEXT NOT NULL DEFAULT 'session' CHECK (sort IN ('bot-chat', 'session', 'task'));
+UPDATE chats SET sort = kind;
+ALTER TABLE chats DROP COLUMN kind;
+ALTER TABLE chats RENAME COLUMN sort TO kind;
+ALTER TABLE chats ADD COLUMN parent TEXT REFERENCES chats ON DELETE CASCADE;
+CREATE UNIQUE INDEX bot_chat ON chats (bot) WHERE kind = 'bot-chat';
+CREATE INDEX chats_active ON chats (active) WHERE kind = 'session';
+CREATE INDEX chats_tasks ON chats (active) WHERE kind = 'task';
+CREATE INDEX chats_parent ON chats (parent) WHERE parent IS NOT NULL;
+ALTER TABLE messages ADD COLUMN by_whom TEXT NOT NULL DEFAULT 'person' CHECK (by_whom IN ('person', 'model', 'fenir'));
+UPDATE messages SET by_whom = sender;
+ALTER TABLE messages DROP COLUMN sender;
+ALTER TABLE messages RENAME COLUMN by_whom TO sender;
+ALTER TABLE messages ADD COLUMN card TEXT;
+ALTER TABLE messages ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE together (id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, next TEXT NOT NULL, told INTEGER) STRICT;
+CREATE TABLE tasks (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL UNIQUE REFERENCES chats ON DELETE CASCADE, asked TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'waiting', 'done', 'partly', 'failed', 'stopped')),
+  why TEXT, was TEXT, until INTEGER, most INTEGER NOT NULL, began INTEGER NOT NULL, ended INTEGER, together TEXT REFERENCES together
+) STRICT;
+CREATE INDEX messages_wakes ON messages (chat) WHERE wakes = 1;
+CREATE INDEX tasks_together ON tasks (together) WHERE together IS NOT NULL;
+CREATE INDEX tasks_open ON tasks (state) WHERE state IN ('queued', 'running', 'waiting');
+` },
+  // Reminders. `chat`: where it was asked for, or null for the Bot Chat. `at`: as a clock in `zone` shows it, or in the person's own if that is null.
+  // `repeat`, `was`, `wants`: as JSON. `next`: when it comes next, and `again`: when one that was put off does. `last`: the day it came last. `was`: how it
+  // was before a bot changed it. `wants`: what a bot would like to do. `outside`: it can hold what strangers wrote. `forget`: what it says was forgotten, so no model gets it.
+  // `comings`: each time that it came or was left out, once. `clock`: in one row, the person's time zone, the one they wrote from last, and the one they said theirs isn't.
+  // `slot` of a notice: whose it is, if not its chat's. One of a chat takes the place of the one before, and one of a reminder only of the same reminder's.
+  { name: "schedules", sql: `
+CREATE TABLE schedules (
+  id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT REFERENCES chats ON DELETE SET NULL,
+  words TEXT NOT NULL, at TEXT NOT NULL, zone TEXT, repeat TEXT, missed TEXT NOT NULL CHECK (missed IN ('once', 'skip')),
+  state TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, next INTEGER, again INTEGER, last TEXT, was TEXT, wants TEXT,
+  outside INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE TABLE schedule_forgets (schedule TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE, forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE, PRIMARY KEY (schedule, forget)) STRICT;
+CREATE INDEX schedule_forgets_forget ON schedule_forgets (forget);
+CREATE INDEX schedules_bot ON schedules (bot);
+CREATE INDEX schedules_chat ON schedules (chat) WHERE chat IS NOT NULL;
+CREATE INDEX schedules_next ON schedules (next) WHERE next IS NOT NULL;
+CREATE INDEX schedules_again ON schedules (again) WHERE again IS NOT NULL;
+CREATE TABLE comings (
+  schedule TEXT NOT NULL REFERENCES schedules ON DELETE CASCADE, due INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('came', 'skipped')),
+  more INTEGER NOT NULL, at INTEGER NOT NULL, message TEXT REFERENCES messages ON DELETE SET NULL, done INTEGER,
+  PRIMARY KEY (schedule, due)
+) STRICT;
+CREATE INDEX comings_message ON comings (message) WHERE message IS NOT NULL;
+CREATE TABLE clock (own TEXT, here TEXT, not_own TEXT) STRICT;
+INSERT INTO clock DEFAULT VALUES;
+ALTER TABLE notices ADD COLUMN slot TEXT;
+CREATE INDEX notices_slot ON notices (slot) WHERE slot IS NOT NULL;
+` },
+  // `unseen`: pictures that a forget took from models, until it is taken back. `wide` and `high`: of the copy of a picture that models get, once all of it is there. `seen`: that copy goes along with the message.
+  { name: "pictures", sql: `
+ALTER TABLE files ADD COLUMN wide INTEGER;
+ALTER TABLE files ADD COLUMN high INTEGER;
+ALTER TABLE message_files ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE unseen (
+  message TEXT NOT NULL, nr INTEGER NOT NULL, forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE,
+  PRIMARY KEY (message, nr, forget), FOREIGN KEY (message, nr) REFERENCES message_files ON DELETE CASCADE
+) STRICT;
+CREATE INDEX unseen_forget ON unseen (forget);
+` },
 ]

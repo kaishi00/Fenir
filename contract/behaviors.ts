@@ -100,6 +100,41 @@ export const behaviors: Record<string, Behavior> = {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],
   },
+  "remind.on-time": {
+    promise: "A reminder comes at its time, to every device that is told of things, with the words it was set with and without asking a model. If Fenir was off, it comes once or not at all, as it was set, and never for each time that was missed.",
+    joined: true,
+    real: ["Phone"],
+    open: "No reminder has reached a locked phone yet.",
+  },
+  "remind.change": {
+    promise: "Once a reminder is changed, paused or canceled, nothing comes of it as it was before, also not after a restart.",
+    joined: true,
+  },
+  "remind.zone": {
+    promise: "A person sees the day, the time and the time zone of each reminder. No reminder moves because a device is somewhere else, unless they say so.",
+    joined: true,
+  },
+  "remind.consent": {
+    promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
+  },
+  "task.run": {
+    promise: "A bot does long work in a task of its own, up to four of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+  },
+  "task.steer": {
+    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped never by itself.",
+  },
+  "task.together": {
+    promise: "When a bot starts several tasks for one thing, it goes on once, when all of them have ended.",
+  },
+  "task.wait": {
+    promise: "A task that can't go on says why: it has used up its tokens, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
+  },
+  "task.long": {
+    promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
+  },
+  "task.recover": {
+    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again.",
+  },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
     joined: true,
@@ -178,6 +213,16 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
     real: ["Server", "Mac"],
     open: "One person signed in to their real plan on a Linux server, from their own browser, and it answered (2026-12-30). A second person signed in to the same plan: both answered at once, and signing one out left the other signed in. Two different plans at once weren't tried, nor any on a Mac. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
+  },
+  "file.add": {
+    promise: "A person can add a file to a message, and it arrives whole after a lost connection.",
+    joined: true,
+    open: "The server keeps it whole and answers once it is there. No screen adds one yet, so no test joins the two.",
+  },
+  "file.read": {
+    promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
+    joined: true,
+    open: "PDF, Word, Excel, pictures, text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
   },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",

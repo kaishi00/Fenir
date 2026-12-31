@@ -1,6 +1,7 @@
 // What an app and the server say to each other about chats, and how every app
 // keeps up. Times are milliseconds since 1970.
 import { bad, id, integer, list, object, oneOf, text } from "./parse.ts"
+import { parseSchedule, type Schedule } from "./schedules.ts"
 
 export type ModelRef = { account: string; model: string }
 /** How much a model thinks before it answers, from nothing to all it can. */
@@ -12,9 +13,9 @@ export type Choice = ModelRef & { effort?: Effort; fast?: true }
 export type Fast = { costs: "plan" | "credits" } | { costs: "price"; times: number }
 /**
  * A model that a person can choose. `context`: how many tokens fit into a request and its answer. Null if nobody said. `from`: who shares it with them. Null if it is their own.
- * `efforts`: what can be chosen for it, the least first. None if there is nothing to choose. `guessed`: nobody says which it has, so these are all there are. `effort`: what it does by itself. Null if nobody said. `fast`: null if it can't, or its owner doesn't let them. `tools`: whether it can use Fenir's tools.
+ * `efforts`: what can be chosen for it, the least first. None if there is nothing to choose. `guessed`: nobody says which it has, so these are all there are. `effort`: what it does by itself. Null if nobody said. `fast`: null if it can't, or its owner doesn't let them. `tools`: whether it can use Fenir's tools. `sees`: whether it takes pictures. Null if nobody said.
  */
-export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null; efforts: Effort[]; guessed: boolean; effort: Effort | null; fast: Fast | null; tools: boolean }
+export type Offered = { ref: ModelRef; name: string; accountName: string; from: string | null; context: number | null; efforts: Effort[]; guessed: boolean; effort: Effort | null; fast: Fast | null; tools: boolean; sees: boolean | null }
 /**
  * What `GET /v1/models` answers with, at once, from the lists saved last. `problems`: accounts whose list couldn't
  * be brought up to date, and why. Of a shared one it never says why. `loading`: those that have none yet. An update says when there is something new.
@@ -79,7 +80,8 @@ export const faceColors = ["iris", "ice", "blue", "mint", "lime", "amber", "rose
 export const most = { name: 40, personality: 2500, instructions: 8000, profile: 2000, line: 300, memory: 300 } as const
 /** A text that was there before, and until when. */
 export type Version = { text: string; until: number }
-const kinds = ["bot-chat", "session"] as const
+const senders = ["person", "model", "fenir"] as const
+const kinds = ["bot-chat", "session", "task"] as const
 /** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
 const doings = ["nothing", "thinking", "writing"] as const
 /**
@@ -89,14 +91,50 @@ const doings = ["nothing", "thinking", "writing"] as const
  * read, on any of their devices. An answer after that is unread.
  * `summary`: up to the `created` of `upto`, the model gets this chat in short.
  * `next`: the model it gets once a summary makes it fit. Until then it goes on with the one it has. In there, null is its bot's.
+ * `task`: only for a task, which isn't in the list of sessions.
  */
-export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null } }
+export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; task?: Task }
+const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "stopped-twice", "unsaid"] as const
+/**
+ * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
+ * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
+ * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out.
+ * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `ended`: null while it isn't.
+ */
+export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null }
+/**
+ * What Fenir itself says in a chat. "goal": a task began. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
+ * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "told": its bot passed something on to it, `from` a chat. "then": all that a bot started together have ended, as `tasks` says, and it goes on. "task": what came of one, in the chat it belongs to.
+ */
+export type Card = { kind: "goal" | "part" | "check" | "how" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[] } | ({ kind: "task" } & Came) | Reminded
+/** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
+export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
+/** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. */
+export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"] }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
-  | { from: "person" }
+  /** `files`: what they added to it. */
+  | { from: "person"; files?: AddedFile[] }
+  /** `card`: null for one that only a newer server knows. */
+  | { from: "fenir"; card: Card | null }
   /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. */
   | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[] }
 )
+/**
+ * How far a file is. "stalled": nothing of it came for a while, so it is still on the device it comes from. "reading": it is here, and Fenir
+ * takes the text out of it. A message is answered once all of its files are "ready".
+ */
+const fileStates = ["arriving", "stalled", "reading", "ready", "failed"] as const
+/** `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
+export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[] }
+/** A file as its message shows it. "gone": it was deleted, and only its name is left. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
+export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number } } | { id: null; name: string; state: "gone" }
+/** How many files fit into a message, how large each can be, and how much of it goes in one piece at most, in bytes. */
+export const mostFiles = 10, largestFile = 25 * 2 ** 20, largestPiece = 2 ** 20
+/** For models, the app makes a copy of a picture: a JPEG with at most so many pixels a side, and at most so many bytes. It is sent as a file of its own, with the ID of the picture as `smallOf`. The picture is ready once both are there. */
+export const longestSide = 1600, largestCopy = 3 * 2 ** 20
+/** How much a person's files take, in bytes. `limit`: null if there is none. */
+export type Space = { person: string; name: string; used: number; limit: number | null }
 /**
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
@@ -105,21 +143,26 @@ export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean }
   | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
+  /** It started one. As it is now. */
+  | { kind: "task"; task: string; title: string; state: Task["state"] }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[]; now?: { site: string | null } }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
+  /** It set or changed a reminder, or would like to. As that is now. */
+  | { kind: "schedule"; schedule: Schedule }
   /** What a bot may not do by itself, since it read something from outside. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
   | { kind: "asks"; id: string; what: (typeof wants)[number]; text: string | null; replaces: string[]; answer: (typeof askAnswers)[number] }
 /** One thing a bot remembers. `chat` and `message`: where it comes from, null if that is gone or it was typed in. `about`: when it was true, if that is another time. `applies`: the situation it holds for, null for always. `history`: what it replaced, the last first. */
 export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; created: number; about: number | null; applies: string | null; history: { text: string; created: number; replaced: number }[] }
-/** What forgetting it takes besides itself: where else in the bot's chats it was said, and what stays as it is, which the person wrote. */
-export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][] }
+/** What forgetting it takes besides itself: where else in the bot's chats it was said. And what stays as it is: what the person wrote, and their files that say it. */
+export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][]; files: { id: string; name: string }[] }
 /** What a person writes that goes with every message to a bot. */
 export const writtenFor = ["profile", "personality", "instructions"] as const
 const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const, wants = ["remember", "correct", "forget"] as const, askAnswers = ["open", "done", "declined"] as const
 export type State = (typeof states)[number]
-const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile", "skills", "web"] as const
+/** "steered": the person said something meanwhile, so it went on in another answer. */
+const states = ["writing", "done", "steered", "too-long", "stopped", "interrupted", "failed"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "schedules", "files", "skills", "web"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
@@ -213,6 +256,14 @@ export function parseChat(x: unknown): Chat {
     read: c.read === undefined ? 0 : integer(c.read, "read"), answered: c.answered === null || c.answered === undefined ? null : integer(c.answered, "answered"),
     ...(c.summary === undefined ? {} : { summary: { upto: integer(object(c.summary, "summary").upto, "upto") } }),
     ...(c.next === undefined ? {} : { next: { model: object(c.next, "next").model === null ? null : parseChosen(object(c.next, "next").model) } }),
+    ...(c.task === undefined || c.task === null ? {} : { task: parseTask(c.task) }),
+  }
+}
+function parseTask(x: unknown): Task {
+  const t = object(x, "task"), or0 = (v: unknown, what: string) => (v === null ? null : integer(v, what))
+  return {
+    from: id(t.from, "from"), goal: text(t.goal, "goal"), state: oneOf(t.state, "state", taskStates), why: reasons.find((r) => r === t.why) ?? null,
+    until: or0(t.until, "until"), most: integer(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"),
   }
 }
 
@@ -222,7 +273,9 @@ export function parseDid(x: unknown): Did | undefined {
   switch (d.kind) {
     case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true }
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
+    case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
     case "searched": return { kind: d.kind }
+    case "schedule": return { kind: d.kind, schedule: parseSchedule(d.schedule) }
     case "web": return {
       kind: d.kind, searches: list(d.searches, "searches", (x) => { const { words } = object(x, "search"); return { words: words === null ? null : text(words, "words") } }),
       pages: list(d.pages, "pages", (x) => { const p = object(x, "page"); return { title: text(p.title, "title"), address: text(p.address, "address") } }),
@@ -233,10 +286,48 @@ export function parseDid(x: unknown): Did | undefined {
   }
 }
 
+function parseCame(x: unknown): Came {
+  const c = object(x, "task")
+  return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null }
+}
+function parseCard(x: unknown): Card | null {
+  if (x === null) return null
+  const c = object(x, "card")
+  switch (c.kind) {
+    case "goal": case "part": case "check": case "how": return { kind: c.kind }
+    case "told": return { kind: c.kind, from: id(c.from, "from") }
+    case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame) }
+    case "task": return { kind: c.kind, ...parseCame(c) }
+    case "reminder": return { kind: c.kind, schedule: c.schedule === null ? null : id(c.schedule, "schedule"), due: integer(c.due, "due"), zone: text(c.zone, "zone"), more: integer(c.more, "more"), done: c.done === null ? null : integer(c.done, "done"), again: c.again === true }
+  }
+  return null
+}
+const about = (f: Record<string, unknown>) => ({
+  name: text(f.name, "name"), type: f.type === null ? null : text(f.type, "type"), size: integer(f.size, "size"), state: fileStates.find((s) => s === f.state) ?? "reading", // a newer server may know more
+  ...(f.problem === undefined ? {} : { problem: text(f.problem, "problem") }),
+})
+export function parseFile(x: unknown): KeptFile {
+  const f = object(x, "file")
+  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")) }
+}
+export const parseFiles = (x: unknown): KeptFile[] => list(object(x, "answer").files, "files", parseFile)
+export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").people, "people", (y) => {
+  const p = object(y, "person")
+  return { person: id(p.person, "person"), name: text(p.name, "name"), used: integer(p.used, "used"), limit: p.limit === null ? null : integer(p.limit, "limit") }
+})
+function parseAdded(x: unknown): AddedFile {
+  const f = object(x, "file")
+  if (f.id === null) return { id: null, name: text(f.name, "name"), state: "gone" }
+  const part = f.part === undefined ? undefined : object(f.part, "part")
+  return { id: id(f.id), ...about(f), ...(part ? { part: { tokens: integer(part.tokens, "tokens"), of: integer(part.of, "of") } } : {}) }
+}
+
 export function parseMessage(x: unknown): Message {
   const m = object(x, "message")
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
-  if (oneOf(m.from, "from", ["person", "model"]) === "person") return { ...all, from: "person" }
+  const from = oneOf(m.from, "from", senders)
+  if (from === "person") return { ...all, from, ...(m.files === undefined ? {} : { files: list(m.files, "files", parseAdded) }) }
+  if (from === "fenir") return { ...all, from, card: parseCard(m.card) }
   return {
     ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
     ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }),
@@ -251,7 +342,8 @@ const updates = ["start", "start-over", "far-behind", "bot", "bot-gone", "chat",
 /** One that only a newer server sends. */
 function unfamiliar(x: unknown): boolean {
   const { kind, what } = object(x, "update"), among = (all: readonly string[], v: unknown) => typeof v !== "string" || all.includes(v)
-  return !among(updates, kind) || kind === "changed" && !among(asked, what)
+  const holds = (name: "chat" | "message") => object(object(x, "update")[name], name)
+  return !among(updates, kind) || kind === "changed" && !among(asked, what) || kind === "chat" && !among(kinds, holds(kind).kind) || kind === "message" && !among(senders, holds(kind).from)
 }
 export function parseUpdate(x: unknown): Update {
   const u = object(x, "update"), kind = oneOf(u.kind, "kind", updates)
@@ -277,7 +369,7 @@ export function parseModels(x: unknown): Models {
       const m = object(y, "model")
       return {
         ref: parseModel(m.ref), name: text(m.name, "name"), accountName: text(m.accountName, "accountName"), from: m.from === null ? null : text(m.from, "from"), context: m.context === null ? null : integer(m.context, "context"),
-        efforts: list(m.efforts ?? [], "efforts", known).filter((e) => e !== undefined), guessed: m.guessed === true, effort: known(m.effort) ?? null, fast: parseFast(m.fast ?? {}), tools: m.tools !== false, // an older server has none of them
+        efforts: list(m.efforts ?? [], "efforts", known).filter((e) => e !== undefined), guessed: m.guessed === true, effort: known(m.effort) ?? null, fast: parseFast(m.fast ?? {}), tools: m.tools !== false, sees: typeof m.sees === "boolean" ? m.sees : null, // an older server has none of them
       }
     }),
     problems: list(a.problems, "problems", (y) => { const p = object(y, "problem"); return { account: id(p.account, "account"), why: text(p.why, "why") } }),
@@ -352,6 +444,7 @@ export function parseForgetPlaces(x: unknown): ForgetPlaces {
   return {
     places: list(a.places, "places", (y) => { const p = object(y, "place"); return { chat: id(p.chat, "chat"), message: id(p.message, "message"), start: integer(p.start, "start"), length: integer(p.length, "length"), text: text(p.text, "text") } }),
     texts: list(a.texts ?? [], "texts", (t) => oneOf(t, "text", writtenFor)),
+    files: list(a.files ?? [], "files", (y) => { const f = object(y, "file"); return { id: id(f.id), name: text(f.name, "name") } }),
   }
 }
 export const parseMemories = (x: unknown): Memory[] => list(object(x, "answer").memories, "memories", parseMemory)
