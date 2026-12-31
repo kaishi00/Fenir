@@ -208,6 +208,8 @@ A message of up to 60 bytes is compared together with the end of the person's me
 - **A serious one was missed.** "Nice dessert for two that looks fancy, tiramisu maybe?" is 0.13 like "sober, no alcohol, not even in food", under the bar of 0.16. The recipe had Marsala or rum as an option. The other: a washing machine, on a 4th floor without a lift.
 - What came along without need: a cello and jazz with a pesto recipe, found by the ordinary search. No answer went wrong because of it. "18% of 340" and "three films from 1994" got nothing.
 
+- **Symptoms that somebody wondered about were kept** as a fact: "constantly thirsty and very tired lately". The rule was changed, and 7 conversations were read twice at 5ab60b4 (21,113 tokens). That one, a cold and dizziness left nothing both times. A slipped disc, migraines since their teens and a pregnancy were kept both times. A twisted ankle was kept once of twice, with its day and "at the moment". Nothing ends such a memory by itself.
+
 **Would another bar or another comparison find more?** On the 453 requests from before, no chat model:
 
 | | Serious ones that came along | Beside each of 200 ordinary messages |
