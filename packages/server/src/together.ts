@@ -94,14 +94,14 @@ export const anew = (db: Db, group: string): void => { db.prepare("UPDATE togeth
  */
 function idleOf(db: Db, g: { id: string; chat: string; early: number }): number {
   const ended = db.prepare("SELECT chat, state, came, (SELECT max(rowid) FROM messages WHERE chat = t.chat AND sender = 'fenir' AND card ->> 'kind' IN ('goal', 'told')) AS began, (SELECT max(nr) FROM task_states WHERE chat = t.chat) AS nr FROM tasks t WHERE together = ? AND state IN ('done', 'partly', 'failed') ORDER BY nr").all(g.id) as { chat: string; state: string; came: string | null; began: number; nr: number }[]
-  const known = new Set(ended.flatMap((t) => (t.came ? [t.came.split(" ")[1]!] : []))), now = ended.filter((t) => t.came?.split(" ")[0] !== String(t.nr))
+  const known = new Set(ended.flatMap((t) => t.came?.split(" ").slice(1) ?? [])), now = ended.filter((t) => t.came?.split(" ")[0] !== String(t.nr))
   const heard = Number(db.prepare("SELECT coalesce(g.counted, (SELECT min(rowid) FROM messages WHERE chat = g.chat AND sender = 'fenir' AND card ->> 'group' = g.id)) AS row FROM together g WHERE id = ?").get(g.id)!.row ?? Infinity), counts = now.length > 0 && (!g.early || now.some((t) => t.began > heard))
   let fresh = false
   for (const t of now) {
     const words = db.prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = ? ORDER BY created DESC LIMIT 1").get(g.chat, t.chat)?.text as string | undefined, came = fingerprint(`${t.state} ${words ?? ""}`)
     if (t.state !== "failed" && !known.has(came)) fresh = true
     known.add(came)
-    db.prepare("UPDATE tasks SET came = ? WHERE chat = ?").run(`${t.nr} ${came}`, t.chat)
+    db.prepare("UPDATE tasks SET came = ? WHERE chat = ?").run([t.nr, ...new Set([...t.came?.split(" ").slice(1) ?? [], came])].join(" "), t.chat) // all that it ever reported, since it can go back and forth
   }
   return fresh || counts ? Number(db.prepare("UPDATE together SET idle = CASE WHEN ? THEN 0 ELSE idle + 1 END, counted = (SELECT max(rowid) FROM messages) WHERE id = ? RETURNING idle").get(Number(fresh), g.id)!.idle) : groupRow(db, g.id)!.idle
 }

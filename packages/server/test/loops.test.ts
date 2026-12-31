@@ -124,6 +124,23 @@ describe("what counts as a loop", { tags: ["work.loops"] }, () => {
     assert.equal(send("Sent, 5"), "Sent, 5")
   })
 
+  test("what can be meant again, as a click, waits for something else only while nobody knows whether it took effect", async (t) => {
+    const s = await steps(t), click = () => s.does("browser", { do: "click" }, "Clicked", { acts: "again" })
+    assert.deepEqual([click(), ran(click())], ["Clicked", true])
+    s.does("browser", { do: "read" }, "Something else")
+    s.cutOff("browser", { do: "click" })
+    s.says("fenir", { kind: "part" })
+    assert.match(click(), /isn't known whether that took effect/)
+    s.does("browser", { do: "read" }, "Page 5\n1 Shop")
+    assert.ok(ran(click()))
+  })
+
+  test("the rest of what was asked for at once doesn't run either, once it leads nowhere", async (t) => {
+    const s = await steps(t)
+    for (let i = 0; i < 8; i++) assert.ok(ran(s.does("read", { address: `/${i}` }, fails("Blocked"))))
+    assert.ok(!ran(s.does("read", { address: "/8" }, "Something new")) && s.stuck())
+  })
+
   test("it holds over the parts of a task and rounds that brought nothing, and a useful round or another cause begins anew", async (t) => {
     const s = await steps(t), again = () => ran(s.does("read", { what: "a" }, fails("Gone"))), idle = { kind: "then", tasks: [], group: "g", idle: 1 }
     assert.ok(again())

@@ -307,6 +307,21 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     assert.equal((await all()).size, 1)
   })
 
+  test("one that goes back and forth between the same two results brings nothing new", { tags: ["work.loops"] }, async (t) => {
+    const { a, ana, starts, go, rest, messages } = await setup(t), one = (await starts({ title: "One", goal: "use note 1 0 // partly Red", then: "Tell them" })).get("One")!
+    await rest(1)
+    for (let i = 1; i <= 4; i++) {
+      a.ai.next.push({ name: "tasks", input: { code: code(one), do: "tell", text: `use note 1 ${i} // partly ${i % 2 ? "Blue" : "Red"}` } })
+      await go(String(i - 1))
+      await rest(i + 1)
+    }
+    await go("4")
+    await rest(6)
+    assert.equal(a.db(ana).prepare("SELECT idle FROM together").get()!.idle, 3)
+    assert.match(JSON.stringify(a.ai.asked.at(-1)!.messages), /last 3 rounds of tasks for this brought nothing new/)
+    assert.equal((await messages()).filter((m) => m.from === "fenir" && m.card?.kind === "then").length, 5)
+  })
+
   test("one that is in a hurry has the bot asked at once if it fails, and once more at the end", async (t) => {
     const { a, ana, starts, does, go, told, rest, get } = await setup(t), then = "Tell them", some = ["One", "Two", "Three"].map((title) => ({ title, goal: `use note 1 ${title} // fail`, then, hurry: true }))
     const all = await starts({ title: "Fine", goal: "use note 1 Fine // say Fine", then, hurry: true }, { title: "Slow", goal: "use note 1 Slow // say Slow", then }, ...some.slice(0, 2))
@@ -321,7 +336,8 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     await rest(3)
     await go("Three")
     await rest(4)
-    // What failed side by side counts as nothing, and what it tried again as one.
+    // What failed side by side counts as nothing, and what it tried again as one. It hears that at once too.
+    assert.match(JSON.stringify(a.ai.asked.at(-1)!.messages), /this round of tasks for this brought nothing new/)
     assert.equal(a.db(ana).prepare("SELECT idle FROM together").get()!.idle, 1)
     await go("Slow")
     await rest(5)
