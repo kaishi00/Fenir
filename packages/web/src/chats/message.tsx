@@ -20,6 +20,7 @@ import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
 import { Came, SetBy } from "./reminders.tsx"
 import { Suggested } from "./suggested.tsx"
+import { MoreTogether } from "./tasks.tsx"
 import type { Attached, Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
 import { nameOf, unkept } from "./state.ts"
@@ -105,6 +106,7 @@ const became = { queued: "It waits for its turn.", running: "It is working on it
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m
   if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} /></article>
+  if (card?.kind === "limit") return <article className="reply"><p className="reply-name"><b>Tasks</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p>{card.most !== undefined && <MoreTogether group={card.group} most={card.most} />}</article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>You gave the browser back</span></p>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
   if (card?.kind !== "task") return null

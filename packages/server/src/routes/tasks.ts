@@ -26,4 +26,12 @@ route("task-start", "POST", "/v1/tasks", (c) => {
 })
 /** How many tokens it may use in all. One that waited for more goes on. */
 route("task-change", "PATCH", "/v1/tasks/:task", (c) => { const a = account(c), task = c.params.task!; c.tasks.limit(a, task, most(object(c.body, "body").most)); return { chat: c.chats.get(a, task) } })
+/** It waits for an answer that the person doesn't have: it ends with what it had. */
+route("task-without", "POST", "/v1/tasks/:task/without", (c) => { const a = account(c), task = c.params.task!; c.tasks.without(a, task); return { chat: c.chats.get(a, task) } })
+/** It waits for others, and is to begin without them. */
+route("task-begin", "POST", "/v1/tasks/:task/begin", (c) => { const a = account(c), task = c.params.task!; c.tasks.begin(a, task); return { chat: c.chats.get(a, task) } })
+/** What it was when, and what it waited for. */
+route("task-history", "GET", "/v1/tasks/:task/history", (c) => c.tasks.history(account(c), c.params.task!))
+/** How many tokens the tasks for one thing may use together. */
+route("group-change", "PATCH", "/v1/groups/:group", (c) => ({ group: c.tasks.limitTogether(account(c), c.params.group!, most(object(c.body, "body").most)) }))
 route("task-stop", "POST", "/v1/tasks/:task/stop", (c) => { const a = account(c), task = c.params.task!; c.tasks.stop(a, task); return { chat: c.chats.get(a, task) } })
