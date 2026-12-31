@@ -726,6 +726,18 @@ UPDATE tasks SET own = 1 WHERE most <> 2000000;
 UPDATE together SET own = 1 WHERE most <> 4000000;
 UPDATE tasks SET most = 0 WHERE together IS NOT NULL AND own = 0;
 ` },
+  // Whether what a bot does still brings something new, see loops.ts. `same`: of what it asked for, and `gave`: of what came of it, both only to compare.
+  // `came`: 0 something new, 1 nothing new, 2 it didn't run, 3 nobody knows. `tasks.came`: how it had come out when its bot last heard of it.
+  // `idle`: how many rounds of a group in a row brought nothing new. `counted`: the last message there was when one was counted, by its row.
+  { name: "loops", sql: `
+ALTER TABLE step_counts ADD COLUMN same TEXT;
+ALTER TABLE step_counts ADD COLUMN gave TEXT;
+ALTER TABLE step_counts ADD COLUMN came INTEGER;
+ALTER TABLE tasks ADD COLUMN came TEXT;
+ALTER TABLE together RENAME COLUMN repairs TO idle;
+UPDATE together SET idle = 0;
+ALTER TABLE together ADD COLUMN counted INTEGER;
+` },
   // Scheduled tasks. `job`: as JSON, for a schedule that starts a task. A coming with `reaches` is a run: `task` is its chat, `reaches` and `act` are how it was
   // set when it began, `inbox` whether it is there, `delivered` when what came of it went out, and `acted` the message that asked the bot to act on it.
   // `tell`: as it was set when it began. `how`: how it came out. `old`: the schedule was changed meanwhile. `tried`: the person had it done beside its times. `fails`: how many failed in a row.

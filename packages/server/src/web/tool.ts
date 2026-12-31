@@ -27,7 +27,7 @@ export function fair(sizes: number[], room: number): number {
 
 export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () => number = Date.now): Tool {
   return {
-    name: "search_web", outside: true, work: true,
+    name: "search_web", outside: true, work: true, looks: true,
     description: "Searches the web and gives passages of pages. `read` with an address gives all of one. Leave out names and private details: a search service gets this.",
     input: {
       type: "object", required: ["goal", "words"],

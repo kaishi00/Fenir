@@ -89,12 +89,28 @@ describe("a bot with a browser", () => {
     assert.ok(a.db(ana).prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0").get(chat))
   })
 
-  test("it can go on for longer than other tools", { tags: ["browser.use"] }, async (t) => {
+  test("it goes on as long as pages change, and hears it when the same click changes nothing", { tags: ["browser.use", "work.loops"] }, async (t) => {
     const { a, ana, chat, acts, allow } = await setup(t)
     await allow(true)
     await a.send(ana, chat, `use browser 40 ${JSON.stringify({ do: "read" })}`)
     assert.equal((await a.answered(ana, chat)).did?.length, 1)
-    assert.equal(acts.length, 30)
+    assert.equal(acts.length, 40)
+    // Each look at a page has another number, which says nothing new.
+    let nr = 40
+    for (let i = 0; i < 5; i++) a.ai.next.push({ name: "browser", input: { do: "click", page: ++nr, ref: "e1" } })
+    acts.length = 0
+    await a.send(ana, chat, "say Click it")
+    await a.answered(ana, chat)
+    assert.equal(acts.length, 3)
+  })
+
+  test("what nobody knows the outcome of isn't done again before it looked", { tags: ["browser.use", "work.loops"] }, async (t) => {
+    const { a, acts, use, allow } = await setup(t, (act) => (act.do === "click" ? { done: "unknown", why: "It isn't known whether this took effect." } : { done: "yes", page }))
+    await allow(true)
+    const click = { name: "browser", input: { do: "click", page: 3, ref: "e1" } }
+    a.ai.next.push(click, { name: "browser", input: { ...click.input, page: 4, text: "x", tab: 1 } }, { name: "browser", input: { do: "read" } }, click)
+    await use({ do: "read" })
+    assert.deepEqual(acts.map((x) => x.do).slice(-3), ["click", "read", "click"])
   })
 })
 

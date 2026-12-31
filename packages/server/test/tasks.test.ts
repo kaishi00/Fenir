@@ -117,6 +117,16 @@ describe("a task", { tags: ["task.run"] }, () => {
     await n(200)
     for (const bad of [0, 1001, 1.5, "2"]) assert.equal((await a.call(ana, "PUT", "/v1/tasks/at-once", { n: bad })).status, 400)
   })
+  test("the one that ended last comes first, whenever it began", { tags: ["task.find"] }, async (t) => {
+    const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), long = await start("use note 1 x // say Long")
+    await until("its step", () => g.waiting === 1)
+    const short = await start("say Short")
+    await is(short, "done")
+    await new Promise((r) => setTimeout(r, 5))
+    await g.next()
+    await is(long, "done")
+    assert.deepEqual((await a.ok(ana, "GET", "/v1/tasks")).tasks.map((x: { id: string }) => x.id), [long, short])
+  })
   test("the list says what each said last while it works, and its last words once it has some", { tags: ["task.find"] }, async (t) => {
     const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), ask = a.ai.ask, f = a.follow(ana, { state: await a.fresh(ana) })
     let nr = 0
@@ -257,16 +267,61 @@ describe("a task", { tags: ["task.run"] }, () => {
 })
 
 describe("steering a task", { tags: ["task.steer"] }, () => {
+  test("a correction that its last words follow at once is answered once, without another request", async (t) => {
+    const g = gate(), { a, ana, calls, start, is, reports } = await setup(t, { go: g.go }), task = await start("use note 1 x // say Green")
+    await until("the step", () => calls.length === 1)
+    await a.send(ana, task, "say Verde")
+    await g.next()
+    await is(task, "done")
+    assert.deepEqual((await a.messages(ana, task)).map((m) => (m.from === "model" ? `${m.state} ${m.text}` : m.from === "fenir" ? m.card?.kind : m.text)), ["goal", "steered ", "say Verde", "done Verde"])
+    assert.deepEqual([a.ai.asked.length, await reports()], [2, [[task, "done", "Verde"]]])
+  })
+
+  test("one that it works on right away, and then ends, isn't asked about again", async (t) => {
+    const g = gate(), { a, ana, calls, start, is, reports } = await setup(t, { go: g.go }), task = await start("use note 1 x // say Green")
+    await until("the step", () => calls.length === 1)
+    await a.send(ana, task, "use note 2 y%n / I will // say Verde")
+    await g.next(3)
+    await is(task, "done")
+    assert.deepEqual((await a.messages(ana, task)).flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), ["goal"])
+    assert.deepEqual([calls, (await reports()).length], [["x", "y1", "y2"], 1])
+  })
+
+  test("one that is answered without saying how the task came out is asked for that alone", async (t) => {
+    const g = gate(), { a, ana, calls, start, is, reports } = await setup(t, { go: g.go }), task = await start("use note 1 x // forgets Green")
+    await until("the step", () => calls.length === 1)
+    await a.send(ana, task, "quiet Verde")
+    await g.next()
+    await is(task, "done")
+    const all = await a.messages(ana, task)
+    assert.deepEqual([all.filter((m) => m.from === "model" && m.text).map((m) => m.text), all.flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), a.ai.asked.length], [["Verde"], ["goal", "how"], 3])
+    assert.deepEqual(await reports(), [[task, "done", "Verde"]])
+  })
+
+  test("one with more in between goes through all of it once, and what it had said counts if nothing is missing", async (t) => {
+    const g = gate(), { a, ana, calls, start, is, reports } = await setup(t, { go: g.go }), task = await start("use note 1 x // forgets Green")
+    await until("the step", () => calls.length === 1)
+    await a.send(ana, task, "use note 1 y // say Verde")
+    await g.next()
+    await until("the next step", () => calls.length === 2)
+    await a.send(ana, task, "say All of it is Verde")
+    await g.next()
+    await is(task, "done")
+    const all = await a.messages(ana, task)
+    assert.deepEqual(all.filter((m) => m.from === "model" && m.text).map((m) => m.text), ["All of it is Verde"])
+    assert.deepEqual(all.flatMap((m) => (m.from === "fenir" ? [m.card?.kind] : [])), ["goal", "check"])
+    assert.deepEqual([a.ai.asked.length, await reports()], [4, [[task, "done", "All of it is Verde"]]])
+  })
+
   test("a message counts from the next step on, and nothing of it is forgotten before the end", async (t) => {
     const g = gate(), { a, ana, calls, start, is, reports, chat } = await setup(t, { go: g.go }), task = await start("use note 3 step %n // say Everything is noted")
     await until("the first step", () => calls.length === 1)
-    await a.send(ana, task, "say I will")
+    await a.send(ana, task, "quiet I will")
     await g.next(3)
     await is(task, "done")
     const all = await a.messages(ana, task)
-    assert.deepEqual(all.map((m) => (m.from === "model" ? `${m.state} ${m.text}` : m.from === "fenir" ? m.card?.kind : m.text)), ["goal", "steered ", "say I will", "done I will", "check", "done Everything is noted"])
+    assert.deepEqual(all.map((m) => (m.from === "model" ? `${m.state} ${m.text}` : m.from === "fenir" ? m.card?.kind : m.text)), ["goal", "steered ", "quiet I will", "done I will", "how", "done Everything is noted", "check", "done Everything is noted"])
     assert.deepEqual(calls, ["step 1", "step 2", "step 3"])
-    assert.match((a.ai.asked.at(-1)!.messages.findLast((m) => m.from === "person") as { text: string }).text, /<person>\nsay I will\n<\/person>/)
     assert.deepEqual(await reports(), [[task, "done", "Everything is noted"]])
     // A question to one that is finished is answered there. More work is told of again.
     await a.send(ana, task, "say It took a minute")
@@ -388,6 +443,19 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     assert.equal((await h.a.messages(h.ana, h.task)).filter((m) => m.from === "fenir" && m.card?.kind === "told").length, 1)
   })
 
+  test("a yes whose message can't be saved isn't saved either, and counts once it can", async (t) => {
+    const h = await stopped(t), db = h.a.db(h.ana)
+    await h.tells("Continue")
+    const q = (await h.card())!
+    assert.ok(q.kind === "approval")
+    db.exec("CREATE TRIGGER breaks BEFORE INSERT ON messages WHEN NEW.card ->> 'kind' = 'told' BEGIN SELECT RAISE(ABORT, 'no'); END")
+    await h.say(q.id, "once").catch(() => {})
+    assert.deepEqual([db.prepare("SELECT answer FROM approvals WHERE id = ?").get(q.id)!.answer, await h.state()], [null, "stopped"])
+    db.exec("DROP TRIGGER breaks")
+    assert.equal(await h.say(q.id, "once"), "once")
+    await is(h.a, h.ana, h.task, "done")
+  })
+
   test("a no, a newer question or a message leaves it stopped", async (t) => {
     const h = await stopped(t)
     await h.tells("Continue")
@@ -487,7 +555,7 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     await h.a.answered(h.ana, h.chat)
     // Both are read by the same answer, as when the first one's was cut off.
     const add = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, state) SELECT ?, chat, n, created + 1, 'Go on with Ticket checks', 'person', state FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1")
-    db.prepare("UPDATE messages SET created = created - 10 WHERE chat = ? AND sender = 'model'").run(h.chat)
+    db.prepare("UPDATE messages SET created = created - 1000000 WHERE chat = ? AND sender = 'model'").run(h.chat)
     add.run(randomUUID(), h.chat)
     assert.match(await h.tells("Leave it stopped"), /was stopped, and goes on only if the person wants/)
     assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
@@ -515,13 +583,15 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
 
 test("the check before the end has a long message whole, and tells the person's words from their bot's", { tags: ["task.steer"] }, async (t) => {
   const g = gate(), a = await app(t, { tools: [noting(g.go).tool], tasks: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
-  const { chat: { id } } = await a.ok(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal: "use note 3 step %n // say Done" }), long = `say ${"a word ".repeat(1500)}`.trim()
+  const { chat: { id } } = await a.ok(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal: "use note 3 step %n // say Done" }), long = `use note 1 more // say ${"a word ".repeat(1500)}`.trim()
   await until("its step", () => g.waiting === 1)
   await a.send(ana, id, long)
+  await g.next()
+  await until("its next step", () => g.waiting === 1)
   a.ai.next.push({ name: "tasks", input: { code: `t-${id.slice(0, 8)}`, do: "tell", text: "say From the bot" } })
   await a.send(ana, chat, "Tell it")
   await a.answered(ana, chat)
-  await g.next(3)
+  await g.next(2)
   await is(a, ana, id, "done")
   const check = a.ai.asked.flatMap((r) => r.messages).findLast((m) => m.from === "person" && m.text.includes("Before the task ends"))! as { text: string }
   assert.ok(check.text.includes(`<person>\n${long}\n</person>`))
@@ -550,7 +620,7 @@ test("what is forgotten doesn't come back through a task's report or its title",
 test("a task that ends without words reports its last ones without what was forgotten of them", { tags: ["task.run", "memory.forget"] }, async (t) => {
   const g = gate(), { a, ana, start, is, reports } = await setup(t), at = `/v1/bots/${(await a.bots(ana))[0]!.id}/memory`, memory = randomUUID(), ask = a.ai.ask
   let held = false
-  a.ai.ask = async (r) => { if (!held && JSON.stringify(r.messages).includes("Otherwise call end_task")) { held = true; await g.go() } return ask(held ? r : { ...r, system: r.system.replace("Which cake?", "Ana is allergic to walnuts") }) }
+  a.ai.ask = async (r) => { if (!held && JSON.stringify(r.messages).includes("Otherwise only call end_task")) { held = true; await g.go() } return ask(held ? r : { ...r, system: r.system.replace("Which cake?", "Ana is allergic to walnuts") }) }
   const task = await start("forgets Which cake?") // its first answer says more than it was asked
   await until("it to be asked how it came out", () => g.waiting === 1)
   await a.ok(ana, "POST", at, { id: memory, text: "Allergic to walnuts" })
@@ -587,7 +657,7 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     const had = calls.length
     assert.ok(had > 0 && had < 60 && c.task.used >= 1000, JSON.stringify([had, c.task]))
     assert.deepEqual((await reports()).map((r) => r[1]), ["waiting"])
-    await a.send(ana, task, "say Go on") // that alone doesn't give it more
+    await a.send(ana, task, "quiet Go on") // that alone doesn't give it more
     assert.equal((await is(task, "waiting")).task.why, "limit")
     assert.equal(calls.length, had)
     await a.ok(ana, "PATCH", `/v1/tasks/${task}`, { most: 1_000_000 })
@@ -663,14 +733,14 @@ describe("a long task", { tags: ["task.long"] }, () => {
     const task = await start(`use note 60 step %n ${"word ".repeat(300)} // say All is noted`)
     await a.ok(ana, "PATCH", `/v1/chats/${task}`, { model: { account: "stand-in", model: "stand-in-small" } })
     await g.next(2)
-    await a.send(ana, task, "say Mind the cat")
+    await a.send(ana, task, "quiet Mind the cat")
     await g.next(58)
     await is(task, "done")
     assert.equal(calls.length, 60)
     const all = await a.messages(ana, task), last = a.ai.asked.at(-1)!
     assert.ok(all.filter((m) => m.from === "fenir" && m.card?.kind === "part").length > 2)
     assert.match(last.system, /It noted a lot/)
-    assert.match(last.system, /word for word\n\n.*All of it still holds, unless something later says otherwise\.\n\n<person>\nsay Mind the cat\n<\/person>/)
+    assert.match(last.system, /word for word\n\n.*All of it still holds, unless something later says otherwise\.\n\n<person>\nquiet Mind the cat\n<\/person>/)
   })
 })
 
@@ -699,7 +769,7 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     const begin = async (name: string) => (await ok("POST", "/v1/tasks", { id: randomUUID(), from: chat, goal: `use note 30 ${name} %n // say ${name} is ready`, title: name })).chat.id as string
     const [one, two, three] = [await begin("one"), await begin("two"), await begin("three")]
     await until("all to work", () => ["one", "two", "three"].every((x) => noted(x).length > 2))
-    await ok("POST", `/v1/chats/${one}/messages`, { id: randomUUID(), text: "say I heard you" })
+    await ok("POST", `/v1/chats/${one}/messages`, { id: randomUUID(), text: "quiet I heard you" })
     await ok("POST", `/v1/tasks/${two}/stop`)
     const stopped = noted("two").length
     // Killed twice, each time after they went on.
@@ -719,7 +789,7 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     const told = parseMessages(await ok("GET", `/v1/chats/${chat}/messages`)).map((m) => (m.from === "fenir" && m.card?.kind === "task" ? [m.card.title, m.card.state, m.text] : m))
     assert.deepEqual(told.sort(), [["one", "done", "one is ready"], ["three", "done", "three is ready"]])
     const heard = parseMessages(await ok("GET", `/v1/chats/${one}/messages`))
-    assert.ok(heard.some((m) => m.from === "model" && m.text === "I heard you") && heard.some((m) => m.from === "fenir" && m.card?.kind === "check"))
+    assert.ok(heard.some((m) => m.from === "model" && m.text === "I heard you") && heard.some((m) => m.from === "fenir" && m.card?.kind === "how"))
   })
 
   test("another step that is cut off is another matter, and the same call twice waits for the person", async (t) => {

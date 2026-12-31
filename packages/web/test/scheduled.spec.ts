@@ -16,7 +16,7 @@ test("Home shows what came, what is new in it stands out until it was read, and 
   await expect(menu(page, "Inbox, 1 new").locator(".count")).toBeVisible()
   await expect(item(page, "New: Kettle prices").locator('[data-s="unread"]').first()).toBeVisible()
   await expect(item(page, "New: Kettle prices")).toContainText("Two shops have it for less.")
-  await expect(item(page, "New: Kettle prices")).toContainText("New answer") // also once the list of chats came
+  await expect(item(page, "New: Kettle prices")).toContainText("Done") // also once the list of chats came
   await expect(item(page, "Morning weather")).toContainText("It stays dry until Thursday.")
   await expect(item(page, "New: Morning weather")).toHaveCount(0)
   await item(page, "Kettle prices").click()

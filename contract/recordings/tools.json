@@ -365,7 +365,7 @@
     "path": "/v1/chats/chat-2/messages",
     "body": {
      "id": "message-3",
-     "text": "use look_up 2 walnuts"
+     "text": "use look_up 2 walnuts %n"
     }
    },
    "status": 200,
@@ -375,7 +375,7 @@
      "chat": "chat-2",
      "n": 12,
      "created": 1767604020000,
-     "text": "use look_up 2 walnuts",
+     "text": "use look_up 2 walnuts %n",
      "from": "person"
     }
    }
@@ -391,7 +391,7 @@
        "chat": "chat-2",
        "n": 12,
        "created": 1767604020000,
-       "text": "use look_up 2 walnuts",
+       "text": "use look_up 2 walnuts %n",
        "from": "person"
       }
      }
@@ -518,7 +518,7 @@
       "chat": "chat-2",
       "message": "message-4",
       "at": 0,
-      "text": "The note says: walnuts."
+      "text": "The note says: walnuts 2."
      }
     },
     {
@@ -553,7 +553,7 @@
        "chat": "chat-2",
        "n": 20,
        "created": 1767604020001,
-       "text": "The note says: walnuts.",
+       "text": "The note says: walnuts 2.",
        "from": "model",
        "model": {
         "account": "stand-in",
@@ -993,7 +993,7 @@
       "chat": "chat-2",
       "n": 12,
       "created": 1767604020000,
-      "text": "use look_up 2 walnuts",
+      "text": "use look_up 2 walnuts %n",
       "from": "person"
      },
      {
@@ -1001,7 +1001,7 @@
       "chat": "chat-2",
       "n": 20,
       "created": 1767604020001,
-      "text": "The note says: walnuts.",
+      "text": "The note says: walnuts 2.",
       "from": "model",
       "model": {
        "account": "stand-in",

@@ -248,16 +248,26 @@ describe("a bot that acts on a result", { tags: ["schedule.act"] }, () => {
     assert.deepEqual([a.ai.asked.length, (await fenir(home)).length], [asked, 1])
   })
 
-  test("can't set or change a schedule from there, or start tasks that lead to more", async (t) => {
-    for (const next of [{ name: "reminder", input: { do: "set", text: "More", in_minutes: 20, quote: "More" } }, { name: "start_task", input: { title: "More", goal: "say More", then: "Go on" } }]) {
-      const { a, ana, clock, home, set, run } = await setup(t), id = await set("say Something", { act: "Look at it" })
-      clock.now = first
-      a.ai.next.push(next)
-      await run(id)
-      await until("its answer", async () => (await a.messages(ana, home)).at(-1)?.from === "model")
-      await a.answered(ana, home)
-      assert.deepEqual([parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.length, (await a.ok(ana, "GET", "/v1/tasks")).tasks.length], [1, 1], next.name)
-    }
+  test("can't set or change a schedule from there", async (t) => {
+    const { a, ana, clock, home, set, run } = await setup(t), id = await set("say Something", { act: "Look at it" })
+    clock.now = first
+    a.ai.next.push({ name: "reminder", input: { do: "set", text: "More", in_minutes: 20, quote: "More" } })
+    await run(id)
+    await until("its answer", async () => (await a.messages(ana, home)).at(-1)?.from === "model")
+    await a.answered(ana, home)
+    assert.equal(parseSchedules(await a.ok(ana, "GET", "/v1/schedules")).schedules.length, 1)
+  })
+
+  test("can start tasks for it, and rounds of them that bring nothing new end by themselves", async (t) => {
+    const { a, ana, clock, home, set, run } = await setup(t), id = await set("say Something", { act: "Look at it" }), more = { name: "start_task", input: { title: "More", goal: "say More", then: "Go on" } }
+    clock.now = first
+    a.ai.next.push(...Array.from({ length: 20 }, () => more))
+    await run(id)
+    await until("it is told to stop", () => a.ai.asked.some((r) => JSON.stringify(r.messages).includes("this round of tasks for this brought nothing new")))
+    await a.answered(ana, home)
+    const n = (await a.ok(ana, "GET", "/v1/tasks")).tasks.length
+    assert.ok(n > 1 && n < 10, `${n} tasks`)
+    assert.equal((await a.messages(ana, home)).filter((m) => m.from === "fenir" && m.card?.kind === "result").length, 1)
   })
 
   test("a change or a pause lets a run end as it was, a cancel stops it, and nothing follows from either", async (t) => {
