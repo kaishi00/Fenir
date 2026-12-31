@@ -1,5 +1,6 @@
 // What a bot wants to save or forget and may not by itself, since it read
-// something that a stranger wrote, see outside.ts. The person sees a card, and
+// something that a stranger wrote, see outside.ts, and the person asked for
+// something like it without saying what. They see a card, and
 // their tap stands in place of their own words. No answer is being written by
 // then, so nothing of this goes through the bot's tools.
 import { randomUUID } from "node:crypto"

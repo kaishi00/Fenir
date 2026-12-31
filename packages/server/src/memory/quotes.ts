@@ -19,14 +19,17 @@ export function copied(text: string, words: string): boolean {
 }
 
 /**
- * Whether words of the person ask to remember something, in the languages that people use most. In another one, or put in
- * another way, they are asked. "Do you remember" asks for something else.
+ * Whether words of the person ask to remember or to forget something, in the languages that people use most. "Do you
+ * remember" asks for something else.
  */
 const wish = new RegExp(`(?<!${letter})(remember(?!s|ed|ing)|memori[sz]e|keep in mind|merk[e]? (dir|es|das|euch)|behalte|onthoud|recuerda|recuérda|acuérdate|memoriza|souviens|retiens|mémorise|lembre|lembra|ricorda|ricordati|zapamiętaj|запомни|запомните|запам.ятай|kom ihåg|husk at|muista|hatırla|aklında tut|ingatlah|ingat bahwa|nhớ|تذكر|याद रख|记住|記住|记下|記下|覚えて|기억해)`, "u")
+const goes = new RegExp(`(?<!${letter})(forget|vergiss|vergesst|vergessen sie|vergeet|olvida|olvídalo|oublie|oubliez|esquece|esqueça|dimentica|scorda|zapomnij|забудь|забудьте|glöm|glem|unohda|unut|lupakan|quên|انس|भूल जा|忘掉|忘了|忘记|忘記|忘れて|잊어)`, "u")
+const keeps = /(^|[^\p{L}])(do|did|don't|didn't|can't|never|not) (you |i |we )?(ever )?forget/u
 const whether = /(^|[^\p{L}])(do|did|does|don't|didn't|can't) (you|i|we) (still )?(even )?remember/u
 const asksToRemember = (words: string): boolean => wish.test(loose(words)) && !whether.test(loose(words))
 /** Words for how it is asked and where it stands, which say nothing about what to remember. */
-const nothing = new Set("page pages site website article link file document pdf text read look open check tell remember person user http https www com org net html htm seite artikel datei lies lesen merke merken página artículo archivo lee leer article fichier lis lire pagina articolo leggi".split(" "))
+const nothing = new Set("page pages site website article link file document pdf text read look open check tell remember person user http https www com org net html htm seite artikel datei lies lesen merke merken please bitte yes yeah ok okay sure ja sí oui sim página artículo archivo lee leer article fichier lis lire pagina articolo leggi".split(" "))
+const aboutOf = (message: string, asks: RegExp): string[] => wordsOf(loose(message).replace(asks, " ")).filter((w) => !nothing.has(w))
 const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length) > 4 && a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) === b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)))
 /**
  * Whether these words of a message ask to remember this fact: "remember when the festival is" does for the day of the festival,
@@ -34,6 +37,11 @@ const alike = (a: string, b: string) => a === b || (Math.min(a.length, b.length)
  */
 export function asksFor(message: string, words: string, fact: string): boolean {
   if (!asksToRemember(words)) return false
-  const about = wordsOf(loose(message).replace(wish, " ")).filter((w) => !nothing.has(w))
+  const about = aboutOf(message, wish)
   return wordsOf(loose(fact)).some((f) => about.some((w) => alike(w, f)))
+}
+/** Whether a message asks to remember or to forget without a word for what: "read this page and remember it". Only the person can tell what they mean. */
+export function leavesOpen(message: string, what: "remember" | "forget"): boolean {
+  const asks = what === "forget" ? goes : wish
+  return (what === "forget" ? goes.test(loose(message)) && !keeps.test(loose(message)) : asksToRemember(message)) && !aboutOf(message, asks).length
 }

@@ -102,7 +102,7 @@ CREATE TABLE asks (
 
 | What is marked | `remember`, a correction, a forget, later saving a skill |
 | --- | --- |
-| Something | Saved if `quote` is in one of the person's own messages in this chat and says it: half of the words of what is saved are in it, and nothing that was read adds a word beside those. Also if the message being answered asks to remember just that ("Read it and remember when the festival is" is for the day of the festival, and for nothing else on the page). A correction or a forget needs words about it (at least one of each thing that is forgotten) that were said after what it changes, and with 2 in the message being answered. Otherwise a card (Eric, 2026-12-30: information is not authority, and reading alone brings no card) |
+| Something | Saved if `quote` is in one of the person's own messages in this chat and says it: half of the words of what is saved are in it, and nothing that was read adds a word beside those. Also if the message being answered asks to remember just that ("Read it and remember when the festival is" is for the day of the festival, and for nothing else on the page). A correction or a forget needs words about it (at least one of each thing that is forgotten) that were said after what it changes, and with 2 in the message being answered. Otherwise it is refused, without a card or a word about it (Eric, 2026-12-30: information is not authority, and nobody is interrupted for what was never asked for). A card comes only if the message being answered asks to remember or forget and doesn't say what ("read this page and remember it"). If they did ask and the words don't show it, the bot says that it isn't done and asks them to say what exactly |
 | Nothing | As today |
 
 - What isn't in the person's own words is saved with its `source`: the page or file, of all that the chat has read, that has the most of its words. It stands at the answer, with Correct and Undo, and on the memory page. A bot reads only the host with it, never the title, and an answer that got such a memory has a mark too. What the person puts right is theirs and has none.
@@ -116,9 +116,9 @@ CREATE TABLE asks (
 
 - [x] Every row of the table, with a made-up tool, also after a restart, after a forget has emptied `parts`, and when a summary covers the marked message.
 - [x] A page's text is planted in chat 1, and chat 2 finds the answer about it: chat 2 can't save by itself either.
-- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: a card.
+- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: refused.
 - [x] "done" long after the answer ended, and after a restart: it is saved once, and no second card comes.
-- [x] Words from the page given as `quote`: a card, not a save.
+- [x] Words from the page given as `quote`: refused.
 - [x] The card of another person is neither listed nor answered. A gate case.
 
 ## A4: Long text, kept whole and read in pieces
