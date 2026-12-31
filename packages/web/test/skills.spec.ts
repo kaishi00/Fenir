@@ -122,6 +122,19 @@ test("“/” picks a skill for a message, by keyboard alone", { tag: "@skill.us
   expect(server.unknown).toEqual([])
 })
 
+test("on Home a picked skill stays with its bot when one turns to another", { tag: "@skill.use" }, async ({ page, open }) => {
+  await open("skills", { signedIn: true, after: "POST /v1/chats", path: "/" })
+  await box(page).pressSequentially("Which days? /tr")
+  await page.getByRole("option").first().waitFor()
+  await page.keyboard.press("Enter")
+  const picked = page.getByRole("list", { name: "Skills for this message" }), turnTo = async (from: string, to: string) => { await page.getByRole("button", { name: new RegExp(from) }).last().click(); await page.getByRole("option", { name: to }).or(page.getByRole("menuitemradio", { name: to })).click() }
+  await expect(picked).toContainText("trip-plan")
+  await turnTo("Fenir", "Kiki")
+  await expect(picked).toHaveCount(0)
+  await turnTo("Kiki", "Fenir")
+  await expect(picked).toContainText("trip-plan")
+})
+
 test("“/learn” is in the same list, at the start of a message", { tag: "@skill.save" }, async ({ page, open }) => {
   await open("skills", { ...known, path: "/chat/chat-3" })
   const options = page.getByRole("option")

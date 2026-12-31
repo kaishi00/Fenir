@@ -37,7 +37,8 @@ const described = {
 
 /** The answer that is being written in a chat, and from when on its messages are sent. */
 export function writing(db: Db, chat: string): { id: string; start: number } {
-  const id = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)!.id as string
+  const id = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined
+  if (id === undefined) throw new Refused("This answer has ended.")
   return { id, start: sentFrom(db, id) }
 }
 

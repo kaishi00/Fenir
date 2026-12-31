@@ -69,6 +69,8 @@ export type Run = {
   /** Whether it was shown the right skill's name, whether it searched, and which it opened. */
   named: boolean; looked: boolean; opened: string[]
   tokens: number; steps: number; ms: number
+  /** What its tools gave it, and the day, for checks that need them. */
+  seen?: string; day?: string
 }
 export type Talk = { way: string; text: string; looked: boolean; opened: string[]; tokens: number; ms: number }
 export type Measured = { runs: Run[]; talk: Talk[]; failed: string[]; tokens: Used; stopped: boolean }
@@ -79,8 +81,8 @@ export type Options = TrialOptions & { owner: string; model: ModelRef; ways?: st
 
 export async function measure(o: Options): Promise<Measured> {
   const all = o.work ?? work, others = o.others ?? ordinary.filter((_, i) => i % Math.ceil(ordinary.length / 16) === 0), today = new Date().toISOString().slice(0, 10), names = new Map<string, string>(), ids = new Map<string, string>()
-  const missed = (a: Ask, text: string) => Object.entries(a.checks).filter(([, ok]) => !ok({ text, seen: "", today })).map(([k]) => k), every = (o.work ?? []).concat(work).flatMap((w) => w.asks)
-  const runs = (o.after?.runs ?? []).map((r): Run => { const a = every.find((x) => x.say === r.ask); return a ? { ...r, missed: missed(a, r.answer) } : r }), talk: Talk[] = [...o.after?.talk ?? []]
+  const missed = (a: Ask, text: string, seen = "", day = today) => Object.entries(a.checks).filter(([, ok]) => !ok({ text, seen, today: day })).map(([k]) => k), every = (o.work ?? []).concat(work).flatMap((w) => w.asks)
+  const runs = (o.after?.runs ?? []).map((r): Run => { const a = every.find((x) => x.say === r.ask); return a ? { ...r, missed: missed(a, r.answer, r.seen, r.day) } : r }), talk: Talk[] = [...o.after?.talk ?? []]
   let me!: Person
   const trial = openTrial(o, () => [me]), { api, db, say } = trial
   const start = (skills: Tried) => trial.start({ skills, ...(o.meaning ? { meaning: o.meaning } : {}) })
@@ -88,13 +90,14 @@ export async function measure(o: Options): Promise<Measured> {
   function seen(message: string, last: string, chat: string) {
     const refs = db(me).prepare("SELECT skill FROM parts WHERE message = ? AND skill IS NOT NULL").all(last).map((r) => JSON.parse(r.skill as string) as SkillRef)
     const list = db(me).prepare("SELECT skills FROM skill_lists WHERE chat = ?").get(chat)?.skills as string | undefined
-    const shown = [...db(me).prepare("SELECT skill FROM skill_hints WHERE message = ?").all(message).map((r) => r.skill as string), ...refs.flatMap((r) => ("found" in r ? r.found : [])), ...(list ? JSON.parse(list) as string[] : [])]
+    const shown = [...db(me).prepare("SELECT skill FROM skill_picks WHERE message = ?").all(message).map((r) => r.skill as string), ...db(me).prepare("SELECT skill FROM skill_hints WHERE message = ?").all(message).map((r) => r.skill as string), ...refs.flatMap((r) => ("found" in r ? r.found : [])), ...(list ? JSON.parse(list) as string[] : [])]
     const used = db(me).prepare("SELECT count(*) AS steps, total(coalesce(input, estimate)) + total(output) AS tokens FROM requests WHERE message = ?").get(last) as { steps: number; tokens: number }
     return { shown: shown.map((id) => names.get(id)!), opened: refs.flatMap((r) => ("open" in r ? [names.get(r.open)!] : [])), looked: db(me).prepare("SELECT 1 FROM parts WHERE message = ? AND name = 'skill' AND json_extract(input, '$.do') = 'find'").get(last) !== undefined, ...used }
   }
   async function ask(way: string, bot: string, w: Work, a: Ask): Promise<void> {
     const from = Date.now(), said = await say(me, bot, a.say, randomUUID(), way === "given" ? [ids.get(w.name)!] : []), { shown, ...did } = seen(said.message, said.last, said.chat)
-    runs.push({ way, work: w.name, own: w.own, ask: a.say, answer: said.text, missed: missed(a, said.text), named: shown.includes(w.name), ...did, ms: Date.now() - from })
+    const heard = db(me).prepare("SELECT result FROM parts WHERE message = ? AND result IS NOT NULL").all(said.last).map((r) => r.result).join("\n")
+    runs.push({ way, work: w.name, own: w.own, ask: a.say, answer: said.text, missed: missed(a, said.text, heard), seen: heard, day: today, named: shown.includes(w.name), ...did, ms: Date.now() - from })
     await trial.undone(me, bot, said)
   }
   const makeBot = async () => { const id = randomUUID(); await api(me, "POST", "/v1/bots", { id, name: "Fenir", model: o.model, notices: false }); return id }

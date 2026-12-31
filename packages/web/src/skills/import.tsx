@@ -45,7 +45,7 @@ export function Import() {
   if (look) return <Preview key={look.id} {...look} onOther={() => setLook(undefined)} />
   return <div className="skill-form">
     <p className="muted">A skill is a folder with a file called SKILL.md. Those made for Claude and other assistants work too. You see what is in it before anything is saved.</p>
-    <div className="skill-drop" data-over={over || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take([...e.dataTransfer.files].slice(0, 1), false) }}>
+    <div className="skill-drop" data-over={over || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const all = [...e.dataTransfer.files]; if (all.length > 1) setProblem("One skill at a time. For one with several files, use Choose a folder or a zip file."); else void take(all, false) }}>
       <Icon name="skill" size={28} />
       <div className="buttons"><button type="button" className="button first" aria-disabled={busy} onClick={() => { if (!busy) file.current?.click() }}>{busy ? "Looking at it" : "Choose a file"}</button><button type="button" className="button" aria-disabled={busy} onClick={() => { if (!busy) folder.current?.click() }}>Choose a folder</button></div>
       <p className="small muted">A zip file, a .skill file or the SKILL.md alone, up to 5 MB.</p>

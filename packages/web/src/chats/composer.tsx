@@ -59,7 +59,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
-  const skills = useSlash({ where, bot, text, onText: () => { keep(where, text.current!.value); fit() } })
+  const skills = useSlash({ where: place.id === "home" ? `${where} ${bot?.id}` : where /* Home has several bots, each with skills of its own */, bot, text, onText: () => { keep(where, text.current!.value); fit() } })
   const point = (o: Partial<typeof home>) => { Object.assign(home, o); setTarget({ ...home }); if (!touch.matches) text.current!.focus() }
   function submit(e?: React.FormEvent) {
     e?.preventDefault()
