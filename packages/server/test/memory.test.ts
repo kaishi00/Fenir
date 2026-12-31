@@ -417,12 +417,12 @@ test("a search doesn't hold up the server, and its worker comes back after it br
   db.exec("COMMIT")
   await h.memory.search(a, bot, "garden")
   await until("the index", () => !db.prepare("SELECT 1 FROM to_index").get())
-  let most = 0, last = performance.now()
-  const ticking = setInterval(() => { most = Math.max(most, performance.now() - last); last = performance.now() }, 1)
+  // What the server's own thread works meanwhile. How long it waits also depends on how busy the computer is.
+  const before = process.threadCpuUsage()
   const found = await Promise.all(Array.from({ length: 5 }, () => h.memory.search(a, bot, "garden kitchen thing77 schlüssel")))
-  clearInterval(ticking)
+  const { user, system } = process.threadCpuUsage(before), worked = (user + system) / 1000
   assert.ok(found.every((f) => f.passages[0]!.text.includes("thing77,")))
-  assert.ok(most < 200, `${most} ms`)
+  assert.ok(worked < 100, `${worked} ms`)
   await h.memory.close() // as when it breaks: the next search starts one
   assert.equal((await h.memory.search(a, bot, "thing77")).passages.length, 1)
 })
