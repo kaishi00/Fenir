@@ -565,4 +565,8 @@ CREATE TABLE unseen (
 ) STRICT;
 CREATE INDEX unseen_forget ON unseen (forget);
 ` },
+  // A bot's own picture, made small by the app: one that stands still, and one that moves if the person gave a GIF or a video. `id`: which one it is.
+  { name: "bot-pictures", sql: `
+CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
+` },
 ]

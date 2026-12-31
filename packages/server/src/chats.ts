@@ -4,7 +4,7 @@
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
 import type { Bot, Card, Chat, Choice, Did, Message, Task, Update, Version } from "@fenir/protocol"
-import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, mayDelete, findBot, first, insertBot, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
+import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, dropPicture, mayDelete, findBot, first, insertBot, pictureOf, putPicture, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
@@ -197,6 +197,13 @@ export function openChats(server: Server, now: () => number = Date.now) {
       saved(a.space)
       return this.bot(a, bot)
     },
+    /** Without `picture`, it has its face again. Its bytes come in one piece, since both are small. */
+    pictureBot(a: Access, bot: string, picture?: { id: string; still: Buffer; moving: Buffer | null }): Bot {
+      const db = open(a)
+      if (transaction(db, () => (picture ? putPicture(db, bot, picture.id, picture.still, picture.moving) : dropPicture(db, bot)))) { emptyLog(db); saved(a.space) }
+      return this.bot(a, bot)
+    },
+    picture: (a: Access, bot: string, id: string, moving: boolean) => pictureOf(open(a), bot, id, moving),
     /** With all that is its own. Gives the chats there were, whose answers have to be ended. */
     mayRemoveBot(a: Access, bot: string, name: string): void { mayDelete(open(a), bot, name) },
     removeBot(a: Access, bot: string, name: string): string[] {

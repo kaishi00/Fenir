@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { movingPng, png } from "../../packages/server/test/made.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
@@ -10,6 +11,22 @@ export const reads = (h: Household): string[] => ["/v1/profile", "/v1/profile/ve
 const all = async (h: Household) => JSON.stringify(await Promise.all(own(h).flatMap((p) => ["/v1/bots", `/v1/bots/${p.bot}/versions`, "/v1/profile", "/v1/profile/versions", "/v1/chats"].map((at) => h.ok(p.key, "GET", at)))))
 async function closed(h: Household, method: string, at: string, body?: unknown): Promise<void> {
   for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, method, at, body)).status, 401)
+}
+
+/** Everyone's bot has a picture of its own meanwhile, and each is still as it was after `f`, for whoever it belongs to. */
+async function withPictures(h: Household, f: (them: Household["people"]["ana"], picture: string) => Promise<void>): Promise<void> {
+  const given = own(h).map((p) => ({ p, id: randomUUID(), still: png(`the still of ${p.id}`), moving: movingPng(`what moves of ${p.id}`) })), before = await all(h)
+  for (const { p, id, still, moving } of given) await h.ok(p.key, "PUT", `/v1/bots/${p.bot}/picture?id=${id}&still=${still.length}`, Buffer.concat([still, moving]))
+  const there = await all(h)
+  for (const { p, id } of given) await f(p, id)
+  assert.equal(await all(h), there)
+  for (const { p, id } of given) {
+    assert.match((await h.call(p.key, "GET", `/v1/bots/${p.bot}/picture/${id}`)).body, new RegExp(`the still of ${p.id}`))
+    assert.match((await h.call(p.key, "GET", `/v1/bots/${p.bot}/picture/${id}?moving=true`)).body, new RegExp(`what moves of ${p.id}`))
+    await h.ok(p.key, "DELETE", `/v1/bots/${p.bot}/picture`)
+  }
+  const bare = (x: string) => x.replace(/"n":\d+/g, "")
+  assert.equal(bare(await all(h)), bare(before))
 }
 
 export const cases: Cases = {
@@ -39,6 +56,25 @@ export const cases: Cases = {
     }
     assert.equal(await all(h), before)
   },
+  "bot-picture-put": (h) => withPictures(h, async (them) => {
+    const body = png("mine"), rest = `picture?id=${randomUUID()}&still=${body.length}`
+    await others(h, async (me, p) => { if (p === them) await h.same(me.key, "PUT", `/v1/bots/${p.bot}/${rest}`, `/v1/bots/${h.madeUp}/${rest}`, body) })
+    await closed(h, "PUT", `/v1/bots/${them.bot}/${rest}`, body)
+  }),
+  "bot-picture-remove": (h) => withPictures(h, async (them) => {
+    await others(h, async (me, p) => { if (p === them) await h.same(me.key, "DELETE", `/v1/bots/${p.bot}/picture`, `/v1/bots/${h.madeUp}/picture`) })
+    await closed(h, "DELETE", `/v1/bots/${them.bot}/picture`)
+  }),
+  "bot-picture": (h) => withPictures(h, async (them, id) => {
+    for (const rest of ["", "?moving=true"]) {
+      await others(h, async (me, p) => {
+        if (p !== them) return
+        await h.same(me.key, "GET", `/v1/bots/${p.bot}/picture/${id}${rest}`, `/v1/bots/${h.madeUp}/picture/${id}${rest}`)
+        await h.same(me.key, "GET", `/v1/bots/${me.bot}/picture/${id}${rest}`, `/v1/bots/${me.bot}/picture/${h.madeUp}${rest}`) // not through a bot of their own either
+      })
+      await closed(h, "GET", `/v1/bots/${them.bot}/picture/${id}${rest}`)
+    }
+  }),
   "bot-remove": async (h) => {
     const before = await all(h)
     await others(h, async (me, them) => {
