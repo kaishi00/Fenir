@@ -59,7 +59,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   /** What becomes of the whole of an output that came just now. */
   const wholeOf = (space: Db, row: Row, output?: Output): Whole | null =>
     row.chat === null || !output ? null : forgotIn(space, row.chat) !== row.forgot ? "lost" : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : "coming"
-  const become = (space: Db, id: string, whole: Whole) => { space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id) }
+  const become = (space: Db, id: string, whole: Whole) => { if (space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id).changes) showAgain(space, id) }
   /** By a command's ID: who waits for it to change. */
   const watching = new Map<string, Set<() => void>>()
   /** After it is saved. What the chat shows was marked in the same transaction, see `settle`. */
@@ -69,7 +69,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     o.changed?.(space)
   }
   const settle = (space: Db, id: string, outcome: Outcome, output?: Output) => {
-    space.prepare("UPDATE commands SET state = 'settled', outcome = ?, output = ? WHERE id = ? AND state <> 'settled'")
+    space.prepare("UPDATE commands SET state = 'settled', outcome = ?, output = ?, command = iif(goes = 1, json_set(command, '$.command', NULL), command) WHERE id = ? AND state <> 'settled'")
       .run(JSON.stringify(outcome), output ? JSON.stringify(output) : null, id)
     showAgain(space, id)
   }
@@ -130,10 +130,11 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       return command.id
     },
 
-    requestStop(a: Access, id: string): void {
+    /** `chat`: the one that it has to be of. */
+    requestStop(a: Access, id: string, chat?: string): void {
       const s = server.space(a)
       const row = find(s, id)
-      if (!row) throw new NotFound()
+      if (!row || (chat !== undefined && row.chat !== chat)) throw new NotFound()
       if (row.state === "settled") return
       if (row.state === "queued") { transaction(s, () => settle(s, id, { kind: "stopped", by: "person" })); return changed(a.space, [id]) }
       s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(id)

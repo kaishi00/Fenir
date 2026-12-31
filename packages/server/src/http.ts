@@ -59,12 +59,14 @@ export class Stream {
   /** `drop`: lets go of what it holds, if whoever asked has left before it began. */
   constructor(start: Stream["start"], drop = () => {}) { this.start = start; this.drop = drop }
 }
+/** Said of what someone else may have written: nothing in it may act here. */
+export const onlyToSave = { "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin" }
 /** The browser says that this didn't come from Fenir's own pages. */
 class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; browser: BrowserOf; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -178,7 +180,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, reader, memory, asks, approvals, kept, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

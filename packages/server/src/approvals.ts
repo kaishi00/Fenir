@@ -49,31 +49,32 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
 
   /** What it may do is part of what the apps show of a bot. */
   const news = (db: Db, bot: string) => { db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) }
-  /** The first answer counts, whoever gives it. */
+  /** The first answer counts, whoever gives it. In the caller's transaction. Gives what to do once that is saved, or nothing if it was answered already. */
+  function settling(a: Access, db: Db, id: string, said: Said): (() => void) | undefined {
+    const w = waiting.get(key(a, id)), r = find(db, id)
+    if (r?.answer !== null || !isOpen(a, r)) return undefined
+    db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
+    if (said === "chat" || said === "always") {
+      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
+      news(db, r.bot)
+    }
+    unread(db, r.message, false, now())
+    showAgain(db, id)
+    const after = w ? undefined : late.get(r.of)?.(a, db, r, said)
+    db.prepare("UPDATE approvals SET value = '', later = NULL WHERE id = ? AND goes = 1").run(id)
+    return () => {
+      waiting.delete(key(a, id))
+      chats.saved(a.space)
+      w?.end(said)
+      after?.()
+    }
+  }
   function settle(a: Access, id: string, said: Said): void {
-    const db = chats.open(a), w = waiting.get(key(a, id))
-    let after: (() => void) | undefined
-    const had = transaction(db, () => {
-      const r = find(db, id)
-      if (r?.answer !== null || !isOpen(a, r)) return false
-      db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
-      if (said === "chat" || said === "always") {
-        for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
-        news(db, r.bot)
-      }
-      unread(db, r.message, false, now())
-      showAgain(db, id)
-      if (!w) after = late.get(r.of)?.(a, db, r, said)
-      return true
-    })
-    if (!had) return
-    waiting.delete(key(a, id))
-    chats.saved(a.space)
-    w?.end(said)
-    after?.()
+    const db = chats.open(a), it = find(db, id), done = transaction(db, () => settling(a, db, id, said))
+    if (!done || !it) return
+    done()
     // Nobody has to say the same again in the bot's other chats.
     if (said !== "always") return
-    const it = find(db, id)!
     for (const other of open(db)) if (other.bot === it.bot && other.of === it.of && allowed(a, other.chat, other.of, other.value) === "always") settle(a, other.id, "always")
   }
 
@@ -120,9 +121,14 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     withdraw(a: Access, chat: string): void {
       for (const r of open(chats.open(a))) if (r.chat === chat) settle(a, r.id, "withdrawn")
     },
-    /** The same, only for what an answer had asked that is gone. Before the message is saved, so that whoever reads that knows. */
-    withdrawLate(a: Access, chat: string): void {
-      for (const r of open(chats.open(a))) if (r.chat === chat && !waiting.has(key(a, r.id))) settle(a, r.id, "withdrawn")
+    /** The same, only for what an answer had asked that is gone. In the caller's transaction, so that whoever reads the message knows. */
+    withdrawLate(a: Access, chat: string): () => void {
+      const db = chats.open(a), done = open(db).filter((r) => r.chat === chat && !waiting.has(key(a, r.id))).map((r) => settling(a, db, r.id, "withdrawn"))
+      return () => { for (const f of done) f?.() }
+    },
+    /** What a bot asked about something that the person just decided anew. */
+    withdrawOf(a: Access, bot: string, kinds: Shown["of"][]): void {
+      for (const r of open(chats.open(a))) if (r.bot === bot && kinds.includes(r.of)) settle(a, r.id, "withdrawn")
     },
     /** What they said last of something, if they did. */
     said: (a: Access, of: Shown["of"], value: string): Said | undefined => chats.open(a).prepare("SELECT answer FROM approvals WHERE of = ? AND value = ? AND answer IS NOT NULL AND answer <> 'withdrawn' ORDER BY at DESC, rowid DESC LIMIT 1").get(of, value)?.answer as Said | undefined,

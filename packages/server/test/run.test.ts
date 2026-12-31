@@ -29,7 +29,7 @@ async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; re
   a.ai.ask = async (r) => { await new Promise((f) => setTimeout(f, 20)); return ask(r) } // or one that says "done" again and again leaves no time for anything else
   const cards = async <K extends Did["kind"]>(kind: K, of = chat) => (await a.messages(ana, of)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).filter((d): d is Card<K> => d.kind === kind)
   const h = {
-    a, ana, bot, chat, at, cards, tally: path.join(at, "tally"),
+    a, ana, bot, chat, at, secret, cards, tally: path.join(at, "tally"),
     count: () => lines(h.tally).length,
     /** Has the bot call its tool, without waiting for it. */
     use: async (input: object, of = chat) => { a.ai.next.push({ name: "run", input }); await a.send(ana, of, "Go on") },
@@ -60,7 +60,7 @@ describe("a bot that runs commands", () => {
     assert.deepEqual(await h.cards("approval"), [])
   })
 
-  test("a long output comes shortened, with the code for all of it", { tags: ["commands.run", "work.output"] }, async (t) => {
+  test("a long output comes shortened, with the code for all of it, and the person can save it whole", { tags: ["commands.run", "commands.see", "work.output"] }, async (t) => {
     const h = await home(t, "trusted"), text = await h.run({ command: node("lines.ts", "4000", "1987", "Error: the kettle is purple") })
     assert.ok(Buffer.byteLength(text) < 8200, `${Buffer.byteLength(text)}`)
     assert.match(text, /^exit 0\n<outside>\nShortened: \d+ of 4,000 lines are shown\. Code for the rest: f-[0-9a-f]{8}\.\nEvery line that looks like an error or warning is shown \(1\)/)
@@ -69,9 +69,27 @@ describe("a bot that runs commands", () => {
     h.a.ai.next.push({ name: "read", input: { what: /f-[0-9a-f]{8}/.exec(text)![0], words: "2718" } })
     await h.a.send(h.ana, h.chat, "Look")
     assert.match((await h.a.answered(h.ana, h.chat)).text, /line 2718 of 4000/)
+    const [c] = await h.cards("command"), all = await fetch(`${h.a.base}/v1/chats/${h.chat}/commands/${c!.id}/output`, { headers: { authorization: `Bearer ${h.ana.secret}` } })
+    assert.equal(c!.rest, "saved")
+    assert.match(all.headers.get("content-disposition")!, /^attachment/)
+    assert.equal((await all.text()).split("\n").filter((l) => /^line \d+ of 4000/.test(l) || l.includes("kettle")).length, 4000)
+    assert.equal((await h.a.call(h.ana, "GET", `/v1/chats/${await h.a.chat(h.ana, h.bot.id)}/commands/${c!.id}/output`)).status, 404)
   })
 
-  test("after a moment it hears that one still runs, waits for it with its code, and can stop it", { tags: ["commands.long"] }, async (t) => {
+  test("the line in place of what wasn't kept isn't counted as one of the output's", { tags: ["work.output"] }, async (t) => {
+    const h = await home(t, "trusted", { real: false }), line = (n: number) => `line ${n}: ${"x".repeat(40)}`, of = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => line(from + i))
+    await h.use({ command: "x" })
+    let sent: SyncResponse["run"] = []
+    await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1)
+    const { id } = sent[0]!, text = [...of(1, 1000), "[…]", ...of(2001, 3000)].join("\n")
+    await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 }, output: { bytes: 160_000, head: "line 1", tail: "line 3000" } }])
+    assert.equal((await fetch(`${h.a.base}/v1/runner/spaces/${h.ana.space}/commands/${id}/output?from=1001&to=2000&bytes=50000`, { method: "PUT", headers: { authorization: `Bearer ${h.secret}`, connection: "close" }, body: text })).status, 200)
+    const told = (await h.a.answered(h.ana, h.chat)).text
+    assert.match(told, /of 3,000 lines are shown[^]*NOT KEPT: 1,000 lines \(1,001 to 2,000/)
+    assert.doesNotMatch(told, /\[…\]/)
+  })
+
+  test("after a moment it hears that one still runs, waits for it with its code, and can stop it", { tags: ["commands.long", "commands.see"] }, async (t) => {
     const h = await home(t, "trusted", { atFirstMs: 300 }), text = await h.run({ command: `${pause(3)}; echo over` }), code = /f-[0-9a-f]{8}/.exec(text)![0]
     assert.match(text, /^It (still runs|is about to start)/)
     const asked = h.a.ai.asked.length
@@ -79,7 +97,14 @@ describe("a bot that runs commands", () => {
     assert.equal(h.a.ai.asked.length - asked, 2, "waiting asks no model")
     const other = /f-[0-9a-f]{8}/.exec(await h.run({ command: pause(100) }))![0]
     assert.match(await h.run({ code: other, stop: true }), /^Stopped/)
-    assert.match(await h.run({ code: other }, await h.a.chat(h.ana, h.bot.id)), /No command of this chat/)
+    const elsewhere = await h.a.chat(h.ana, h.bot.id)
+    assert.match(await h.run({ code: other }, elsewhere), /No command of this chat/)
+    // The person stops one where it is shown, and nowhere else.
+    await h.run({ command: pause(100) })
+    const { id } = (await h.cards("command")).at(-1)!
+    assert.equal((await h.a.call(h.ana, "POST", `/v1/chats/${elsewhere}/commands/${id}/stop`, {})).status, 404)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/commands/${id}/stop`, {})
+    await until("its end", async () => (await h.cards("command")).at(-1)!.state === "stopped")
   })
 
   test("a message ends the wait and not the command, and the bot reads it next", { tags: ["commands.long"] }, async (t) => {
@@ -142,7 +167,7 @@ describe("a bot that asks before each command", () => {
     assert.equal(h.count(), 3)
   })
 
-  test("words are no yes, and one for what the person took from the bot meanwhile does nothing", { tags: ["commands.ask"] }, async (t) => {
+  test("words are no yes, and one for what the person took from the bot meanwhile does nothing", { tags: ["commands.ask", "commands.choose"] }, async (t) => {
     const h = await home(t, "ask"), command = tally(h.tally)
     await h.use({ command })
     const q = await h.open()
@@ -153,8 +178,9 @@ describe("a bot that asks before each command", () => {
     await h.use({ command })
     const second = await h.open()
     await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "contained" })
-    await h.say(second, "once")
-    assert.match((await h.a.answered(h.ana, h.chat)).text, /was changed meanwhile, so this didn't run/)
+    assert.equal(await h.say(second, "always"), "withdrawn")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /changed what you may do, so nothing ran/)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
     assert.equal(h.count(), 0)
   })
 
@@ -166,7 +192,30 @@ describe("a bot that asks before each command", () => {
     const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Tavira" })
     await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
     const [c] = await h.cards("command"), [q] = await h.cards("approval")
-    assert.deepEqual([c!.text, c!.output, c!.lost, q!.value, q!.answer], [null, null, true, "", "once"])
+    assert.deepEqual([c!.text, c!.output, c!.rest, q!.value, q!.answer], [null, null, "lost", "", "once"])
+  })
+
+  test("what is still open has what was forgotten until it is over, and nothing is always allowed that has it", { tags: ["commands.ask"] }, async (t) => {
+    const h = await home(t, "ask", { real: false, atFirstMs: 50 }), forget = async () => {
+      const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Tavira" })
+      await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    }
+    await h.use({ command: "echo Tavira" })
+    await h.say(await h.open(), "always")
+    await h.a.answered(h.ana, h.chat)
+    const id = (await h.sync([])).run[0]!.id
+    await h.use({ command: "echo Tavira again" })
+    const q = await h.open()
+    await forget()
+    assert.deepEqual([(await h.open()).value, (await h.cards("command"))[0]!.text], ["echo Tavira again", "echo Tavira"])
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
+    await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    await h.say(q, "once")
+    await h.a.answered(h.ana, h.chat)
+    const next = (await h.sync([])).run[0]!
+    assert.equal(next.command, "echo Tavira again")
+    await h.sync([{ id: next.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    assert.deepEqual([(await h.cards("command")).map((c) => c.text), (await h.cards("approval")).map((x) => x.value)], [[null, null], ["", ""]])
   })
 
   test("one that ends after something was forgotten says that what it printed isn't kept", { tags: ["commands.run", "work.output"] }, async (t) => {
@@ -179,7 +228,7 @@ describe("a bot that asks before each command", () => {
     await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 }, output: { bytes: 6, head: "Tavira", tail: "" } }])
     assert.match(await h.run({ code }), /^exit 0\n\(What it printed is NOT KEPT/)
     const [c] = await h.cards("command")
-    assert.deepEqual([c!.output, c!.lost], [null, true])
+    assert.deepEqual([c!.output, c!.rest], [null, "lost"])
   })
 
   test("a question outlives a restart: a yes runs it once, and the bot goes on", { tags: ["commands.restart", "commands.ask"] }, async (t) => {
@@ -195,10 +244,12 @@ describe("a bot that asks before each command", () => {
     const code = /The person allowed it, and it runs now\. To see how it went, call this with the code (f-[0-9a-f]{8})/.exec(JSON.stringify(h.a.ai.asked.at(-1)!.messages))![1]
     assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
     assert.equal(h.count(), 1)
-    // A message takes it back also then.
+    // A message takes it back also then, if it is one.
     await h.use({ command: tally(h.tally) })
     const second = await h.open()
     await h.restart()
+    assert.equal((await h.a.call(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: " " })).status, 409)
+    assert.equal((await h.open()).id, second.id)
     await h.a.send(h.ana, h.chat, "say never mind")
     await h.a.answered(h.ana, h.chat)
     assert.equal(await h.say(second, "once"), "withdrawn")
@@ -270,10 +321,27 @@ describe("a bot whose commands are in a box", () => {
     // Nobody knows how it ended, and it could only change its folder. So the bot looks, and nobody is asked.
     await h.sync([{ id: sent[0]!.id, state: "running" }])
     await h.sync([], "another")
-    assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended.*look there before you run anything again/)
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there before you run anything again/)
   })
 
-  test("nobody but the owner gets more than a box, whatever is saved for their bot", { tags: ["commands.box"] }, async (t) => {
+  test("a site that is taken back while another is asked about isn't reached", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false })
+    await h.use({ command: "x", sites: ["one.test"] })
+    await h.say(await h.open(), "always")
+    let sent: SyncResponse["run"] = []
+    await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1)
+    await h.sync([{ id: sent[0]!.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    await h.a.answered(h.ana, h.chat)
+    await h.use({ command: "y", sites: ["one.test", "two.test"] })
+    const q = await h.open()
+    assert.equal(q.value, "two.test")
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/allowed`, { of: "site", value: "one.test" })
+    await h.say(q, "once")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /took back that it may reach one\.test, so this didn't run/)
+    assert.equal((await h.cards("command")).length, 1)
+  })
+
+  test("nobody but the owner gets more than a box, whatever is saved for their bot", { tags: ["commands.box", "commands.choose"] }, async (t) => {
     const h = await home(t, "trusted", { role: "member", real: false })
     h.a.person("Olga", "owner")
     assert.equal((await h.a.call(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { commands: "ask" })).status, 409)
@@ -285,7 +353,7 @@ describe("a bot whose commands are in a box", () => {
   })
 })
 
-test("where Fenir and its commands have one account, not even the owner's bots get more than a box", { tags: ["commands.box"] }, async (t) => {
+test("where Fenir and its commands have one account, not even the owner's bots get more than a box", { tags: ["commands.box", "commands.choose"] }, async (t) => {
   const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana)
   openPairing(a.server).local(ana.person, "home", process.platform)
   const { commands, boxed } = await a.ok(ana, "GET", `/v1/bots/${bot!.id}/allowed`)

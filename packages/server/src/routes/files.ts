@@ -2,7 +2,7 @@
 import fs from "node:fs"
 import { pipeline } from "node:stream"
 import { bad, id, integer, largestPiece, object, text } from "@fenir/protocol"
-import { route, Stream, type Context } from "../http.ts"
+import { onlyToSave, route, Stream, type Context } from "../http.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
@@ -20,7 +20,7 @@ route("file-bytes", "PUT", "/v1/files/:file/bytes", async (c) => {
 const bytesOf = async (file: string, size: number, headers: Record<string, string>) => {
   const from = await fs.promises.open(file)
   return new Stream((res) => {
-    res.writeHead(200, { "content-length": size, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin", ...headers })
+    res.writeHead(200, { "content-length": size, ...onlyToSave, ...headers })
     pipeline(from.createReadStream(), res, () => {}) // whoever left doesn't get the rest
   }, () => void from.close())
 }

@@ -137,10 +137,23 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
     return shown(r, what, text(n * 4 - 500), n)
   }
 
+  /** All that a chat's command printed, a little at a time, for the person. Throws if it isn't here. */
+  function printed(a: Access, chat: string, id: string): Iterable<string> {
+    const db = chats.open(a), r = db.prepare("SELECT gap FROM long WHERE id = ? AND chat = ? AND kind = 'output' AND whole = 1").get(id, chats.get(a, chat).id) as { gap: string | null } | undefined
+    if (!r) throw new NotFound()
+    return (function* () {
+      if (r.gap !== null) yield `${notKept(JSON.parse(r.gap) as Gap)}\n\n`
+      const next = db.prepare("SELECT at, text FROM pieces WHERE long = ? AND at > ? ORDER BY at LIMIT 1")
+      for (let p = next.get(id, 0); p; p = db.isOpen ? next.get(id, p.at!) : undefined) yield p.text as string
+    })()
+  }
+
   /** What a model gets of an output that was saved for a chat. Undefined if it is gone. */
   async function shortened(a: Access, chat: string, id: string, bytes: number): Promise<string | undefined> {
-    if (!chats.open(a).prepare("SELECT 1 FROM long WHERE id = ? AND chat = ?").get(id, chat)) return undefined
-    return await threads.ask(server.fileOf(a), { short: id, code: codeOf(id), bytes }) as string | null ?? undefined
+    const there = () => chats.open(a).prepare("SELECT 1 FROM long WHERE id = ? AND chat = ? AND whole = 1").get(id, chat) !== undefined
+    if (!there()) return undefined
+    const text = await threads.ask(server.fileOf(a), { short: id, code: codeOf(id), bytes }) as string | null
+    return text !== null && there() ? text : undefined // it can have been forgotten meanwhile
   }
 
   const tool: Tool = {
@@ -178,6 +191,6 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
       return { text: shown(r, `about ${r.tokens} tokens, ${where({ ...first, heading: null }, r.pieces)}`, list + first.text, tokens, "Cut here. Ask for piece 1 to get all of it."), ...did }
     },
   }
-  return { save, shortened, tool, room, give, close: threads.close }
+  return { save, printed, shortened, tool, room, give, close: threads.close }
 }
 export type Long = ReturnType<typeof openLong>

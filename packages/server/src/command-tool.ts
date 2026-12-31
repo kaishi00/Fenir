@@ -5,20 +5,20 @@
 // A command is saved, with the call that it came from, before it is sent. So after a restart
 // it is known whether one was started, and none is ever started twice.
 import { randomUUID } from "node:crypto"
-import type { Bot, Command, Did } from "@fenir/protocol"
+import type { Bot, Command, Did, Outcome } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
 import { closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands, type View } from "./commands.ts"
 import { codeOf, plain, type Long } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
-import type { Access, Db, Server } from "./storage.ts"
+import { transaction, type Access, type Db, type Server } from "./storage.ts"
 import type { Tasks } from "./tasks.ts"
 import { writingIn } from "./web/pages.ts"
 
 type Level = Bot["commands"]
-/** What is sent once it may run. `id`: the command's own from the beginning, so that it is never started twice. */
-type Order = { id: string; level: Level; command: string; hosts: string[]; minutes: number }
+/** What is sent once it may run. `id`: the command's own from the beginning, so that it is never started twice. `asked`: those of its sites that the person is asked about. */
+type Order = { id: string; level: Level; command: string; hosts: string[]; asked?: string[]; minutes: number }
 /** A command that nobody knows the end of, and what it would be once more. */
 type Doubt = { of: string; again: Order }
 
@@ -29,6 +29,15 @@ const usual = 60, atFirst = 1, again = 10
 const comingMs = 20_000
 /** Tokens of an output that a model gets, by our estimate, are a quarter of this. */
 const mostShown = 8000
+
+/** Why nobody knows how a command ended. */
+const lostBy: Record<Extract<Outcome, { kind: "unknown" }>["why"], string> = {
+  "holder-lost": "what watched over it stopped",
+  "record-lost": "the computer lost its record of it",
+  "stop-unconfirmed": "it was to be stopped, and nobody saw it end",
+  shutdown: "the computer was turned off meanwhile",
+  "computer-removed": "the computer was removed from Fenir",
+}
 
 type Own = Pick<Pairing, "handed">
 const isOwner = (server: Server, a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner"
@@ -68,8 +77,14 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   /** Saves it, and shows it. Throws if the person changed their mind about the bot since it was asked for. */
   function start(a: Access, chat: string, message: string, part: number, x: Order): void {
     if (levelOf(a, chat) !== x.level) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
-    commands.queue(a, undefined, sent(a, chat, x), chat, { id: x.id, message, part })
-    addDid(chats.open(a), message, { kind: "command", id: x.id })
+    const db = chats.open(a), back = x.hosts.filter((h) => !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
+    if (back.length) throw new Refused(`The person took back that it may reach ${back.join(", ")}, so this didn't run.`)
+    const save = () => {
+      commands.queue(a, undefined, sent(a, chat, x), chat, { id: x.id, message, part })
+      db.prepare("UPDATE commands SET goes = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM approvals WHERE message = ? AND part = ? AND goes = 1)").run(x.id, message, part)
+      addDid(db, message, { kind: "command", id: x.id })
+    }
+    if (db.isTransaction) save(); else transaction(db, save)
   }
 
   chats.showsDid("command", (a, id): Did | undefined => {
@@ -78,8 +93,8 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
     const c = JSON.parse(row.command as string) as Command & { command: string | null }, v = commands.view(a, id), end = v.outcome
     return {
       kind: "command", id, text: c.command, boxed: c.level === "contained", sites: c.hosts, state: end?.kind ?? (v.state === "running" ? "running" : "waiting"),
-      code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" ? { lost: true } : {}),
-      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : v.waiting ?? null,
+      code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}),
+      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
     }
   })
 
@@ -99,7 +114,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   const yes = (said: Said) => said === "once" || said === "chat" || said === "always"
   const no: Record<"declined" | "withdrawn", string> = {
     declined: "The person said no, so nothing ran. Don't try the same in another way.",
-    withdrawn: "The person wrote something instead of a yes, or stopped this, so nothing ran. Read what they said.",
+    withdrawn: "The person wrote something instead of a yes, stopped this, or changed what you may do, so nothing ran.",
   }
   const toDoubt = (said: Said) => said === "happened" ? "Nobody could tell how it ended. The person says that it did what it was to do. Don't run it again."
     : said === "again" ? "Nobody knows how it ended. The person wanted it run again, but that didn't start."
@@ -127,8 +142,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   async function ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, then: (said: Said) => void): Promise<Said> {
     const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
     signal.throwIfAborted()
-    then(said) // before it waits for its place, so that it runs meanwhile
-    await tasks.placeFor(a, chat, signal)
+    try { then(said) } finally { await tasks.placeFor(a, chat, signal) } // it runs while this waits for its place
     return said
   }
 
@@ -138,13 +152,14 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
     if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
     const how = end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : "Stopped. What it had done stays.")
-      : `Nobody knows how it ended, because the computer stopped meanwhile.${boxed ? " It could change nothing but the folder of this chat, so look there before you run anything again." : ""}`
+      : `Nobody knows how it ended, because ${lostBy[end.why]}.${boxed ? " It could change nothing but the folder of this chat, so look there before you run anything again." : ""}`
     if (v.whole === "coming") v = await wait((x) => x.whole !== "coming", comingMs)
+    const all = v.whole === "saved" ? await long().shortened(a, chat, id, mostShown) : undefined
+    v = commands.view(a, id) // some of it can have been forgotten meanwhile
     if (!v.output && v.whole === "lost") return { text: `${how}\n(What it printed is NOT KEPT, because the person had something forgotten meanwhile. Nobody can read it.)` }
     if (!v.output?.bytes) return { text: end.kind === "unknown" ? how : `${how}\n(it printed nothing)` }
     const { head, tail, bytes } = v.output, inside = (text: string) => `${how}\n<outside>\n${plain(text)}\n</outside>`
     if (v.whole === "shown") return { text: inside(head + tail) }
-    const all = v.whole === "saved" ? await long().shortened(a, chat, id, mostShown) : undefined
     if (all !== undefined) return { text: inside(all) }
     const rest = `${(bytes - Buffer.byteLength(head + tail)).toLocaleString("en-US")} bytes`
     return { text: inside(`${head}\n[… ${rest} ${v.whole === "coming" ? `aren't here yet. Read them later with the code ${code}` : "NOT KEPT. Nobody can read them"} …]\n${tail}`) }
@@ -186,6 +201,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
         if (level === "off") throw new Refused("This bot may not run commands.")
         if (never) throw new Refused(never)
         const later: Later = { part, what: x, command }, open = wants.filter((h) => !approvals.allowed(a, chat, "site", h))
+        x.asked = open
         const q: Question | undefined = level === "ask" ? { of: "command", value: command, title: `${bot.name} wants to run a command on Fenir’s computer.`, may: ["once", "chat", "always"], later }
           : open.length ? { of: "site", value: open.join(" "), title: `${bot.name} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}.`, may: ["once", "chat", "always"], later } : undefined
         id = x.id
@@ -211,7 +227,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
         if (before) return { text: toDoubt(before), failed: true }
         if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
         const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute) }
-        const said = await ask(a, chat, message, { of: "doubt", value: of, title: "Nobody knows how this command ended, because the computer stopped meanwhile.", may: now === "ask" || now === "trusted" ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal,
+        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command ended, because ${lostBy[v.outcome.why]}.`, may: now === "ask" || now === "trusted" ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal,
           (x) => { if (x === "again") { start(a, chat, message, part, next); chats.saved(a.space) } })
         if (said !== "again") return { text: toDoubt(said), failed: true }
         id = next.id

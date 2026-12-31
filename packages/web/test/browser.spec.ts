@@ -162,11 +162,13 @@ test("a command is shown as it is, with how it went and what it printed, and one
   s.did([{ ...one, id: "c-3", text: "sleep 90", state: "stopped" }], false)
   await expect(row("Stopped sleep 90")).toBeVisible()
   await expect(button(page, "Stop sleep 90")).toHaveCount(0)
-  s.did([{ ...one, id: "c-3", text: "sleep 90", state: "ended", code: 0, lost: true }, { ...one, id: "c-4", text: "make all", state: "ended", code: 0, lost: true, output: { head: "begins", tail: "ends", bytes: 5000 } }], false)
+  s.did([{ ...one, id: "c-3", text: "sleep 90", state: "ended", code: 0, rest: "lost" }, { ...one, id: "c-4", text: "make all", state: "ended", code: 0, rest: "lost", output: { head: "begins", tail: "ends", bytes: 5000 } }, { ...one, id: "c-5", text: "make docs", state: "ended", code: 0, rest: "saved", output: { head: "begins", tail: "ends", bytes: 5000 } }], false)
   await row("Ran sleep 90").click()
   await expect(page.getByText("What it printed isn’t kept anymore.")).toBeVisible()
   await row("Ran make all").click()
   await expect(page.getByRole("region", { name: "Code, What it printed" })).toContainText("4,990 more bytes, which weren’t kept")
+  await row("Ran make docs").click()
+  await expect(page.getByRole("link", { name: "Download all that make docs printed" })).toHaveAttribute("href", "/v1/chats/chat-2/commands/c-5/output")
 })
 
 test("a long command is shown whole before it is allowed", { tag: "@commands.ask" }, async ({ page, open }) => {

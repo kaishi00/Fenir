@@ -156,8 +156,8 @@ export type Did =
   | { kind: "browsed" }
   /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. "doubt": nobody knows how a command ended. `command`: the one that those two are about. */
   | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
-  /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `lost`: nobody can read more of what it printed than that. */
-  | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; lost?: true }
+  /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
+  | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
   /** It started one. As it is now. */
   | { kind: "task"; task: string; title: string; state: Task["state"] }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
@@ -304,7 +304,7 @@ export function parseDid(x: unknown): Did | undefined {
       return {
         kind: d.kind, id: id(d.id), text: d.text === null ? null : text(d.text, "text"), boxed: d.boxed === true, sites: list(d.sites, "sites", (x) => text(x, "site")), state: oneOf(d.state, "state", commandStates),
         code: d.code === null ? null : integer(d.code, "code", Number.MIN_SAFE_INTEGER), why: d.why === null ? null : text(d.why, "why"), output: o && { head: text(o.head, "head"), tail: text(o.tail, "tail"), bytes: integer(o.bytes, "bytes") },
-        ...(d.lost === true ? { lost: true } : {}),
+        ...(d.rest === "saved" || d.rest === "lost" ? { rest: d.rest } : {}),
       }
     }
     case "left-out": return { kind: d.kind, count: integer(d.count, "count") }

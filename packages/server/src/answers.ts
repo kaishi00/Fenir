@@ -408,11 +408,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   return {
     /** Saves a person's message, and answers it once its files are there. The same ID again gives back what was saved and does nothing more. */
     /** `zone`: where the person is, for which day it is there. `files`: the IDs of those that they added. */
-    send(a: Access, chat: string, id: string, text: string, zone = "UTC", files: string[] = []): Message {
+    /** `before`: changes what this ends, in the same transaction, once it is known that it will be sent. What that gives is done after it. */
+    send(a: Access, chat: string, id: string, text: string, zone = "UTC", files: string[] = [], before?: () => () => void): Message {
       files = [...new Set(files)]
       if (!text.trim() && !files.length) throw new Refused("There is no text in this message.")
       const db = chats.open(a), { kind, bot } = chats.get(a, chat), at = key(a.space, chat)
-      let first: Begun | undefined, attached: (() => void) | undefined
+      let first: Begun | undefined, attached: (() => void) | undefined, ended: (() => void) | undefined
       transaction(db, () => {
         const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined
         if (known) {
@@ -421,6 +422,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           return
         }
         if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
+        ended = before?.()
         // What is in a file wasn't written by the person, or nobody knows.
         const created = nextTime(db, chat)
         db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day, outside) VALUES (?, ?, ?, ?, ?, 'person', ?, ?)").run(id, chat, nextN(db), created, text, dayIn(zone, now()), files.length ? 2 : 0)
@@ -435,6 +437,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         }
       })
       attached?.()
+      ended?.()
       heard(db, a, chat)
       if (first) void answerAll(db, a, chat, first)
       else chats.saved(a.space)
@@ -473,7 +476,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
      * something the person said that was never answered. Gives the new answer. If there is one
      * already, because the same was asked twice, it gives that and does nothing more.
      */
-    again(a: Access, chat: string, message: string): Message {
+    again(a: Access, chat: string, message: string, before?: () => () => void): Message {
       const db = chats.open(a), m = chats.message(a, chat, message)
       if (tasks.is(db, chat)) throw new Refused("Write to the task to go on with it.")
       const after = db.prepare("SELECT id, sender FROM messages WHERE chat = ? AND created > ? AND NOT (sender = 'fenir' AND wakes = 0) ORDER BY created LIMIT 1").get(chat, m.created) as { id: string; sender: Message["from"] } | undefined
@@ -482,11 +485,14 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (m.from === "model" && !["stopped", "interrupted", "failed"].includes(m.state)) throw new Refused(m.state === "writing" ? "This answer is still being written." : "This answer is finished.")
       if (running.has(key(a.space, chat))) throw new Refused("Fenir is answering this now.")
       if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
+      let ended: (() => void) | undefined
       const first = transaction(db, () => {
+        ended = before?.()
         db.prepare("UPDATE chats SET active = ? WHERE id = ?").run(now(), chat) // it moves up in the list, as when they write
         readTo(db, chat)
         return begin(db, a, chat)
       })
+      ended?.()
       void answerAll(db, a, chat, first)
       return chats.message(a, chat, first.message)
     },

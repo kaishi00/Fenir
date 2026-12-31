@@ -104,7 +104,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 | `ask`, only for the owner's | Before every command that isn't always allowed | All that the owner's account on that computer can |
 | `trusted`, only for the owner's | Never | The same |
 
-`levelOf` is the one place that says so. It is asked again when a command starts, so a yes that comes after the setting was changed does nothing. Whatever is saved, nobody but the owner gets more than a box, and not the owner either where the server's own account runs the commands, since they could read everyone's data.
+`levelOf` is the one place that says so. Changing the setting takes back what is still asked, and it is looked up again when a command starts, as is every site that wasn't just asked about. Whatever is saved, nobody but the owner gets more than a box, and not the owner either where the server's own account runs the commands, since they could read everyone's data.
 
 ### Rules
 
@@ -113,6 +113,8 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A question has no time limit,** gives a task's place to another meanwhile, and is still there after a restart. Then a yes starts the command, and the bot goes on in a new answer.
 - **A command gets its ID before it is asked about,** and an ID starts one command once.
 - **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It has an hour if the bot doesn't say otherwise, and a week at most. The command goes on when the server stops.
+- **The person can save all that a command printed,** with a link in its card, if it is longer than what the card shows.
+- **What is forgotten** goes from a command that has ended and a question that was answered at once, and from those still open as soon as they are over. What was always allowed and has it in its text is asked about again.
 - **Stopping the answer or the task stops the command** that it waits for. A task can't say that it is done, or partly done, while one of its commands runs.
 - **When nobody knows how one ended,** a contained one could only change its folder, so the bot looks there. Otherwise the person says that it worked, has it run again, or leaves it. Fenir never decides that.
 - **An exit code other than 0 is an answer, not a failed call of the tool.** Waiting for a build and running tests again are ordinary work and never count as going in circles.

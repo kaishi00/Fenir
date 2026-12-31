@@ -13,8 +13,9 @@ import { answers, expect, house, write } from "./house.ts"
 import { provider } from "./provider.ts"
 
 test("a yes on the phone runs exactly what it showed, once, also after the server was gone", { tags: ["commands.ask", "commands.choose", "commands.see", "commands.restart"], timeout: 120_000 }, async (t) => {
-  const p = await provider(), h = await house(t), ran = path.join(folder(t), "ran"), command = `${tally(ran)}; echo over`
-  t.after(() => p.close())
+  const p = await provider()
+  t.after(() => p.close()) // after the house, which still asks it
+  const h = await house(t), ran = path.join(folder(t), "ran"), command = `${tally(ran)}; echo over`
   const client = await h.owner("Ana")
   let secret = ""
   h.runner = true
@@ -46,7 +47,8 @@ test("a yes on the phone runs exactly what it showed, once, also after the serve
   await h.kill()
   await h.start()
   assert.equal(lines(ran).length, 1)
-  await expect(async () => { await card.getByRole("button", { name: "Run once" }).click({ timeout: 2000 }); await expect(card).toHaveCount(0, { timeout: 2000 }) }).toPass({ timeout: 30_000 })
+  // Until the phone is connected again, a tap can get lost.
+  await expect(async () => { if (await card.count()) await card.getByRole("button", { name: "Run once" }).click({ timeout: 2000 }).catch(() => {}); await expect(card).toHaveCount(0, { timeout: 2000 }) }).toPass({ timeout: 30_000 })
   await until("the second", () => lines(ran).length === 2, 30_000)
   await expect(desk.getByRole("button", { name: /^Ran / })).toHaveCount(2)
   assert.equal(lines(ran).length, 2)

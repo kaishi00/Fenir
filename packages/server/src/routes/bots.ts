@@ -38,7 +38,8 @@ route("bot-change", "PATCH", "/v1/bots/:bot", (c) => {
   if (!Object.keys(about).length) bad("nothing to change")
   if (about.model) c.models.check(a, about.model)
   if (about.commands) mayChoose(c.server, c.pairing, a, about.commands)
-  const bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
+  const { commands } = c.chats.bot(a, c.params.bot!), bot = c.chats.changeBot(a, c.params.bot!, about, maybe(object(b.was ?? {}, "was"), "personality", "instructions"))
+  if (bot.commands !== commands) c.approvals.withdrawOf(a, bot.id, ["command", "site", "doubt"]) // a yes would be for what it may no longer do in that way
   if (about.model) c.pins.used(a, about.model)
   return { bot }
 })
