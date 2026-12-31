@@ -374,7 +374,7 @@ Eric's design rules and "Nobody waits for what they don't need" in CONTRIBUTING.
 
 `make_file({ name, content, replaces? })` makes any kind of text file: Markdown, CSV, a web page, a calendar entry, code. `replaces` takes the code of a file that this bot made, and makes a new version. It never changes one that the person added.
 
-- `files` gets `made` (the message that made it) and `replaces`. The older versions stay until the file is deleted.
+- `files` gets `made` (the message that made it), `source` (what the bot wrote for it) and `first` (the first of its versions). The older versions stay until the file is deleted.
 - `Did` gets `{ kind: "made"; file: string; name: string | null; size: number }`, shown as a card with Open and Download. Open shows it as text, or a picture of it that can run nothing.
 - Fenir never runs one.
 - In a CSV, a cell that begins with `=`, `+`, `-` or `@` and isn't a number gets an apostrophe in front, since a spreadsheet program would run it.
@@ -389,8 +389,8 @@ The bot writes Markdown or CSV, and Fenir builds the file from it: headings, lis
 
 **Behavior:** `file.make`: "A bot can make a file that the person can open and download, and a change makes a new version." Joined.
 
-- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said.
-- [ ] What E2 made, C2 reads back with the same text.
+- [ ] Each opens without a complaint in Word, Excel, Pages, Numbers and LibreOffice, with Turkish, German and Japanese text. What wasn't tried is said. (Tried: LibreOffice for Word and Excel, Poppler for PDF, with all three languages. Not yet: Word, Excel, Pages and Numbers.)
+- [x] What E2 made, C2 reads back with the same text.
 
 ---
 
