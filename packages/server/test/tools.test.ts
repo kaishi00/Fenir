@@ -332,11 +332,11 @@ describe("what an answer with tools took", { tags: ["tokens.every-request"] }, (
     await a.send(ana, chat, "use note 2 this")
     assert.deepEqual((await a.answered(ana, chat)).count, final(90, 15, 30))
     assert.deepEqual((await a.ok(ana, "GET", "/v1/tokens?since=0")).days[0].totals.final, { input: 90, output: 15, cached: 30 })
-    // The last one had read 40 tokens and said 5, and the message is 2.
+    // The last one had read 40 tokens and said 5, and the message is 2, with 25 for when it was sent.
     await a.send(ana, chat, "say Next")
     await a.answered(ana, chat)
     const { estimate } = a.db(ana).prepare("SELECT estimate FROM requests ORDER BY rowid DESC LIMIT 1").get() as { estimate: number }
-    assert.equal(estimate, 40 + 5 + 2)
+    assert.equal(estimate, 40 + 5 + 2 + 25)
   })
 
   test("one that nobody knows makes the sum unknown, and not smaller", async (t) => {

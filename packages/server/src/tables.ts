@@ -776,4 +776,6 @@ CREATE TRIGGER follow_sources_out AFTER DELETE ON follow_sources BEGIN
 END;
 CREATE TRIGGER follows_made_out AFTER DELETE ON messages BEGIN DELETE FROM follows WHERE made = OLD.id; END;
 ` },
+  // `zone`: where the person was when a message was sent or an answer began, so that its time always reads the same.
+  { name: "times", sql: "ALTER TABLE messages ADD COLUMN zone TEXT" },
 ]

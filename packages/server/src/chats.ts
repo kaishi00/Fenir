@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto"
 import type { Bot, Card, Chat, Choice, Did, Message, Task, Update, Version } from "@fenir/protocol"
 import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, mayDelete, findBot, first, insertBot, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
+import { zoneNow } from "./days.ts"
 import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
@@ -70,10 +71,10 @@ export const owed = (db: Db, chat: string): boolean => {
   return last !== undefined && last.sender !== "model"
 }
 /** Something that Fenir itself says in a chat. In the caller's transaction. `wakes`: it is there for the bot to answer. `outside`: it can hold what strangers wrote. */
-export function fenirSays(db: Db, chat: string, card: object, o: { now: number; text?: string; wakes?: boolean; outside?: boolean; day?: string | null }): { id: string; created: number } {
+export function fenirSays(db: Db, chat: string, card: object, o: { now: number; text?: string; wakes?: boolean; outside?: boolean }): { id: string; created: number } {
   const id = randomUUID(), created = nextTime(db, chat, o.now)
   touch(db, chat)
-  db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, day) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify(card), Number(o.wakes ?? false), Number(o.outside ?? false), o.day ?? null)
+  db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, zone) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify(card), Number(o.wakes ?? false), Number(o.outside ?? false), zoneNow(db))
   return { id, created }
 }
 /** On one line, for lists. */
