@@ -7,7 +7,7 @@ import { titleFor, titleOf, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
-import { askedBefore, markOf, readOutside } from "./outside.ts"
+import { askedBefore, askedByPerson, markOf, readOutside } from "./outside.ts"
 import type { Access, Db } from "./storage.ts"
 import { endTool, type Tasks } from "./tasks.ts"
 
@@ -35,8 +35,8 @@ export const endTask = (chats: Chats): Tool => ({
 export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: string) => boolean): Tool[] {
   /** Whether the person's own message led to this answer, and not one of Fenir's. `group`: else, what Fenir told the bot of. */
   function ledBy(db: Db, chat: string, before: number): { asked: boolean; group: string | null } {
-    const m = db.prepare("SELECT sender, card ->> 'group' AS \"group\" FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)
-    return { asked: m?.sender !== "fenir", group: m?.group as string | null ?? null }
+    const m = db.prepare("SELECT card ->> 'group' AS \"group\" FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)
+    return { asked: askedByPerson(db, chat, before), group: m?.group as string | null ?? null }
   }
   /** Those of a group that are meant, by their titles or codes. */
   function namedIn(db: Db, group: string, names: unknown): string[] {

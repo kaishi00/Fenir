@@ -182,7 +182,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? AND substr(text, 1, 100) = substr(?, 1, 100) LIMIT 1").get(chat, from?.upto ?? -1, cover[0]!.upto, stays)) return undefined
     const { text, tooMany } = askAfter(db, chat, from, stays, l.most, beside)
     if (fit.estimate + estimate(text) > own.room) return undefined
-    return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text }], began: fit.began, summary: from?.id ?? null } }
+    return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text, fenir: true }], began: fit.began, summary: from?.id ?? null } }
   }
 
   /** How the bot talks, as much of it as a small model has room for. */
@@ -232,7 +232,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     while (mark) {
       const beside = whole ? besideOf(a, db, chat, mark.created, end, own.room) : undefined, bare = askWith(db, chat, draft, "", l.most, beside?.beside), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
       const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most, beside?.beside)
-      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text }] }, signal)
+      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text, fenir: true }] }, signal)
       draft = got && keep(got, beside, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto, part.next ? part.next.created - 1 : end)
       if (!draft) return false
       if (part.upto !== undefined) saved = waiting(db, chat)
@@ -248,7 +248,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
    */
   async function remember(a: Access, bot: string, { db, ref }: Unread, { messages, last }: Part, signal: AbortSignal, done: () => void): Promise<boolean> {
     const { ids, lines } = known(memory, a, bot, messages.map((m) => m.text), limitsOf(db, ref, models.known(a, ref)).room), forgot = memory.forgot(a, bot)
-    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", text: noticeText(messages, lines, talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room)) }] }, signal)
+    const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", fenir: true, text: noticeText(messages, lines, talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room)) }] }, signal)
     if (!got) return false
     const saved = transaction(chats.open(a), () => {
       const found = noticedIn(got.text)

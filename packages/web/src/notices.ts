@@ -53,7 +53,7 @@ async function onScreen() {
   const [device, preview, read, newest] = kept.map((r) => r.result)
   return all.map((n) => ({
     n, words: preview === false && n.body !== n.data?.plain,
-    over: !device || n.data?.device !== device || (typeof n.data.at === "number" && n.data.at <= (read?.[n.tag] ?? 0)) || (newest?.[n.tag] && newest[n.tag].key !== n.data.key && (n.data.at ?? 0) <= newest[n.tag].at),
+    over: !device || n.data?.device !== device || (typeof n.data.at === "number" && n.data.at <= (read?.[n.data.chat] ?? 0)) || (newest?.[n.tag] && newest[n.tag].key !== n.data.key && (n.data.at ?? 0) <= newest[n.tag].at),
   }))
 }
 /** Takes away what shouldn't be there any more. An iPhone does that only 30 seconds after it came up, and doesn't say so. What is left is tried again then, or when Fenir is opened the next time. */
@@ -184,7 +184,7 @@ export async function takeAway(read: Record<string, number>): Promise<void> {
       const r = s.get("read")
       r.onsuccess = () => s.put(Object.fromEntries(Object.entries({ ...r.result as typeof read | undefined, ...more }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "read")
     })
-    for (const n of await notifications()) if (typeof n.data?.at === "number" && n.data.at <= (more[n.tag] ?? 0)) n.close() // not all of `more` may have been kept
+    for (const n of await notifications()) if (typeof n.data?.at === "number" && n.data.at <= (more[n.data.chat] ?? 0)) n.close() // not all of `more` may have been kept
     await tidy()
     last = { ...last, ...more } // if any of it failed, it is tried again with the next change
   }).catch(() => {})

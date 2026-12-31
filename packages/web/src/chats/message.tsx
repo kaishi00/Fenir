@@ -10,6 +10,7 @@ import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
 import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
+import { Came, SetBy } from "./reminders.tsx"
 import { Suggested } from "./suggested.tsx"
 import type { Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
@@ -93,6 +94,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m
   if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} /></article>
   if (card?.kind === "limit") return <article className="reply"><p className="reply-name"><b>Tasks</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p></article>
+  if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
   if (card?.kind !== "task") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
@@ -102,8 +104,8 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   </article>
 }
 
-/** `task`: whether it is in one, which goes on when someone writes to it. */
-export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; task: boolean }) {
+/** `task`: whether it is in one, which goes on when someone writes to it. Not known until the chat is loaded. */
+export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; task: boolean | undefined }) {
   const told = useStore(line, (l) => l.told), all = useRef<HTMLElement>(null)
   const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, model = nameOf(models, m.model), end = ends[m.state], count = tokens(m.count)
   useLayoutEffect(() => {
@@ -118,11 +120,12 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now lost={told} wrote={m.text !== ""} model={model} />}
     {m.did?.map((d) => d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
+    {m.did?.map((d) => d.kind === "schedule" && <SetBy key={d.schedule.id} of={d.schedule} bot={bot} />)}
     {m.did?.map((d) => d.kind === "task" && <p key={d.task} className="small muted">{became[d.state]} <a className="text-button" {...linkTo({ id: "chat", chat: d.task })}>{d.title}</a></p>)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
-      <div><p><b>{end.title(!m.text)}</b>{((!task && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", task ? "" : end.more(!m.text)].filter(Boolean).join(" ")}</span>}</p>
-        {last && m.state !== "too-long" && (task ? <p className="muted">Write to it to go on.</p> : <Again of={m} />)}</div>
+      <div><p><b>{end.title(!m.text)}</b>{((task === false && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? `It can work again ${sameDay(m.until, Date.now()) ? "" : `on ${dateOf(m.until)} `}at ${timeOf(m.until)}.` : "", task === false ? end.more(!m.text) : ""].filter(Boolean).join(" ")}</span>}</p>
+        {last && task !== undefined && m.state !== "too-long" && (task ? <p className="muted">Write to it to go on.</p> : <Again of={m} />)}</div>
     </div>}
     {!writing && <div className="by"><p className="small muted">{[model, count].filter(Boolean).join(", ")}</p>{m.text && menu}</div>}
     {below}

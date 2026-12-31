@@ -393,6 +393,15 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     assert.equal((await reports()).length, 1)
   })
 
+  test("someone who writes to one that waits for its model hears that it still does", async (t) => {
+    const { a, ana, start, is, reports } = await setup(t), task = await start("limit")
+    await is(task, "waiting")
+    await a.send(ana, task, "limit")
+    await until("it to say so", async () => (await reports()).length === 2)
+    assert.equal((await reports())[1]![1], "waiting")
+    assert.equal(a.ai.asked.length, 2)
+  })
+
   test("one that asked the person something and has used up its tokens says so when they answer", async (t) => {
     const { a, ana, start, is, reports } = await setup(t), task = await start("ask Which one?"), used = (await is(task, "waiting")).task.used
     a.db(ana).prepare("UPDATE tasks SET most = ? WHERE chat = ?").run(used, task)

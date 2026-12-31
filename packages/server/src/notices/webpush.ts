@@ -63,8 +63,8 @@ export function openWebPush(server: Server, o: { pushAt?: string[]; now?: () => 
           method: "POST", redirect: "manual", signal, body: new Uint8Array(body),
           headers: {
             authorization: says(origin), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", urgency: "high", ttl: String(Math.max(0, Math.floor((until - now()) / 1000))),
-            // While a device is asleep, its service keeps only the newest of a chat.
-            ...(told.chat === null ? {} : { topic: createHash("sha256").update(told.chat).digest("base64url").slice(0, 32) }),
+            // While a device is asleep, its service keeps only the newest of a chat, or of a reminder.
+            ...(told.chat === null ? {} : { topic: createHash("sha256").update(told.slot ?? told.chat).digest("base64url").slice(0, 32) }),
           },
         })
         void res.body?.cancel().catch(() => {})
