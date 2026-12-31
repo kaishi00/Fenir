@@ -22,7 +22,8 @@ export type Command = {
 }
 export type Outcome =
   | { kind: "ended"; exitCode: number }
-  | { kind: "stopped"; by: "person" | "timeout" }
+  /** "disk": its person has no room left on that computer. What it printed ends with the reason. */
+  | { kind: "stopped"; by: "person" | "timeout" | "disk" }
   | { kind: "refused"; why: string }
   /** The command's effect may or may not have happened. It is never run again automatically. */
   | { kind: "unknown"; why: "holder-lost" | "record-lost" | "stop-unconfirmed" | "shutdown" | "computer-removed" }
@@ -74,7 +75,7 @@ export function parseOutcome(x: unknown): Outcome {
   switch (kind) {
     // Windows exit codes go above 2^31, and some shells report negative ones.
     case "ended": return { kind, exitCode: integer(o.exitCode, "exitCode", Number.MIN_SAFE_INTEGER) }
-    case "stopped": return { kind, by: oneOf(o.by, "by", ["person", "timeout"]) }
+    case "stopped": return { kind, by: oneOf(o.by, "by", ["person", "timeout", "disk"]) }
     case "refused": return { kind, why: text(o.why, "why") }
     case "unknown": return { kind, why: oneOf(o.why, "why", ["holder-lost", "record-lost", "stop-unconfirmed", "shutdown", "computer-removed"]) }
   }
