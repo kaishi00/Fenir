@@ -22,7 +22,7 @@ export function OneSchedule({ id }: { id: string }) {
   useEffect(() => {
     let here = true
     askMine("GET", `/v1/schedules/${id}`).then((x) => { const o = object(x, "answer"); if (here) { setProblem(""); setWhole({ schedule: parseSchedule(o.schedule), comings: list(o.comings, "comings", parseComing), used: integer(o.used, "used") }) } },
-      (e) => { if (here && !(e instanceof Over)) setProblem(e instanceof Refused && e.status === 404 ? "This isn’t there any more." : e instanceof NoAnswer ? "" : (e as Error).message) })
+      (e) => { if (!here || e instanceof Over) return; if (e instanceof Refused && e.status === 404) setWhole(undefined); setProblem(e instanceof Refused && e.status === 404 ? "This isn’t there any more." : e instanceof NoAnswer ? "" : (e as Error).message) })
     return () => { here = false }
   }, [id, all])
   const listed = all?.schedules.find((s) => s.id === id), s = listed && listed.version >= (whole?.schedule.version ?? 0) ? listed : whole?.schedule

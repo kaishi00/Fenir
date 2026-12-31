@@ -49,6 +49,51 @@ test("Inbox shows its saved copy without a connection, and leads from a run to i
   await expect(page).toHaveURL(/\/chat\/chat-3$/)
 })
 
+test("what Inbox says of a conversation counts when it is opened, also if this device had an older copy of it", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  await page.route("**/v1/inbox", async (r) => {
+    const x = await (await r.fetch()).json()
+    Object.assign(x.runs.find((o: { chat: { id: string } }) => o.chat.id === "chat-4").chat, { n: 9999, title: "Kettles, by price" })
+    await r.fulfill({ json: x })
+  })
+  const server = await open("scheduled", { ...ran, path: "/chat/chat-4" })
+  await expect(chat(page)).toContainText("Two shops have it for less.")
+  await page.goto(`${server.url}/inbox`)
+  await item(page, "Kettles, by price").click()
+  await expect(page.getByRole("heading", { name: "Kettles, by price", level: 1 })).toBeVisible()
+})
+
+test("none is left out of Inbox when more came after one had looked further back", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  let count = 4
+  await page.route("**/v1/inbox*", async (r) => {
+    const { runs: [one] } = await (await r.fetch({ url: r.request().url().replace(/\?.*/, "") })).json(), before = Number(new URL(r.request().url()).searchParams.get("before") ?? count + 1)
+    const ns = [before - 1, before - 2].filter((n) => n > 0) // two on a page
+    await r.fulfill({ json: { runs: ns.map((n) => ({ ...one, chat: { ...one.chat, id: `chat-9${n}`, title: `Run ${n}` } })), next: ns.at(-1)! > 1 ? String(ns.at(-1)) : null } })
+  })
+  const server = await open("scheduled", { ...ran, path: "/inbox" }), rows = page.locator("main .inbox > li")
+  await button(page, "Earlier ones").click()
+  await expect(rows).toHaveCount(4)
+  count = 8
+  server.tell({ kind: "changed", what: "schedules" })
+  await expect(item(page, "Run 8")).toBeVisible()
+  await button(page, "Earlier ones").click()
+  await expect(rows).toHaveCount(6)
+  await button(page, "Earlier ones").click()
+  await expect(rows).toHaveCount(8)
+})
+
+test("a schedule whose bot was deleted on another device can't be tried or changed any more", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  const server = await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  await expect(page.getByRole("button", { name: /^Try/ })).toBeVisible()
+  await page.route("**/v1/schedules", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, schedules: [] } }) })
+  await page.route("**/v1/schedules/schedule-1", (r) => r.fulfill({ status: 404, json: { error: "There is no such schedule." } }))
+  server.tell({ kind: "bot-gone", bot: "bot-9" })
+  await expect(page.locator("main")).toContainText("This isn’t there any more.")
+  await expect(page.getByRole("button", { name: /^Try/ })).toHaveCount(0)
+})
+
 test("a result that failed or needs the person says so in Inbox", { tag: "@schedule.run" }, async ({ page, open }) => {
   await on(page)
   await page.route("**/v1/inbox", async (r) => {

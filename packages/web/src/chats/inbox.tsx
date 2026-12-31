@@ -19,7 +19,7 @@ const latest = (a: App, c: Chat): Chat => { const here = chatIn(a, c.id); return
 const isNew = (a: App, r: InInbox) => isUnread(a, latest(a, r.chat))
 /** What is still there, as chats that the app knows from then on, so that they say what they are doing. */
 function useRuns(all: InInbox[] | undefined): InInbox[] | undefined {
-  const gone = useStore(app, (a) => a.data.gone), lacks = useStore(app, (a) => !!all?.some((r) => !chatIn(a, r.chat.id) && !a.data.gone.includes(r.chat.id))) // also once the list of chats came, which has none of these
+  const gone = useStore(app, (a) => a.data.gone), lacks = useStore(app, (a) => !!all?.some((r) => (chatIn(a, r.chat.id)?.n ?? -1) < r.chat.n && !a.data.gone.includes(r.chat.id))) // also once the list of chats came, which has none of these
   useEffect(() => { if (all && lacks) take(all.map(({ chat }) => ({ update: { kind: "chat", chat } }))) }, [all, lacks])
   return all?.filter((r) => !gone.includes(r.chat.id))
 }
@@ -56,17 +56,22 @@ export function InboxOnHome() {
 }
 
 export function Inbox() {
-  const all = useList("inbox"), told = useStore(line, (l) => l.told), [older, setOlder] = useState<{ runs: InInbox[]; next: string | null }>(), [asking, setAsking] = useState(false), [problem, setProblem] = useState(""), list = useRef<HTMLDivElement>(null)
+  const all = useList("inbox"), told = useStore(line, (l) => l.told), [older, setOlder] = useState<{ runs: InInbox[]; next: string | null; from: string | null }>(), [asking, setAsking] = useState(false), [problem, setProblem] = useState(""), list = useRef<HTMLDivElement>(null)
   // What came since moves the first page on, and one that was read meanwhile is further down, so one can be there twice.
   const [both, setBoth] = useState<InInbox[]>()
   useEffect(() => { if (all) { const first = new Set(all.runs.map((r) => r.chat.id)); setBoth([...all.runs, ...new Map((older?.runs ?? []).filter((r) => !first.has(r.chat.id)).map((r) => [r.chat.id, r])).values()]) } }, [all, older])
-  const runs = useKept(useRuns(both ?? all?.runs)), next = older ? older.next : all?.next ?? null
+  const runs = useKept(useRuns(both ?? all?.runs)), next = older && older.from === all?.next ? older.next : all?.next ?? null // once the first page ends elsewhere, some can be between it and what came after it
   useGlide(list)
   async function more(): Promise<void> {
     if (asking) return
     setAsking(true)
     setProblem("")
-    try { const x = parseInbox(await askMine("GET", `/v1/inbox?before=${next}`)); setOlder((o) => ({ runs: [...(o?.runs ?? []), ...x.runs], next: x.next })) } catch (e) {
+    try {
+      const from = all?.next ?? null, here = new Set(both?.map((r) => r.chat.id)), came: InInbox[] = []
+      let before = next
+      while (before !== null && !came.some((r) => !here.has(r.chat.id))) { const x = parseInbox(await askMine("GET", `/v1/inbox?before=${before}`)); came.push(...x.runs); before = x.next }
+      setOlder((o) => ({ runs: [...(o?.runs ?? []), ...came], next: before, from }))
+    } catch (e) {
       if (!(e instanceof Over)) setProblem(e instanceof NoAnswer ? `${e.message} Try again when it’s back.` : (e as Error).message)
     } finally { setAsking(false) }
   }
