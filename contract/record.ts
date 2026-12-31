@@ -757,8 +757,8 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await set({ searxng: `${h.internet.base}/searx`, service: "searxng" })
     await ana.ask("PUT", "/v1/web", { firecrawl: `${h.internet.base}/draw`, outside: false })
     await set({ firecrawl: `${h.internet.base}/draw`, outside: true })
-    await set({ home: ["203.0.113.0/24"] })
-    await ana.ask("PUT", "/v1/web", { home: ["203.0.113.0/24", "my router"] })
+    await set({ home: ["203.0.113.0/24"], was: [] })
+    await ana.ask("PUT", "/v1/web", { home: ["203.0.113.0/24", "my router"], was: ["203.0.113.0/24"] })
     await set({ service: "parallel" })
     for (const web of [false, true]) { await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { web }); await ana.updates(kind("bot")) }
     await does(`${search} / I’ll look. // use read 1 ${JSON.stringify({ what: page })} // say From the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)`)

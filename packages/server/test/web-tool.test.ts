@@ -256,6 +256,9 @@ test("networks that the owner adds are home from the next page on", { tags: ["we
   const h = await home(t), chat = await h.a.chat(h.ana), read = async () => { h.a.ai.next.push({ name: "read", input: { what: "http://203.0.112.7/" } }); return (await h.say(h.ana, chat, "Read http://203.0.112.7/")).text }
   assert.match(await h.refused({ home: ["my network"] }), /isn't a network/)
   assert.deepEqual((await h.set({ home: ["203.0.112.0/24", "203.0.112.0/24"] })).owner!.home, ["203.0.112.0/24"])
+  // One that was added on another device meanwhile isn't lost.
+  assert.match(await h.refused({ home: ["203.0.115.0/24"], was: [] }), /changed somewhere else/)
+  assert.deepEqual((await h.set({ home: ["203.0.112.0/24", "203.0.115.0/24"], was: ["203.0.112.0/24"] })).owner!.home, ["203.0.112.0/24", "203.0.115.0/24"])
   assert.match(await read(), /inside the home/)
 })
 

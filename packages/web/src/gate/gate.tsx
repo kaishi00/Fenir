@@ -286,10 +286,10 @@ function First({ onDone }: Shared & { onDone: () => void }) {
 
 /** Who gets the words has to be there to read before it can be turned on. */
 function Web({ busy, problem, check, me, onDone }: Shared & { me: Me; onDone: () => void }) {
-  const [note, setNote] = useState<string>()
+  const [note, setNote] = useState<string>(), [refused, setRefused] = useState("")
   useEffect(() => {
     let over = false, again: ReturnType<typeof setTimeout>
-    const load = () => ask("GET", "/v1/web").then((x) => { if (!over) setNote(parseWeb(x).note) }, () => { if (!over) again = setTimeout(load, 3000) })
+    const load = () => ask("GET", "/v1/web").then((x) => { if (!over) setNote(parseWeb(x).note) }, (e) => { if (over) return; if (e instanceof Refused && e.status < 500 && e.status !== 429) setRefused(e.message); else again = setTimeout(load, 3000) })
     waiting.on = true // as in the step before
     void load()
     return () => { over = true; waiting.on = false; clearTimeout(again) }
@@ -297,8 +297,8 @@ function Web({ busy, problem, check, me, onDone }: Shared & { me: Me; onDone: ()
   return <form onSubmit={submit(() => { if (note) void check("Trying one search", async () => { await ask("PUT", "/v1/web", { on: true }); return me }) })}>
     <Title>May bots search the web?</Title>
     <p className="muted">They then find what is new, and show you under each answer what was sent and read. This counts for everyone here, and you can change it in the settings.</p>
-    <p className="muted" role="status">{note ?? "Loading who gets the words"}</p>
-    <Problem>{problem}</Problem>
-    <Submit busy={busy ?? (note ? undefined : "Turn it on")} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>Later</button>}<Step n={4} /></>}>Turn it on</Submit>
+    <p className="muted" role="status">{note ?? (refused ? "It can be turned on later, in the settings." : "Loading who gets the words")}</p>
+    <Problem>{problem || refused}</Problem>
+    <Submit busy={busy ?? (note || refused ? undefined : "Turn it on")} beside={<>{!busy && <button type="button" className="text-button" onClick={onDone}>Later</button>}<Step n={4} /></>}>Turn it on</Submit>
   </form>
 }
