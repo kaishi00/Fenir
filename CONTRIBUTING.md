@@ -105,10 +105,12 @@ To check the workflows before pushing:
 ## Reviews
 
 Two opencode reviewers review a PR (`.github/workflows/opencode-review.yml`,
-models in `opencode.json`). GLM-5.3-Flash reviews first, and the second
-reviewer runs only when GLM finds no blockers. A PR that only touches docs and
-config gets GLM alone. The workflow runs main's copy, so a change to it is
-first exercised by the review after it merges.
+models in `opencode.json`). Sonnet 5.6 reviews first, at low effort. GPT-6.2
+Sol, also at low effort, takes over when Sonnet can't finish a review, and
+GLM-5.3-Flash when neither can. A model whose key isn't set is skipped. The
+second reviewer runs only when the first finds no blockers. A PR that only
+touches docs and config gets the first reviewer alone. The workflow runs main's
+copy, so a change to it is first exercised by the review after it merges.
 
 A PR from a fork is reviewed after a maintainer reads it and adds the
 `run-review` label, and then on every push while it has the label.
