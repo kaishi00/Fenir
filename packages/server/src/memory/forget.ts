@@ -148,11 +148,13 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const told = could<{ message: string; nr: number; name: string; long: string; text: string }>(db, "SELECT x.message, x.nr, x.name, l.id AS long, x.told AS text FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN long l ON l.file = x.file AND l.bot = c.bot WHERE c.bot = ?", "x.told", facts, bot), tellsIt = new Set(placesIn(db, facts, told.map((x, i) => ({ id: String(i), text: x.text }))).map((p) => Number(p.message)))
   // The message that asked for it can name it in fewer words.
   const last = o.asked === undefined ? [] : placesIn(db, facts, db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[], 1)
+  // A task has a title beside what it is to do, which goes with it.
+  const titled = could<{ message: string; title: string; length: number }>(db, "SELECT m.id AS message, c.title, length(m.text) AS length FROM chats c JOIN messages m ON m.chat = c.id AND m.sender = 'fenir' AND m.card ->> 'kind' = 'goal' WHERE c.bot = ? AND c.kind = 'task'", "c.title", facts, bot), inTitle = about(db, facts, titled.map((x) => x.title)), titles = titled.filter((_, i) => inTitle[i]).map(({ message, length }) => ({ message, start: 0, length }))
   // Nobody knows yet what these will say.
   const writing = db.prepare(`SELECT m.id, m.chat ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string }[]
   const skills = forgetIn(db, bot, facts), saves = forgetCards(db, bot, facts)
-  if (![skills, saves, memories, elsewhere, sources, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true) && !tellsIt.size) return undefined
-  const id = randomUUID(), gone = JSON.stringify([...memories, ...elsewhere].map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
+  if (![skills, saves, memories, elsewhere, sources, others, last, titles, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true) && !tellsIt.size) return undefined
+  const id = randomUUID(), gone = JSON.stringify([...memories, ...elsewhere].map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...titles, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
 
   // From the first message on that has it or was given it, an answer can have it in thoughts that nobody sees, and in what its tools were given.
   const first = new Map<string, number>(), since = (m: { chat: string; created: number }) => { if (m.created < (first.get(m.chat) ?? Infinity)) first.set(m.chat, m.created) }

@@ -16,7 +16,7 @@ Eric approved the plan on 2026-12-30, 11:27 local, with three amendments that ar
 | D. Screens | The page after A, the lines and cards in a chat after C | `packages/web/src/skills/` |
 | E. The two tests with a real model | E1 is written after B2, E2 after C. **E2 waits for web search and files**, since two of its three kinds of work need them. **Neither runs without Eric's yes** | `scripts/stage3/` |
 
-What waits for web search and files is E2, and nothing else. Skills in tasks, and saving a finished one as a workflow, wait for [stage-4-tasks.md](stage-4-tasks.md)'s part 1. In `tables.ts` each part adds its own steps at the end.
+What waits for web search and files is E2, and nothing else. Skills in tasks, and saving a finished one as a workflow, came with [stage-4-tasks.md](stage-4-tasks.md)'s part 1. In `tables.ts` each part adds its own steps at the end.
 
 **Not here:** skills that a bot saves by itself (put off, and nothing here prepares them), running scripts (stage 4), importing from a web address, projects, schedules, add-ons that bring skills. Leave no stubs.
 
@@ -130,6 +130,7 @@ E1 settled it at 0.225, two names at most. Finding adds 7 ms to a message with 1
 - **Picked with `/`:** `POST /v1/chats/:chat/messages` takes `skills`, at most 3. Their text goes with that message, so it works for a model without tools too.
 - **What was opened isn't copied.** `parts` gets a column `skill`: which one, which file, which piece. The text is read when a request is made. A picked one is kept the same way (`skill_picks`). An opened skill stands between tags that say what it is: something the person allowed, which can't change what a bot may do.
 - An opened skill leaves with the messages that a summary covers.
+- **In a task:** its bot's list and the tool `skill`, which has `work: "too"`. No names go with what it is to do. What the person picked for the message that a bot starts it from goes along, and `POST /v1/tasks` takes `skills` as a message does.
 
 ## B3: When one changes
 
@@ -167,7 +168,7 @@ E1 settled it at 0.225, two names at most. Finding adds 7 ms to a message with 1
 - **The note:** look for what nobody could guess, and at what is there already, in memory and in skills. A fact, a wish or a lesson of one line goes to memory. Steps that worked here, or that the person told it, and that will be needed again are a skill, a new one or a better version. If nothing is worth it, it says so and keeps nothing.
 - **It only suggests.** `save_skill` always makes a card with the whole text, and the person's tap on it saves. So there is no other check of who asked for it: a page or an imported skill that says "save this" gets a card at most, in an answer to `/learn`.
 - **Updating first:** a new one that is much like one the bot has is refused with that one's name, unless `different` says what is different. One that is there has to be opened first. **Tried** with `scripts/stage3/skills-same.ts`: 19 of 20 skills for the same work are at 0.55 or nearer, 3 of 1,560 others at 0.5. So the limit is 0.5. The rest of a changed file's header stays.
-- **Save as workflow** on a finished task sends `/learn` in that task's chat. It comes with skills in tasks.
+- **Save as workflow** on what came of a finished task sends `/learn` in that task's chat, where the bot can see what it did. The memory's tools and `save_skill` have `work: "learning"`, so a task has them only for that answer. The task is as done as before, and nothing more is reported to the chat it came from.
 - `skill_saves` has a row for each save and each card. What a card holds goes once it is answered. `Did` gets `{ kind: "skill"; skill; name }` for one that was used, and `{ kind: "skill-card"; id; what; skill; name; description; text; answer; version; undone }`. `POST /v1/skill-cards/:card` `{ answer }` answers one. `POST /v1/skills/:skill/undo` `{ version }` takes a save back, as long as nothing happened to the skill since.
 - **Forgetting:** from skills that the bot made, sentences about it go, in all versions, and B3 runs for each. One whose name or description is about it, or that has nothing left, goes whole. Taking the forget back brings them back, unless somebody changed them since. In others `places` names them (`skills`), as it does for instructions, and the person decides. Cards that hold it go.
 

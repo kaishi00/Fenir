@@ -34,8 +34,8 @@ const tool = {
   }, required: ["name", "text"] },
 }
 
-/** Whether the message that is being answered asks for it, or else the last one: another can have come since the answer began. */
-const learnsNow = (db: Db, chat: string): boolean => learns((db.prepare("SELECT text FROM messages WHERE chat = ?1 AND sender = 'person' AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15) ORDER BY created DESC LIMIT 1").get({ 1: chat })?.text as string | undefined) ?? "")
+/** Whether what is being answered asks for it, or else what was said last: more can have come since the answer began. */
+export const learnsNow = (db: Db, chat: string): boolean => learns((db.prepare("SELECT text FROM messages WHERE chat = ?1 AND (sender = 'person' OR wakes = 1) AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15) ORDER BY created DESC LIMIT 1").get({ 1: chat })?.text as string | undefined) ?? "")
 
 /** Saves of a bot, by the ID that its answer shows. What a card holds goes once it is answered. */
 export const savesOf = (db: Db, bot: string): Save[] => db.prepare("SELECT s.* FROM skill_saves s JOIN messages m ON m.id = s.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?").all(bot) as Save[]
@@ -93,7 +93,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
 
   return {
     /** Only for an answer to "/learn". */
-    tool: { ...tool, there: (a, chat) => learnsNow(chats.open(a), chat), run: save } satisfies Tool as Tool,
+    tool: { ...tool, work: "learning", there: (a, chat) => learnsNow(chats.open(a), chat), run: save } satisfies Tool as Tool,
     /** The person's answer to a card, which counts once: a second one gets the first. */
     answer(a: Access, id: string, answer: "done" | "declined"): Card {
       const db = chats.open(a), s = get(db, id)

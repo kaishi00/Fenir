@@ -125,7 +125,7 @@ export function openSkillUse(chats: Chats, has: () => ReadonlySet<string>, meani
   }
 
   const tool: Tool = {
-    ...described,
+    ...described, work: "too",
     there: (a, chat) => usable(chats.open(a), chats.get(a, chat).bot).some(() => true),
     async run(a, chat, input) {
       if (input.do === "find") return find(a, chat, input.words)

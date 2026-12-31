@@ -31,6 +31,8 @@ import { openShares, type Shares } from "./shares.ts"
 import { openSkillSaves, type SkillSaves } from "./skills/save.ts"
 import { openSkills, type Skills } from "./skills/store.ts"
 import { openSkillUse, type Tried } from "./skills/use.ts"
+import { openTasks, type Tasks } from "./tasks.ts"
+import { endTask, taskTools } from "./tasktools.ts"
 import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
 import { openHome } from "./home.ts"
@@ -56,7 +58,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; kept: Kept; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; reader: Reader; memory: Boundary; asks: AsksOpen; kept: Kept; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -130,12 +132,14 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const has = () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), use = openSkillUse(chats, has, meaning, o)
   const skills = openSkills(chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
-  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool, searchTool(chats, long, onWeb, o.now), use.tool, saves.tool], tools: Tool[] = o.tools?.(own, long) ?? own
+  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now)
+  const forTasks = taskTools(chats, tasks, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long) ?? own), endTask(chats)]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)
   const kept = openKept(server, chats, long, { now: o.now, look: (a, chat) => answers.look(a, chat), changed: (person) => updates.tell("files", person), sweepEveryMs: o.sweepEveryMs })
-  const answers: Answers = openAnswers(chats, models, updates, reader, o.now, tools, memory, kept, use)
+  const answers: Answers = openAnswers(chats, models, updates, reader, tasks, o.now, tools, memory, kept, use)
   const pins = openPins(server, updates.say)
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const app = o.web === undefined ? undefined : files(o.web)
@@ -167,7 +171,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, kept, skills, saves, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, reader, memory, asks, kept, skills, saves, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -201,8 +205,8 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     res.writeHead(status, { ...headers, ...said.headers, "content-type": "application/json", "cache-control": "no-store" })
     res.end(said.data)
   })
-  const lookUps = openLookUps(server, chats, models, o)
-  web.on("listening", () => { void notices.start(); void reader.start(); void kept.start() })
-  web.on("close", () => { notices.close(); lookUps.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
+  web.on("listening", () => { void notices.start(); void tasks.resume(); void reader.start(); void kept.start() })
+  web.on("close", () => { notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

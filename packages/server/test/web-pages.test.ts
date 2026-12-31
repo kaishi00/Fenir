@@ -1,9 +1,12 @@
 // A bot reads pages: from a website that the test makes, through the real server.
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { test, type TestContext } from "node:test"
 import type { Did, Message } from "@fenir/protocol"
+import { until } from "../../runner/test/helpers.ts"
+import { known } from "../src/web/addresses.ts"
 import { app, type Device } from "./app.ts"
 
 type Page = string | http.RequestListener
@@ -126,4 +129,25 @@ test("a forget takes the pages about it from what the person sees, and from ever
   assert.ok(now.n > m.n)
   assert.match((await h.read(chat, "Go on", { what: `${h.base}/walnut-allergy` })).text, /only opened if the person wrote it/)
   assert.equal(h.asked.length, 2)
+})
+
+test("a task reads what the person linked to in the chat it came from, as much as it needs, and nothing that nobody gave it", { tags: ["web.read", "task.run"] }, async (t) => {
+  const h = await home(t, Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`/${i + 1}`, `<p>Page ${i + 1} is here.`]))), chat = await h.open(), elsewhere = await h.open()
+  const start = async (from: string, goal: string) => {
+    const { id } = (await h.a.ok(h.ana, "POST", "/v1/tasks", { id: randomUUID(), from, goal })).chat as { id: string }
+    await until("its end", async () => (await h.a.ok(h.ana, "GET", `/v1/chats/${id}`)).chat.task.ended !== null)
+    return { id, answers: (await h.a.messages(h.ana, id)).filter((m) => m.from === "model") }
+  }
+  /** For the stand-in, whose own signs are slashes. */
+  const what = (path: string) => `{"what":"${(h.base + path).replaceAll("/", "\\u002f")}"}`
+  await h.say(chat, Array.from({ length: 12 }, (_, i) => `${h.base}/${i + 1}`).join(" "))
+  const all = await start(chat, `use read 12 ${what("/%n")} // say Read them`)
+  assert.deepEqual(h.asked, Array.from({ length: 12 }, (_, i) => `/${i + 1}`))
+  assert.deepEqual(all.answers.flatMap((m) => h.web(m)?.pages.length ?? []), [10, 2]) // the most of one answer, and it goes on in another
+  assert.match((await start(elsewhere, `use read 1 ${what("/1")}`)).answers.at(-1)!.text, /only opened if the person wrote it/)
+  assert.equal(h.asked.length, 12)
+  // What the person gives it to do is as much their word as what they write in a chat.
+  const own = await start(elsewhere, `say I know ${h.base}/2`)
+  assert.equal(known(h.a.db(h.ana), own.id, `${h.base}/2`), `${h.base}/2`)
+  assert.equal(known(h.a.db(h.ana), elsewhere, `${h.base}/2`), undefined)
 })

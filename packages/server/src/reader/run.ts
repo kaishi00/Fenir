@@ -176,8 +176,8 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     const from = inUse(db, chat), fit = contextOf(db, chat, by(a, chat, ref), { all: true, summary: from })
     if (fit.since !== undefined || fit.began !== last.began) return undefined
     if (isMarked(db, chat, (from?.upto ?? -1) + 1, Number.MAX_SAFE_INTEGER)) return undefined // the reader never gets a page or a file
-    const { id, text: stays } = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, cover[0]!.upto) as { id: string; text: string }
-    if (readable(db)(id, stays) !== stays) return undefined // the model doesn't know how that begins
+    const { id, text: stays, sender } = db.prepare("SELECT id, text, sender FROM messages WHERE chat = ? AND created > ? ORDER BY created LIMIT 1").get(chat, cover[0]!.upto) as { id: string; text: string; sender: string }
+    if (sender === "fenir" || readable(db)(id, stays) !== stays) return undefined // the model doesn't know how that begins
     // It is told where to end by how that message begins. If an older one begins the same, it could end too soon.
     if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? AND substr(text, 1, 100) = substr(?, 1, 100) LIMIT 1").get(chat, from?.upto ?? -1, cover[0]!.upto, stays)) return undefined
     const { text, tooMany } = askAfter(db, chat, from, stays, l.most, beside)
@@ -189,8 +189,8 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
   const talks = (a: Access, bot: string, room: number) => bytesOf(talk.now(a, bot), Math.floor(room / 8) * 4)
   /** What a summary's request also asks, if anything that it covers wasn't read for that yet: only what came after the messages that were. Not if some from before `from` weren't, since it doesn't see those. */
   function besideOf(a: Access, db: Db, chat: string, from: number, end: number, room: number): { beside: Beside; shown: string[] } | undefined {
-    const { bot } = chats.get(a, chat), clean = readable(db)
-    if (!notices(db, bot) || isMarked(db, chat, 0, end)) return undefined // then it is read on its own, with only what the person said
+    const { bot, kind } = chats.get(a, chat), clean = readable(db)
+    if (!notices(db, bot) || kind === "task" || isMarked(db, chat, 0, end)) return undefined // then it is read on its own, with only what the person said
     const all = db.prepare("SELECT m.id, m.text, m.created FROM messages m JOIN chats c ON c.id = m.chat WHERE c.id = ? AND m.sender = 'person' AND m.created > c.noticed AND m.created <= ? ORDER BY m.created").all(chat, end) as { id: string; text: string; created: number }[]
     if (!all.length || all[0]!.created < from) return undefined
     const texts = all.map((r) => withoutSecrets(clean(r.id, r.text))), { ids, lines } = known(memory, a, bot, texts, room)
