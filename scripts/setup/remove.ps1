@@ -70,8 +70,10 @@ try {
   $asked = Start-Process powershell.exe -Verb RunAs -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Local `"$Local`" -Said `"$Said`"$more"
   while (-not $asked.HasExited -and "$(Get-Content $Said -ErrorAction SilentlyContinue)" -ne 'stopped') { Start-Sleep -Milliseconds 200 }
   if (-not $asked.HasExited) {
-    try { Stop-Commands } finally { [IO.File]::WriteAllText($Said, 'left') }
-    $asked.WaitForExit()
+    try { Stop-Commands } finally {
+      [IO.File]::WriteAllText($Said, 'left')
+      $asked.WaitForExit()
+    }
   }
   $lines = Get-Content $Said
 } finally { Remove-Item $Said }

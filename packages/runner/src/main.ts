@@ -16,7 +16,7 @@ import { lineOf, openLine, type Line } from "@fenir/home"
 import { openAsks } from "./asks.ts"
 import { openBrowsing } from "./browsers.ts"
 import { checkContainment, forgetGrants } from "./containment.ts"
-import { askToStop, freeFile } from "./holder.ts"
+import { askToStop, freeFile, probe } from "./holder.ts"
 import { openJobs } from "./jobs.ts"
 import { checkAddress, runLoop } from "./loop.ts"
 import { openRecords, writeDurable } from "./records.ts"
@@ -99,13 +99,16 @@ if (action === "pair") {
   process.exit(0)
 } else if (action === "leave") {
   if (fs.existsSync(path.join(dir, "records"))) {
-    const records = openRecords(path.join(dir, "records")), run = records.open().filter((id) => records.stage(id) === "claimed")
+    const records = openRecords(path.join(dir, "records")), run = records.open().filter((id) => records.stage(id) !== "ended") // also one that was only just given a holder
     await Promise.all(run.map((id) => askToStop(records.folder(id), "person").catch((e) => { console.error(`Couldn't stop a command: ${(e as Error).message}`) })))
     // Their holders end what doesn't end when it is asked to, which takes some seconds.
-    const left = () => run.some((id) => records.stage(id) !== "ended")
-    for (const end = Date.now() + 15_000; left() && Date.now() < end;) await new Promise((r) => setTimeout(r, 100))
+    const over = await Promise.all(run.map(async (id) => {
+      for (const end = Date.now() + 15_000; records.stage(id) !== "ended"; await new Promise((r) => setTimeout(r, 100)))
+        if (Date.now() > end || (await probe(records.folder(id)).catch(() => "alive") === "gone" && records.stage(id) !== "ended")) return false // or nobody holds it anymore
+      return records.outcome(id)?.outcome.kind !== "unknown"
+    }))
     await forgetGrants(dir)
-    if (left()) process.exit(1)
+    if (over.includes(false)) process.exit(1)
   }
   process.exit(0)
 } else if (action === "check") {
