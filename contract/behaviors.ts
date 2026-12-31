@@ -57,7 +57,7 @@ export const behaviors: Record<string, Behavior> = {
   "work.household": {
     promise: "On the computer Fenir is installed on, everyone but the owner can run commands too, always contained, under an account that can read neither the household's data nor the owner's files, and nothing for it runs while nobody needs it.",
     real: ["Linux", "Mac", "Windows"],
-    open: "Only the installation on Linux has it, and it wasn't seen on a real computer yet.",
+    open: "On a Mac and Windows it is a small Linux machine, seen on GitHub's computers only. Not seen on a real computer yet.",
   },
   "work.files-go": {
     promise: "When a person deletes a chat or a bot, the files that its commands made or changed in their own folder go from the computer that ran them, at the latest when that computer is next connected.",
@@ -67,12 +67,12 @@ export const behaviors: Record<string, Behavior> = {
   },
   "work.room": {
     promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
-    open: "Only on Linux, like the commands of members and guests.",
+    open: "Tested on Linux only, where the commands of members and guests always run. On a Mac and Windows that is a small machine inside it.",
   },
   "work.home-closed": {
     promise: "What a member's or a guest's command opens on Fenir's own computer is outside the home, whatever name or address it uses.",
     real: ["Linux", "Mac", "Windows"],
-    open: "Only on Linux yet, and not seen on a real home network.",
+    open: "Not seen on a real home network yet.",
   },
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
