@@ -1,6 +1,7 @@
 // What one bot remembers: to look through, to correct, and to take along.
 import { object, text, type Bot, type ForgetPlaces, type Memory } from "@fenir/protocol"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { words as findFile } from "../files/list.ts"
 import { saveText } from "../files/save.tsx"
 import { Icon } from "../icon.tsx"
@@ -36,7 +37,7 @@ function Known({ bot }: { bot: Bot }) {
     setProblem("")
     try { await further(bot.id) } catch (e) { if (!(e instanceof Over)) setProblem((e as Error).message) } finally { setGetting(false) }
   }
-  const shut = () => { setAdds(false); requestAnimationFrame(() => adder.current?.focus()) }
+  const shut = () => { flushSync(() => setAdds(false)); requestAnimationFrame(() => adder.current?.focus()) }
   return <div className="known">
     <p className="muted">What you told {bot.name}, in any of its chats. Before each answer it gets what has to do with your message. None of your other bots see it, and nobody else here does.</p>
     <div className="known-top">
@@ -82,14 +83,14 @@ function One({ of: m, bot, words, change, gone }: { of: Memory; bot: Bot; words:
   const [asks, setAsks] = useState<false | "pressed" | "back">(left.at?.memory === m.id && "back"), went = useRef(!!gone)
   // What was pressed for it isn't there any more.
   useEffect(() => { if (gone && !went.current && document.activeElement === document.body) item.current?.querySelector<HTMLElement>(".remembered")?.focus({ preventScroll: true }); went.current = !!gone; if (gone) setAsks(false) }, [gone])
-  const close = () => { setWrites(false); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
+  const close = () => { flushSync(() => setWrites(false)); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
   async function putBack() {
     if (back) return
     setBack(true)
     setProblem("")
     try { await undo(bot.id, m.id) } catch (e) { if (e instanceof Over) return; setBack(false); setProblem(e instanceof NoAnswer ? `${e.message} Try again when it’s back.` : (e as Error).message) }
   }
-  const stay = () => { setAsks(false); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
+  const stay = () => { flushSync(() => setAsks(false)); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
   if (gone) return <li ref={item} data-glide={m.id}><Forgot key={gone.forget} bot={bot} forget={gone.forget} until={gone.until} undone={false} text={m.text} /></li>
   if (writes) return <li ref={item} data-glide={m.id}><Fact label="What is right" text={m.text} save="Save" onClose={close} onSave={(t) => { if (t.trim() !== m.text) remember({ bot: bot.id, text: t, old: m.id }); close() }} /></li>
   const { chat, message } = m, about = [dayOf(m.created), m.basis === "noticed" && !m.source ? "noticed by itself" : "", m.applies === null ? "" : `only for ${m.applies}`, m.about === null ? "" : `about ${dayOf(m.about)}`].filter(Boolean).join(", ")
