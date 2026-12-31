@@ -3,6 +3,7 @@
 import path from "node:path"
 import type { AddedFile } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
+import { emptied } from "./told.ts"
 
 /** After this long without a byte, a file is still on the device that it comes from. */
 export const stallsAfter = 10 * 60_000
@@ -30,16 +31,17 @@ export const chatsToLookAt = (db: Db): string[] => db.prepare("SELECT DISTINCT m
 
 /** The pictures of a message that models get: where each is, and how large. */
 export const picturesWith = (db: Db) => {
-  const all = db.prepare("SELECT (SELECT disk || ' ' || wide || ' ' || high FROM files s WHERE s.small_of = x.file AND s.state = 'ready' LIMIT 1) AS is_ FROM message_files x WHERE x.message = ? AND x.seen = 1 AND x.file IS NOT NULL ORDER BY x.nr"), at = db.location()
+  const all = db.prepare("SELECT (SELECT disk || ' ' || wide || ' ' || high || ' ' || size FROM files s WHERE s.small_of = x.file AND s.state = 'ready' LIMIT 1) AS is_ FROM message_files x WHERE x.message = ? AND x.seen = 1 AND x.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) ORDER BY x.nr"), at = db.location()
   return (message: string): Shown[] => all.all(message).flatMap(({ is_ }) => {
     if (typeof is_ !== "string" || !at) return []
-    const [disk, wide, high] = is_.split(" ") as [string, string, string]
-    return [{ file: path.join(path.dirname(at), "files", disk), wide: Number(wide), high: Number(high) }]
+    const [disk, wide, high, size] = is_.split(" ") as [string, string, string, string]
+    return [{ file: path.join(path.dirname(at), "files", disk), wide: Number(wide), high: Number(high), bytes: Number(size) }]
   })
 }
-export type Shown = { file: string; wide: number; high: number }
+/** `bytes`: how many it has at most. */
+export type Shown = { file: string; wide: number; high: number; bytes: number }
 /** What went to the model of the files of a message. */
 export const toldWith = (db: Db) => {
-  const all = db.prepare("SELECT told FROM message_files WHERE message = ? AND told IS NOT NULL ORDER BY nr")
-  return (message: string): string => all.all(message).map((r) => r.told as string).join("\n")
+  const all = db.prepare("SELECT told, name, file IS NOT NULL AND EXISTS (SELECT 1 FROM unseen WHERE message = x.message AND nr = x.nr) AS out FROM message_files x WHERE message = ? AND told IS NOT NULL ORDER BY nr")
+  return (message: string): string => all.all(message).map((r) => (r.out ? emptied(r.name as string) : r.told as string)).join("\n")
 }

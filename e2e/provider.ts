@@ -21,7 +21,7 @@ import type { AddressInfo } from "node:net"
 import { setTimeout as pause } from "node:timers/promises"
 
 /** What the person wrote of a message, without what Fenir added for the model. */
-export const written = (text: string) => text.replace(/\n\n<from-fenir>\n[^]*\n<\/from-(?:fenir|file)>$/, "")
+export const written = (text: string) => text.replace(/(?:^|\n\n)<from-(?:fenir|file)>\n[^]*\n<\/from-(?:fenir|file)>$/, "")
 
 /** A request without what Fenir added to its messages, such as what the person said to the same bot elsewhere. */
 export const conversation = (body: unknown) => JSON.stringify(body).replace(/<from-fenir>\\n.*?<\/from-fenir>/g, "")

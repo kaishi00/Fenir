@@ -18,7 +18,7 @@ import { plain } from "../memory/places.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import { chatsToLookAt, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
-import { bare, harmless, isPicture, readers, typeOf, works } from "./types.ts"
+import { bare, enoughToTell, harmless, isPicture, readers, typeOf, works } from "./types.ts"
 
 const day = 24 * 3600_000, page = 50, longestName = 200
 /** How many are read at once. Of one person it is one. */
@@ -126,10 +126,16 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       working.set(a.space, work(a, id).finally(() => { working.delete(a.space); next() }))
     }
   }
+  const noCopy = "This picture couldn't be read. Add it again."
+  /** A picture whose copy is none fails with it. What isn't known to be a picture stays: its own bytes say what it is. */
+  function failWith(a: Access, id: string): void {
+    const db = chats.open(a), f = any(db, id)
+    if (f?.state === "arriving" && isPicture(f.type ?? "") && db.prepare("SELECT 1 FROM files WHERE small_of = ? AND state = 'failed'").get(id)) fail(a, id, noCopy, f.disk)
+  }
   /** The copy of a picture is here. Only the picture itself stays in it. */
   async function copied(a: Access, f: Row, of: string, bytes: Buffer | undefined): Promise<void> {
     const { id, disk } = f, db = chats.open(a), good = bytes && bare(bytes)
-    if (!good || Math.max(good.wide, good.high) > longestSide) return fail(a, of, "This picture couldn't be read. Add it again.")
+    if (!good || Math.max(good.wide, good.high) > longestSide) { fail(a, id, noCopy, disk); return failWith(a, of) }
     const aside = textAt(a, disk)
     await fs.promises.writeFile(aside, good.bytes, { mode: 0o600 })
     await fs.promises.rename(aside, at(a, disk))
@@ -149,7 +155,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (isPicture(looks)) {
           if (!still(db, f)) return
           transaction(db, () => { db.prepare("UPDATE files SET state = 'arriving', type = ?, last = ? WHERE id = ?").run(looks, now(), id); settle(db, id) })
-          return changed(a, id)
+          changed(a, id)
+          return failWith(a, id)
         }
         const { texts, type = looks } = await readInto(textAt(a, f.disk), readers[looks]!, bytes, {}, signal, reading)
         if (type === "application/zip") throw new Refused(works)
@@ -225,6 +232,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         }
         if (of) {
           if (of.state === "failed") throw new Refused(of.problem!)
+          if (of.type !== null && !isPicture(of.type)) throw new Refused("Only a picture has a copy.")
           if (size > largestCopy) throw new Refused(`The copy of a picture can have up to ${largestCopy / 2 ** 20} MB.`)
           if (db.prepare("SELECT 1 FROM files WHERE small_of = ? AND state IN ('reading', 'ready')").get(of.id)) throw new Refused("This picture has its copy already.")
           old.push(...db.prepare("DELETE FROM files WHERE small_of = ? RETURNING disk").all(of.id).map((r) => r.disk as string)) // one that never came whole
@@ -246,7 +254,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (from + bytes.length > f.size) throw new Refused("This is more than the file was said to have.")
       const more = bytes.subarray(f.has - from)
       if (!more.length) return shown(db)(f)
-      if (!f.has) try { typeOf(more, more.length === f.size) } catch (e) { fail(a, id, (e as Refused).message); throw e }
+      if (!f.has && (more.length >= enoughToTell || more.length === f.size)) try { typeOf(more, more.length === f.size) } catch (e) { fail(a, id, (e as Refused).message); throw e }
       const file = at(a, f.disk)
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })

@@ -15,16 +15,28 @@ export const readers: Record<string, Source> = {
   "application/zip": { file: new URL("./office.ts", import.meta.url), with: new URL("../zip.ts", import.meta.url) },
 }
 export const isPicture = (type: string) => type.startsWith("image/")
-/** A JPEG without what is written beside the picture, such as where it was taken, and how large it is. Undefined if it doesn't say, as a damaged one. */
+/** Where the lines of a picture end that begin at `at`: at the next mark that isn't part of them. */
+function linesEnd(jpeg: Buffer, at: number): number {
+  for (;;) {
+    at = jpeg.indexOf(0xff, at)
+    const next = at < 0 ? undefined : jpeg[at + 1]
+    if (next === undefined) return jpeg.length
+    if (next !== 0 && next !== 0xff && !(next >= 0xd0 && next <= 0xd7)) return at
+    at += next === 0xff ? 1 : 2
+  }
+}
+/** A JPEG without what is written beside the picture, such as where it was taken, and how large it is. Undefined if it doesn't say, or if its end is missing, as in a damaged one. */
 export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number } | undefined {
   const parts = [jpeg.subarray(0, 2)]
   let size: { wide: number; high: number } | undefined
-  for (let at = 2; at + 9 < jpeg.length && jpeg[at] === 0xff;) {
+  for (let at = 2, lines = false; at + 1 < jpeg.length && jpeg[at] === 0xff;) {
     const mark = jpeg[at + 1]!
+    if (mark === 0xd9) return size && lines ? { bytes: Buffer.concat([...parts, jpeg.subarray(at, at + 2)]), ...size } : undefined // what is behind the end isn't the picture
+    if (at + 9 >= jpeg.length) break
     if (mark === 0xff) { at++; continue }
-    if (mark === 0xda) return size && { bytes: Buffer.concat([...parts, jpeg.subarray(at)]), ...size } // the picture itself
     if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) { const high = jpeg.readUInt16BE(at + 5), wide = jpeg.readUInt16BE(at + 7); if (wide && high) size = { wide, high } }
-    const end = at + 2 + jpeg.readUInt16BE(at + 2)
+    let end = at + 2 + jpeg.readUInt16BE(at + 2)
+    if (mark === 0xda) { end = linesEnd(jpeg, end); lines = true } // the picture itself, which can come in several goes
     if (mark !== 0xfe && (mark < 0xe1 || mark > 0xef || mark === 0xe2 || mark === 0xee)) parts.push(jpeg.subarray(at, end)) // these two say which colors it has
     at = end
   }
@@ -35,6 +47,8 @@ export const harmless = new Set(["application/pdf", "image/png", "image/jpeg", "
 export const works = "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work."
 const old = "This is an old Word or Excel file, or one with a password. Save it as .docx or .xlsx without a password and add it again."
 
+/** With fewer bytes than this, even a kind that Fenir knows can't be told. */
+export const enoughToTell = 12
 const starts = (b: Uint8Array, ...bytes: number[]) => bytes.every((x, i) => b[i] === x)
 /** `bytes`: all of it, or its beginning, which is enough to refuse one that can't be read. `whole`: which of them. */
 export function typeOf(bytes: Buffer, whole = true): string {

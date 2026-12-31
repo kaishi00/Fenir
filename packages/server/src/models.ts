@@ -126,15 +126,15 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   /** Models that refused pictures, the same way. */
   const sightless = new Set<string>()
   const seen = (at: Access | undefined, account: string, m: Model | undefined): boolean | null => (at && m && sightless.has(toollessKey(at, account, m.id)) ? false : m?.sees ?? null)
-  /** The words for it differ from server to server, and some say it with an error of their own. */
-  const refusesPictures = (e: EngineError): boolean => [400, 404, 415, 422, 500, 501].includes(e.status ?? 0)
-    && e.message.split("answered with an error (").at(-1)!.split(/\.(?!\d)|\n/).some((x) => /at most 0 image|unknown variant `image/i.test(x) || /\b(images?|image_url|image input|pictures?|vision|multi-?modal)\b/i.test(x) && /support|accept|only text|text.only|not a /i.test(x) && /\bno\b|\bnot\b|n't|cannot|unsupported|only/i.test(x) && !/format|type|size|large|dimension|corrupt|decod/i.test(x))
+  /** The words for it differ from server to server, and some say it with an error of their own. The model's name says nothing, even if it is "large". */
+  const refusesPictures = (e: EngineError, model: string): boolean => [400, 404, 415, 422, 500, 501].includes(e.status ?? 0)
+    && e.message.split("answered with an error (").at(-1)!.replace(new RegExp(`(?<![\\w-])${RegExp.escape(model)}(?![\\w-])`, "g"), "this model").split(/\.(?!\d)|\n/).some((x) => /at most 0 image|unknown variant `image/i.test(x) || /\b(images?|image_url|image input|pictures?|vision|multi-?modal)\b/i.test(x) && /support|accept|only text|text.only|not a /i.test(x) && /\bno\b|\bnot\b|n't|cannot|unsupported|only/i.test(x) && !/format|type|size|large|dimension|corrupt|decod/i.test(x))
   const forgetLacks = (a: Access, account: string) => { for (const all of [toolless, sightless]) for (const k of all) if (k.startsWith(`${key(a, account)}/`)) all.delete(k) }
   /** Nobody's list says which models can't use tools, and not all say which can't see, but their answer does. It gets none from then on, and the person decides whether it is asked again. */
   async function askAccount(at: Access, account: string, r: AskRequest): Promise<Answer | Wait> {
     try { return await accounts.ask(at, account, r) } catch (e) {
       if (!(e instanceof EngineError)) throw e
-      const blind = r.messages.some((m) => m.from === "person" && m.pictures?.length) && refusesPictures(e)
+      const blind = r.messages.some((m) => m.from === "person" && m.pictures?.length) && refusesPictures(e, r.model)
       if (!blind && !(r.tools.length && refusesTools(e))) throw e
       const lacks = blind ? sightless : toolless
       lacks.add(toollessKey(at, account, r.model))
