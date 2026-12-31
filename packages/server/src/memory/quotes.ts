@@ -27,6 +27,8 @@ const wish = new RegExp(`(?<!${letter})(remember(?!s|ed|ing)|memori[sz]e|keep in
 const goes = new RegExp(`(?<!${letter})(?:forget|delete|remove|erase|vergiss|vergesst|vergessen sie|lösch|lösche|löschen sie|vergeet|verwijder|wis|olvida|olvídalo|borra|bórralo|elimina|oublie|oubliez|efface|effacez|supprime|supprimez|esquece|esqueça|apaga|apague|dimentica|scorda|cancella|zapomnij|usuń|забудь|забудьте|удали|удалите|видали|glöm|ta bort|glem|slett|slet|unohda|poista|unut|sil|lupakan|hapus|quên|xóa|انس|احذف|भूल जा|भूल जाओ|हटा दो|忘掉|忘了|忘记|忘記|删掉|删除|刪掉|刪除|(?:忘れ|削除し|消し)て(?![たしるま]|い(?!ただけ(?!た|まし)))|잊어 ?줘|삭제해 ?줘|지워 ?줘)(?!${letter})`, "u")
 /** What turns it around, anywhere in the same sentence. */
 export const not = new RegExp(`n't(?!${letter})|(?<!${letter})(?:not|dont|never|no|nothing|without|nicht|nichts|kein|keine|nie|niemals|niet|nooit|geen|nunca|jamás|ne|pas|jamais|não|non|mai|не|ні|никогда|inte|aldrig|ikke|aldri|älä|değil|jangan|đừng|không|لا|मत|नहीं)(?!${letter})|(?<!${letter})n'|[不别別勿]|没有|沒有|ないで|지 ?마`, "u")
+/** Whether something is said not to be so. */
+export const denies = (text: string): boolean => not.test(loose(text))
 /** What somebody tells or asks about it: "I forget things", "did you delete it?". */
 const own = new RegExp(`(?<!${letter})(?:i|ich|ik|yo|je|eu|io|jag|jeg|я|ja|tôi) (?:${letter}+ )?(?:forget|delete|remove|erase|lösche|vergeet|verwijder|wis|efface|oublie|glem|slet|quên|xóa)(?!${letter})|(?<!${letter})(?:do|did|does|have|has|had) (?:you|he|she|they|we|it) (?:${letter}+ )?(?:forget|delete|remove|erase)(?!${letter})|(?<![把将將帮幫给給替其])(?:我(?:们|們)?(?!.{0,2}[要想請请讓让叫])|[他她它](?:们|們)?).{0,3}[忘删刪]|^忘了`, "u")
 /** Whether words of the person ask to forget something. To speak of it isn't that. */
