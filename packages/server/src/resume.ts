@@ -13,7 +13,7 @@ const begins = new RegExp(`${word("mach|macht|machen sie|setze?|let|(?:can|could
 /** What can stand between "go on" and the name. */
 const between = new RegExp(`${word("with|on|working|work|doing|from|stopped|paused|von|an|sur|sobre|su|над|с|со|з|із|på|dengan|với|ile|fort|pls|plz|today|immediately|right away|asap|sofort|heute|hoy|aujourd'hui")}|做|跑|处理|處理|执行|執行|运行|運行|完成|进行|進行|完|下去|的`, "gu")
 /** What can follow the name where more is said about the same ask: "for May", "and tell me". Anything else could make it a sentence about the task. */
-const goesOn = new RegExp(`^\\W*(?:$|${word("for|and|but|with|without|using|from|where|to|so|then|because|since|again|über|für|und|aber|mit|ohne|weil|para|y|pero|con|sin|pour|et|mais|avec|sans|e|ma|per|com|mas|en|maar|voor|для|и|но|с")}|\\W*[(:，。、；])`, "u")
+const goesOn = new RegExp(`^[^\\p{L}\\p{N}]*(?:$|${word("for|and|but|with|without|using|from|where|to|so|then|because|since|again|über|für|und|aber|mit|ohne|weil|para|y|pero|con|sin|pour|et|mais|avec|sans|e|ma|per|com|mas|en|maar|voor|для|и|но|с")}|并|並|然后|然後|还有|還有|但|[^\\p{L}\\p{N}]*[(:，。、；])`, "u")
 /** Asked like a question, and still meant. */
 const asksYou = new RegExp(`${word("(?:can|could|would|will) you|kannst du|könntest du|kun je|puedes|peux tu|peux-tu|podes|você pode|puoi|możesz|можешь|kan du")}|吗|嗎|可以|能`, "u")
 /** Not now, or only if something else is so. */
@@ -87,7 +87,7 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
   const which = means(asked)
   // "It was stopped. Shall I go on with it?" doesn't say for certain what "it" is.
   // Only what comes after "go on" can make that something else, as in "go on with the audit". A button too many costs less than a yes that does nothing.
-  const again = goOn.exec(asked) ?? starts.exec(asked), rest = again && asked.slice(again.index + again[0].length)
+  const again = goOn.exec(asked) ?? starts.exec(asked), rest = again && (/^(?:weitermachen|fortsetzen|fortfahren|doorgaan)$/.test(again[0]) ? asked : asked.slice(again.index + again[0].length))
   if (!which && rest !== null && !letters.test(rest.replace(goOn, " ").replace(starts, " ").replace(polite, " ").replace(between, " ").replace(empty, " ").replace(asker, " ")) && means(read(before)) === "it") return "maybe"
   if (!which || which === "other") return says
   return goOn.test(asked) && which === "it" && !not.test(asked) && !back.test(asked) && !later.test(asked) && !at.test(asked) && !new RegExp(word("or|oder|o|ou|или"), "u").test(asked) ? "asks" : "maybe"
