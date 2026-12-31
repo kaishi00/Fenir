@@ -98,7 +98,7 @@ export const behaviors: Record<string, Behavior> = {
     open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
   },
   "web.outside": {
-    promise: "What a bot read on the web or in a file can't make it save or forget anything without the person.",
+    promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question, and so is a line for About you or a bot's personality.",
     joined: true,
     open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },
@@ -239,8 +239,14 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "memory.notice": {
-    promise: "What a person says in passing is remembered without asking, minutes later and beside their chats, once and in their own words, unless they turned that off for the bot.",
+    promise: "What a person says in passing is remembered without asking, whatever it is about, minutes later and beside their chats, once and in their own words. If they turned that off for the bot, it saves only what they ask it to.",
     joined: true,
+  },
+  "memory.limits": {
+    promise: "What limits an answer, such as an allergy, goes along with the messages it matters for, though they don't mention it. If what could do harm doesn't all fit, the person sees that at the answer.",
+  },
+  "memory.source": {
+    promise: "What a bot remembers from a page or a file, since the person asked for that, says where it's from, at the answer and among its memories, and can be put right in both places.",
   },
   "memory.correct": {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",

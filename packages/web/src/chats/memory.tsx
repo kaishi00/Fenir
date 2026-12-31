@@ -12,7 +12,7 @@ import { choose, useEdit } from "./edits.ts"
 import { linkToMessage } from "./load.ts"
 import { among, forget, further, left, letGoOfChange, placesOf, remember, search, sure, undo, useForgotten, useMemories, useUnsure, type Change, type Forgotten } from "./memories.ts"
 import { fits, Pop, through } from "./menu.tsx"
-import { Fact, Forgot } from "./remembered.tsx"
+import { Fact, Forgot, From } from "./remembered.tsx"
 import { Slide } from "./slide.tsx"
 import { app, askMine, Over } from "./state.ts"
 import { dayOf } from "./when.ts"
@@ -90,7 +90,7 @@ function One({ of: m, bot, words, change, gone }: { of: Memory; bot: Bot; words:
   const stay = () => { setAsks(false); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
   if (gone) return <li ref={item} data-glide={m.id}><Forgot key={gone.forget} bot={bot} forget={gone.forget} until={gone.until} undone={false} text={m.text} /></li>
   if (writes) return <li ref={item} data-glide={m.id}><Fact label="What is right" text={m.text} save="Save" onClose={close} onSave={(t) => { if (t.trim() !== m.text) remember({ bot: bot.id, text: t, old: m.id }); close() }} /></li>
-  const { chat, message } = m, about = [dayOf(m.created), m.basis === "noticed" ? "noticed by itself" : "", m.applies === null ? "" : `only for ${m.applies}`, m.about === null ? "" : `about ${dayOf(m.about)}`].filter(Boolean).join(", ")
+  const { chat, message } = m, about = [dayOf(m.created), m.basis === "noticed" && !m.source ? "noticed by itself" : "", m.applies === null ? "" : `only for ${m.applies}`, m.about === null ? "" : `about ${dayOf(m.about)}`].filter(Boolean).join(", ")
   return <li ref={item} data-glide={m.id}>
     <div className="memory"><p>{change?.text ?? m.text}</p>
       {!change && <Pop button={<Icon name="more" size={18} />} label={`More for “${m.text}”`} side="right" kind="menu" look="little" inside={(shut) => <div role="menu" aria-label="More" onKeyDown={(e) => through(e, ".pick", "", () => {})}>
@@ -99,7 +99,7 @@ function One({ of: m, bot, words, change, gone }: { of: Memory; bot: Bot; words:
         {m.history.length > 0 && <button type="button" className="pick" role="menuitem" onClick={() => { shut(); setOpen(!open) }}>{open ? "Hide what it was before" : "See what it was before"}</button>}
         <button type="button" className="pick" role="menuitem" onClick={() => { shut(); setAsks("pressed") }}>Forget it</button>
       </div>} />}</div>
-    {change ? <Way of={change} /> : <p className="small muted">{about}</p>}
+    {change ? <Way of={change} /> : <p className="small muted">{about}{m.source && <>, <From of={m.source} /></>}</p>}
     <Slide open={open} id={id}>{() => <ul className="before">{m.history.map((h, i) => <li key={h.replaced}><p className="small"><span className="muted">Until {dayOf(h.replaced).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase())}: </span>{h.text}</p>
       {i === 0 && <button type="button" className="button" aria-disabled={back} aria-label={`${back ? "Putting it back" : "Put it back"}: ${h.text}`} onClick={() => void putBack()}>{back ? "Putting it back" : "Put it back"}</button>}</li>)}</ul>}</Slide>
     <p className="problem small" role="alert">{problem}</p>

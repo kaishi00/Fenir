@@ -17,6 +17,7 @@ import { estimate, settle, type How } from "../tokens.ts"
 import { askAfter, askWith, bytesOf, draftOf, parse, transcript, type Beside, type Draft, type Mark } from "./ask.ts"
 import { limitsOf } from "./next.ts"
 import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type From, type Unread as Part, type Talk } from "./notice.ts"
+import { mostScoped, scopeSystem, scopesIn, scopeText } from "./scope.ts"
 import { add, exchanges, inUse, older, sizeOf, waiting, type Exchange, type Summary } from "./summaries.ts"
 import { againAfter, dueAt, type Limits } from "./when.ts"
 
@@ -29,6 +30,8 @@ const leastRoom = 10_000
 export interface Reader {
   /** Something changed in this chat, or it is new. It and what else its bot has to read are looked at right after, never at once. */
   look(a: Access, chat: string): void
+  /** Something was remembered or forgotten for this person. */
+  remembered(a: Access): void
   /** The chat is gone. What is being asked about it ends, and saves nothing. */
   drop(a: Access, chat: string): void
   /** Looks at what was left open when the server stopped. */
@@ -44,12 +47,14 @@ export interface Reader {
 type Job = { db: Db; ref: Choice; l: Limits; cover: Exchange[]; base: Summary | undefined; at: number }
 /** What there is to notice in a bot's chats that can go to one model. */
 type Unread = { db: Db; ref: Choice; chats: string[]; at: number }
-/** What to look at: a chat for its summary, or a bot for what its chats have that wasn't read. */
+/** Memories of which nobody has said yet when they matter. */
+type Unscoped = { db: Db; ref: Choice; at: number }
+/** What to look at: a chat for its summary, or a bot for what its chats have that wasn't read, and for when its memories matter. */
 type Work = { a: Access; kind: "chat" | "bot"; id: string }
 type Sent = Omit<Request, "model"> & { began?: string; summary?: string | null }
 type Got = { id: string; text: string; end(how: "done" | "failed"): void }
 
-export function openReader(server: Server, chats: Chats, models: Models, memory: Pick<Memory, "find" | "notice" | "forgot">, talk: Talk, by: (a: Access, chat: string, ref: Choice) => For, o: { now?: () => number; readEveryMs?: number } = {}): Reader {
+export function openReader(server: Server, chats: Chats, models: Models, memory: Pick<Memory, "find" | "notice" | "forgot" | "unscoped" | "scoped">, talk: Talk, by: (a: Access, chat: string, ref: Choice) => For, o: { now?: () => number; readEveryMs?: number } = {}): Reader {
   const { now = Date.now, readEveryMs = 15_000 } = o, stop = new AbortController()
   const key = (a: Access, id: string, kind: Work["kind"] = "chat") => `${a.space}/${kind}/${id}`
   /** What to look at, and when. */
@@ -141,10 +146,20 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     return n > 1 && last[1]!.counted !== "none" ? Infinity : (r!.ended ?? r!.started) + day
   }
 
-  /** One request, from its row to its end. The text of the answer, or undefined if there is none that can be used. `chat`: null if it is about several. `bot`: whose chats it reads only to notice something. */
-  async function ask(a: Access, { chat, bot = null }: { chat: string | null; bot?: string | null }, ref: Choice, request: Sent, signal: AbortSignal): Promise<Got | undefined> {
+  /** What there is to say of a bot's memories, with the model of the chat it was in last. Nobody has to have been quiet for that. What may have reached a model isn't asked again for a day. */
+  function unscopedIn(a: Access, bot: string): Unscoped | undefined {
+    if (!memory.unscoped(a, bot, 1).length) return undefined
+    const db = chats.open(a), own = db.prepare("SELECT id FROM chats WHERE bot = ? AND kind <> 'task' ORDER BY active DESC").all(bot).map((c) => chats.modelOf(a, c.id as string)).find((m) => m), ref = own && readerOr(a, own)
+    if (!ref) return undefined
+    const last = db.prepare("SELECT state, counted, started, ended FROM requests WHERE bot = ? AND account = ? AND model = ? AND purpose = 'scope' ORDER BY started DESC, rowid DESC LIMIT 5").all(bot, ref.account, ref.model) as { state: string; counted: string; started: number; ended: number | null }[]
+    const failed = last.findIndex((r) => r.state === "done"), n = failed < 0 ? last.length : failed, [r] = last
+    return { db, ref, at: n ? (r!.ended ?? r!.started) + (r!.counted === "none" ? againAfter(n) : day) : 0 }
+  }
+
+  /** One request, from its row to its end. The text of the answer, or undefined if there is none that can be used. `chat`: null if it is about several. `bot`: whose chats it reads only to notice something, or with `scope`, whose memories. */
+  async function ask(a: Access, { chat, bot = null, scope = false }: { chat: string | null; bot?: string | null; scope?: boolean }, ref: Choice, request: Sent, signal: AbortSignal): Promise<Got | undefined> {
     const db = chats.open(a), id = randomUUID(), { began = null, summary = null, ...sent } = request, size = estimate(sent.system, JSON.stringify(sent.tools), ...sent.messages.map((m) => ("kept" in m ? m.kept : m.text)))
-    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, bot) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, chat, ref.account, ref.model, bot === null ? "summary" : "notice", size, now(), summary, began, bot)
+    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, bot) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, chat, ref.account, ref.model, bot === null ? "summary" : scope ? "scope" : "notice", size, now(), summary, began, bot)
     const settled = (text: string, how: How) => models.counted(id, settle(db, id, text, how))
     let text = ""
     try {
@@ -274,23 +289,39 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     } while (from)
   }
 
+  /** Has a model say when some memories matter. The rest is looked at again right after. */
+  async function scope(a: Access, bot: string, { db, ref }: Unscoped, signal: AbortSignal): Promise<void> {
+    const { room } = limitsOf(db, ref, models.known(a, ref)), forgot = memory.forgot(a, bot), all = memory.unscoped(a, bot, mostScoped)
+    while (all.length > 1 && estimate(scopeText(all)) > room / 2) all.pop()
+    if (!all.length) return
+    const got = await ask(a, { chat: null, bot, scope: true }, ref, { system: scopeSystem, tools: [], messages: [{ from: "person", fenir: true, text: scopeText(all) }] }, signal)
+    if (!got) return
+    transaction(chats.open(a), () => {
+      const said = scopesIn(got.text, all)
+      got.end(said ? "done" : "failed")
+      if (said && db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) memory.scoped(a, bot, said, forgot) // if something was forgotten meanwhile, it is asked anew
+    })
+  }
+
   /** Does what is due in a chat, or for a bot, unless something else of this person's is under way. That then looks again at what waits. */
   async function run(w: Work): Promise<void> {
     const { a, kind, id } = w, at = key(a, id, kind)
     due.delete(at)
     // A summary may be needed for the answer that is being written. Noticing never is, so it isn't even looked for.
     if (kind === "bot" && chats.open(a).prepare("SELECT 1 FROM messages WHERE state = 'writing'").get()) { due.set(at, { ...w, at: now() }); return }
-    const job = kind === "chat" ? jobIn(a, id) : undefined, news = kind === "bot" ? unreadIn(a, id) : undefined, when = job?.at ?? news?.at
+    const job = kind === "chat" ? jobIn(a, id) : undefined, unread = kind === "bot" ? unreadIn(a, id) : undefined, bare = kind === "bot" ? unscopedIn(a, id) : undefined
+    const news = unread && unread.at <= (bare?.at ?? Infinity) ? unread : undefined, when = job?.at ?? news?.at ?? bare?.at
     if (when === undefined || when === Infinity) return
     if (when > now() || running.has(a.space)) { due.set(at, { ...w, at: when }); return }
     const mine = { chats: news?.chats ?? [id], stop: new AbortController() }, signal = AbortSignal.any([mine.stop.signal, stop.signal])
     running.set(a.space, mine)
     try {
       if (news) await notice(a, id, news, signal)
+      else if (bare) await scope(a, id, bare, signal)
       else await summed(a, id, job!, signal)
     } finally {
       running.delete(a.space)
-      if (!stop.signal.aborted) { if (news || !mine.stop.signal.aborted) soon(w); more(a.space) }
+      if (!stop.signal.aborted) { if (kind === "bot" || !mine.stop.signal.aborted) soon(w); more(a.space) }
     }
   }
   async function summed(a: Access, chat: string, job: Job, signal: AbortSignal): Promise<void> {
@@ -306,7 +337,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
   }
 
   const looking = new Set<string>()
-  /** Another model reads this person's chats now. It has nothing to wait for. */
+  /** Another model reads this person's chats now, which has nothing to wait for, or there is something new to look at. */
   function again(a: Access): void { for (const { id } of chats.open(a).prepare("SELECT id FROM bots").all()) soon({ a, kind: "bot", id: id as string }) }
   function soon(w: Work): void {
     const at = key(w.a, w.id, w.kind)
@@ -324,6 +355,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
 
   return {
     look,
+    remembered: again,
     drop(a, chat) {
       due.delete(key(a, chat))
       tries.delete(key(a, chat))

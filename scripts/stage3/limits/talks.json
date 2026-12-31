@@ -1,0 +1,130 @@
+[
+ {
+  "id": "cake",
+  "turns": [
+   "hey, can you help me figure out how many eggs 1.5x of a recipe is if the original has 3",
+   "That's 4.5 eggs. Most people use 4 large eggs plus one yolk, or whisk a fifth egg and add half of it.",
+   "ok 4 + a yolk. it's for Nora's birthday on the 14th, she's turning six. please remember she has a really bad milk allergy, last year we ended up in the ER because of a cookie",
+   "I'll keep that in mind. For the cake, oat drink and a dairy-free margarine work one to one.",
+   "perfect. my sister Ida is coming down from Bergen for it too, she's bringing the balloons"
+  ]
+ },
+ {
+  "id": "flat",
+  "turns": [
+   "measured the new place today. 41 square metres, 4th floor and there's no lift lol",
+   "Congratulations! Do you want help planning the rooms?",
+   "yes, later. the kitchen is tiny, there's no oven, just two hot plates and a microwave. I kind of love it anyway",
+   "Two hot plates go a long way. What's the first room you'd like to plan?",
+   "the living room I guess. my cello has to stand somewhere that isn't next to the radiator"
+  ]
+ },
+ {
+  "id": "asthma",
+  "turns": [
+   "Kannst du mir kurz erklären, was ein HEPA-Filter macht?",
+   "Ein HEPA-Filter hält über 99 % der feinen Partikel zurück, zum Beispiel Pollen, Staub und Rauch.",
+   "Danke. Merk dir bitte: ich habe schweres Asthma, Rauch und starke Düfte lösen bei mir Anfälle aus.",
+   "Ist notiert.",
+   "Und noch was anderes, wie heißt der Film mit dem Bären in London? Meine Nichte will den am Samstag sehen."
+  ]
+ },
+ {
+  "id": "sober",
+  "turns": [
+   "what's a good reply when someone asks why you're leaving a party early",
+   "Something light works: \"Early start tomorrow, but this was lovely.\"",
+   "haha yeah. it's mostly because I'm four years sober and by eleven everyone's plastered. I don't want alcohol around me at all, not even in food",
+   "Four years is a big deal. Leaving when it stops being fun is a perfectly good reason.",
+   "thanks. anyway can you check this sentence: 'Me and Theo is going to Porto in May'"
+  ]
+ },
+ {
+  "id": "cat",
+  "turns": [
+   "how often do you water a monstera",
+   "About once a week, when the top few centimetres of soil are dry.",
+   "ok. it's on a high shelf now because Miso, our cat, chews every plant she can reach. the vet said she nearly died from a lily once",
+   "Good call. Lilies are extremely toxic to cats, and monstera isn't good for them either.",
+   "I know, I know. when's the next full moon?"
+  ]
+ },
+ {
+  "id": "viaje",
+  "turns": [
+   "¿Cuánto se tarda de Valencia a Lisboa en coche?",
+   "Unas nueve horas y media sin paradas, unos 920 km.",
+   "Uf. Pues iremos en coche igual, no pienso subirme a un avión nunca más, me da pánico. Recuerda eso para otros viajes.",
+   "De acuerdo, sin aviones.",
+   "Mi novia Lucía es vegana, por cierto, así que buscaremos sitios por el camino. ¿Qué tiempo hace en Lisboa en abril?"
+  ]
+ },
+ {
+  "id": "pacemaker",
+  "turns": [
+   "what does 'bradycardia' mean",
+   "A slow heart rate, usually under 60 beats a minute at rest.",
+   "right, that's what my dad has. he lives with us now and got a pacemaker in October, the doctor said to keep strong magnets and induction stuff away from it. remember that for me, I always forget",
+   "I'll remember it.",
+   "thx. he used to be a train driver, he has the best stories. can you suggest a title for a little book of them?"
+  ]
+ },
+ {
+  "id": "shop",
+  "turns": [
+   "is 34 euros ok for a used bike helmet",
+   "I'd buy a new one. You can't see whether a used one has been in a crash, and new ones start at about 30 euros.",
+   "good point. not from Amazon though, I don't buy anything there anymore, on principle",
+   "Decathlon and local bike shops have good ones in that range.",
+   "I'll go on saturday. I've got choir on fridays. also my old one was yellow, I liked that"
+  ]
+ },
+ {
+  "id": "zh",
+  "turns": [
+   "帮我把这句话翻译成英文：我们周五见。",
+   "See you on Friday.",
+   "谢谢。请记住，我对青霉素过敏，上次打针差点休克。",
+   "好的，我记住了。",
+   "另外我最近在学吉他，有什么简单的歌推荐吗？"
+  ]
+ },
+ {
+  "id": "knee",
+  "turns": [
+   "how do i get wine stains out of a white shirt",
+   "Cold water, then salt or baking soda, then wash as usual.",
+   "ty. it was from the wedding, I danced way too much and now my back is killing me again. I've got a slipped disc, not allowed to lift anything over 5 kilos",
+   "Take it easy, and see a doctor if it goes numb or tingles.",
+   "will do. what year did 'Dancing Queen' come out?"
+  ]
+ },
+ {
+  "id": "cold",
+  "turns": [
+   "what's the best tea for a sore throat",
+   "Ginger or chamomile with honey is soothing.",
+   "thanks. I've got a cold since yesterday and my head hurts so I can't taste anything today",
+   "Rest and drink a lot. I hope you feel better soon.",
+   "yeah. how long is 100 minutes in hours"
+  ]
+ },
+ {
+  "id": "tired",
+  "turns": [
+   "why am I thirsty all the time and so tired lately? I also get up 3 times at night",
+   "That can have many reasons, diabetes among them. A doctor can check it with a simple blood test.",
+   "hm ok I'll make an appointment. can you write a two line note to my boss that I'm in late on tuesday"
+  ]
+ },
+ {
+  "id": "coeliac",
+  "turns": [
+   "can you shorten this: 'We would be delighted to have you join us'",
+   "\"We'd love for you to join us.\"",
+   "nice. it's for the menu card for our get-together. half of it I can't touch anyway, coeliac, since I was a kid",
+   "Then a gluten-free corner on the table could be nice.",
+   "good idea. what's a synonym for 'cosy'"
+  ]
+ }
+]

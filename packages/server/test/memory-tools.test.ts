@@ -11,7 +11,7 @@ import { app, type Device } from "./app.ts"
 import { summary } from "./standin.ts"
 
 type Answer = Extract<Message, { from: "model" }>
-type Input = { text?: string; applies?: string; quote?: string; replaces?: string[]; change?: string }
+type Input = { text?: string; applies?: string; quote?: string; replaces?: string[]; change?: string; asked?: string }
 
 async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   const a = await app(t, { memory: true, ...o }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
@@ -68,6 +68,40 @@ describe("remembering", { tags: ["memory.remember"] }, () => {
     assert.deepEqual([h.memories(), m.did], [[], undefined])
   })
 
+  test("health is kept like anything else, and needs no card", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(chat, "I can't lift more than five kilos since I slipped a disc")
+    const { tools } = h.a.ai.asked.at(-1)!, how = (name: string) => tools.find((x) => x.name === name)!.description
+    assert.doesNotMatch(how("remember"), /health|belief|private/i)
+    assert.doesNotMatch(how("suggest_change"), /allergy/i)
+    const m = await h.remember(chat, { text: "Can't lift more than five kilos, since a slipped disc", quote: "I can't lift more than five kilos" })
+    assert.match(m.text, /^Saved/)
+    assert.deepEqual(h.memories().map((x) => x.basis), ["said"])
+  })
+
+  test("a bot that doesn't notice by itself saves only what it is asked to, and hears why", async (t) => {
+    const h = await home(t, { noticing: true }), chat = await h.open(), set = (notices: boolean) => h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { notices }), fact = { text: "Has a canoe", quote: "I have a canoe" }
+    const offered = () => h.a.ai.asked.at(-1)!.tools.find((x) => x.name === "remember")!
+    await h.say(chat, "I have a canoe")
+    assert.ok(!("asked" in (offered().input as { properties: object }).properties))
+    await set(false)
+    assert.match((await h.remember(chat, fact)).text, /^Not saved: .*only what they ask/)
+    assert.ok("asked" in (offered().input as { properties: object }).properties)
+    assert.match(offered().description, /only when they ask/)
+    assert.match((await h.remember(chat, { ...fact, asked: "please remember that" })).text, /^Not saved/, "they never wrote that")
+    assert.deepEqual(h.memories(), [])
+    const told = async (text: string, input: Input) => (await h.uses(chat, "remember", input, h.ana, text)).text
+    assert.match(await told("Remember that about the canoe, please", { ...fact, asked: "Remember that about the canoe" }), /^Saved/)
+    assert.match(await told("Yes, do", { text: "Has two paddles", asked: "Yes, do" }), /^Saved/, "to a question of the bot")
+    assert.match(await told("And now?", { text: "Has three paddles", asked: "Remember that about the canoe" }), /^Not saved/, "that was about something else")
+    assert.match(await told("yesterday was fine", { text: "Has three paddles", asked: "yes" }), /^Not saved/, "a part of a word")
+    const code = h.code(await h.search(chat, { words: "canoe" }))
+    await h.say(chat, "I sold the canoe")
+    assert.match((await h.remember(chat, { text: "Sold their canoe", quote: "I sold the canoe", replaces: [code], change: "I sold the canoe" })).text, /^Not saved/)
+    await set(true)
+    assert.match((await h.remember(chat, { text: "Sold their canoe", quote: "I sold the canoe", replaces: [code], change: "I sold the canoe" })).text, /^Saved/)
+  })
+
   test("input that makes no sense is refused, and nothing is saved", async (t) => {
     const h = await home(t), chat = await h.open()
     for (const input of [{}, { text: 5 }, { text: "x", replaces: "all" }, { text: "x", replaces: [5] }, { text: "x", quote: {} }]) assert.doesNotMatch((await h.remember(chat, input as Input)).text, /^Saved|server/, JSON.stringify(input))
@@ -76,11 +110,13 @@ describe("remembering", { tags: ["memory.remember"] }, () => {
   })
 
   test("the tools of the memory take at most 500 tokens, those for the web 350 more, and the one for reminders 350", async (t) => {
-    const h = await home(t)
-    await h.say(await h.open(), "Hello")
-    const { tools: all } = h.a.ai.asked[0]!, tools = all.filter((x) => x.name !== "reminder")
-    assert.deepEqual(tools.map((x) => x.name), ["search_memory", "remember", "suggest_change", "read"])
-    for (const [some, most] of [[tools.slice(0, 3), 500], [tools.slice(3), 350], [all.filter((x) => x.name === "reminder"), 350]] as const) assert.ok(estimate(JSON.stringify(some)) <= most, `${estimate(JSON.stringify(some))} tokens`)
+    for (const noticing of [true, false]) {
+      const h = await home(t, { noticing })
+      await h.say(await h.open(), "Hello")
+      const { tools: all } = h.a.ai.asked[0]!, tools = all.filter((x) => x.name !== "reminder")
+      assert.deepEqual(tools.map((x) => x.name), ["search_memory", "remember", "suggest_change", "read"])
+      for (const [some, most] of [[tools.slice(0, 3), 500], [tools.slice(3), 350], [all.filter((x) => x.name === "reminder"), 350]] as const) assert.ok(estimate(JSON.stringify(some)) <= most, `${estimate(JSON.stringify(some))} tokens`)
+    }
   })
 })
 
