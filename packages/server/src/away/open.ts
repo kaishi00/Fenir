@@ -34,6 +34,9 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   const save = (s: Partial<Settings>) => server.changeSetting("away", JSON.stringify({ ...set(), ...s }))
   /** By relay, "" without one. */
   const ends = new Map<string, End>(), connections = new Set<{ c: Connection; phone: string; known: boolean }>()
+  /** Iroh says the same several times over, and every app asks again each time it is told. */
+  let said = ""
+  const moved = () => { const now = JSON.stringify([...ends].map(([relay, end]) => [relay, end.at(), end.up()])); if (now !== said) { said = now; changed() } }
   let trouble: string | null = null, running = false, last: Promise<void> = Promise.resolve()
 
   const known = (phone: string) => db.prepare("SELECT 1 FROM sessions WHERE phone = ?").get(phone) !== undefined
@@ -67,7 +70,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     for (const [i, relay] of want.entries()) {
       if (ends.has(relay)) continue
       try {
-        const end = await bind({ secret: secret(), relay: relay || null, port: i ? null : set().port, on: connected, changed })
+        const end = await bind({ secret: secret(), relay: relay || null, port: i ? null : set().port, on: connected, changed: moved })
         ends.set(relay, end)
         trouble = null
         // The same one after a restart, so that a phone without a relay still finds it.
@@ -78,7 +81,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
         console.error(`Reaching Fenir from outside failed: ${(e as Error).message}`)
       }
     }
-    changed()
+    moved()
   }
   /** One after the other. */
   const again = (): Promise<void> => (last = last.then(look))
@@ -113,6 +116,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
       next.before = now === null ? [] : [...new Set([...was.before, ...(old === null ? [] : [old])])].filter((r) => r !== now)
       save(next)
       await again()
+      changed()
     },
   }
 }

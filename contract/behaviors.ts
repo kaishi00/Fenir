@@ -98,6 +98,11 @@ export const behaviors: Record<string, Behavior> = {
   "away.keys": {
     promise: "From outside, only a phone that someone signed in on gets further than signing in, and what was copied from it opens nothing from another phone.",
   },
+  "away.scan": {
+    promise: "A phone that scans an invitation or a set-up code knows which Fenir it is for and how to get there, wherever it is.",
+    real: ["Phone"],
+    open: "The web app doesn't show codes to scan yet, and the phone app can't read them.",
+  },
   "chat.reply": {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
