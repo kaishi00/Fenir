@@ -419,6 +419,58 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     assert.equal(await h.say(two.id, "once"), "withdrawn")
   })
 
+  test("what waited in the queue while the person stopped it was written before that, and says nothing", async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai, go = Promise.withResolvers<void>(), db = h.a.db(h.ana)
+    h.a.ai.ask = async (r) => { await go.promise; return ask(r) }
+    await h.a.send(h.ana, h.chat, "say Hello")
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Go on with Ticket checks", how: "queue" })
+    db.prepare("UPDATE tasks SET held = (SELECT max(created) + 1 FROM waiting) WHERE chat = ?").run(h.task)
+    h.a.ai.ask = async (r) => { if (r.messages.some((m) => m.from === "person" && m.text === "Go on with Ticket checks") && r.messages.at(-1)!.from === "person") h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } }); return ask(r) }
+    go.resolve()
+    await until("the last answer", async () => { const all = await h.a.messages(h.ana, h.chat), last = all.at(-1)!; return all.length === 4 && last.from === "model" && last.state !== "writing" })
+    assert.match((await h.a.messages(h.ana, h.chat)).at(-1)!.text, /was stopped, and goes on only if the person wants/)
+    assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
+  })
+
+  for (const how of ["queue", "steer"] as const) test(`a yes that was written before the question was there is none to it, with ${how}`, async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai, go = Promise.withResolvers<void>()
+    let writes = false
+    h.a.ai.ask = async (r) => {
+      const last = r.messages.at(-1)!
+      if (last.from === "person" && last.text === "Yes") h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } })
+      const said = await ask(r)
+      if (!writes) { writes = true; await go.promise } // its words are there, and it hasn't ended
+      return said
+    }
+    await h.a.send(h.ana, h.chat, "say Shall I go on with Ticket checks?")
+    await until("the question to be written", () => writes)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Yes", how })
+    go.resolve()
+    await until("the last answer", async () => { const last = (await h.a.messages(h.ana, h.chat)).at(-1)!; return last.from === "model" && last.state !== "writing" && /was stopped|It has it/.test(last.text) })
+    assert.equal(await h.state(), "stopped")
+  })
+
+  test("one that the person sent and that still comes is read first, and one that stays back holds up nothing", async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai, file = randomUUID()
+    // It comes while the bot already works, and its file isn't there yet.
+    let coming = true
+    h.a.ai.ask = async (r) => { 
+      if (coming) {
+        await h.a.ok(h.ana, "POST", "/v1/files", { id: file, name: "note.txt", size: 9 })
+        await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Leave it", files: [file], how: "steer" })
+      }
+      coming = false
+      return ask(r)
+    }
+    h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } })
+    await h.a.send(h.ana, h.chat, "Go on with Ticket checks")
+    await until("the answer", async () => { const m = (await h.a.messages(h.ana, h.chat))[1]; return m?.from === "model" && /has just written again/.test(m.text) })
+    assert.equal(await h.state(), "stopped")
+    const other = await stopped(t)
+    other.a.db(other.ana).prepare("INSERT INTO waiting (id, chat, text, zone, how, held, created) VALUES (?, ?, 'And this', 'UTC', 'steer', 1, 1)").run(randomUUID(), other.chat)
+    assert.match(await other.tells("Go on with Ticket checks"), /^It has it/)
+  })
+
   test("a yes to a question from before the stop says nothing", async (t) => {
     const h = await stopped(t)
     await h.a.send(h.ana, h.chat, "say Shall I go on with Ticket checks?")

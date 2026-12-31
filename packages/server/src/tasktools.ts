@@ -76,15 +76,15 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
   /** What the person's own words, that this answer is about, say about a task that was stopped. Those from before that say nothing. */
   function wantsOn(a: Access, db: Db, chat: string, task: string, now: number): Says {
     if (!askedByPerson(db, chat, now)) return "no" // Fenir led to this answer
-    const since = tasks.heldAt(a, task) ?? 0, read = readable(db), one = db.prepare("SELECT id, text, created FROM messages WHERE id = ?")
-    const said = askedBefore(db, chat, now).map((m) => one.get(m) as { id: string; text: string; created: number }).filter((m) => m.created > since)
+    const since = tasks.heldAt(a, task) ?? 0, read = readable(db), one = db.prepare("SELECT id, text, created, coalesce(written, created) AS written FROM messages WHERE id = ?") // one that waited was written earlier
+    const said = askedBefore(db, chat, now).map((m) => one.get(m) as { id: string; text: string; created: number; written: number }).filter((m) => m.written > since)
     const named = (id: string, title: string) => ({ title: titleFor(db, id, title), code: codeOf(id) }), all = db.prepare("SELECT c.id, c.title, t.ended FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.bot = (SELECT bot FROM chats WHERE id = ?)").all(chat) as { id: string; title: string; ended: number | null }[]
     const it = all.find((t) => t.id === task)!, others = all.filter((t) => t !== it && (t.ended === null || tasks.isHeld(a, t.id))).map((t) => named(t.id, t.title))
-    // A question from before the stop asked about something else.
-    const before = said.length ? db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created < ? AND created > ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat, said[0]!.created, since) : undefined
+    // A question from before the stop asked about something else. And they can only say yes to one that was there when they wrote.
+    const before = said.length ? db.prepare("SELECT id, text, state, (SELECT max(ended) FROM requests WHERE message = m.id) AS ended FROM messages m WHERE chat = ? AND created < ? AND created > ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat, said[0]!.created, since) : undefined
     let says: Says = "no"
     for (const m of said) {
-      const next = asksToGoOn(read(m.id, m.text), named(it.id, it.title), others, before ? read(before.id as string, before.text as string) : "")
+      const next = asksToGoOn(read(m.id, m.text), named(it.id, it.title), others, before && before.state !== "steered" && Number(before.ended ?? 0) <= m.written ? read(before.id as string, before.text as string) : "")
       if (next !== "no" && (next !== "names" || says === "no")) says = next // they may have thought again
     }
     return says
@@ -122,7 +122,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
           const passes = text(input, "text"), outside = markOf(db, now.id) > 0
           const held = tasks.isHeld(a, id), says = held && passes ? wantsOn(a, db, chat, id, now.created) : "no"
           // What they wrote since then hasn't been read, and may say something else.
-          if (held && db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created > ? LIMIT 1").get(chat, now.created)) throw new Refused("It was stopped, and the person has just written again. Read that first.")
+          if (held && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'person' AND created > ?2 UNION SELECT 1 FROM waiting WHERE chat = ?1 AND how = 'steer' AND held = 0 AND text IS NOT NULL LIMIT 1").get({ 1: chat, 2: now.created })) throw new Refused("It was stopped, and the person has just written again. Read that first.")
           // Where the words aren't clear, what the bot made of them only counts if nothing else could have led it to this.
           if (says === "maybe" || (says === "names" && !outside)) {
             if (db.prepare("SELECT 1 FROM approvals WHERE message = ? AND of = 'resume' AND value = ? AND answer = 'declined'").get(now.id, id)) throw new Refused("The person has just said that it stays stopped.")

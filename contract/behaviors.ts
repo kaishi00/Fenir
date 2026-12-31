@@ -94,6 +94,18 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
   },
+  "chat.steer": {
+    promise: "What a person writes while their bot is working is in its very next request, and nothing the bot did is cut off or lost.",
+    joined: true,
+  },
+  "chat.interrupt": {
+    promise: "An interrupt ends the answer it was meant for at once, and the bot answers the new message instead. One that comes late stops nothing else.",
+    joined: true,
+  },
+  "chat.queue": {
+    promise: "Messages can wait until the bot is done. Every device shows them, each gets its own answer in order, and after a stop, a failure or a restart they go only when the person says so.",
+    joined: true,
+  },
   "chat.recover": {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
     joined: true,

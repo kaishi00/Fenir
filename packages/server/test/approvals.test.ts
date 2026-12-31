@@ -1,5 +1,6 @@
 // What a bot asks before it does it, with a tool that stands in for running commands.
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
 import type { Tool } from "../src/answers.ts"
 import { writingIn } from "../src/web/pages.ts"
@@ -70,6 +71,28 @@ describe("a bot that asks before it does something", () => {
     assert.deepEqual(await allowed(), [])
     await say((await asked(other)).id, "declined")
     await a.answered(ana, other)
+  })
+
+  test("an interrupt takes the question back, and one that waits for the bot to be done leaves it open and is no yes", { tags: ["chat.queue", "chat.interrupt", "commands.ask"] }, async (t) => {
+    const { a, ana, chat, ran, card, asked, say } = await setup(t), send = (more: object) => a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say yes, do it", ...more })
+    const last = async () => (await a.messages(ana, chat)).at(-1)!, first = await asked()
+    await send({ how: "interrupt", answer: (await last()).id })
+    await until("the end of the question", async () => (await card())!.answer === "withdrawn")
+    await a.answered(ana, chat)
+    assert.equal((await say(first.id, "always")).approval.answer, "withdrawn")
+    const second = await asked()
+    assert.equal((await send({ how: "queue" })).waiting.how, "queue")
+    assert.deepEqual([(await card())!.answer, ran], ["open", []])
+    await say(second.id, "chat")
+    await until("what waited", async () => (await last()).text === "yes, do it" && (await a.messages(ana, chat)).length === 8)
+    assert.deepEqual([(await card())!.answer, ran], ["chat", [chat]])
+    // One that waits and then steers instead takes it back too.
+    await a.ok(ana, "DELETE", `/v1/bots/${(await a.bots(ana))[0]!.id}/allowed`, { of: "command", value: "deploy" })
+    const third = await asked(), { waiting } = await send({ how: "queue" })
+    await a.ok(ana, "PATCH", `/v1/chats/${chat}/waiting/${waiting.id}`, { how: "steer" })
+    await until("the end of the question", async () => (await card())!.answer === "withdrawn")
+    assert.equal((await say(third.id, "chat")).approval.answer, "withdrawn")
+    assert.deepEqual(ran, [chat])
   })
 
   test("a message, a stop and a restart take the question back, and nothing is done", async (t) => {
