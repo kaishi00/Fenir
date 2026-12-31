@@ -89,6 +89,7 @@ export function deleteBot(db: Db, bot: string, name: string): string[] {
   mayDelete(db, bot, name)
   const chats = db.prepare("DELETE FROM chats WHERE bot = ? RETURNING id").all(bot).map((c) => c.id as string)
   db.prepare("DELETE FROM bots WHERE id = ?").run(bot) // the rest goes with it
+  db.prepare("UPDATE requests SET bot = NULL WHERE bot = ?").run(bot)
   db.prepare("INSERT INTO gone_bots (bot, n) VALUES (?, ?)").run(bot, nextN(db))
   return chats
 }

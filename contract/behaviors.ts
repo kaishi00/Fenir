@@ -54,6 +54,9 @@ export const behaviors: Record<string, Behavior> = {
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
   },
+  "authority.person": {
+    promise: "Only the person, their account and what they set for a bot decide what it may do. Nothing that it reads, sums up or is told by a task counts as their words or allows it anything.",
+  },
   "household.isolation": {
     promise: "One person's files, credentials, bots, chats, updates, notifications and commands never reach another person.",
   },
@@ -76,6 +79,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person gives a chat another model at any time. It takes over at the next message, or once a chat that is too long for it is summarized, or Fenir says why it can't.",
     joined: true,
   },
+  "chat.drawn": {
+    promise: "An answer shows formulas, code, diagrams, charts, tables and changes to files drawn, nothing in them can run, and what can't be drawn stands there as it was written.",
+    joined: true,
+  },
   "chat.long": {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
@@ -89,7 +96,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "web.outside": {
-    promise: "What a bot read on the web or in a file can't make it save or forget anything without the person.",
+    promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question, and so is a line for About you or a bot's personality.",
     joined: true,
   },
   "settings.live": {
@@ -229,8 +236,14 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "memory.notice": {
-    promise: "What a person says in passing is remembered without asking, minutes later and beside their chats, once and in their own words, unless they turned that off for the bot.",
+    promise: "What a person says in passing is remembered without asking, whatever it is about, minutes later and beside their chats, once and in their own words. If they turned that off for the bot, it saves only what they ask it to.",
     joined: true,
+  },
+  "memory.limits": {
+    promise: "What limits an answer, such as an allergy, goes along with the messages it matters for, though they don't mention it. If what could do harm doesn't all fit, the person sees that at the answer.",
+  },
+  "memory.source": {
+    promise: "What a bot remembers from a page or a file, since the person asked for that, says where it's from, at the answer and among its memories, and can be put right in both places.",
   },
   "memory.correct": {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",

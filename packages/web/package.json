@@ -9,6 +9,9 @@
   },
   "dependencies": {
     "@fenir/protocol": "workspace:*",
+    "highlight.js": "11.13.0",
+    "katex": "0.19.4",
+    "mermaid": "13.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
