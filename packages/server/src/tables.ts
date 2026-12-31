@@ -711,4 +711,16 @@ CREATE TABLE waiting_files (
 CREATE INDEX waiting_files_file ON waiting_files (file);
 ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
 ` },
+  // Whether what a bot does still brings something new, see loops.ts. `same`: of what it asked for, and `gave`: of what came of it, both only to compare.
+  // `came`: 0 something new, 1 nothing new, 2 it didn't run, 3 nobody knows. `tasks.came`: how it had come out when its bot last heard of it.
+  // `idle`: how many rounds of a group in a row brought nothing new. `counted`: the last message there was when one was counted, by its row.
+  { name: "loops", sql: `
+ALTER TABLE step_counts ADD COLUMN same TEXT;
+ALTER TABLE step_counts ADD COLUMN gave TEXT;
+ALTER TABLE step_counts ADD COLUMN came INTEGER;
+ALTER TABLE tasks ADD COLUMN came TEXT;
+ALTER TABLE together RENAME COLUMN repairs TO idle;
+UPDATE together SET idle = 0;
+ALTER TABLE together ADD COLUMN counted INTEGER;
+` },
 ]

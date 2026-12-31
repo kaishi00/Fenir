@@ -64,22 +64,20 @@ export function taskTools(chats: Chats, tasks: Tasks, there: (a: Access, chat: s
   }
   return [
     {
-      name: "start_task", there,
+      name: "start_task", there, acts: () => true,
       description: "Starts work that takes many steps, beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and the files with them, and what comes of it arrives here. Use it when they ask for something that takes long. Answer short questions yourself.",
       input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all that it needs to know, and how to tell that it is done"), then: words("If you need what comes of it, or of several that you start now: what you do here once all of them have ended"), after: { type: "array", items: { type: "string" }, description: "With then: titles or codes of those it begins after" }, anyway: { type: "boolean", description: "Also if one of those isn't done" }, hurry: { type: "boolean", description: "With then: hear at once if it fails" } }, required: ["title", "goal"] },
       async run(a, chat, input) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID()
-        const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = asked ? now.id : group
-        // Or it could go on like that for ever, with nobody there.
-        if (what && !together) throw new Refused('The person hasn\'t written since you began this. Start it without "then", and tell them what you would do after it.')
-        const after = input.after === undefined ? [] : what ? namedIn(db, together!, input.after) : undefined
+        const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = (asked ? undefined : group) ?? now.id
+        const after = input.after === undefined ? [] : what ? namedIn(db, together, input.after) : undefined
         if (!after) throw new Refused('"after" needs "then": only tasks for one thing wait for each other.')
-        tasks.start(a, { id, by: "bot", ...(what ? { next: { together: together!, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), asked: askedBefore(db, chat, now.created), outside: markOf(db, now.id) > 0 })
+        tasks.start(a, { id, by: "bot", ...(what ? { next: { together, what, repair: !asked, after, anyway: input.anyway === true, hurry: input.hurry === true } } : {}), from: chat, title: text(input, "title"), goal: text(input, "goal"), asked: askedBefore(db, chat, now.created), outside: markOf(db, now.id) > 0 })
         return { text: `Started: ${codeOf(id)}. The person can open it. What comes of it arrives here by itself, so don't wait for it.${after.length ? " It begins when the others have ended." : ""}${what ? " You are asked to go on once all of them have ended." : ""}`, did: { kind: "task", id } }
       },
     },
     {
-      name: "tasks", there,
+      name: "tasks", there, acts: (input) => input.do === "tell" || input.do === "stop",
       description: "Your tasks with this person. Without a code: the newest ones and how they are.",
       input: { type: "object", properties: { code: words("Of one task, such as t-1a2b3c4d"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what the person wants. stop: only if they ask" }, text: words("With tell: what to pass on") } },
       async run(a, chat, input) {

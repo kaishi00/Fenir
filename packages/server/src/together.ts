@@ -4,13 +4,12 @@
 import type { Group, Step, Task } from "@fenir/protocol"
 import { titleFor } from "./chats.ts"
 import { Refused } from "./commands.ts"
-import type { Db } from "./storage.ts"
+import { idleMost } from "./loops.ts"
+import { fingerprint, type Db } from "./storage.ts"
 import { usedIn } from "./tokens.ts"
 
-/** That many tasks for one thing, until the person writes again. */
+/** That many open tasks for one thing. */
 const mostTogether = 8
-/** So often the bot can go on with what it started for one thing without the person. */
-const mostRepairs = 2
 /** "start": it begins after the other. "question": it asked the other something. "helper": the other works for it. */
 export type Wait = { chat: string; of: string; kind: "start" | "question" | "helper"; anyway?: boolean; message?: string }
 export type Waited = { chat: string; kind: Wait["kind"]; anyway: number; message: string | null }
@@ -65,8 +64,8 @@ const isMissing = "SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AN
 /** Those that wait to begin, once all that they wait for is over. `missing`: something that they need isn't done, so they can't. */
 export const ready = (db: Db) => db.prepare(`SELECT t.chat, EXISTS (${isMissing}) AS missing FROM tasks t WHERE t.state = 'waiting' AND t.why = 'others' AND NOT EXISTS (SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND over IS NULL) ORDER BY t.nr`).all() as { chat: string; missing: number }[]
 
-type GroupRow = { id: string; chat: string; told: number | null; most: number; repairs: number; gone: number }
-export const groupRow = (db: Db, group: string) => db.prepare("SELECT id, chat, told, most, repairs, gone FROM together WHERE id = ?").get(group) as GroupRow | undefined
+type GroupRow = { id: string; chat: string; told: number | null; most: number; idle: number; gone: number }
+export const groupRow = (db: Db, group: string) => db.prepare("SELECT id, chat, told, most, idle, gone FROM together WHERE id = ?").get(group) as GroupRow | undefined
 const membersOf = (db: Db, group: string) => db.prepare("SELECT chat FROM tasks WHERE together = ? ORDER BY nr").all(group).map((t) => t.chat as string)
 export function groupOf(db: Db, g: GroupRow): Group {
   const tasks = membersOf(db, g.id)
@@ -74,33 +73,54 @@ export function groupOf(db: Db, g: GroupRow): Group {
 }
 /** The group of a task, if that has used all that it may use together. That also holds for one that goes on after its bot was told. */
 export function atLimit(db: Db, chat: string): GroupRow | undefined {
-  const g = db.prepare("SELECT g.id, g.chat, g.told, g.most, g.repairs, g.gone FROM together g JOIN tasks t ON t.together = g.id WHERE t.chat = ?").get(chat) as GroupRow | undefined
+  const g = db.prepare("SELECT g.id, g.chat, g.told, g.most, g.idle, g.gone FROM together g JOIN tasks t ON t.together = g.id WHERE t.chat = ?").get(chat) as GroupRow | undefined
   return g && groupOf(db, g).used >= g.most ? g : undefined
 }
 /** Throws if there is no room for one more. */
 export function roomIn(db: Db, group: string): void {
-  if (membersOf(db, group).length >= mostTogether) throw new Refused(`There are ${mostTogether} tasks for this already, which is the most. Go on with what there is, and tell the person what is missing.`)
+  if (Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE together = ? AND state IN ('queued', 'running', 'waiting')").get(group)!.n) >= mostTogether) throw new Refused(`There are ${mostTogether} open tasks for this already, which is the most at once. Start more when these have ended.`)
 }
-/** The bot goes on with a group in an answer that Fenir began. If the group was at rest, it isn't any more, and that happens only so often. */
+/** The bot goes on with a group in an answer that Fenir began, as often as that brings something new. If the group was at rest, it isn't any more. */
 export function repair(db: Db, group: string): void {
-  if (groupRow(db, group)?.told === null) return
-  if (!db.prepare("UPDATE together SET told = NULL, repairs = repairs + 1 WHERE id = ? AND repairs < ?").run(group, mostRepairs).changes) throw new Refused("You went on with this twice already without the person. Tell them what there is and what is missing.")
+  if ((groupRow(db, group)?.idle ?? 0) >= idleMost) throw new Refused(`The last ${idleMost} rounds of tasks for this brought nothing new. Tell the person what you tried, what is in the way, and what you need from them to go on.`)
+  db.prepare("UPDATE together SET told = NULL WHERE id = ?").run(group)
+}
+/** The person wants more of it. */
+export const anew = (db: Db, group: string): void => { db.prepare("UPDATE together SET told = NULL, idle = 0 WHERE id = ?").run(group) }
+/**
+ * How many rounds in a row brought nothing new, with the one that ends now. Something is new if a task got done, or did a part, and none of them
+ * had come out like that with the same words. One that the person stopped says nothing either way.
+ * While others still run, only what the bot began after the last round that counted is another one, since what failed side by side is one.
+ */
+function idleOf(db: Db, g: { id: string; chat: string; early: number }): number {
+  const ended = db.prepare("SELECT chat, state, came, (SELECT max(rowid) FROM messages WHERE chat = t.chat AND sender = 'fenir' AND card ->> 'kind' IN ('goal', 'told')) AS began, (SELECT max(nr) FROM task_states WHERE chat = t.chat) AS nr FROM tasks t WHERE together = ? AND state IN ('done', 'partly', 'failed') ORDER BY nr").all(g.id) as { chat: string; state: string; came: string | null; began: number; nr: number }[]
+  const known = new Set(ended.flatMap((t) => (t.came ? [t.came.split(" ")[1]!] : []))), now = ended.filter((t) => t.came?.split(" ")[0] !== String(t.nr))
+  const heard = Number(db.prepare("SELECT coalesce(g.counted, (SELECT min(rowid) FROM messages WHERE chat = g.chat AND sender = 'fenir' AND card ->> 'group' = g.id)) AS row FROM together g WHERE id = ?").get(g.id)!.row ?? Infinity), counts = now.length > 0 && (!g.early || now.some((t) => t.began > heard))
+  let fresh = false
+  for (const t of now) {
+    const words = db.prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = ? ORDER BY created DESC LIMIT 1").get(g.chat, t.chat)?.text as string | undefined, came = fingerprint(`${t.state} ${words ?? ""}`)
+    if (t.state !== "failed" && !known.has(came)) fresh = true
+    known.add(came)
+    db.prepare("UPDATE tasks SET came = ? WHERE chat = ?").run(`${t.nr} ${came}`, t.chat)
+  }
+  return fresh || counts ? Number(db.prepare("UPDATE together SET idle = CASE WHEN ? THEN 0 ELSE idle + 1 END, counted = (SELECT max(rowid) FROM messages) WHERE id = ? RETURNING idle").get(Number(fresh), g.id)!.idle) : groupRow(db, g.id)!.idle
 }
 /** Groups whose bot can be told something now: it isn't in the middle of the answer that started them, or of what it was told of one before. So each of its answers is about one group. */
 const canTell = `told IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'writing') AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = g.chat AND m.wakes = 1 AND m.card ->> 'kind' = 'then'
   AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model' AND state <> 'writing'))`, open = "SELECT 1 FROM tasks WHERE together = g.id AND state IN ('queued', 'running', 'waiting')"
-type Tell = { id: string; chat: string; next: string; early: number }
+type Tell = { id: string; chat: string; next: string; early: number; idle: number }
 /**
- * The next group whose bot hears of it, once: nothing in it is open any more. Or something failed that the bot wanted to hear of at once while others go on, which counts as going on without the person.
+ * The next group whose bot hears of it, once: nothing in it is open any more. Or something failed that the bot wanted to hear of at once while others go on.
  * Undefined if there is none. What the bot is told has to be saved before the next one is asked for.
  */
 export function toTell(db: Db, now: number): Tell | undefined {
   const failed = "together = g.id AND hurry = 1 AND state IN ('failed', 'partly')"
-  const g = db.prepare(`SELECT id, chat, next, EXISTS (${open}) AS early FROM together g WHERE ${canTell} AND (NOT EXISTS (${open}) OR (repairs < ? AND EXISTS (SELECT 1 FROM tasks WHERE ${failed}))) ORDER BY early, rowid LIMIT 1`).get(mostRepairs) as Tell | undefined
+  const g = db.prepare(`SELECT id, chat, next, EXISTS (${open}) AS early FROM together g WHERE ${canTell} AND (NOT EXISTS (${open}) OR EXISTS (SELECT 1 FROM tasks WHERE ${failed})) ORDER BY early, rowid LIMIT 1`).get() as Omit<Tell, "idle"> | undefined
   if (!g) return undefined
-  db.prepare(`UPDATE together SET ${g.early ? "repairs = repairs + 1" : "told = ?2"} WHERE id = ?1`).run(...(g.early ? [g.id] : [g.id, now]))
+  if (!g.early) db.prepare("UPDATE together SET told = ? WHERE id = ?").run(now, g.id)
+  const idle = idleOf(db, g)
   db.prepare("UPDATE tasks SET hurry = 0 WHERE together = ? AND state IN ('failed', 'partly')").run(g.id) // it hears of those now
-  return g
+  return { ...g, idle }
 }
 
 /** All that a task was, and what it waited for, for the person. */

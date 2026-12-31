@@ -14,7 +14,8 @@ import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
-import { atLimit, beforeIt, begun, groupOf, groupRow, historyOf, ready, repair, roomIn, settle, toTell, waitAgain, waitFor, waitNoMore } from "./together.ts"
+import { stuck } from "./loops.ts"
+import { anew, atLimit, beforeIt, begun, groupOf, groupRow, historyOf, ready, repair, roomIn, settle, toTell, waitAgain, waitFor, waitNoMore } from "./together.ts"
 import { usedIn } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
@@ -30,6 +31,8 @@ const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
 const longestAnswer = 8000
 /** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
+/** What an answer took in with its tools, about, in tokens. */
+export const takenIn = (db: Db, message: string): number => Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0)) AS bytes FROM parts WHERE message = ?").get(message)!.bytes) / 4
 const minute = 60_000, longestWait = 3600_000
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null }
@@ -175,9 +178,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   /** Tells the bot once when all that it started together have ended, however they did, and before that if something failed that it can't wait with. While it answers it can still start more. */
   function tellBots(db: Db): void {
     for (let g = toTell(db, now()); g; g = toTell(db, now())) {
-      const { id, chat, next, early } = g
+      const { id, chat, next, early, idle } = g
       const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? ORDER BY t.nr").all(id) as unknown as Came[]
-      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}) } satisfies Card, { now: now(), wakes: true, text: next, outside: db.prepare("SELECT 1 FROM messages WHERE id = ? AND outside > 0").get(id) !== undefined })
+      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}), ...(idle ? { idle } : {}) } satisfies Card, { now: now(), wakes: true, text: next, outside: db.prepare("SELECT 1 FROM messages WHERE id = ? AND outside > 0").get(id) !== undefined })
     }
   }
   const atOnce = (db: Db): number => Number(db.prepare("SELECT n FROM tasks_at_once").get()?.n ?? usual)
@@ -286,8 +289,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       // It writes its last words beside that, or after it.
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began))) return "end"
       if (isFull(db, t)) return "limit"
-      const { bytes } = db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0)) AS bytes FROM parts WHERE message = ?").get(message)!
-      return Number(bytes) / 4 > Math.min(longestAnswer, (context ?? Infinity) / 5) || Number(db.prepare("SELECT count(*) AS n FROM web WHERE message = ? AND kind = 'page'").get(message)!.n) >= mostPages ? "part" : undefined
+      if (stuck(db, chat)) return undefined // its last words come next
+      return takenIn(db, message) > Math.min(longestAnswer, (context ?? Infinity) / 5) || Number(db.prepare("SELECT count(*) AS n FROM web WHERE message = ? AND kind = 'page'").get(message)!.n) >= mostPages ? "part" : undefined
     },
     /** An answer of a task ended. In that transaction. False if it isn't one, or if the person should hear of this answer as of any other. */
     ended(db: Db, chat: string, message: string, end: End): boolean {
@@ -312,7 +315,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (owed(db, chat)) return true
       const good = end.state === "done" || end.state === "too-long"
       if (good && hasNew(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
-      const { said, canSay } = end, was = asBefore(db, t)
+      // One that got nowhere has said what is in its way, and waits like one that asks.
+      const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.
       if (was && (!good || !said || said.how === was.state)) {
         put(db, chat, was.state, was.why)
@@ -388,7 +392,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (!isOpen(t)) room(db)
       transaction(db, () => {
         const together = db.prepare("SELECT together FROM tasks WHERE chat = ?").get(chat)!.together as string | null
-        if (!o.asked && together !== null) repair(db, together)
+        if (together !== null) (o.asked ? anew : repair)(db, together)
         as("bot", () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created))
       })
       chats.saved(a.space)

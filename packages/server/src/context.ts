@@ -228,7 +228,7 @@ function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; a
     case "then": {
       const all = card.tasks.map((t) => `- "${title(t.task, t.title)}" (${codeOf(t.task!)}) ${cameTo(t)}`).join("\n")
       return { asks: true, text: card.early ? `Something isn't done that you wanted to know at once. The others go on, and you are asked again when all have ended:\n${all}\n\nWhat they said is above. If something has to change now because of it, do that: start another task for the same thing, or pass something on. Otherwise say in one line what you wait for.`
-        : `All the tasks that you started for this have ended:\n${all}\n\nWhat they said is above. What you wanted to do then: ${said}\n\nDo that now, once for all of them. If one isn't done and that can be put right without the person, you can start another task for the same thing. Otherwise say what is missing because of that.` }
+        : `All the tasks that you started for this have ended:\n${all}\n\nWhat they said is above. What you wanted to do then: ${said}\n\nDo that now, once for all of them. If more is needed for what the person asked for, and that can go on without them, start the next tasks for it, as often as they bring something new. Otherwise say what is missing because of that.${card.idle ? `\n\nBut ${card.idle === 1 ? "this round" : `the last ${card.idle} rounds`} of tasks for this brought nothing new. Don't start the same again: find another way, or tell the person what is in the way and what you need from them.` : ""}` }
     }
     case "limit": return { asks: false, text: m.text }
     case "told": return { asks: true, text: `The person's bot in the chat that this came from passes this on:\n\n${said}` }

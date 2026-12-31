@@ -104,15 +104,15 @@ export function settle(db: Db, chat: string, came: Task["state"] | "deleted", no
 
 - `toTell` in `together.ts` is the only place that decides it. All have ended when none is `queued`, `running` or `waiting`.
 - **One that waits for the person keeps the group open.** They heard of it at once. They answer, or say "Go on without it": `POST /v1/tasks/:task/without`. That ends it as `partly`, and its report has what it had asked.
-- **Repairs.** In the answer to `then`, `start_task` and `tasks` with `tell` may work on that same group, twice at most. That sets `told` back to null and counts `repairs` up by one. After the second, both say that the bot went on twice already without the person, and has to tell them what there is and what is missing. A bot still can't begin another group in an answer that Fenir began.
-- **`hurry`.** If such a task failed or is partly done, `then` comes at once, not for one that was stopped, with `early: true` and all tasks as they are now. That counts as a repair. The others go on, and `then` still comes at the end. After two repairs nothing comes early any more: what else fails is in that last `then`.
+- **Going on.** In the answer to `then`, `start_task` and `tasks` with `tell` may work on that same group, as often as that brings something new (Eric, 2026-12-31). That sets `told` back to null. After three rounds in a row that brought nothing new, both say so, and the bot has to tell the person what is in the way: "No limit on rounds" in [stage-4-tasks.md](stage-4-tasks.md). What the person writes begins anew. An answer that something else than a group led to can begin one.
+- **`hurry`.** If such a task failed or is partly done, `then` comes at once, not for one that was stopped, with `early: true` and all tasks as they are now. The others go on, and `then` still comes at the end. Several that fail side by side count as one round.
 - **While the bot answers one `then`, no other comes to that chat.** What ends meanwhile is in the next one, and each answer is about one group.
-- **Limits.** Eight tasks in a group, helpers included, until the person writes again. At 4,000,000 tokens together, those that run wait with the reason `limit`, and the person is asked once for the group, not for each task. `PATCH /v1/groups/:group` changes it. That is said with the card `limit`.
+- **Limits.** Eight open tasks in a group at once, helpers included. At 4,000,000 tokens together, those that run wait with the reason `limit`, and the person is asked once for the group, not for each task. `PATCH /v1/groups/:group` changes it. That is said with the card `limit`.
 
 - [x] One done, one failed, one stopped, one not started: one answer, with all four named and why.
 - [x] A task that waits for the person: the bot isn't asked, the others go on. Then answered, and "Go on without it".
-- [x] Two repairs work, a third is refused, and the person's next message allows it again.
-- [x] `hurry` on a task that is done changes nothing: two answers. Three that fail with it: two early answers and the last one.
+- [x] Rounds that bring something go on, twelve in a row. After three that don't, the next one is refused, and the person's next message allows it again.
+- [x] `hurry` on a task that is done changes nothing: two answers. Three that fail with it: an early answer for each and the last one.
 - [x] A group at its limit asks once, and goes on where it was with more.
 
 ## 1.4 History
