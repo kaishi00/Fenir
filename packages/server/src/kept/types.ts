@@ -1,21 +1,56 @@
 // What a file is, told by what is in it. Its name says nothing: anybody can call
 // anything "photo.jpg".
-import { html } from "../long/apart.ts"
+import fs from "node:fs"
+import { createRequire } from "node:module"
+import path from "node:path"
+import { Refused } from "../commands.ts"
+import { html, type Source } from "../long/apart.ts"
 
-/** What reads each kind that there is. */
-export const readers: Record<string, URL> = { "text/plain": new URL("./text.ts", import.meta.url), "text/html": html }
+/** Where the package really is: pnpm only links to it, and Node's permissions are for the folder itself. */
+const pdfjs = fs.realpathSync(path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")))
+/** What reads each kind that there is. Of a zip file, its reader tells whether it is from Word or Excel. */
+export const readers: Record<string, Source> = {
+  "text/plain": new URL("./text.ts", import.meta.url), "text/html": html,
+  "application/pdf": { file: new URL("./pdf.ts", import.meta.url), library: pdfjs },
+  "application/zip": { file: new URL("./office.ts", import.meta.url), with: new URL("../zip.ts", import.meta.url) },
+}
+export const isPicture = (type: string) => type.startsWith("image/")
+/** A JPEG without what is written beside the picture, such as where it was taken, and how large it is. Undefined if it doesn't say, as a damaged one. */
+export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number } | undefined {
+  const parts = [jpeg.subarray(0, 2)]
+  let size: { wide: number; high: number } | undefined
+  for (let at = 2; at + 9 < jpeg.length && jpeg[at] === 0xff;) {
+    const mark = jpeg[at + 1]!
+    if (mark === 0xff) { at++; continue }
+    if (mark === 0xda) return size && { bytes: Buffer.concat([...parts, jpeg.subarray(at)]), ...size } // the picture itself
+    if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) { const high = jpeg.readUInt16BE(at + 5), wide = jpeg.readUInt16BE(at + 7); if (wide && high) size = { wide, high } }
+    const end = at + 2 + jpeg.readUInt16BE(at + 2)
+    if (mark !== 0xfe && (mark < 0xe1 || mark > 0xef || mark === 0xe2 || mark === 0xee)) parts.push(jpeg.subarray(at, end)) // these two say which colors it has
+    at = end
+  }
+  return undefined
+}
 /** Kinds that a browser may be told of. Any other is only bytes to it. */
 export const harmless = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"])
-export const works = "Fenir can't read this kind of file. Text, Markdown, tables as CSV, code and web pages work."
+export const works = "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work."
+const old = "This is an old Word or Excel file, or one with a password. Save it as .docx or .xlsx without a password and add it again."
 
 const starts = (b: Uint8Array, ...bytes: number[]) => bytes.every((x, i) => b[i] === x)
 /** `bytes`: all of it, or its beginning, which is enough to refuse one that can't be read. `whole`: which of them. */
-export function typeOf(bytes: Buffer, whole = true): string | undefined {
+export function typeOf(bytes: Buffer, whole = true): string {
+  if (starts(bytes, 0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf"
+  if (starts(bytes, 0x50, 0x4b, 3, 4)) return "application/zip"
+  if (starts(bytes, 0xff, 0xd8, 0xff)) return "image/jpeg"
+  if (starts(bytes, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png"
+  const word = (from: number, to: number) => bytes.toString("latin1", from, to)
+  if (/^GIF8[79]a$/.test(word(0, 6))) return "image/gif"
+  if (word(0, 4) === "RIFF" && word(8, 12) === "WEBP") return "image/webp"
+  if (word(4, 8) === "ftyp" && /^(?:hei[cxms]|hev[cxms]|mif1|msf1)$/.test(word(8, 12))) return "image/heic"
+  if (starts(bytes, 0xd0, 0xcf, 0x11, 0xe0)) throw new Refused(old)
   const wide = starts(bytes, 0xff, 0xfe) || starts(bytes, 0xfe, 0xff) // text with two bytes for each letter
-  if (!wide && bytes.includes(0)) return undefined
-  if (starts(bytes, 0x25, 0x50, 0x44, 0x46, 0x2d)) return undefined // a PDF can be without a zero
+  if (!wide && bytes.includes(0)) throw new Refused(works)
   const start = 4096, head = (wide ? new TextDecoder(bytes[0] === 0xff ? "utf-16le" : "utf-16be").decode(bytes.subarray(0, start)) : bytes.toString("latin1", 0, start)).replace(/^\xef\xbb\xbf/, "").replace(/^(?:\s|<!--[^]*?-->|<\?xml[^>]*>)+/, "")
   // Other bytes that no text has. A few can be in the log of a program.
-  if (!wide && (whole || bytes.length >= start) && (head.match(/[\x01-\x08\x0e-\x1a\x1c-\x1f]/g)?.length ?? 0) > Math.max(2, head.length / 50)) return undefined
+  if (!wide && (whole || bytes.length >= start) && (head.match(/[\x01-\x08\x0e-\x1a\x1c-\x1f]/g)?.length ?? 0) > Math.max(2, head.length / 50)) throw new Refused(works)
   return /^<(?:!doctype\s+html|html|head|body)\b/i.test(head) ? "text/html" : "text/plain"
 }

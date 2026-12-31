@@ -8,6 +8,7 @@ import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { apply, type AppState, type Update } from "@fenir/protocol"
 import { play as shows, type Recording, type Step } from "../../../contract/recording.ts"
+import { painted } from "../../../e2e/paint.ts"
 import { files } from "../../server/src/files.ts"
 
 const root = path.join(import.meta.dirname, "..", "..", "..")
@@ -124,6 +125,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
     if (where === "/v1/profile") return { text: (steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && !(s.answer as { missing?: true }).missing && (s.ask.path === where || (s.answer as { suggestion?: { to: string } }).suggestion?.to === "profile"))?.answer as { text: string } | undefined)?.text ?? "" }
     if (where.startsWith("/v1/tokens")) return steps.slice(0, until).filter(isAsked).findLast((s) => s.ask.path.startsWith("/v1/tokens"))?.answer ?? { days: [] }
+    if (where === "/v1/schedules") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where && s.ask.method === "GET")?.answer ?? { schedules: [], zone: { own: null, here: null } }
     if (where === "/v1/reader") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { model: null }
     if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], people: [] } }
     if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [] }
@@ -208,6 +210,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (p.down) return res.destroy()
     const url = new URL(req.url!, "http://fenir")
     if (url.pathname === "/v1/updates" && signedIn) { p.asked.push("GET /v1/updates"); return listen(res, url.searchParams.get("after")) }
+    if (signedIn && /^\/v1\/files\/[^/]+\/picture$/.test(url.pathname)) { p.asked.push(`GET ${url.pathname}`); return res.writeHead(200, { "content-type": "image/png" }).end(painted(1200, 900)) }
     const { status, answer: body, wait } = answer(req.method!, req.url!, text && url.pathname.endsWith("/bytes") ? undefined : text ? JSON.parse(text) : undefined)
     if (p.lost.some((l) => new RegExp(`^${l}$`).test(`${req.method} ${req.url}`))) return res.writeHead(status, { "content-length": 9 }).write("{", () => res.destroy()) // cut short, or the browser asks again itself
     res.writeHead(status, { "content-type": "application/json", ...(wait ? { "retry-after": String(wait) } : {}) }).end(JSON.stringify(body))

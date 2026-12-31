@@ -162,6 +162,22 @@
 .file .tool { margin-right: -6px; }
 .file .problem { overflow-wrap: anywhere; }
 .file[data-state="gone"] .cut { color: var(--muted); text-decoration: line-through; }
+.small-picture { width: 38px; height: 38px; margin-left: -5px; flex: none; border-radius: calc(7px * var(--k)); object-fit: cover; }
+.picture { display: grid; gap: 4px; max-width: 100%; text-align: left; }
+.picture .ribbon { display: block; height: 4px; background: var(--edge); }
+.shows { display: grid; place-items: center; max-width: 100%; padding: 0; overflow: hidden; border-radius: calc(14px * var(--k)); background: var(--raised-more); cursor: zoom-in; transition: scale 0.16s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.shows:active { scale: 0.98; }
+.shows img { width: 100%; height: 100%; object-fit: cover; }
+.shows span { padding: 8px; }
+.blind { padding: 6px 14px 0; }
+.blind:empty { display: none; }
+.viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: inherit; }
+.viewer[open] { display: flex; flex-direction: column; }
+.viewer::backdrop { background: none; }
+.viewer-top { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px 20px; }
+.viewer-top .cut { flex: 1; font-weight: 500; }
+.viewer-in { flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 14px calc(18px + env(safe-area-inset-bottom)); cursor: zoom-out; }
+.viewer-in img { max-width: 100%; max-height: 100%; min-height: 0; width: auto; height: auto; object-fit: contain; border-radius: calc(10px * var(--k)); cursor: default; }
 .with-it { justify-content: end; }
 .mine-in { display: grid; justify-items: end; gap: 6px; }
 .mine .said { max-width: none; }
@@ -271,3 +287,28 @@
 .ticks a { flex: none; padding: 4px; }
 .known-take { display: grid; gap: 10px; }
 .drop.to .icon { rotate: -90deg; }
+
+/* Reminders: in a chat, on Home and on their page. */
+.reminder { display: grid; gap: 4px; width: 100%; overflow-wrap: anywhere; }
+.reminder .buttons { padding-top: 8px; }
+.reminder b { font-weight: 600; }
+.reminder p:focus { outline: 0; }
+.came { font-size: 1.125rem; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.came[data-done] { font-weight: 500; color: var(--muted); }
+.soon { display: grid; gap: 14px; }
+.soon .soon-days { display: grid; gap: 16px; padding-top: 0; }
+.soon .day-of { font-weight: 600; padding-bottom: 4px; }
+.soon .soon-times { display: grid; gap: 6px; padding-top: 0; }
+.soon .soon-times li { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: 0 10px; overflow-wrap: anywhere; }
+.soon .soon-times time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.soon .text-button { text-decoration: none; }
+.coming { display: grid; gap: 28px; padding: 6px 0 24px; }
+.coming > .muted { max-width: 62ch; }
+.coming h2 { padding-bottom: 12px; }
+.coming section > ul { display: grid; gap: 20px; }
+.coming .reminder .buttons { gap: 4px 18px; padding-top: 2px; }
+.coming .fact .buttons { gap: 8px; padding-top: 4px; }
+.fact.reminds { max-width: none; gap: 14px; }
+.reminds .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 14px; }
+.reminds .input { background: var(--bg); font-family: inherit; font-size: 1rem; }
+.reminds select.input { appearance: none; padding-right: 36px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 18px; }

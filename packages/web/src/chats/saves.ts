@@ -15,9 +15,10 @@ export type Attached = { id: string; name: string; size: number }
 /**
  * A file that someone added on this device, until a message has it and the server has all of it. `where`: the message box that it is in,
  * by the path of its page, and null once it was sent. `has`: how many of its bytes the server has.
+ * `copy`: of a picture, the small one that goes along as a file of its own. Null: it is no picture. Undefined: nobody looked yet.
  * "there": the server has all of it. "read": and it can be read too.
  */
-export type Upload = Attached & { where: string | null; created: number; has: number; state: "going" | "there" | "read" | "refused"; why?: string }
+export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null; state: "going" | "there" | "read" | "refused"; why?: string }
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */
@@ -50,6 +51,10 @@ export async function read(person: string): Promise<Saved | undefined> {
     // One that was in a message box when its message went is in that message.
     const sent = new Set(unsent.flatMap((u) => u.files?.map((f) => f.id) ?? []))
     const uploads = [...all].flatMap(([k, v]) => (k.startsWith("file ") && k === `file ${v?.id}` && all.has(`bytes ${v.id}`) ? [{ ...(v as Upload), ...(sent.has(v.id) ? { where: null } : {}) }] : [])).sort((x, y) => x.created - y.created)
+    // Pictures stay as long as a message here shows them, and only so many.
+    const shows = new Set([...Object.values(messages).flat().flatMap((m) => (m.from === "person" ? m.files?.map((f) => f.id) ?? [] : [])), ...sent, ...uploads.map((u) => u.id)])
+    const pictures = [...all].filter(([k]) => k.startsWith("picture ")).map(([k, v]) => ({ id: k.slice(8), at: (v as Picture).at })).sort((x, y) => y.at - x.at), over = pictures.filter((p, i) => i >= 200 || !shows.has(p.id))
+    if (over.length) void shelfFor("readwrite", (s) => { for (const p of over) s.delete(`picture ${p.id}`) }).catch(() => {})
     return { head: head ?? empty(person), messages, unsent, uploads }
   } catch { return undefined } // it isn't allowed here, or is broken. The server has everything but what wasn't sent
 }
@@ -75,4 +80,9 @@ export const writeFile = (person: string, u: Upload, bytes?: Blob): Promise<unkn
 })
 export const bytesOf = async (id: string): Promise<Blob | undefined> => (await shelfFor("readonly", (s) => s.get(`bytes ${id}`))).result as Blob | undefined
 export const dropFile = (id: string): Promise<unknown> => shelfFor("readwrite", (s) => { s.delete(`file ${id}`); s.delete(`bytes ${id}`) })
+/** A picture as it is shown. `at`: when it came here. */
+export type Picture = { blob: Blob; wide: number; high: number; at: number }
+export const writePicture = (person: string, id: string, p: Omit<Picture, "at">): Promise<unknown> => shelfFor("readwrite", (s) => { s.put(person, "person"); s.put({ ...p, at: Date.now() }, `picture ${id}`) })
+export const pictureOf = async (id: string): Promise<Picture | undefined> => (await shelfFor("readonly", (s) => s.get(`picture ${id}`))).result as Picture | undefined
+export const dropPicture = (id: string): Promise<unknown> => shelfFor("readwrite", (s) => { s.delete(`picture ${id}`) })
 export const clear = (): Promise<unknown> => shelfFor("readwrite", (s) => { s.clear() })

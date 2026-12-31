@@ -5,6 +5,7 @@ import fs from "node:fs"
 import { test } from "node:test"
 import { parseModels, type AddedFile } from "@fenir/protocol"
 import { answers, asked, expect, home, house, write, type Page } from "./house.ts"
+import { painted } from "./paint.ts"
 import { provider } from "./provider.ts"
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true })
@@ -84,4 +85,49 @@ test("Ana sends a file while it still goes, closes the app, and it arrives whole
   await page.goto(`${h.base}/chat/${at}`)
   await expect(chat(page).getByRole("list", { name: "Its file" })).toContainText(/garden\.txt\s*Deleted/)
   assert.equal((await asked(page, "GET", "/v1/files")).answer.files.length, 0)
+})
+
+test("Ana sends a photo on a slow connection: it shows at once, is there once, and the model gets a small copy of it", { tags: ["file.add", "file.read"] }, async (t) => {
+  const p = await provider()
+  t.after(() => p.close())
+  const h = await house(t), client = await h.owner("Ana")
+  await client.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", provider: "openai", name: "Home server", address: p.address })
+  const [fenir] = (await client.ok("GET", "/v1/bots")).bots
+  await client.ok("PATCH", `/v1/bots/${fenir.id}`, { model: parseModels(await client.ok("GET", "/v1/models")).models[0]!.ref })
+  let page = await h.enter("Ana"), open = true, n = 0
+  const context = page.context(), photo = painted(2400, 1800)
+  await context.route("**/bytes?at=*", async (r) => { await new Promise((go) => setTimeout(go, 200)); if (!open) return r.abort("connectionreset").catch(() => {}); n++; await r.continue().catch(() => {}) })
+  await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "image/png", buffer: photo })
+  await expect.poll(() => n).toBeGreaterThan(0)
+  open = false // so that the copy, or some of the picture, is still missing
+  await write(page, "What is this?")
+  const picture = () => button(page, "Open bean.png").locator("img")
+  await expect(picture()).toBeVisible({ timeout: 1000 })
+  const at = page.url().split("/").at(-1)!, all = async (): Promise<{ from: string; files?: AddedFile[] }[]> => (await client.ok("GET", `/v1/chats/${at}/messages`)).messages
+  await expect.poll(async () => (await all()).length).toBe(1)
+
+  await page.close()
+  open = true
+  page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  await page.goto(`${h.base}/chat/${at}`)
+  await expect(picture()).toBeVisible()
+  await expect(answers(page)).toHaveCount(1, { timeout: 30_000 })
+  await expect.poll(async () => (await all()).map((m) => [m.from, m.files?.map((f) => [f.state, "wide" in f && f.wide])])).toEqual([["person", [["ready", 1600]]], ["model", undefined]])
+  assert.deepEqual((await client.ok("GET", "/v1/files")).files.map((f: { name: string; size: number }) => [f.name, f.size]), [["bean.png", photo.length]])
+
+  // The model got the picture once, as a JPEG that is smaller than the photo.
+  const got = p.asked.map((a) => /data:image\/jpeg;base64,([^"]+)"/.exec(JSON.stringify(a.body))?.[1]).filter(Boolean)
+  assert.equal(got.length, 1)
+  assert.equal(Buffer.from(got[0]!, "base64").subarray(0, 3).toString("hex"), "ffd8ff")
+
+  // Another device gets the copy, and the photo itself only for saving it.
+  const other = await h.enter("Ana")
+  await other.goto(`${h.base}/chat/${at}`)
+  const there = button(other, "Open bean.png")
+  await expect(there.locator("img")).toBeVisible()
+  await there.click()
+  const saved = other.waitForEvent("download")
+  await other.getByRole("dialog", { name: "bean.png" }).getByRole("link", { name: "Download" }).click()
+  assert.equal(Buffer.compare(fs.readFileSync(await (await saved).path()), photo), 0)
 })

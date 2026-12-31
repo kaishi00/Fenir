@@ -7,6 +7,7 @@ import type { Attached, Upload } from "../chats/saves.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
 import { Refused } from "../server.ts"
+import { copyOf, forgetPicture, keepPicture, Unreadable } from "./pictures.ts"
 
 /** Of those that were added since the app was opened, or read from what is kept. */
 const bytes = new Map<string, Blob>()
@@ -25,16 +26,47 @@ function set(id: string, what: Partial<Upload>): void {
   if (Object.keys(what).some((k) => k !== "has")) void saves.writeFile(app.get().person, now).catch(() => {})
 }
 function drop(id: string): void {
+  const copy = upload(id)?.copy
+  if (copy) { bytes.delete(copy.id); begun.delete(copy.id) }
   bytes.delete(id)
   begun.delete(id)
   if (!upload(id)) return
   change((a) => ({ ...a, uploads: a.uploads.filter((u) => u.id !== id) }))
   void saves.dropFile(id).catch(() => {})
 }
+/** Of a picture, both have to arrive. */
+const copyLeft = (u: Upload | undefined) => !!u?.copy && u.copy.has < u.copy.size
+/** How much of it there is to send, and how much of that is there. */
+export const wayOf = (u: Upload): number => (u.has + (u.copy?.has ?? 0)) / (u.size + (u.copy?.size ?? 0))
 /** What the server says of it. */
 function took(f: KeptFile): void {
   if (f.state === "failed") set(f.id, { state: "refused", why: f.problem ?? "It couldn’t be read." })
-  else set(f.id, { has: f.has, state: f.state === "ready" ? "read" : f.state === "reading" ? "there" : "going" })
+  else set(f.id, { has: f.has, state: f.state === "ready" ? "read" : copyLeft(upload(f.id)) || f.has < f.size ? "going" : "there" })
+}
+
+/** Whether it is a picture, and its copy if it is. One that this browser can't open is refused here, and nothing of it is sent. */
+const looking = new Map<string, Promise<void>>()
+function look(u: Attached): Promise<void> {
+  const p = looking.get(u.id) ?? looks(u.id).finally(() => looking.delete(u.id))
+  looking.set(u.id, p)
+  return p
+}
+async function looks(id: string): Promise<void> {
+  if (!upload(id) || upload(id)!.copy !== undefined || upload(id)!.state === "refused") return
+  try {
+    const made = await copyOf(await bytesOf(id))
+    if (!upload(id)) return
+    const copy = made ? { id: newId(), size: made.blob.size, has: 0 } : null
+    if (made) { keepPicture(id, made); bytes.set(copy!.id, made.blob) }
+    set(id, { copy })
+  } catch (e) { set(id, { state: "refused", why: e instanceof Unreadable ? `This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.` : gone }) }
+}
+const gone = "This device can’t read it any more. Add it again."
+async function bytesOf(id: string): Promise<Blob> {
+  const all = bytes.get(id) ?? (await saves.bytesOf(id))
+  if (!all) throw new Error("It isn’t here")
+  bytes.set(id, all)
+  return all
 }
 
 /** Puts them into a message box. Gives a sentence about those that can't be. */
@@ -54,6 +86,7 @@ export function add(where: string, files: File[]): string {
     // From then on the kept copy counts, because the file itself may change or go.
     void saves.writeFile(person, u, f).then(() => saves.bytesOf(u.id)).then((b) => { if (b && bytes.has(u.id)) bytes.set(u.id, b); if (!upload(u.id)) void saves.dropFile(u.id).catch(() => {}) }, () => { if (upload(u.id)) unkept.set(true) })
   }
+  for (const { u } of fit) void look(u) // at once, whatever else is on its way
   void run()
   return problems.join(" ")
 }
@@ -61,6 +94,7 @@ export function add(where: string, files: File[]): string {
 export function takeOut(id: string): void {
   const told = begun.has(id) || !!upload(id)?.has
   drop(id)
+  forgetPicture(id)
   if (told) void askMine("DELETE", `/v1/files/${id}`).catch(() => {})
 }
 /** They go with a message now. */
@@ -75,8 +109,11 @@ export function putInto(where: string, ids: string[]): void { for (const id of i
 const day = 24 * 60 * 60_000
 /** The server has to know of each before a message can name it. One that waited here for long may be gone there. */
 export async function known(files: Attached[]): Promise<void> {
-  for (const { id } of files) {
+  for (const f of files) {
+    const { id } = f
+    await look(f)
     const u = upload(id)
+    if (u?.state === "refused" && u.copy === undefined) throw new Refused(400, `“${u.name}”: ${u.why}`)
     if (u && (!begun.has(id) || u.created < Date.now() - day / 2)) await begin(u)
   }
   void run()
@@ -124,14 +161,16 @@ async function run(): Promise<void> {
   } finally { if (running === person) running = "" }
 }
 function refuse(u: Upload, e: Refused): void {
-  if (e.has !== undefined) return set(u.id, { has: e.has })
+  if (e.has !== undefined) return set(u.id, u.has < u.size || !u.copy ? { has: e.has } : { copy: { ...u.copy, has: e.has } })
   begun.delete(u.id)
+  if (u.copy) begun.delete(u.copy.id)
   if (e.status !== 404) return set(u.id, { state: "refused", why: e.message })
   // Deleted, here or on another device. A message that has it says so itself.
   if (upload(u.id)?.where === null && !inMessage(u.id)) drop(u.id)
   else set(u.id, { state: "refused", why: "It was deleted. Add it again." })
 }
 async function step(u: Upload): Promise<void> {
+  if (u.copy === undefined) return look(u)
   if (!begun.has(u.id)) {
     // One whose message has arrived is only looked for. To begin it again would bring back what was deleted.
     if (u.where !== null || inMessage(u.id)) return begin(u)
@@ -139,15 +178,27 @@ async function step(u: Upload): Promise<void> {
     begun.add(u.id)
     return
   }
+  if (u.has < u.size) {
+    const f = await send(u.id, u.has, () => bytesOf(u.id))
+    if (upload(u.id)) took(f)
+    return
+  }
+  const { copy } = u
+  if (!copy || copy.has >= copy.size) return set(u.id, { state: "there" })
+  // The server says how much of it is there, also of one that it knows already.
+  const known = begun.has(copy.id)
+  const f = known ? await send(copy.id, copy.has, async () => bytes.get(copy.id) ?? (await saves.pictureOf(u.id))!.blob) : parseFile(object(await askMine("POST", "/v1/files", { id: copy.id, name: u.name, size: copy.size, smallOf: u.id }), "answer").file)
+  if (!upload(u.id)) return
+  begun.add(copy.id)
+  set(u.id, { copy: { ...copy, has: f.has }, ...(f.has >= copy.size ? { state: "there" } : {}) })
+}
+/** The next piece of one. */
+async function send(id: string, from: number, all: () => Promise<Blob>): Promise<KeptFile> {
   let data: ArrayBuffer
-  try {
-    const all = bytes.get(u.id) ?? (await saves.bytesOf(u.id))!
-    bytes.set(u.id, all)
-    data = await all.slice(u.has, u.has + piece).arrayBuffer()
-  } catch { throw new Refused(400, "This device can’t read it any more. Add it again.") }
-  const at = Date.now(), f = parseFile(object(await askMine("PUT", `/v1/files/${u.id}/bytes?at=${u.has}`, data), "answer").file), ms = Date.now() - at
+  try { data = await (await all()).slice(from, from + piece).arrayBuffer() } catch { throw new Refused(400, gone) }
+  const at = Date.now(), f = parseFile(object(await askMine("PUT", `/v1/files/${id}/bytes?at=${from}`, data), "answer").file), ms = Date.now() - at
   if (ms < 700) piece = Math.min(largestPiece, piece * 2); else if (ms > 4000) piece = Math.max(least, piece / 2)
-  if (upload(u.id)) took(f)
+  return f
 }
 
 // Once its message has arrived, the server says what becomes of it, and nothing of it has to stay here.
@@ -160,8 +211,8 @@ app.on(() => {
   for (const u of now.uploads) if (u.where === null && u.state !== "going" && !inMessage(u.id)) queueMicrotask(() => { const x = upload(u.id); if (x && x.where === null && x.state !== "going" && !inMessage(x.id)) drop(x.id) })
 })
 /** Whether those in a message box can be read, which the server finds out after it has them. */
-async function look(): Promise<void> {
+async function lookAgain(): Promise<void> {
   for (const u of app.get().uploads) if (u.where !== null && u.state === "there") try { took(parseFile(object(await askMine("GET", `/v1/files/${u.id}`), "answer").file)) } catch (e) { if (e instanceof Refused && e.status === 404) refuse(u, e) }
 }
-onUpdate((u) => { if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind" || (u.kind === "changed" && u.what === "files")) void look() })
+onUpdate((u) => { if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind" || (u.kind === "changed" && u.what === "files")) void lookAgain() })
 export const goOnWithFiles = (): void => { void run() }

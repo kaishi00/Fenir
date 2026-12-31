@@ -7,6 +7,7 @@ import { app, askMine, Over } from "../chats/state.ts"
 import { getting, me } from "../me.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { kept, store, useStore } from "../store.ts"
+import { forgetPicture } from "./pictures.ts"
 
 /** `next`: what to ask for to get more. Null: these are all. */
 type Page = { files: KeptFile[]; next: string | null }
@@ -71,6 +72,7 @@ export function useFiles(find: string): { all: KeptFile[] | undefined; sure: boo
 /** Deletes it, with what was read of it. The chats that have it still show its name. */
 export async function remove(id: string): Promise<void> {
   await askMine("DELETE", `/v1/files/${id}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+  forgetPicture(id)
   const p = page.get()
   if (p) show({ ...p, files: p.files.filter((f) => f.id !== id) })
   changes.set(changes.get() + 1)

@@ -1,11 +1,12 @@
 // Files: into a message by button, dropping and pasting, on their way with it, and on the page that has them all.
 import type { Page } from "@playwright/test"
-import { answers, box, button, chat, expect, problem, test, write } from "./app.ts"
+import { painted } from "../../../e2e/paint.ts"
+import { answers, blind, box, button, chat, expect, problem, taken, test, write } from "./app.ts"
 
 const inChat = { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }
 const garden = { name: "garden.txt", mimeType: "text/plain", buffer: Buffer.from("Sow the beans from the middle of May.\n".repeat(40)) }
 const program = { name: "setup.exe", mimeType: "", buffer: Buffer.from("MZ\0\0\0 a program") }
-const add = (page: Page, ...files: (typeof garden)[]) => page.locator("input[type=file]").setInputFiles(files)
+const add = (page: Page, ...files: { name: string; mimeType: string; buffer: Buffer<ArrayBufferLike> }[]) => page.locator("input[type=file]").setInputFiles(files)
 const added = (page: Page) => page.getByRole("list", { name: "Files that go with it" })
 const sent = (page: Page) => chat(page).getByRole("list", { name: /^Its files?$/ })
 const files = (asked: string[]) => asked.filter((a) => a.includes("/files") && !a.startsWith("GET")).map((a) => a.replace(/files\/[0-9a-f-]{36}/, "files/ID"))
@@ -16,13 +17,6 @@ const give = (page: Page, how: "drop" | "paste", names: string[], also: { text?:
   if (also.text) data.setData("text/plain", also.text)
   if (how === "drop") { for (const e of ["dragover", "drop"]) document.querySelector("main")!.dispatchEvent(new DragEvent(e, { dataTransfer: data, bubbles: true, cancelable: true })) } else box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
 }, [how, names, also] as const)
-/** The server takes any file, and never says that it was read. */
-const taken = (page: Page) => page.route(/\/v1\/files(\/|$)/, async (r) => {
-  const q = r.request(), id = /files\/([^/]+)/.exec(q.url())?.[1], sent = q.method() === "POST" ? q.postDataJSON() : undefined
-  if (q.method() === "DELETE") return r.fulfill({ json: {} })
-  await r.fulfill({ json: { file: { id: sent?.id ?? id, name: sent?.name ?? "x", type: null, size: sent?.size ?? 5, has: sent ? 0 : 5, created: 1, state: sent ? "arriving" : "reading", chats: [] } } })
-})
-
 test("a file goes while one still writes, and its message shows at once", { tag: "@file.add" }, async ({ page, open }) => {
   const server = await open("files", inChat)
   server.slowMs = 400
@@ -189,4 +183,62 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await page.keyboard.press("Enter")
   await expect(page.getByText("2 KB of at most 5 GB")).toBeVisible()
   await expect(button(page, "Change the limit for Ana")).toBeFocused()
+})
+
+const photo = (name = "bean.png", wide = 2400, high = 1200) => ({ name, mimeType: "", buffer: painted(wide, high) })
+test("a photo shows at once, goes with a small copy of itself, and opens large", { tag: "@file.add" }, async ({ page, open }) => {
+  const server = await open("pictures", inChat), begun: { size: number; smallOf?: string; id: string }[] = [], copies: Buffer[] = []
+  await taken(page, (q) => { if (q.method() === "POST") begun.push(q.postDataJSON()); else if (begun.some((b) => b.smallOf && q.url().includes(b.id))) copies.push(q.postDataBuffer()!) })
+  server.slowMs = 1500
+  await add(page, photo())
+  await expect(added(page).locator("img")).toHaveCount(1)
+  await write(page, "What is this?")
+  const picture = button(page, "Open bean.png")
+  await expect(picture.locator("img")).toBeVisible({ timeout: 300 })
+  const { width, height } = (await picture.boundingBox())!
+  expect(Math.round((width / height) * 10)).toBe(20)
+  await expect.poll(() => Buffer.concat(copies).length).toBe(begun[1]?.size ?? -1)
+  expect([begun.length, begun[0]!.smallOf, begun[1]!.smallOf]).toEqual([2, undefined, begun[0]!.id])
+  // The copy is a JPEG of at most 1,600 pixels a side.
+  const copy = Buffer.concat(copies)
+  expect(copy.subarray(0, 3).toString("hex")).toBe("ffd8ff")
+  expect(await page.evaluate(async (bytes) => { const b = await createImageBitmap(new Blob([new Uint8Array(bytes)])); return [b.width, b.height] }, [...copy])).toEqual([1600, 800])
+  await picture.click()
+  const large = page.getByRole("dialog", { name: "bean.png" })
+  await expect(large.getByRole("img", { name: "bean.png" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(large).toHaveCount(0)
+  await expect(picture).toBeFocused()
+})
+
+test("a picture that was sent elsewhere is loaded once, and then shows without a connection", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+  const server = await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }), picture = button(page, "Open IMG_2041.HEIC").locator("img")
+  await expect(picture).toBeVisible()
+  await page.waitForTimeout(1500) // the saved copy is written once a second
+  server.down = true
+  await page.reload()
+  await expect(picture).toBeVisible()
+  expect(server.asked.filter((a) => a.endsWith("/picture"))).toHaveLength(1)
+})
+
+test("a picture that the browser can’t open says so, and nothing of it is sent", { tag: "@file.add" }, async ({ page, open }) => {
+  const server = await open("pictures", inChat)
+  await add(page, { name: "IMG_1.HEIC", mimeType: "image/heic", buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(3000)]) })
+  await expect(added(page).getByRole("alert")).toContainText("This browser can’t open this picture, so nothing of it was sent. Save it as a JPEG and add that.")
+  await write(page, "What is this?")
+  await expect(problem(page).filter({ hasText: "Take out “IMG_1.HEIC” first" })).toBeVisible()
+  expect(files(server.asked)).toEqual([])
+})
+
+test("whoever adds a picture reads before sending that the model can’t see it", { tag: "@file.add" }, async ({ page, open }) => {
+  await open("pictures", inChat)
+  await blind(page)
+  await taken(page)
+  await add(page, garden)
+  await expect(added(page)).toContainText("garden.txt")
+  await expect(page.getByText(/can’t see pictures/)).toHaveCount(0)
+  await add(page, photo())
+  await expect(page.getByText(/can’t see pictures, so it only gets the name of this one/)).toBeVisible()
+  await button(page, "Take out bean.png").click()
+  await expect(page.getByText(/can’t see pictures/)).toHaveCount(0)
 })

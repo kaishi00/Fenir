@@ -147,10 +147,16 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const told = could<{ message: string; nr: number; name: string; long: string; text: string }>(db, "SELECT x.message, x.nr, x.name, l.id AS long, x.told AS text FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN long l ON l.file = x.file AND l.bot = c.bot WHERE c.bot = ?", "x.told", facts, bot), tellsIt = new Set(placesIn(db, facts, told.map((x, i) => ({ id: String(i), text: x.text }))).map((p) => Number(p.message)))
   // The message that asked for it can name it in fewer words.
   const last = o.asked === undefined ? [] : placesIn(db, facts, db.prepare("SELECT id, text FROM messages WHERE chat = ?1 AND sender = 'person' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state <> 'writing'), -1)").all({ 1: o.asked }) as { id: string; text: string }[], 1)
+  // A task has a title beside what it is to do, which goes with it.
+  const titled = could<{ message: string; title: string; length: number }>(db, "SELECT m.id AS message, c.title, length(m.text) AS length FROM chats c JOIN messages m ON m.chat = c.id AND m.sender = 'fenir' AND m.card ->> 'kind' = 'goal' WHERE c.bot = ? AND c.kind = 'task'", "c.title", facts, bot), inTitle = about(db, facts, titled.map((x) => x.title)), titles = titled.filter((_, i) => inTitle[i]).map(({ message, length }) => ({ message, start: 0, length }))
+  // A reminder still comes, since the person asked for that. No model gets what it says.
+  const reminders = could<{ id: string; words: string; was: string | null; wants: string | null }>(db, "SELECT id, words, was, wants FROM schedules s WHERE s.bot = ?", "(s.words || coalesce(s.was, '') || coalesce(s.wants, ''))", facts, bot)
+  const reminded = reminders.filter((r) => about(db, facts, [r.words, ...(r.was === null ? [] : [JSON.parse(r.was).words]), ...(r.wants === null ? [] : [JSON.parse(r.wants).set?.words ?? ""])]).includes(true)).map((r) => r.id) // also what it said before, or would say
+  const came = db.prepare("SELECT m.id AS message, m.text FROM comings c JOIN messages m ON m.id = c.message WHERE c.schedule IN (SELECT value FROM json_each(?))").all(JSON.stringify(reminded)).map((m) => ({ message: m.message as string, start: 0, length: (m.text as string).length }))
   // Nobody knows yet what these will say.
   const writing = db.prepare(`SELECT m.id, m.chat ${inBot} AND m.state = 'writing'`).all(bot) as { id: string; chat: string }[]
-  if (![memories, elsewhere, sources, others, last, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true) && !tellsIt.size) return undefined
-  const id = randomUUID(), gone = JSON.stringify([...memories, ...elsewhere].map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
+  if (![memories, elsewhere, sources, others, last, titles, reminded, writing.filter((m) => m.chat !== o.asked)].some((x) => x.length) && !says.includes(true) && !holds.includes(true) && !tellsIt.size) return undefined
+  const id = randomUUID(), gone = JSON.stringify([...memories, ...elsewhere].map((m) => m.id)), places = [...sources, ...others.filter((p) => !kept.has(key(p))), ...last, ...titles, ...came, ...writing.map((m) => ({ message: m.id, start: 0, length: whole }))]
 
   // From the first message on that has it or was given it, an answer can have it in thoughts that nobody sees, and in what its tools were given.
   const first = new Map<string, number>(), since = (m: { chat: string; created: number }) => { if (m.created < (first.get(m.chat) ?? Infinity)) first.set(m.chat, m.created) }
@@ -161,6 +167,11 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
     ...lines.filter((_, i) => says[i]),
   ]
   for (const [i, x] of told.entries()) if (tellsIt.has(i)) { since(where.get(x.message) as { chat: string; created: number }); db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(emptied(x.name, x.long), x.message, x.nr) }
+  // Nobody can look for it in a picture. But if the answer to one says it, it may be from there, so that doesn't go to a model any more.
+  const looked = db.prepare(`SELECT x.message, x.nr, x.name FROM messages a JOIN messages m ON m.chat = a.chat JOIN message_files x ON x.message = m.id WHERE a.id = ?1 AND a.sender = 'model' AND x.seen = 1
+    AND m.created <= (SELECT max(created) FROM messages WHERE chat = a.chat AND sender = 'person' AND created < a.created)
+    AND m.created > coalesce((SELECT max(created) FROM messages WHERE chat = a.chat AND sender = 'model' AND created < (SELECT max(created) FROM messages WHERE chat = a.chat AND sender = 'person' AND created < a.created)), -1)`)
+  for (const m of JSON.parse(hidden) as string[]) for (const x of looked.all(m) as { message: string; nr: number; name: string }[]) { since(where.get(x.message) as { chat: string; created: number }); db.prepare("UPDATE message_files SET told = ?, seen = 0 WHERE message = ? AND nr = ?").run(emptied(x.name), x.message, x.nr) }
   for (const g of given) { since(where.get(g.message) as { chat: string; created: number }); db.prepare("DELETE FROM given WHERE message = ? AND nr = ?").run(g.message, g.nr) }
   for (const [i, is] of holds.entries()) if (is) since(used[i]!)
   for (const [chat, created] of first) {
@@ -190,6 +201,7 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
   db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)
   hide(db, id, hiding)
+  db.prepare("INSERT INTO schedule_forgets (schedule, forget) SELECT value, ? FROM json_each(?)").run(id, JSON.stringify(reminded))
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
@@ -244,6 +256,7 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
   const back = db.prepare("SELECT m.chat, min(m.created) AS created FROM hidden h JOIN messages m ON m.id = h.message WHERE h.forget = ? GROUP BY m.chat").all(f.id) as { chat: string; created: number }[]
   for (const { chat, created } of back) dropSummaries(db, chat, created) // those made since lack it
   db.prepare("DELETE FROM hidden WHERE forget = ?").run(f.id)
+  db.prepare("DELETE FROM schedule_forgets WHERE forget = ?").run(f.id)
   const there = db.prepare("SELECT 1 FROM chats WHERE id = ?"), free = db.prepare("SELECT 1 FROM memories WHERE nr = ?")
   const add = db.prepare("INSERT INTO memories (nr, id, bot, text, basis, chat, message, quote, created, about, applies, replaced_by, replaced, change, change_chat, joined) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
   for (const m of memories) {

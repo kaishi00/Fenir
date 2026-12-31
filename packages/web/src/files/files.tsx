@@ -1,13 +1,14 @@
 // Files as one sees them: in the message box while they go, and in the message that has them.
 import type { AddedFile } from "@fenir/protocol"
-import { useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { line } from "../chats/connection.ts"
 import type { Attached, Upload } from "../chats/saves.ts"
 import { app } from "../chats/state.ts"
 import { Icon } from "../icon.tsx"
-import { useGlide } from "../motion.ts"
+import { move, out, useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
-import { takeOut } from "./uploads.ts"
+import { useNear, usePicture, type Seen } from "./pictures.ts"
+import { takeOut, wayOf } from "./uploads.ts"
 
 /** 340 KB, 2.4 MB. */
 export function sizeOf(bytes: number): string {
@@ -17,8 +18,8 @@ export function sizeOf(bytes: number): string {
 /** Where it can be had. Always to save it: the server never lets one open here. */
 export const contentOf = (id: string): string => `/v1/files/${id}/content`
 
-const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : `Sending, ${Math.floor((u.has / u.size) * 100)}%`)
-const Way = ({ of: u }: { of: Upload }) => <span className="ribbon" aria-hidden="true"><i style={{ width: `${(u.has / u.size) * 100}%` }} /></span>
+const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : `Sending, ${Math.floor(wayOf(u) * 100)}%`)
+const Way = ({ of: u }: { of: Upload }) => <span className="ribbon" aria-hidden="true"><i style={{ width: `${wayOf(u) * 100}%` }} /></span>
 
 /** Those in the message box. Each says how far it is, and can be taken out. */
 export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }) {
@@ -30,11 +31,16 @@ export function InBox({ where, onEmpty }: { where: string; onEmpty: () => void }
     if (next) list.current?.querySelector<HTMLElement>(`[data-glide="${next.id}"] button`)?.focus(); else onEmpty()
   }
   return all.length ? <ul className="files in-box" ref={list} aria-label="Files that go with it">{all.map((u) => <li key={u.id} className="file" data-glide={u.id}>
-    <Icon name="file" /><div><p className="cut">{u.name}</p>
+    <Small of={u} /><div><p className="cut">{u.name}</p>
       <p className={u.state === "refused" ? "small problem" : "small muted"} role={u.state === "refused" ? "alert" : undefined}>{u.state === "refused" ? u.why : u.state === "going" ? goes(u, told) : sizeOf(u.size)}</p>
       {u.state === "going" && <Way of={u} />}</div>
     <button type="button" className="tool" aria-label={`Take out ${u.name}`} title="Take it out" onClick={() => out(u)}><Icon name="close" size={16} /></button>
   </li>)}</ul> : null
+}
+
+function Small({ of: u }: { of: Upload }) {
+  const p = usePicture(u.copy ? u.id : null, true)
+  return p ? <img className="small-picture" src={p.url} alt="" /> : <Icon name="file" />
 }
 
 const states = { arriving: "On its way", stalled: "Still on the device that it was added on", reading: "Fenir is reading it" }
@@ -46,12 +52,45 @@ export function WithIt({ files }: { files: (AddedFile | Attached)[] }) {
 function One({ of: f }: { of: AddedFile | Attached }) {
   const up = useStore(app, (a) => (f.id === null ? undefined : a.uploads.find((u) => u.id === f.id))), told = useStore(line, (l) => l.told)
   const state = "state" in f ? f.state : undefined, here = state === "ready" || state === "reading", going = up?.state === "going" && !here && state !== "failed" && state !== "gone"
+  const wide = "wide" in f ? f.wide : undefined, [near, box] = useNear(), seen = usePicture(f.id, wide !== undefined && near), size = seen ?? (wide === undefined ? undefined : { wide, high: (f as { high: number }).high })
+  if (size && state !== "failed" && state !== "gone") return <li className="picture" ref={box} data-state={state}><Picture of={f as Attached} size={size} seen={seen} here={here} />
+    {(going || (state !== undefined && state !== "ready")) && <p className="small muted">{going ? goes(up, told) : states[state as keyof typeof states] ?? ""}</p>}{going && <Way of={up} />}</li>
   const part = "part" in f && f.part, words = going ? goes(up, told) : state === "gone" ? "Deleted" : state === "failed" ? ("problem" in f && f.problem) || "It didn’t arrive." : state === undefined || state === "ready" ? sizeOf("size" in f ? f.size : 0) : states[state]
   return <li className="file" data-state={state}><Icon name="file" /><div>
     <p className="cut">{here && f.id !== null ? <a href={contentOf(f.id)} download={f.name} title={`Download ${f.name}`}>{f.name}</a> : f.name}</p>
     <p className={state === "failed" ? "small problem" : "small muted"}>{words}</p>
     {part && part.tokens < part.of && <p className="small muted">The model got only its beginning, about {number(part.tokens)} of {number(part.of)} tokens. It can’t read on by itself.</p>}
     {going && <Way of={up} />}</div></li>
+}
+
+/** As large as it fits, and larger once one presses it. `here`: the server has it, so it can be saved. */
+function Picture({ of: f, size, seen, here }: { of: Attached; size: { wide: number; high: number }; seen: Seen | null | undefined; here: boolean }) {
+  const [open, setOpen] = useState(false), opener = useRef<HTMLButtonElement>(null), wide = Math.max(48, Math.min(size.wide, 300, 340 * (size.wide / size.high)))
+  return <><button type="button" className="shows" ref={opener} aria-label={`Open ${f.name}`} title={f.name} style={{ width: wide, aspectRatio: `${size.wide} / ${size.high}` }} onClick={() => { if (seen) setOpen(true) }}>
+    {seen ? <img src={seen.url} alt="" /> : <span className="small muted">{seen === null ? "This picture couldn’t be loaded. It comes when the connection is back." : "Loading"}</span>}</button>
+    {open && seen && <Large name={f.name} seen={seen} from={opener.current!} save={here ? contentOf(f.id) : undefined} onClose={() => setOpen(false)} />}</>
+}
+function Large({ name, seen, from, save, onClose }: { name: string; seen: Seen; from: HTMLElement; save: string | undefined; onClose: () => void }) {
+  const box = useRef<HTMLDialogElement>(null), picture = useRef<HTMLImageElement>(null), leaving = useRef(false)
+  /** Between its place in the message and here. */
+  const small = () => { const a = from.getBoundingClientRect(), b = picture.current!.getBoundingClientRect(); return { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(${a.width / (b.width || 1)})` } }
+  useLayoutEffect(() => {
+    box.current!.showModal()
+    move(box.current, [{ backgroundColor: "transparent" }, {}], 260)
+    move(picture.current, [small(), { transform: "none" }], 300)
+  }, [])
+  async function close() {
+    if (leaving.current) return
+    leaving.current = true
+    move(box.current, [{}, { backgroundColor: "transparent" }], 200, { fill: "forwards" })
+    await move(picture.current, [{ transform: "none" }, small()], 200, { easing: out, fill: "forwards" })?.finished.catch(() => {})
+    box.current?.close()
+    from.focus({ preventScroll: true })
+  }
+  return <dialog className="viewer" ref={box} aria-label={name} onClose={onClose} onCancel={(e) => { e.preventDefault(); void close() }} onClick={(e) => { if (e.target !== picture.current && !(e.target as Element).closest("a, button")) void close() }}>
+    <div className="viewer-top"><p className="cut">{name}</p>{save && <a className="button" href={save} download={name}>Download</a>}<button type="button" className="tool" aria-label="Close" title="Close" onClick={() => void close()}><Icon name="close" /></button></div>
+    <div className="viewer-in"><img ref={picture} src={seen.url} alt={name} width={seen.wide} height={seen.high} /></div>
+  </dialog>
 }
 
 /** Whether files are being dragged over the page, and what is done with those that are let go there. */

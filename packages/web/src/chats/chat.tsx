@@ -9,7 +9,7 @@ import { toNew } from "./back.ts"
 import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./markdown.tsx"
 import { Recap } from "./recap.tsx"
-import { Reply, Said, Unanswered, Way } from "./message.tsx"
+import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
 import type { Unsent } from "./saves.ts"
 import { app, chatIn, messagesIn, shown, waitsFor } from "./state.ts"
 import { WithIt } from "../files/files.tsx"
@@ -40,7 +40,7 @@ export function Chat({ id }: { id: string }) {
     return () => { if (shown.chat === id) shown.chat = undefined }
   }, [id])
   useReading(flow, id)
-  const last = all.at(-1)
+  const last = all.at(-1), said = all.findLast((m) => m.from !== "fenir") // what Fenir says in between answers nothing
   const onItsWay = mine.some((u) => u.how !== "refused")
   // Not when `mine` changes: a message leaves it a moment before it is in the chat, and then `last` is still the answer before.
   useEffect(() => { if (last?.from !== "model" || onItsWay) return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing") sentAt.delete(id) }, [id, last?.id, last?.from === "model" && last.state, !last?.text])
@@ -82,11 +82,11 @@ export function Chat({ id }: { id: string }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === last && !mine.length} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat?.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}
-    {last?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.n > last.n && (waits ? <p className="small muted waits" role="status">{bot?.name ?? "Fenir"} answers once {waits === 1 ? "the file is" : "the files are"} there.</p> : <Unanswered of={last} />)}
+    {said?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.kind !== "task" && chat.n > said.n && (waits ? <p className="small muted waits" role="status">{bot?.name ?? "Fenir"} answers once {waits === 1 ? "the file is" : "the files are"} there.</p> : <Unanswered of={said} />)}
     <Finished of={all.findLast((m) => m.from === "model")} name={bot?.name ?? "Fenir"} here={next !== undefined} />
     {button}
   </div>

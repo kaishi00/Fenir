@@ -16,7 +16,7 @@ import { Menu } from "./menu.tsx"
 import { ModelMenu } from "./model.tsx"
 import { flights } from "./message.tsx"
 import { send, startWith, stop } from "./send.ts"
-import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, waitsFor } from "./state.ts"
+import { app, chatIn, inOrder, messagesIn, modelFor, nameOf, same, waitsFor } from "./state.ts"
 import { dayOf } from "./when.ts"
 
 const touch = matchMedia("(pointer: coarse)")
@@ -42,6 +42,9 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   const now = useRef(where), tell = (why: string) => { if (now.current === where) setProblem(why) }
   const goesTo = useStore(app, (a) => (fresh ? undefined : chatId ? chatIn(a, chatId) : bot && a.data.chats[bot.chat]))
   const model = fresh ? choice ?? bot?.model ?? null : modelFor(app.get(), goesTo, bot)
+
+  // Said before it is sent, so that one can choose another model.
+  const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.copy).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
 
   // Its size follows its text, where the browser doesn't do that by itself.
   const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
@@ -135,6 +138,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
       <textarea id="message" ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }} onPaste={paste}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <InBox where={where} onEmpty={() => text.current!.focus()} />
+      <p className="blind small" role="status">{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
       <div className="composer-end">
         <input type="file" multiple hidden ref={pickFiles} onChange={(e) => { attach([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
         <button type="button" className="tool" aria-label="Add files" title="Add files" onClick={() => pickFiles.current!.click()}><Icon name="plus" /></button>

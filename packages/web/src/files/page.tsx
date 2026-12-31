@@ -14,6 +14,7 @@ import { NoAnswer } from "../server.ts"
 import { useList } from "../settings/lists.ts"
 import { useStore } from "../store.ts"
 import { contentOf, sizeOf } from "./files.tsx"
+import { wayOf } from "./uploads.ts"
 import { chatsOf, remove, useFiles, words } from "./list.ts"
 
 export function Files({ me }: { me: Me }) {
@@ -59,7 +60,7 @@ function One({ of: f, onGone }: { of: KeptFile; onGone: (goes: boolean) => void 
     try { await remove(f.id) } catch (e) { if (e instanceof Over) return; onGone(false); setBusy(false); setProblem(e instanceof NoAnswer ? `${e.message} Whether it was deleted isn’t known yet.` : (e as Error).message) }
   }
   return <li data-glide={f.id}><Icon name="file" />
-    <div><b>{f.name}</b><p className="small muted">{[sizeOf(f.size), dayOf(f.created), up ? `sending, ${Math.floor((up.has / up.size) * 100)}%` : ""].filter(Boolean).join(", ")}
+    <div><b>{f.name}</b><p className="small muted">{[sizeOf(f.size), dayOf(f.created), up ? `sending, ${Math.floor(wayOf(up) * 100)}%` : ""].filter(Boolean).join(", ")}
       {chats.map((c, i) => <span key={c.id}>{i ? ", " : ". In "}<a className="text-button" {...linkTo({ id: "chat", chat: c.id })}>{titleOf(c, data.bots[c.bot])}</a></span>)}</p>
       {f.state === "failed" ? <p className="small problem">{f.problem}</p> : f.state !== "ready" && !up && <p className="small muted">{states[f.state]}</p>}</div>
     <div className="buttons">{here && <a className="button" href={contentOf(f.id)} download={f.name} aria-label={`Download ${f.name}`}>Download</a>}

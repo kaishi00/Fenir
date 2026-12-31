@@ -19,6 +19,8 @@ export interface Models {
   known(a: Access, ref: ModelRef): Known
   /** Whether it can use Fenir's tools, as far as anybody knows. */
   takesTools(a: Access, ref: ModelRef): boolean
+  /** Whether it takes pictures. Null if nobody says. */
+  sees(a: Access, ref: ModelRef): boolean | null
   /** Throws if the model can't answer the way that was chosen. */
   check(a: Access, choice: Choice): void
   /** One request, for the person of `a`. `id` is the row in `requests`, saved before this is called. What the model can't do any more of what was chosen is left out. `beside`: nobody asked for it, so it leaves the last fifth of a limit alone. */
@@ -42,6 +44,9 @@ type Source = { at: Access; from: string | null; account: string; name: string; 
 const unusable = "This shared model can't be used right now. Choose another one, or try again later."
 class NoTools extends EngineError {
   constructor(status?: number) { super("refused", "This model can't use Fenir's tools, so it didn't answer. Ask again, and it answers without them.", status) }
+}
+class NoPictures extends EngineError {
+  constructor(status?: number) { super("refused", "This model can't see pictures, so it didn't answer. Ask again, and it answers without them.", status) }
 }
 /** `problem`: what the last try ended with. */
 type Look = { at: number; busy: boolean; problem?: string | undefined }
@@ -104,7 +109,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     } catch (e) {
       r.signal.throwIfAborted()
       if (signal.aborted) throw new EngineError("failed", "This model stopped being shared while this was being written.")
-      throw e instanceof EngineError && !(e instanceof NoTools) ? new EngineError(e.reason, unusable, e.status) : e
+      throw e instanceof EngineError && !(e instanceof NoTools || e instanceof NoPictures) ? new EngineError(e.reason, unusable, e.status) : e
     } finally { done() }
   }
 
@@ -118,14 +123,23 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     return e.reason === "refused" && [400, 404, 422].includes(e.status ?? 0)
       && said.split(/\.(?!\d)|\n/).some((x) => /\btools?\b(?!\[|\.\d)|function.?call/i.test(x) && /support|enable-auto-tool-choice/i.test(x) && /\bno\b|\bnot\b|n't|cannot|unsupported|enable-auto-tool-choice/i.test(x))
   }
-  const forgetToolless = (a: Access, account: string) => { for (const k of toolless) if (k.startsWith(`${key(a, account)}/`)) toolless.delete(k) }
-  /** Nobody's list says which models can't use tools, but their answer does. It gets none from then on, and the person decides whether it is asked again. */
+  /** Models that refused pictures, the same way. */
+  const sightless = new Set<string>()
+  const seen = (at: Access | undefined, account: string, m: Model | undefined): boolean | null => (at && m && sightless.has(toollessKey(at, account, m.id)) ? false : m?.sees ?? null)
+  /** The words for it differ from server to server, and some say it with an error of their own. */
+  const refusesPictures = (e: EngineError): boolean => [400, 404, 415, 422, 500, 501].includes(e.status ?? 0)
+    && e.message.split("answered with an error (").at(-1)!.split(/\.(?!\d)|\n/).some((x) => /at most 0 image|unknown variant `image/i.test(x) || /\b(images?|image_url|image input|pictures?|vision|multi-?modal)\b/i.test(x) && /support|accept|only text|text.only|not a /i.test(x) && /\bno\b|\bnot\b|n't|cannot|unsupported|only/i.test(x) && !/format|type|size|large|dimension|corrupt|decod/i.test(x))
+  const forgetLacks = (a: Access, account: string) => { for (const all of [toolless, sightless]) for (const k of all) if (k.startsWith(`${key(a, account)}/`)) all.delete(k) }
+  /** Nobody's list says which models can't use tools, and not all say which can't see, but their answer does. It gets none from then on, and the person decides whether it is asked again. */
   async function askAccount(at: Access, account: string, r: AskRequest): Promise<Answer | Wait> {
     try { return await accounts.ask(at, account, r) } catch (e) {
-      if (!r.tools.length || !(e instanceof EngineError) || !refusesTools(e)) throw e
-      toolless.add(toollessKey(at, account, r.model))
+      if (!(e instanceof EngineError)) throw e
+      const blind = r.messages.some((m) => m.from === "person" && m.pictures?.length) && refusesPictures(e)
+      if (!blind && !(r.tools.length && refusesTools(e))) throw e
+      const lacks = blind ? sightless : toolless
+      lacks.add(toollessKey(at, account, r.model))
       tell(shares.of(at, account) ? undefined : at.person)
-      throw new NoTools(e.status)
+      throw blind ? new NoPictures(e.status) : new NoTools(e.status)
     }
   }
 
@@ -135,7 +149,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   /** What nobody says of a model at an address may only be unknown. The lists of a key or a plan leave it out where there is nothing to choose. */
   const guessed = (s: Pick<Source, "typed">, m: Model) => !!s.typed && !m.efforts
   const offered = (s: Pick<Source, "account" | "name" | "from" | "slow" | "typed"> & { at?: Access }, m: Model): Offered => ({
-    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: guessed(s, m) ? [...efforts] : m.efforts ?? [], guessed: guessed(s, m), effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id),
+    ref: { account: s.account, model: m.id }, name: m.name, accountName: s.name, from: s.from, context: m.context ?? null, efforts: guessed(s, m) ? [...efforts] : m.efforts ?? [], guessed: guessed(s, m), effort: m.effort ?? null, fast: s.slow ? null : m.fast ?? null, tools: takesTools(s.at, s.account, m.id), sees: seen(s.at, s.account, m),
   })
   const standing = { account: "stand-in", name: "Stand-in", from: null }
 
@@ -155,6 +169,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       return { context: m?.context, cache: m?.cache }
     },
     takesTools: (a, ref) => takesTools(sharedWith(a, ref.account)?.owner ?? a, ref.account, ref.model),
+    sees(a, ref) { const found = find(a, ref); return seen(found?.s?.at, ref.account, found?.m) },
     check(a, choice) {
       if (!choice.effort && !choice.fast) return
       const m = this.find(a, choice), name = m?.name ?? "This model"
@@ -187,14 +202,14 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
         const s = (effort || fast || m?.effort) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined
         if (s) void renew(s, true).catch((e: Error) => console.error(`A list of models couldn't be saved: ${e.name}`))
         // Nobody says which efforts it has, so that may be all that was wrong.
-        if (!effort || !m?.guessed || !(e instanceof EngineError) || e instanceof NoTools || ![400, 422].includes(e.status ?? 0)) throw e
+        if (!effort || !m?.guessed || !(e instanceof EngineError) || e instanceof NoTools || e instanceof NoPictures || ![400, 422].includes(e.status ?? 0)) throw e
         throw new EngineError(e.reason, `${m.from === null ? e.message.replace(/(?<![.!?…])$/, ".") : "This shared model didn't answer."} Perhaps ${m.name} doesn't have the effort that was chosen. Choose another one, or use its default.`, e.status)
       }
     },
     has: (a, account) => savedList(server.space(a), account) !== undefined,
     changed(a, account, shared = shares.of(a, account) !== null) {
       looks.delete(key(a, account))
-      forgetToolless(a, account)
+      forgetLacks(a, account)
       tell(shared ? undefined : a.person)
     },
     counted: (request, count) => shares.counted(request, count),

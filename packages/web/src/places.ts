@@ -14,9 +14,9 @@ export const places = [
   { id: "settings", name: "Settings", path: "/settings", icon: "gear", tabs: [{ id: "account", name: "Account" }, { id: "about", name: "About you" }, { id: "models", name: "Models" }, { id: "web", name: "Web" }, { id: "tokens", name: "Tokens" }, { id: "people", name: "People" }, { id: "look", name: "Look" }] },
 ] as const satisfies Entry[]
 
-/** A chat isn't on the menu: it is one of the person's own. `bot`: making one. `memory`: what one remembers. `new`: a session with that bot that hasn't begun, or with the first one. */
+/** A chat isn't on the menu: it is one of the person's own. `bot`: making one. `memory`: what one remembers. `soon`: what reminds the person, which Home leads to. `new`: a session with that bot that hasn't begun, or with the first one. */
 type OnMenu = (typeof places)[number]["id"]
-export type Place = { [Id in OnMenu]: { id: Id; tab?: string } }[OnMenu] | { id: "chat"; chat: string } | { id: "new"; bot?: string } | { id: "bot" } | { id: "memory"; bot: string }
+export type Place = { [Id in OnMenu]: { id: Id; tab?: string } }[OnMenu] | { id: "chat"; chat: string } | { id: "new"; bot?: string } | { id: "bot" } | { id: "memory"; bot: string } | { id: "soon" }
 
 export function placeOf(path: string): Place {
   const [, first = "", tab, last] = path.split("/")
@@ -24,6 +24,7 @@ export function placeOf(path: string): Place {
   if (first === "new") return isId(tab) ? { id: "new", bot: tab } : { id: "new" }
   if (first === "bot" && isId(tab) && last === "memory") return { id: "memory", bot: tab }
   if (first === "bot") return { id: "bot" }
+  if (first === "coming-up") return { id: "soon" }
   const p: Entry | undefined = places.find((x) => x.path === `/${first}`)
   if (!p) return { id: "home" }
   const id = p.id as OnMenu
@@ -33,6 +34,7 @@ export const pathOf = (p: Place) => {
   if (p.id === "chat") return `/chat/${p.chat}`
   if (p.id === "new") return p.bot ? `/new/${p.bot}` : "/new"
   if (p.id === "bot") return "/bot/new"
+  if (p.id === "soon") return "/coming-up"
   if (p.id === "memory") return `/bot/${p.bot}/memory`
   const { path } = places.find((x) => x.id === p.id)!
   return p.tab ? `${path}/${p.tab}` : path

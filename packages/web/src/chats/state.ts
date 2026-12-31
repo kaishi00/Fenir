@@ -230,7 +230,7 @@ const noMessages: Message[] = []
 /** How many files are still on their way that an answer in this chat waits for. */
 export const waitsFor = (all: Message[]): number => {
   let n = 0
-  for (const m of all.toReversed()) { if (m.from === "model") break; for (const f of m.files ?? []) if (f.state === "arriving" || f.state === "stalled" || f.state === "reading") n++ }
+  for (const m of all.toReversed()) { if (m.from === "model") break; if (m.from === "person") for (const f of m.files ?? []) if (f.state === "arriving" || f.state === "stalled" || f.state === "reading") n++ }
   return n
 }
 export const messagesIn = (a: App, chat: string): Message[] => (Object.hasOwn(a.data.messages, chat) ? a.data.messages[chat]! : noMessages)

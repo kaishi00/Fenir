@@ -2,7 +2,8 @@
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import { browser } from "./notify-browser.ts"
-import { button, expect, invite, password, secret, settings, signIn, test } from "./app.ts"
+import { painted } from "../../../e2e/paint.ts"
+import { blind, button, expect, invite, password, secret, settings, signIn, taken, test } from "./app.ts"
 
 type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
 const inside = { after: "PUT /v1/me/password", signedIn: true }
@@ -35,6 +36,9 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "what a bot forgot in a chat": async (page, open) => { await open("forget", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" }); await button(page, "Undo: forgetting this").waitFor() },
   "files in the message box": async (page, open) => { await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages #1", path: "/chat/chat-2" }); await page.route("**/bytes?at=0", async (r) => (r.request().postData()?.startsWith("MZ") ? r.fallback() : new Promise(() => {}))); await page.locator("input[type=file]").setInputFiles([{ name: "setup.exe", mimeType: "", buffer: Buffer.from("MZ\0\0\0 a program") }]); await page.getByText(/^Fenir can't read/).waitFor(); await page.route("**/v1/files", (r) => r.abort()); await page.locator("input[type=file]").setInputFiles([{ name: "A long name of a file with everything about the garden in it.txt", mimeType: "", buffer: Buffer.from("Beans") }]); await page.getByText("Sending, 0%").waitFor() },
   "files in messages": async (page, open) => { const server = await open("files", { signedIn: true, after: "DELETE /v1/files/file-3", path: "/chat/chat-2" }); await page.getByText("Deleted").waitFor(); server.tell({ kind: "message", message: { id: "late", chat: "chat-2", n: 100, created: 1767704620000, text: "And these?", from: "person", files: [{ id: "f-1", name: "plan.txt", type: null, size: 9_300_000, state: "arriving" }, { id: "f-2", name: "letter.txt", type: null, size: 900, state: "failed", problem: "Not all of it arrived. Add the file again." }, { id: "f-3", name: "book.txt", type: "text/plain", size: 2_300_000, state: "ready", part: { tokens: 3000, of: 12_400 } }] } }); await page.getByText("plan.txt").waitFor() },
+  "a picture in a message": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor() },
+  "a picture, large": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor(); await button(page, "Open IMG_2041.HEIC").click(); await page.getByRole("dialog").waitFor(); await page.waitForTimeout(350) },
+  "a picture for a model that can’t see": async (page, open) => { await open("pictures", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }); await blind(page); await taken(page); await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "", buffer: painted(900, 600) }); await page.getByText(/can’t see pictures/).waitFor() },
   "Files": async (page, open) => { await open("files", { signedIn: true, after: "PUT /v1/space", path: "/files" }); await button(page, "Delete garden.txt").click(); await page.getByText("Delete this file?").waitFor() },
   "deleting a session with files": async (page, open) => { await open("files", { signedIn: true, after: "DELETE /v1/files/file-3", path: "/chat/chat-2" }); await button(page, "Profile").click(); await button(page, "Delete this session").click(); await page.getByText(/goes with it\.$/).waitFor() },
   "room for files": async (page, open) => { await open("files", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/settings/people" }); await button(page, "Set a limit for Ana").click() },
@@ -69,6 +73,10 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a bot that asks before it changes what it remembers": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" }); await page.getByRole("group", { name: /asks to change/ }).waitFor() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
+  "Home with what is coming up": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer" }),
+  "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
+  "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),
+  "what is coming up": async (page, open) => { await open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/coming-up" }); await button(page, "Change: Water the tomatoes").click(); await button(page, "Add a reminder").click(); await button(page, "Change your time zone").click() },
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 

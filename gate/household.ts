@@ -38,6 +38,8 @@ import * as models from "./cases/models.ts"
 import * as notices from "./cases/notices.ts"
 import * as people from "./cases/people.ts"
 import * as runners from "./cases/runners.ts"
+import * as schedules from "./cases/schedules.ts"
+import * as tasks from "./cases/tasks.ts"
 import * as skills from "./cases/skills.ts"
 import * as tokens from "./cases/tokens.ts"
 import * as web from "./cases/web.ts"
@@ -71,7 +73,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, files, bots, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, tasks, schedules, files, bots, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {
@@ -105,7 +107,7 @@ export async function household(t: TestContext) {
   const who = new Map<string, string>()
   async function call(as: string | undefined, method: string, at: string, body?: unknown, signal?: AbortSignal): Promise<Reply> { // bytes go as they are
     const res = await fetch(base + at, {
-      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: body instanceof Buffer ? body.toString("utf8") : JSON.stringify(body) }),
+      method, ...(signal ? { signal } : {}), headers: { connection: "close", ...(as ? { authorization: `Bearer ${as}` } : {}) }, ...(body === undefined ? {} : { body: body instanceof Buffer ? new Uint8Array(body) : JSON.stringify(body) }),
     })
     const text = await res.text()
     // A pairing code stands for the person it was made for.

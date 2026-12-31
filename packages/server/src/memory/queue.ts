@@ -50,7 +50,7 @@ export function indexFirst(db: Db, bot: string): void {
   if (!db.prepare("SELECT 1 FROM to_index LIMIT 1").get()) return
   const end = performance.now() + stretchMs, one = put(db)
   const waiting = db.prepare("SELECT m.id, m.text, t.nr IS NOT NULL AS waits FROM messages m LEFT JOIN to_index t ON t.message = m.id WHERE m.chat = ? ORDER BY m.created DESC LIMIT 500")
-  for (const c of db.prepare("SELECT id FROM chats WHERE bot = ? ORDER BY active DESC LIMIT 200").all(bot)) {
+  for (const c of db.prepare("SELECT id FROM chats WHERE bot = ? AND kind <> 'task' ORDER BY active DESC LIMIT 200").all(bot)) {
     for (const m of waiting.all(c.id!) as { id: string; text: string; waits: number }[]) {
       if (m.waits) one(m.id, m.text)
       if (performance.now() > end) return

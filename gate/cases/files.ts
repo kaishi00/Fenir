@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { until } from "../../packages/runner/test/helpers.ts"
+import { jpeg } from "../../packages/server/test/made.ts"
 import { others, type Cases, type Household } from "../household.ts"
 
 const own = (h: Household) => Object.values(h.people)
 /** The addresses that everyone asks for in the marker search. */
-export const reads = (h: Household): string[] => ["/v1/files", "/v1/files?words=mark", "/v1/space", ...own(h).flatMap((p) => [p.file, p.arriving]).flatMap((f) => [`/v1/files/${f}`, `/v1/files/${f}/content`])]
+export const reads = (h: Household): string[] => ["/v1/files", "/v1/files?words=mark", "/v1/space", ...own(h).flatMap((p) => [p.file, p.arriving]).flatMap((f) => [`/v1/files/${f}`, `/v1/files/${f}/content`, `/v1/files/${f}/picture`])]
 
 /** Another person's files, one that is there and one that is on its way. */
 async function closed(h: Household, method: string, rest = "", body?: unknown): Promise<void> {
@@ -34,11 +36,32 @@ export const cases: Cases = {
       assert.deepEqual([file.name, file.has, file.chats], ["x", 0, []])
       await h.ok(me.key, "DELETE", `/v1/files/${them.file}`)
     })
+    // Nobody gives another's picture a copy, or hears that it is there.
+    await others(h, async (me, them) => {
+      for (const f of [them.file, them.arriving]) for (const smallOf of [f, h.madeUp]) assert.equal((await h.call(me.key, "POST", "/v1/files", { id: randomUUID(), ...body, smallOf })).status, 404)
+    })
     assert.equal(await all(h), before)
   },
   "file": (h) => closed(h, "GET"),
   "file-bytes": (h) => closed(h, "PUT", "/bytes?at=0", Buffer.from("mine")),
   "file-content": (h) => closed(h, "GET", "/content"),
+  "file-picture": async (h) => {
+    const mine = new Map<string, string>(), png = Buffer.from("89504e470d0a1a0a00", "hex")
+    for (const p of own(h)) {
+      const id = randomUUID(), copy = randomUUID(), small = jpeg(40, 30, p.id)
+      mine.set(p.id, id)
+      await h.ok(p.key, "POST", "/v1/files", { id, name: "x", size: png.length })
+      await h.ok(p.key, "PUT", `/v1/files/${id}/bytes?at=0`, png)
+      await h.ok(p.key, "POST", "/v1/files", { id: copy, name: "x", size: small.length, smallOf: id })
+      await h.ok(p.key, "PUT", `/v1/files/${copy}/bytes?at=0`, small)
+      await until("the picture", async () => (await h.ok(p.key, "GET", `/v1/files/${id}`)).file.state === "ready")
+      assert.equal((await h.call(p.key, "GET", `/v1/files/${id}/picture`)).status, 200)
+    }
+    await others(h, (me, them) => h.same(me.key, "GET", `/v1/files/${mine.get(them.id)}/picture`, `/v1/files/${h.madeUp}/picture`))
+    await none(h, "GET", `/${mine.get(h.people.ana.id)}/picture`)
+    for (const p of own(h)) await h.ok(p.key, "DELETE", `/v1/files/${mine.get(p.id)}`)
+    await closed(h, "GET", "/picture")
+  },
   "file-remove": (h) => closed(h, "DELETE"),
   "space": async (h) => {
     const { ana, ben, gia } = h.people, seen = async (key: string) => (await h.ok(key, "GET", "/v1/space")).people.map((p: any) => p.person)

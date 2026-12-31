@@ -11,7 +11,8 @@ import { deliveries, later, notice, openTargets, over, share, waiting, type Deli
 
 /** What one device is told. `id`: the same however often it is sent. `preview`: null if the device hides it. A test has no chat. */
 /** `at`: when the answer was made, so that a device can tell which of two is newer, and whether it was read. */
-export type Told = { id: string; chat: string | null; at: number | null; bot: string; why: policy.Why | "test"; preview: string | null }
+/** `slot`: whose place it takes on a device, if not that of its chat. */
+export type Told = { id: string; chat: string | null; slot: string | null; at: number | null; bot: string; why: policy.Why | "test"; preview: string | null }
 /** "handed-over": the service has it, which says nothing about the device. "gone": the address is no more. "again": in so many milliseconds. */
 export type Result = "handed-over" | "gone" | "refused" | "unknown" | { again: number }
 export interface Transport {
@@ -35,8 +36,8 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   }
   /** Who is trying a device just now. One at a time is enough, and comes on top of what is on its way. */
   const trying = new Set<string>()
-  /** One of a chat at a time for a device, or an older one could arrive last and cover a newer one. */
-  const key = (d: Delivery) => `${d.chat} ${d.device}`
+  /** One of a chat, or of a reminder, at a time for a device, or an older one could arrive last and cover a newer one. */
+  const key = (d: Delivery) => `${d.slot ?? d.chat} ${d.device}`
   const failed = (e: unknown) => { if (!stop.signal.aborted) console.error(`Notifications failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
 
   /** Sessions run out without anyone saying so. */
@@ -57,8 +58,8 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
     const n = notice(db, d.notice), t = targets.find(a.person, d.device)
     if (!n) return
     if (!t || !signedIn(a.person, t)) return over(db, d)
-    const words = n.why === "answered" ? n.text : n.problem ?? ""
-    const result = await send(t, { id: n.id, chat: n.chat, at: n.at, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(words) : null }, n.created + policy.lastsMs)
+    const words = n.why !== "needs-you" ? n.text : n.problem ?? n.text // what came of a task has no problem
+    const result = await send(t, { id: n.id, chat: n.chat, slot: n.slot, at: n.at, bot: n.bot, why: n.why, preview: t.preview ? policy.preview(words) : null }, n.created + policy.lastsMs)
     if (stop.signal.aborted) return // the next start does it
     if (result === "gone") targets.gone(a.person, t)
     if (result === "unknown" || typeof result === "object") later(db, d, now() + Math.max(policy.againMs(d.tries, o.againMs), typeof result === "object" ? result.again : 0))
@@ -95,6 +96,10 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
   })
 
   return {
+    /** Sends what waits for nothing. */
+    now: (person: string): void => { if (!stop.signal.aborted) lookIn(person, 0) },
+    /** Whether they have a device that can be told. */
+    reaches: (person: string): boolean => targets.all(person).some((id) => { const t = targets.find(person, id); return t !== undefined && signedIn(person, t) }),
     /** Opens each person's space, one after the other. That finds the answers that broke off when the server stopped, and what wasn't sent yet. */
     async start(): Promise<void> {
       for (const { id } of people.all()) {
@@ -114,7 +119,7 @@ export function openNotices(server: Server, people: People, chats: Chats, o: { t
       if (!t || !signedIn(person, t)) throw new NotFound()
       if (trying.has(person)) throw new TooSoon(longestMs, "One is on its way already.")
       trying.add(person)
-      const result = await send(t, { id: randomUUID(), chat: null, at: null, bot: "Fenir", why: "test", preview: null }, now() + 60_000).finally(() => trying.delete(person))
+      const result = await send(t, { id: randomUUID(), chat: null, slot: null, at: null, bot: "Fenir", why: "test", preview: null }, now() + 60_000).finally(() => trying.delete(person))
       if (result === "gone") targets.gone(person, t)
       return typeof result === "object" ? "again" : result
     },

@@ -1,5 +1,5 @@
 // What the web app's tests start from: a browser, and a player for each recording that is asked for.
-import { test as base, expect, type Page } from "@playwright/test"
+import { test as base, expect, type Page, type Request } from "@playwright/test"
 import type { Recording } from "../../../contract/recording.ts"
 import { play, recording, type Player } from "./player.ts"
 
@@ -79,3 +79,19 @@ export async function invite(page: Page, name: string, role = "Member"): Promise
   await page.getByRole("radio", { name: role }).click()
   await button(page, "Make the link").click()
 }
+/** The server takes any file, and never says that it was read. `see`: hears of each request. */
+export const taken = async (page: Page, see: (q: Request) => void = () => {}): Promise<void> => {
+  const all = new Map<string, { name: string; size: number; has: number }>()
+  await page.route(/\/v1\/files(\/[^/]+(\/bytes.*)?)?$/, async (r) => {
+    const q = r.request(), id = /files\/([^/]+)/.exec(q.url())?.[1]
+    if (q.method() === "DELETE") return r.fulfill({ json: {} })
+    if (q.method() === "GET" && !id) return r.fallback()
+    see(q)
+    if (q.method() === "POST") { const { id, name, size } = q.postDataJSON(); all.set(id, all.get(id) ?? { name, size, has: 0 }) }
+    const at = id ?? q.postDataJSON().id, f = all.get(at)!
+    if (q.method() === "PUT") f.has = Number(new URL(q.url()).searchParams.get("at")) + q.postDataBuffer()!.length
+    await r.fulfill({ json: { file: { id: at, ...f, type: null, created: 1, state: f.has < f.size ? "arriving" : "reading", chats: [] } } })
+  })
+}
+/** No model can see. */
+export const blind = (page: Page): Promise<unknown> => page.route("**/v1/models", async (r) => { const a = await r.fetch(), body = await a.json(); await r.fulfill({ response: a, json: { ...body, models: body.models.map((m: object) => ({ ...m, sees: false })) } }) }).then(() => page.reload())
