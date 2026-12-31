@@ -25,8 +25,15 @@ export async function openUp(folder: string, may = "u+rwx"): Promise<void> {
 
 /** `dir`: the runner's folder. */
 export function openJobs(o: { dir: string; records: Records; endMs?: number }) {
-  const { records } = o, gone = new Map<string, number>(), key = (space: string, job: string) => `${space} ${job}`
+  const { records } = o, gone = new Map<string, number>(), clearing = new Set<string>(), key = (space: string, job: string) => `${space} ${job}`
 
+  async function empty(space: string, job: string): Promise<void> {
+    const folder = path.join(o.dir, "jobs", space, job)
+    if (!fs.existsSync(folder)) return
+    await forgetGrants(folder)
+    await openUp(folder)
+    await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
   async function drop(space: string, job: string, signal: AbortSignal): Promise<void> {
     gone.set(key(space, job), Date.now())
     const its = records.all().filter((id) => { const c = records.command(id); return c.space === space && c.job === job })
@@ -36,12 +43,7 @@ export function openJobs(o: { dir: string; records: Records; endMs?: number }) {
       for (const id of open()) if (records.stage(id) !== "ended") await askToStop(records.folder(id), "person").catch(() => {})
     }
     // Also if one couldn't be done with: a full disk can be why, and this makes room.
-    const folder = path.join(o.dir, "jobs", space, job)
-    if (fs.existsSync(folder)) {
-      await forgetGrants(folder)
-      await openUp(folder)
-      await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-    }
+    await empty(space, job)
     const left = new Set(open())
     for (const id of its) if (!left.has(id)) records.forget(id)
     if (left.size) throw new Error("Its commands haven't ended yet")
@@ -49,12 +51,21 @@ export function openJobs(o: { dir: string; records: Records; endMs?: number }) {
 
   const doing: Doing = async (space, what, { signal }) => {
     const w = object(what, "what")
-    if (w.do !== "drop") throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
+    if (w.do !== "drop" && w.do !== "clear") throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
     if (!isId(space) || !isId(w.job)) text(undefined, "job")
-    await drop(space, w.job as string, signal)
+    const job = w.job as string
+    if (w.do === "drop") return await drop(space, job, signal)
+    // Its files alone: the chat goes on, and what is known of its commands stays.
+    if (records.open().some((id) => { const c = records.command(id); return c.space === space && c.job === job && records.stage(id) !== "ended" })) throw new CantDo("A command of this chat still runs. Stop it first")
+    const it = key(space, job)
+    if (clearing.has(it)) throw new CantDo("They are already being cleared")
+    clearing.add(it) // before anything is waited for, so that no command starts in between
+    try { await empty(space, job) } finally { clearing.delete(it) }
   }
   return {
     doing,
+    /** Whether its folder is being emptied. It starts after that, or its own files would go too. */
+    waits: (c: Command): boolean => clearing.has(key(c.space, c.job)),
     /** Whether its job was just removed. It must not make the folder again. */
     late(c: Command): boolean {
       for (const [k, at] of gone) if (Date.now() - at > lateMs) gone.delete(k)

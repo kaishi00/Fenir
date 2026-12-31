@@ -17,7 +17,11 @@ route("browser-seen", "POST", "/v1/chats/:chat/browser/seen", (c) => {
 /** Take it over, or give it back. Answered once that is so. */
 route("browser-turn", "PUT", "/v1/chats/:chat/browser/turn", async (c) => {
   const { a, chat } = mine(c), turn = oneOf(object(c.body, "body").turn, "turn", ["bot", "person"])
-  await (turn === "person" ? c.browser.takeOver(a, chat) : c.browser.handBack(a, chat))
+  if (turn === "person") await c.browser.takeOver(a, chat)
+  else {
+    await c.browser.handBack(a, chat)
+    c.tasks.gaveBack(a, chat)
+  }
   return { turn }
 })
 /** What the person does, in order. `done`: false once one didn't count, because the bot has the browser or the page didn't take it. What came after that isn't done. */

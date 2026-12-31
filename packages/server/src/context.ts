@@ -223,6 +223,7 @@ function fromCard(db: Db, chat: string, m: Row, room: number): { text: string; a
   switch (card.kind) {
     case "goal": return { asks: true, text: "The task begins now." }
     case "part": return { asks: true, text: "Go on from where you are." }
+    case "back": return { asks: true, text: "The person has given the browser back. Nothing was done for you while they had it, but what you had asked for just before that may have been. The page may be another one now. Read the page first, and check before you repeat anything. Then decide again and go on with what you were doing." }
     case "how": return { asks: true, text: "You stopped without saying how the task came out. If something is still to do, do it now. Otherwise call end_task." }
     case "then": {
       const all = card.tasks.map((t) => `- "${title(t.task, t.title)}" (${codeOf(t.task!)}) ${cameTo(t)}`).join("\n")

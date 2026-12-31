@@ -19,7 +19,7 @@ import { provider } from "./provider.ts"
 const linux = { skip: process.platform !== "linux" && "The box for a browser is Linux only", timeout: 120_000 }
 
 /** Ana's Fenir with a computer that has a browser. Every address in there is `page`, a site of this test. */
-async function start(t: TestContext, page: (q: IncomingMessage, r: ServerResponse, body: string) => void) {
+async function start(t: TestContext, page: (q: IncomingMessage, r: ServerResponse, body: string) => void, waitMs?: number) {
   const p = await provider(), h = await house(t), seen: string[] = []
   t.after(() => p.close())
   const site = http.createServer((q, r) => { let body = ""; q.on("data", (d) => { body += d }).on("end", () => { seen.push(`${q.method} ${q.url}`); r.setHeader("content-type", "text/html; charset=utf-8"); page(q, r, body) }) })
@@ -34,7 +34,7 @@ async function start(t: TestContext, page: (q: IncomingMessage, r: ServerRespons
   let secret = ""
   h.runner = true
   await h.inside((server) => { secret = openPairing(server).handOver() }) // as for a runner with an account of its own
-  const dir = folder(t), browsing = openBrowsing({ dir, wayOut }), asks = openAsks({ address: h.base, secret, can: { browser: browsing.doing } }), closing = new AbortController()
+  const dir = folder(t), browsing = openBrowsing({ dir, wayOut, ...(waitMs ? { waitMs } : {}) }), asks = openAsks({ address: h.base, secret, can: { browser: browsing.doing } }), closing = new AbortController()
   const loop = runLoop({ address: h.base, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, local: true, log: () => {} })
   t.after(async () => { closing.abort(); await loop; await asks.close(); await browsing.close() })
 
@@ -99,4 +99,33 @@ for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watch
   await use({ do: "click", ref: link[1], page })
   await expect.poll(() => seen).toContain("GET /bought")
   assert.ok(!JSON.stringify(p.asked).includes("walnut"), "no model ever heard the password")
+})
+
+test("a bot that stopped waiting goes on by itself once Ana gives its browser back, from what the page shows then", { ...linux, tags: ["browser.takeover"] }, async (t) => {
+  const { client, bot, seen, p, enter } = await start(t, shop, 1000), ana = await enter("computer"), its = `${bot.name}’s browser`
+  await client.ok("PATCH", `/v1/bots/${bot.id}`, { browser: true })
+  await write(ana, `use browser ${JSON.stringify({ do: "open", address: "http://shop.test/" })}`)
+  await expect(answers(ana)).toHaveCount(1)
+  await ana.getByRole("button", { name: "See the page" }).click()
+  const panel = ana.getByRole("complementary", { name: its })
+  await panel.getByRole("button", { name: "Take over" }).click()
+  await expect(panel.getByRole("button", { name: "Give it back" })).toBeVisible()
+
+  // It would press the form's button, and gives up waiting.
+  const page = Number(/page (\d+)/i.exec(parseMessages(await client.ok("GET", `/v1/chats/${bot.chat}/messages`)).at(-1)!.text)![1])
+  await write(ana, `use browser ${JSON.stringify({ do: "click", ref: "e1", page })}`)
+  await expect(answers(ana).last()).toContainText("go on by yourself")
+
+  await press(ana, { x: 200, y: 180 })
+  await ana.keyboard.type("Ana")
+  await ana.keyboard.press("Tab")
+  await ana.keyboard.type("walnut-42")
+  await ana.keyboard.press("Enter")
+  await expect.poll(() => seen).toContain("GET /account")
+  p.means[""] = `use browser ${JSON.stringify({ do: "read" })}`
+  await panel.getByRole("button", { name: "Give it back" }).click()
+  await expect(ana.getByText("You gave the browser back")).toBeVisible()
+  await expect(answers(ana).last()).toContainText("Buy coffee")
+  assert.deepEqual(seen.filter((x) => /^\w+ \/(in|account|bought)?$/.test(x)) /* and nothing that Chromium asks by itself */, ["GET /", "POST /in", "GET /account"], "what it had waited to do was never done")
+  assert.ok(!JSON.stringify(p.asked).includes("walnut"))
 })

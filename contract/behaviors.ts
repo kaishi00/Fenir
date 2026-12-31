@@ -62,6 +62,9 @@ export const behaviors: Record<string, Behavior> = {
   "work.files-go": {
     promise: "When a person deletes a chat or a bot, the files that its commands made or changed in their own folder go from the computer that ran them, at the latest when that computer is next connected.",
   },
+  "work.clear": {
+    promise: "A person can clear the files that a chat's commands left on a computer, without deleting the chat, and hears whether it was done.",
+  },
   "work.room": {
     promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
     open: "Only on Linux, like the commands of members and guests.",

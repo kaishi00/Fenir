@@ -278,6 +278,11 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     // A question that it only answers changes nothing in the end.
     await a.send(ana, first, "say It went well")
     await until("the answer", async () => (await get(first)).task.state === "done" && (await a.messages(ana, first)).some((m) => m.text === "It went well"))
+    // Nor does one whose answer is stopped.
+    await a.send(ana, first, "hang")
+    await until("the answer", async () => (await get(first)).doing === "thinking")
+    await a.ok(ana, "POST", `/v1/tasks/${first}/stop`)
+    assert.equal((await come(first)).state, "done")
     await a.send(ana, first, "use note 1 again // say The new one")
     await go("slow")
     await come(slow)
