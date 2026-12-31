@@ -30,7 +30,7 @@ export function sourceOf(db: Db, chat: string, fact: string): Source {
     const name = withoutSecrets(title).slice(0, longestName).toWellFormed().trim()
     source = from.kind === "file" ? { kind: "file", name: name || "A file" } : address === undefined ? { kind: "other" } : { kind: "page", name: name || address, address }
   }
-  return source
+  return isSource(source) ? source : { kind: "other" } // anything can stand in what was read, also an address that is none
 }
 /**
  * Whether what was read adds something to a fact: a word that the person didn't say, beside one that they did. "When is the

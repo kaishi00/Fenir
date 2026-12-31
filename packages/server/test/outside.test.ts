@@ -112,6 +112,17 @@ describe("what is marked, and what a bot may do then", () => {
     assert.deepEqual((await list()).slice(0, 2).map((m) => [m.text, (m.source as { address?: string } | undefined)?.address]), [["There are boats in Tavira", "https://boats.example/"], ["Has a canoe", undefined]])
   })
 
+  test("an address in what a search gave that is none doesn't stop any later answer", { tags: ["memory.source"] }, async (t) => {
+    const h = await home(t), chat = await h.open(), db = h.a.db(h.ana)
+    db.prepare("INSERT INTO long (id, kind, bot, chat, name, created, whole) VALUES ('s-1', 'search', ?, ?, 'Festival', 1, 1)").run(h.bot.id, chat)
+    db.prepare("INSERT INTO pieces (long, at, text) VALUES ('s-1', 1, ?)").run("## Harbour festival\nhttps://a|b\nThe harbour festival is on 3 June.")
+    const said = await h.does(chat, [["read_page", {}], ["remember", { text: "The harbour festival is on 3 June", quote: "remember when the festival is" }]], "Read it and remember when the festival is")
+    assert.deepEqual(said.did!.flatMap((d) => (d.kind === "remembered" ? [d.source] : [])), [{ kind: "other" }])
+    const next = await h.say(await h.open(), "When is the harbour festival?")
+    assert.equal(next.state, "done")
+    assert.match(h.a.ai.notes.at(-1)!.join(), /3 June .*not from them/)
+  })
+
   test("words from before a memory don't let a page change it later", async (t) => {
     const h = await home(t), chat = await h.open()
     await h.say(chat, "say My boat is called Petrel")
