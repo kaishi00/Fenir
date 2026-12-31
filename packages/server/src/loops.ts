@@ -13,19 +13,22 @@ const refusedMost = 3
 /** Rounds of tasks in a row that brought nothing new. */
 export const idleMost = 3
 
-/** What came of a step. `unknown`: nobody knows whether it took effect. */
-const came = { fresh: 0, nothing: 1, refused: 2, unknown: 3 } as const
+/** From when on a bot that looks again and again is told to wait longer in between. */
+const waitsAt = 3
+
+/** What came of a step. `unknown`: nobody knows whether it took effect. `waits`: what it watches hasn't changed yet, which is never a loop. */
+const came = { fresh: 0, nothing: 1, refused: 2, unknown: 3, waits: 4 } as const
 export type Gave = { text: string; failed?: boolean; refused?: true; unknown?: true }
-/** What a tool does with a call. `acts`: it changes something, so that the same once more would do it twice. `looks`: it only finds out, so the same result for other words is nothing new. */
-export type Does = { acts?: boolean; looks?: boolean }
+/** What a tool does with a call. `acts`: it changes something, so that the same once more would do it twice. "again": that can be meant, as with a test, but not while nobody knows whether it took effect. `looks`: it only finds out, so the same result for other words is nothing new. `watches`: what it gives can change by itself, such as a build or its checks, so asking again is waiting. */
+export type Does = { acts?: boolean | "again"; /** What in a call says nothing about what it asks for. */ aside?: string[]; looks?: boolean; watches?: boolean }
 type Row = { same: string; gave: string | null; tool: string; failed: number | null; came: number | null; woke: number }
 
 /** With the names in one order, since a model can give them in another. */
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v)
-export const sameOf = (c: ToolCall): string => fingerprint(JSON.stringify([c.name, sorted(c.input)]))
+export const sameOf = (c: ToolCall, { aside = [] }: Does = {}): string => fingerprint(JSON.stringify([c.name, sorted(Object.fromEntries(Object.entries(c.input).filter(([k]) => !aside.includes(k))))]))
 
-/** Each result can have codes of its own, though it says the same. */
-const gaveOf = (text: string): string => fingerprint(text.replace(/\b[a-z]-[0-9a-f]{8}\b/g, ""))
+/** Each result can have codes of its own, though it says the same, and each look at a page in the browser has its number. */
+const gaveOf = (text: string): string => fingerprint(text.replace(/\b[a-z]-[0-9a-f]{8}\b/g, "").replace(/^Page \d+/gm, "Page"))
 
 /** When this work began: the person said something, or something else than the work itself woke the bot. */
 const beganAt = (db: Db, chat: string) => Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND (sender = 'person' OR (wakes = 1 AND card ->> 'kind' NOT IN ('part', 'check', 'how', 'then')))").get(chat)!.at ?? 0)
@@ -44,21 +47,22 @@ const times = (n: number) => (n === 2 ? "twice" : `${n} times`)
  * Why a call doesn't run, if it doesn't. Asked before its own row is there.
  * Once something else has brought something new, the same call is another matter: a test after a change, or a page that was looked at in between.
  */
-export function refusal(db: Db, chat: string, c: ToolCall, { acts = false }: Does): string | undefined {
-  const same = sameOf(c), mine = stepsOf(db, chat).since.filter((r) => r.same === same && r.came !== came.refused)
+export function refusal(db: Db, chat: string, c: ToolCall, does: Does): string | undefined {
+  const { acts = false } = does, same = sameOf(c, does), mine = stepsOf(db, chat).since.filter((r) => r.same === same && r.came !== came.refused && r.came !== came.waits)
   if (acts && mine.some((r) => r.came === came.unknown || r.came === null)) return "This didn't run. You did exactly this before, and it isn't known whether that took effect. Find out first. If you can't, tell the person."
-  if (acts && mine.some((r) => r.woke && !r.failed)) return "This didn't run, because you did exactly this already, and it worked. Go on with what comes next."
+  if (acts === true && mine.some((r) => r.woke && !r.failed)) return "This didn't run, because you did exactly this already, and it worked. Go on with what comes next."
   if (mine.length < sameMost) return undefined
   return `This didn't run. You did exactly this ${times(mine.length)}, and ${mine.at(-1)!.failed ? "it failed each time" : "it gave the same each time"}. Try another way, or say what is in your way. What you started and wait for is told to you by itself.`
 }
 
 /** Saves what came of a step, which has its row. Gives what the model gets: that, and a word if it leads nowhere. */
-export function noted(db: Db, chat: string, message: string, nr: number, c: ToolCall, { looks = false }: Does, given: Gave): string {
-  const same = sameOf(c), gave = gaveOf(given.text), { all } = stepsOf(db, chat)
-  const what = given.refused ? came.refused : given.unknown ? came.unknown : given.failed || all.some((r) => (r.same === same || (looks && r.tool === c.name)) && r.gave === gave) ? came.nothing : came.fresh
+export function noted(db: Db, chat: string, message: string, nr: number, c: ToolCall, does: Does, given: Gave): string {
+  const { looks = false, watches = false } = does, same = sameOf(c, does), gave = gaveOf(given.text), { all } = stepsOf(db, chat)
+  const what = given.refused ? came.refused : given.unknown ? came.unknown : given.failed ? came.nothing : !all.some((r) => (r.same === same || (looks && r.tool === c.name)) && r.gave === gave) ? came.fresh : watches ? came.waits : came.nothing
   db.prepare("UPDATE step_counts SET same = ?, gave = ?, came = ?, failed = ? WHERE message = ? AND nr = ?").run(same, gave, what, Number(given.failed ?? false), message, nr)
   if (what === came.fresh) return given.text
   const { since } = stepsOf(db, chat), mine = since.filter((r) => r.same === same && r.came !== came.refused).length, add = (words: string) => `${given.text}\n\n<from-fenir>\n${words}\n</from-fenir>`
+  if (what === came.waits) return since.filter((r) => r.same === same && r.came === came.waits).length >= waitsAt ? add("This hasn't changed. If you wait for it, wait longer before you look again.") : given.text
   if (isStuck(since)) return add("This leads nowhere, so you get no more tools for now. Tell the person what you tried, what is in your way, and what you need from them to go on.")
   if (what === came.refused || what === came.unknown) return given.text
   if (mine >= warnAt) return add(`You did exactly this ${times(mine)}, and ${given.failed ? "it failed each time" : "it gave the same each time"}. Do something else now.`)

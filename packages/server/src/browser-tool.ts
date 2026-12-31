@@ -56,7 +56,7 @@ function said(d: Done): { text: string; failed?: true } {
 export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, commands: Pick<Commands, "platform">): Tool {
   const can = (a: Access) => commands.platform(a) === "linux"
   return {
-    name: "browser", outside: true, work: true,
+    name: "browser", outside: true, work: true, aside: ["page"], watches: ({ do: what }) => what === "open" || what === "read" || what === "find", // a page can change by itself
     description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or card details that you don't have.",
     input: {
       type: "object", required: ["do"],
@@ -84,7 +84,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, comma
         return { ...said(done), did: { kind: "browsed" } }
       } catch (e) {
         if (!(e instanceof OutcomeUnknown)) throw e
-        return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, did: { kind: "browsed" } }
+        return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, unknown: true, did: { kind: "browsed" } }
       }
     },
   }

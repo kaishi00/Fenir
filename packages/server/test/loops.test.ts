@@ -64,6 +64,20 @@ describe("what counts as a loop", { tags: ["work.loops"] }, () => {
     assert.ok(ran(s.does("status", {}, "12%"))) // something new came in between
   })
 
+  test("waiting for a build or its checks is never a loop, however often it is asked and whatever else is asked beside it", async (t) => {
+    const s = await steps(t), watch = (run: string, gave: string) => s.does("command", { run }, gave, { watches: true })
+    for (let i = 0; i < 60; i++) {
+      assert.ok(watch("gh run view 7", "queued").startsWith("queued"))
+      assert.ok(watch("gh pr checks 8", "3 pending").startsWith("3 pending"))
+      assert.ok(!s.stuck())
+    }
+    assert.ok(watch("gh run view 7", "queued").includes("wait longer"))
+    assert.equal(watch("gh run view 7", "failed: 1 test"), "failed: 1 test")
+    // The same tests again and again, after changes that were made in ways that Fenir can't see, too.
+    for (let i = 0; i < 30; i++) assert.ok(watch("pnpm test", "exit 1: 1 failed").startsWith("exit 1"))
+    assert.ok(!s.stuck())
+  })
+
   test("going round between the same few calls is a loop too", async (t) => {
     const s = await steps(t), got: boolean[] = []
     for (let i = 0; i < 6; i++) for (const x of ["a", "b"]) got.push(ran(s.does("read", { x }, `page ${x}`)))
