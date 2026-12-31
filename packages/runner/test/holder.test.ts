@@ -6,7 +6,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { askToStop, probe, startHolder } from "../src/holder.ts"
-import { fixture, folder, holderFile, kill, lines, memoryMb, node, pausedHolder, received, running, tally, until, windows } from "./helpers.ts"
+import { fixture, folder, holderFile, kill, lines, node, pausedHolder, received, running, tally, until, windows } from "./helpers.ts"
 
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
@@ -101,12 +101,10 @@ test("a command stopped before its holder claims it never runs", async (t) => {
 test("2 GB of output doesn't fill the holder's memory", async (t) => {
   const dir = folder(t)
   const { records, at } = received(dir, "c1", node("print.ts", "big"))
-  const holder = spawn(process.execPath, [holderFile, at], { stdio: "inherit" })
-  let most = 0
-  while (holder.exitCode === null) {
-    try { most = Math.max(most, memoryMb(holder.pid!)) } catch { /* it just left */ }
-    await new Promise((r) => setTimeout(r, 200))
-  }
+  // It says itself how much it ever had. Asking from outside can take longer than the command.
+  const says = `data:text/javascript,import fs from "node:fs"; process.on("exit", () => { fs.writeFileSync(process.env.MOST, String(process.resourceUsage().maxRSS / 1024)) })`
+  const most = path.join(dir, "most"), holder = spawn(process.execPath, ["--import", says, holderFile, at], { stdio: "inherit", env: { ...process.env, MOST: most } })
+  await once(holder, "exit")
   const { outcome, output } = records.outcome("c1")!
   assert.deepEqual(outcome, { kind: "ended", exitCode: 0 })
   assert.equal(output!.bytes, 2048 * 2 ** 20 + 9)
@@ -114,7 +112,8 @@ test("2 GB of output doesn't fill the holder's memory", async (t) => {
   assert.ok(output!.head.startsWith("first0123"))
   assert.equal(output!.tail.length, 1200)
   assert.ok(output!.tail.endsWith("cdeflast"))
-  assert.ok(most > 0 && most < 150, `${most} MB`)
+  const mb = Number(fs.readFileSync(most, "utf8"))
+  assert.ok(mb > 0 && mb < 150, `${mb} MB`)
 })
 
 test("output that isn't text still gives a result", async (t) => {

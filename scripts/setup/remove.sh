@@ -49,7 +49,8 @@ if [ -z "$data_too" ]; then
   exit 0
 fi
 rm -rf "$data" ${others:+"$others"}
-sudo -H -u "$owner" sh -c 'rm -rf "$HOME/.fenir/local"; rmdir "$HOME/.fenir" 2>/dev/null || true'
+# A command can leave folders that even their owner may not open.
+sudo -H -u "$owner" sh -c '[ ! -d "$HOME/.fenir/local" ] || chmod -R u+rwX "$HOME/.fenir/local" || true; rm -rf "$HOME/.fenir/local"; rmdir "$HOME/.fenir" 2>/dev/null || true'
 if [ "$system" = Linux ]; then for user in fenir fenir-home; do if getent passwd "$user" >/dev/null; then userdel "$user"; fi; done
 else
   if dscl . -read /Users/_fenir >/dev/null 2>&1; then dscl . -delete /Users/_fenir; fi
