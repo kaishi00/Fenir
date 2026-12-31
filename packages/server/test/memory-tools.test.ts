@@ -246,8 +246,8 @@ describe("finding", { tags: ["memory.remember"] }, () => {
     const h = await home(t, { memory: false }), chat = await h.open()
     await h.say(chat, "say The canoe is green")
     const small = async () => { const id = await h.open(); await h.a.ok(h.ana, "PATCH", `/v1/chats/${id}`, { model: { account: "stand-in", model: "stand-in-small" } }); return id }
-    // It takes 1,050 tokens.
-    const left = 1050 - estimate(h.a.ai.asked[0]!.system, h.a.ai.notes[0]![0]!)
+    // It takes 1,200 tokens.
+    const left = 1200 - estimate(h.a.ai.asked[0]!.system, h.a.ai.notes[0]![0]!)
     for (const [spare, had] of [[80, true], [10, false]] as const) {
       const m = await h.say(await small(), `say canoe ${"x".repeat(4 * (left - spare) - 10)}`)
       assert.equal(m.state, "done")
