@@ -13,6 +13,7 @@ import { WhatItRemembers } from "../chats/memory.tsx"
 import { New } from "../chats/new.tsx"
 import { ComingUp } from "../chats/reminders.tsx"
 import { app, chatIn } from "../chats/state.ts"
+import { isOpen, needsYou, Tasks, useTasks } from "../chats/tasks.tsx"
 import { Files } from "../files/page.tsx"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
@@ -20,26 +21,27 @@ import type { Me } from "../me.ts"
 import { arrive, move, onPhone, useGlide, usePhone } from "../motion.ts"
 import { linkTo, pathOf, place, places, type Place } from "../places.ts"
 import { Settings, SettingsTabs } from "../settings/settings.tsx"
+import { Sign } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { AboutEdge, ListEdge } from "./edge.tsx"
 import { Home } from "./home.tsx"
-import { panels, resize, useAboutWidth, useListWidth } from "./panels.ts"
+import { panels, type Panels, resize, useAboutWidth, useListWidth } from "./panels.ts"
 
 /** How deep a page lies: what opens from another comes in from the right, and going back leads left. */
 const depth = (p: Place) => (p.id === "home" ? 0 : p.id === "chats" ? 1 : p.id === "files" ? 2 : p.id === "settings" ? 10 + places.find((x) => x.id === "settings")!.tabs.findIndex((t) => t.id === p.tab) : p.id === "memory" ? 6 : 5)
 
 export function Frame({ me }: { me: Me }) {
-  const now = useStore(place), { collapsed, open, shows } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth()
+  const now = useStore(place), { collapsed, open } = useStore(panels), width = useListWidth(), aboutWidth = useAboutWidth()
   const frame = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), was = useRef({ now, collapsed, width })
   const chatId = now.id === "chat" ? now.chat : undefined, chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
-  const about = open && !!chat && (shows === "about" || !!bot?.browser)
+  const about = !!open && !!chat && (open !== "browser" || !!bot?.browser)
 
   useLayoutEffect(() => {
     const before = was.current
     was.current = { now, collapsed, width }
     if (before.now !== now) {
       if (now.id !== "chat") page.current!.scrollTop = 0
-      if (panels.get().open && onPhone()) resize({ open: false }, false)
+      if (panels.get().open && onPhone()) resize({ open: "" }, false)
       arrive(page.current!.firstElementChild, depth(now) < depth(before.now) ? -20 : 20)
     }
     if (before.collapsed !== collapsed) move(frame.current, [{ "--list": `${before.width}px` } as Keyframe, { "--list": `${width}px` } as Keyframe], 280)
@@ -49,7 +51,7 @@ export function Frame({ me }: { me: Me }) {
       if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyB") return
       e.preventDefault()
       const p = panels.get()
-      resize(e.altKey ? { open: !p.open || p.shows !== "about", shows: "about" } : { collapsed: !p.collapsed })
+      resize(e.altKey ? { open: p.open ? "" : "profile" } : { collapsed: !p.collapsed })
     }
     addEventListener("keydown", key)
     return () => removeEventListener("keydown", key)
@@ -62,32 +64,39 @@ export function Frame({ me }: { me: Me }) {
     <List me={me} now={now} />
     <ListEdge />
     <main className="page" data-page={now.id} inert={covered}>
-      <header className="top"><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about ? shows : undefined} /></div></header>
+      <header className="top"><div className={now.id === "home" ? "in wide-in" : "in"}><Top now={now} chat={chat} bot={bot} open={about ? open : ""} /></div></header>
       <div className="scroll" ref={page} tabIndex={now.id === "chat" ? 0 : undefined} {...(now.id === "chat" ? { role: "region", "aria-label": "Chat" } : {})}><div className={now.id === "home" ? "in wide-in" : "in"} key={pathOf(now).replace(/^\/new.*/, "/new")}>
         {now.id === "home" ? <Home me={me} /> : now.id === "settings" ? <Settings tab={now.tab!} me={me} /> : now.id === "chat" ? <Chat id={now.chat} /> : now.id === "new" ? <New bot={now.bot} /> : now.id === "bot" ? <Make /> : now.id === "files" ? <Files me={me} /> : now.id === "memory" ? <WhatItRemembers id={now.bot} /> : now.id === "soon" ? <ComingUp /> : <div className="as-page"><Beside now={now} /></div>}
       </div></div>
       <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
-    <Side open={about} shows={shows} title={shows === "browser" && bot ? `${bot.name}’s browser` : "Profile"} edge={<AboutEdge />}>{chat && (shows === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} browser={`${bot?.name}’s browser`} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
   </div>
 }
 
 type Known = ReturnType<typeof chatIn>
-function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameters<typeof About>[0]["bot"]; open: "about" | "browser" | undefined }) {
+function Top({ now, chat, bot, open }: { now: Place; chat: Known; bot: Parameters<typeof About>[0]["bot"]; open: Panels["open"] }) {
   const of = useStore(app, (a) => (now.id === "memory" ? a.data.bots[now.bot] : undefined)), slow = useSlow(now.id === "chat" ? now.chat : undefined)
   if (now.id === "settings") return <SettingsTabs tab={now.tab!} />
   if (now.id === "home") return <h1>{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h1>
   if (now.id === "chats" || now.id === "files") return <h1>{now.id === "chats" ? "Chats" : "Files"}</h1>
-  const back = <a className="tool back" title="Chats" {...linkTo({ id: "chats" })}><Icon name="back" /><span className="unseen">Back to the chats</span></a>
+  const from = chat?.task?.from
+  const back = from !== undefined ? <a className="tool back always" title="The chat it belongs to" {...linkTo({ id: "chat", chat: from })}><Icon name="back" /><span className="unseen">Back to the chat it belongs to</span></a> : <a className="tool back" title="Chats" {...linkTo({ id: "chats" })}><Icon name="back" /><span className="unseen">Back to the chats</span></a>
   if (now.id === "new" || now.id === "bot") return <>{back}<h1>New {now.id === "bot" ? "bot" : "session"}</h1></>
   if (now.id === "soon") return <><a className="tool back always" title="Home" {...linkTo({ id: "home" })}><Icon name="back" /><span className="unseen">Back to Home</span></a><h1>Coming up</h1></>
   if (now.id === "memory") return <><a className="tool back always" title={of?.name ?? "Chats"} {...linkTo(of ? { id: "chat", chat: of.chat } : { id: "chats" })}><Icon name="back" /><span className="unseen">Back to {of?.name ?? "the chats"}</span></a>{of && <Face bot={of} />}<h1 className="cut">What {of?.name ?? "it"} remembers</h1></>
-  return <>{back}{chat && <Face bot={bot} />}<h1 className="cut">{chat ? titleOf(chat, bot) : "Chat"}</h1>
+  return <>{back}{chat && <Face bot={bot} />}<h1 className="cut" data-task={chat?.task ? "" : undefined}>{chat ? titleOf(chat, bot) : "Chat"}</h1>
     {slow ? <span className="small muted slow" role="status">Updating</span> : chat?.kind === "session" && <span className="small muted with">with {bot?.name}</span>}
     <span className="space" />
-    {chat && bot?.browser && <button className="tool" data-opens="browser" aria-expanded={open === "browser"} title={`${bot.name}’s browser`} onClick={() => resize({ open: open !== "browser", shows: "browser" }, false)}><Icon name="globe" /><span className="unseen">{bot.name}’s browser</span></button>}
-    {chat && <button className="button quiet-button" data-opens="about" aria-expanded={open === "about"} title="About this chat (Ctrl Alt B)" onClick={() => resize({ open: open !== "about", shows: "about" }, false)}>Profile</button>}</>
+    {chat && bot?.browser && <button className="tool" data-panel="browser" aria-expanded={open === "browser"} title={`${bot.name}’s browser`} onClick={() => resize({ open: open === "browser" ? "" : "browser" }, false)}><Icon name="globe" /><span className="unseen">{bot.name}’s browser</span></button>}
+    {chat && bot && <ItsTasks bot={bot.id} open={open === "tasks"} />}
+    {chat && <button className="button quiet-button" data-panel="profile" aria-expanded={open === "profile"} title="About this chat (Ctrl Alt B)" onClick={() => resize({ open: open === "profile" ? "" : "profile" }, false)}>Profile</button>}</>
+}
+/** Opens them beside the chat, and says how many are open. */
+function ItsTasks({ bot, open }: { bot: string; open: boolean }) {
+  const all = useTasks(bot).filter(isOpen), needs = all.some((c) => needsYou(c.task))
+  return <button className="button quiet-button" data-panel="tasks" aria-expanded={open} title="Its tasks" onClick={() => resize({ open: open ? "" : "tasks" }, false)} aria-label={`Tasks${all.length ? ` ${all.length} open${needs ? ", one needs you" : ""}` : ""}`}>Tasks{" "}{all.length > 0 && <span className="muted">{all.length}</span>}{needs && <Sign of="attention" />}</button>
 }
 /** Whether this chat's messages are taking longer than anyone would notice. */
 function useSlow(chat: string | undefined): boolean {
@@ -115,14 +124,16 @@ function Told() {
 }
 
 /** The panel at the right. It slides in from the edge while the page makes room, and slides out the same way. */
-function Side({ open, shows, title, edge, children }: { open: boolean; shows: "about" | "browser"; title: string; edge: React.ReactNode; children: React.ReactNode }) {
-  const side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), showed = useRef({ shows, wide: 0 }), [there, setThere] = useState(open)
+function Side({ open: view, browser, edge, children }: { open: Panels["open"]; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
+  const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view)
+  if (view) last.current = view // it still shows that while it slides out
+  const shows = last.current, name = shows === "tasks" ? "Tasks" : shows === "browser" ? browser : "Profile", showed = useRef({ shows, wide: 0 })
   useLayoutEffect(() => {
     if (open === was.current) return
     was.current = open
     // On a phone it covers the page. The focus goes in with it, and back to where it was opened.
     if (open && onPhone()) side.current?.querySelector("button")?.focus({ preventScroll: true })
-    else if (!open && (onPhone() || side.current?.contains(document.activeElement))) side.current?.parentElement?.querySelector<HTMLElement>(`.top [data-opens="${shows}"]`)?.focus({ preventScroll: true })
+    else if (!open && (onPhone() || side.current?.contains(document.activeElement))) side.current?.parentElement?.querySelector<HTMLElement>(`.top [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
     const app = side.current?.parentElement, wide = `${side.current?.offsetWidth || 340}px`
     if (open) { setThere(true); if (onPhone()) move(side.current, [{ transform: "translateX(100%)" }, { transform: "none" }], 300); else move(app, [{ "--about": "0px" } as Keyframe, { "--about": app!.style.getPropertyValue("--about") } as Keyframe], 340); return }
     const a = onPhone() ? move(side.current, [{ transform: "none" }, { transform: "translateX(100%)" }], 240, { fill: "forwards" }) : move(app, [{ "--about": wide } as Keyframe, { "--about": "0px" } as Keyframe], 260)
@@ -135,9 +146,9 @@ function Side({ open, shows, title, edge, children }: { open: boolean; shows: "a
     showed.current = { shows, wide: open ? parseFloat(e?.parentElement?.style.getPropertyValue("--about") ?? "") || 0 : 0 }
   })
   if (!open && !there) return null
-  return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "browser" ? title : "About this chat"} data-shows={shows} inert={!open}>
-    <div className="side-top"><h2 className="cut">{title}</h2><button className="tool" title="Close" onClick={() => resize({ open: false }, false)}><Icon name="close" /><span className="unseen">Close {shows === "browser" ? title : "the profile"}</span></button></div>
-    <div className="side-in">{children}</div></aside></>
+  return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "tasks" ? "Its tasks" : shows === "browser" ? name : "About this chat"} data-shows={shows} inert={!open}>
+    <div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title="Close" onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">Close {shows === "browser" ? name : `the ${name.toLowerCase()}`}</span></button></div>
+    <div className="side-in" key={shows}>{children(shows)}</div></aside></>
 }
 
 function List({ me, now }: { me: Me; now: Place }) {

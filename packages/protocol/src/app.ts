@@ -96,7 +96,7 @@ const doings = ["nothing", "thinking", "writing", "asks"] as const
  * read, on any of their devices. An answer after that is unread.
  * `summary`: up to the `created` of `upto`, the model gets this chat in short.
  * `next`: the model it gets once a summary makes it fit. Until then it goes on with the one it has. In there, null is its bot's.
- * `task`: only for a task, which isn't in the list of sessions.
+ * `task`: only for a task. The list of sessions has those that are open beside it.
  */
 export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; task?: Task }
 const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "approval", "stopped-twice", "unsaid"] as const
@@ -105,8 +105,9 @@ const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", 
  * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
  * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, their yes to something that it asked first, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out.
  * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `ended`: null while it isn't.
+ * `last`: how the last thing that it wrote begins, for a list.
  */
-export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null }
+export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null; last: string }
 /**
  * What Fenir itself says in a chat. "goal": a task began. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
  * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "told": its bot passed something on to it, `from` a chat. "then": all that a bot started together have ended, as `tasks` says, and it goes on. "task": what came of one, in the chat it belongs to.
@@ -293,7 +294,7 @@ function parseTask(x: unknown): Task {
   const t = object(x, "task"), or0 = (v: unknown, what: string) => (v === null ? null : integer(v, what))
   return {
     from: id(t.from, "from"), goal: text(t.goal, "goal"), state: oneOf(t.state, "state", taskStates), why: reasons.find((r) => r === t.why) ?? null,
-    until: or0(t.until, "until"), most: integer(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"),
+    until: or0(t.until, "until"), most: integer(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"), last: t.last === undefined ? "" : text(t.last, "last"),
   }
 }
 

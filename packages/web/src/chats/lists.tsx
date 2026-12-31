@@ -45,7 +45,7 @@ async function find(of: string | undefined): Promise<void> {
   const count = () => sessions(app.get()).filter((c) => !of || c.bot === of).length, had = count()
   for (let at; count() === had && (at = app.get().next) !== null;) { await moreChats(); if (app.get().next === at) return }
 }
-export const titleOf = (c: Chat, bot: Bot | undefined): string => (c.kind === "bot-chat" ? bot?.name ?? "Fenir" : c.title || "New session")
+export const titleOf = (c: Chat, bot: Bot | undefined): string => (c.kind === "bot-chat" ? bot?.name ?? "Fenir" : c.title || (c.kind === "task" ? "Task" : "New session"))
 
 /** In the list beside every page. */
 export function Beside({ now }: { now: Place }) {
@@ -62,7 +62,7 @@ export function Beside({ now }: { now: Place }) {
   </>
 }
 function Session({ chat, bot, chosen }: { chat: Chat; bot: Bot | undefined; chosen: object }) {
-  const unread = useDoing(chat.id).doing === "done"
+  const unread = useDoing(chat.id).doing === "unread"
   return <li data-glide={chat.id}><a className={unread ? "pick unread" : "pick"} title={`${titleOf(chat, bot)}, with ${bot?.name ?? "Fenir"}`} {...linkTo({ id: "chat", chat: chat.id })} {...chosen}><Face bot={bot} size="small" /><span className="unseen">With {bot?.name}: </span><span className="words">{titleOf(chat, bot)}</span><Status chat={chat.id} words="unseen" /></a></li>
 }
 

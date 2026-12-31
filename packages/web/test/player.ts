@@ -96,6 +96,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (last?.key !== key) last = { key, state: extra.reduce(apply, shows({ steps: [...beginning, ...steps.slice(0, next < 0 ? steps.length : next).filter((s, i) => isAsked(s) || i < told)] })) }
     return last.state
   }
+  const until0 = () => { const i = steps.findIndex((s, i) => i > at && changes(s)); return i < 0 ? steps.length : i }
   function read(where: string): unknown {
     const [, chat, before] = /^\/v1\/chats\/([^/]+)\/messages(?:\?before=(.+))?$/.exec(where) ?? []
     if (where === "/v1/bots") return { bots: Object.values(now().bots) }
@@ -105,7 +106,14 @@ export async function play(from: string | Recording, o: { after?: string; signed
       const from = where.split("before=")[1], chats = Object.values(now().chats)
       const sessions = chats.filter((c) => c.kind === "session").sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1)), i = from ? sessions.findIndex((c) => c.id === from) + 1 : 0
       const page = sessions.slice(i, i + most)
-      return { chats: [...(from ? [] : chats.filter((c) => c.kind === "bot-chat")), ...page], next: i + most < sessions.length ? page.at(-1)!.id : null }
+      return { chats: [...(from ? [] : chats.filter((c) => c.kind === "bot-chat" || (c.task && c.task.ended === null))), ...page], next: i + most < sessions.length ? page.at(-1)!.id : null }
+    }
+    if (/^\/v1\/tasks(\?|$)/.test(where)) {
+      const q = new URL(where, "http://x").searchParams, words = (q.get("words") ?? "").toLowerCase(), { chats, messages } = now()
+      const said = (id: string) => [chats[id]!.title, ...(messages[id] ?? []).map((m) => m.text)].join(" ").toLowerCase()
+      const some = Object.values(chats).filter((c) => c.kind === "task" && (!q.get("bot") || c.bot === q.get("bot")) && said(c.id).includes(words)).sort((x, y) => y.active - x.active || (x.id < y.id ? 1 : -1))
+      const i = q.get("before") ? some.findIndex((c) => c.id === q.get("before")) + 1 : 0, page = some.slice(i, i + most)
+      return { tasks: page, next: i + most < some.length ? page.at(-1)!.id : null, atOnce: (steps.slice(0, until0()).filter(isAsked).findLast((s) => what(s) === "PUT /v1/tasks/at-once")?.answer as { n: number } | undefined)?.n ?? 4 }
     }
     if (chat) {
       const list = now().messages[chat] ?? [], end = before ? list.findIndex((m) => m.id === before) : list.length, page = list.slice(Math.max(0, end - most), end)

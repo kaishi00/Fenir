@@ -16,8 +16,9 @@ import { handOn } from "./kept/told.ts"
 import { usedIn } from "./tokens.ts"
 import { mostPages } from "./web/pages.ts"
 
-/** That many of one person's run at once. The others wait for their turn. */
-export const atOnce = 4
+/** That many of one person's run at once, unless they say otherwise. The others wait for their turn. */
+const usual = 4
+export const mostAtOnce = 16
 /** That many can be open at once, so that a bot that goes wrong can't start them without an end. */
 const mostOpen = 40
 export const mostTokens = 2_000_000
@@ -126,6 +127,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       fenirSays(db, chat, { kind: "then", tasks: all } satisfies Card, { now: now(), wakes: true, text: next })
     }
   }
+  const atOnce = (db: Db): number => Number(db.prepare("SELECT n FROM tasks_at_once").get()?.n ?? usual)
   /** Lets those begin whose turn it is, and looks again when the next one can go on. */
   function next(a: Access): void {
     if (closed || !answers) return
@@ -135,7 +137,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND until <= ?").all(now())) put(db, chat as string, "queued")
       // It may use more now, or a provider said later that it had used less.
       for (const { chat, most } of db.prepare("SELECT chat, most FROM tasks WHERE state = 'waiting' AND why = 'limit'").all() as { chat: string; most: number }[]) if (usedIn(db, chat) < most) put(db, chat, "queued")
-      const free = atOnce - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
+      const free = atOnce(db) - Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state = 'running'").get()!.n)
       // One whose file is still on its way has its turn once that is there.
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' ORDER BY nr").all().filter((t) => !waitsForFiles(db, t.chat as string, true)).slice(0, Math.max(0, free))) { put(db, chat as string, "running"); begin.push(chat as string) }
     })
@@ -320,6 +322,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (isOpen(find(a, chat))) { transaction(db, () => put(db, chat, "stopped")); chats.saved(a.space) }
       next(a)
     },
+    /** Fewer than run now stop none of them. */
+    allow(a: Access, n: number): void {
+      const db = chats.open(a)
+      transaction(db, () => { db.exec("DELETE FROM tasks_at_once"); db.prepare("INSERT INTO tasks_at_once (n) VALUES (?)").run(n) })
+      next(a)
+    },
     limit(a: Access, chat: string, most: number): void {
       find(a, chat)
       const db = chats.open(a)
@@ -331,7 +339,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       next(a)
     },
     /** A page of them, the one that was used last first. `words`: all of these are in its title or in what was said in it. */
-    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; from?: string | undefined; words?: string | undefined; open?: boolean }): { tasks: ReturnType<Chats["get"]>[]; next: string | null } {
+    list(a: Access, o: { before?: string | undefined; bot?: string | undefined; from?: string | undefined; words?: string | undefined; open?: boolean }): { tasks: ReturnType<Chats["get"]>[]; next: string | null; atOnce: number } {
       const db = chats.open(a), [, active, row] = /^(\d{1,15})_(\d{1,15})$/.exec(o.before ?? "") ?? []
       if (o.before !== undefined && !row) throw new NotFound()
       const words = (o.words ?? "").split(/\s+/).filter(Boolean).slice(0, 10).map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`)
@@ -341,7 +349,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         ORDER BY c.active DESC, c.rowid DESC LIMIT ?7`)
         .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: o.bot ?? null, 4: o.from ?? null, 5: Number(o.open ?? false), 6: JSON.stringify(words), 7: page + 1 }) as { id: string; active: number; row: number }[]
       const some = rows.slice(0, page), last = some.at(-1)
-      return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null }
+      return { tasks: some.map((r) => chats.get(a, r.id)), next: rows.length > page ? `${last!.active}_${last!.row}` : null, atOnce: atOnce(db) }
     },
 
     /** Goes on with what was open when the server stopped. */

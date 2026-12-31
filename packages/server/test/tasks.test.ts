@@ -102,6 +102,28 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.equal((await start("say Another")).length, 36)
   })
 
+  test("as many run at once as the person says, and fewer stop none that run", { tags: ["task.start"] }, async (t) => {
+    const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), all = [], n = async (n: number) => a.ok(ana, "PUT", "/v1/tasks/at-once", { n })
+    await n(1)
+    for (let i = 0; i < 3; i++) all.push(await start("use note 1 x // say Done"))
+    await until("one", () => g.waiting === 1)
+    assert.deepEqual(await Promise.all(all.map(async (x) => (await get(a, ana, x)).task.state)), ["running", "queued", "queued"])
+    await n(3)
+    await until("three", () => g.waiting === 3)
+    await n(1)
+    assert.equal((await a.ok(ana, "GET", "/v1/tasks")).atOnce, 1)
+    await g.next(3)
+    for (const x of all) assert.equal((await is(x, "done")).task.last, "Done")
+    for (const bad of [0, 17, 1.5, "2"]) assert.equal((await a.call(ana, "PUT", "/v1/tasks/at-once", { n: bad })).status, 400)
+  })
+  test("the list of chats has those that are open, and not the others", async (t) => {
+    const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), one = await start("use note 1 x // say Done"), ids = async () => (await a.ok(ana, "GET", "/v1/chats")).chats.map((c: Chat) => c.id)
+    await until("it to run", () => g.waiting === 1)
+    assert.ok((await ids()).includes(one))
+    await g.next()
+    await is(one, "done")
+    assert.ok(!(await ids()).includes(one))
+  })
   test("four run at once, and the next begins when one ends", async (t) => {
     const g = gate(), { start, get, is, calls } = await setup(t, { go: g.go }), all: string[] = []
     for (let i = 0; i < 6; i++) all.push(await start(`use note 1 task${i} // say Done`))

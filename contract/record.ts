@@ -479,6 +479,34 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `/v1/schedules/${id}/done`, { due: messages.at(-1).card.due })
     await told()
   },
+  // Some that ended in different ways, and some that are open. One needs the person, and one has used up its tokens and gets more.
+  "tasks": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), from = one.split("/").at(-1), ids: string[] = []
+    const start = async (title: string, goal: string, state: string, more: object = {}) => {
+      const id = randomUUID()
+      ids.push(id)
+      await ana.ask("POST", "/v1/tasks", { id, from, title, goal, ...more })
+      await ana.updates((u) => state === "queued" || state === "running" ? u.kind === "chat" && u.chat.title === title && u.chat.task?.state === state : u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task" && u.message.card.title === title)
+      return `/v1/tasks/${id}`
+    }
+    await say(ana, one, "say I can look into that")
+    await ana.updates(done)
+    await start("Compare boilers", "say The first one is cheaper to run.", "done")
+    await start("Read the lease", "fail", "failed")
+    await start("Find a plumber", "ask Which day suits you?", "waiting")
+    const long = await start("Go through the photos", "say There are 40 of them.", "done", { most: 1000 })
+    await ana.ask("PATCH", long, { most: 3_000_000 })
+    await ana.updates(kind("chat"))
+    await ana.ask("PUT", "/v1/tasks/at-once", { n: 1 })
+    const runs = await start("Plan a week in Portugal", "hang", "running")
+    await start("Sort the garage list", "say Sorted", "queued")
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("POST", `${runs}/stop`)
+    await ana.updates((u) => u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task" && u.message.card.title === "Sort the garage list")
+    for (const id of ids) await ana.ask("GET", `/v1/chats/${id}/messages`)
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("GET", "/v1/chats")
+  },
   // One that the bot saves, one that is taken back, one from a message, and one that is typed in, corrected and put back.
   "memory": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), at = `/v1/bots/${fenir.id}/memory`, id = randomUUID(), better = randomUUID(), told = async () => { await ana.updates(changed("memory")); await ana.ask("GET", at) }

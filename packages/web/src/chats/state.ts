@@ -166,7 +166,8 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     let { data } = a
     if (first && !a.listed) {
       const oldest = next === null ? 0 : Math.min(...chats.filter((c) => c.kind === "session").map((c) => c.active)), has = new Set(chats.map((c) => c.id))
-      const stay = (c: Chat) => has.has(c.id) || c.id === shown.chat || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
+      // The first page has all open tasks, and none that has ended.
+      const stay = (c: Chat) => c.kind === "task" ? has.has(c.id) || c.id === shown.chat || c.task?.ended != null : has.has(c.id) || c.id === shown.chat || (next !== null && c.active >= oldest) || a.unsent.some((u) => u.chat === c.id)
       const kept = Object.values(data.chats).filter(stay)
       if (kept.length !== Object.keys(data.chats).length) data = { ...data, chats: Object.fromEntries(kept.map((c) => [c.id, c])) }
     }
@@ -175,6 +176,16 @@ export function putChats(chats: Chat[], next: string | null, first: boolean): vo
     if (some.length) data = { ...data, chats: { ...data.chats, ...Object.fromEntries(some.map((c) => [c.id, c])) } }
     if (first && begins) { begins = false; data = wentOn(data, chats) }
     return { ...a, data, next, listed: first ? true : a.listed }
+  })
+}
+/** A page of a bot's tasks, after the one with `below`. `known`: those that were here when it was asked for. What it should have and hasn't is gone. */
+export function putTasks(bot: string, tasks: Chat[], next: string | null, below: number, known: ReadonlySet<string>): void {
+  const has = new Set(tasks.map((c) => c.id)), least = next === null ? 0 : Math.min(...tasks.map((c) => c.active))
+  change((a) => {
+    const kept = Object.values(a.data.chats).filter((c) => !(c.kind === "task" && c.bot === bot && known.has(c.id) && !has.has(c.id) && c.id !== shown.chat && c.active > least && c.active < below))
+    const chats = Object.fromEntries(kept.map((c) => [c.id, c]))
+    for (const c of tasks) if (!a.data.gone.includes(c.id) && !((chats[c.id]?.n ?? -1) >= c.n)) chats[c.id] = c
+    return { ...a, data: { ...a.data, chats } }
   })
 }
 export function putMessages(chat: string, messages: Message[], next: string | null, page: "latest" | "older"): void {

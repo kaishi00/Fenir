@@ -1,12 +1,12 @@
 // Loads what the updates don't bring: the lists, a chat's messages and the models. What is on the screen goes first.
-import { isId, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
+import { isId, list, object, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
 import { look } from "../me.ts"
 import { linkTo } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
-import { app, askMine, change, heard, Over, putBots, putChat, putChats, putMessages, putPins, shown, take } from "./state.ts"
+import { app, askMine, change, heard, Over, putBots, putChat, putChats, putMessages, putPins, putTasks, shown, take } from "./state.ts"
 
 /** Chats that aren't there, or are someone else's. Nobody says which. */
 export const missing = store<readonly string[]>([])
@@ -102,6 +102,18 @@ export function moreChats(): Promise<void> {
     if (app.get().next === next) putChats(parseChats(x), parseNext(x), false)
   }, true)
 }
+/** Of each bot whose tasks were loaded: what to ask for to get older ones, and how many of all of the person's run at once. */
+export const taskPages = store<Record<string, { next: string | null; atOnce: number; below: number }>>({})
+function taskPage(bot: string, before?: string): Promise<void> {
+  return once(`tasks ${bot}`, async () => {
+    const known = new Set(Object.keys(app.get().data.chats)), below = before === undefined ? Infinity : taskPages.get()[bot]!.below
+    const x = object(await askMine("GET", `/v1/tasks?bot=${bot}${before === undefined ? "" : `&before=${before}`}`), "answer"), some = list(x.tasks, "tasks", parseChat), next = parseNext(x)
+    putTasks(bot, some, next, below, known)
+    taskPages.set({ ...taskPages.get(), [bot]: { next, atOnce: typeof x.atOnce === "number" ? x.atOnce : 4, below: some.at(-1)?.active ?? 0 } })
+  }, true)
+}
+export const tasks = (bot: string): Promise<void> => taskPage(bot)
+export const moreTasks = (bot: string): Promise<void> => { const next = taskPages.get()[bot]?.next; return next ? taskPage(bot, next) : Promise.resolve() }
 /** `again`: what is here may be wrong. */
 export function models(again = false): Promise<void> {
   if (again) modelsOld = true
@@ -132,9 +144,10 @@ onUpdate((u) => {
   if (u.kind === "changed" && u.what === "models") modelsOld = true
   if (u.kind === "changed" && u.what === "me") void look()
   if (u.kind === "pins") putPins(u.pins)
+  if (u.kind === "start-over" || u.kind === "far-behind") taskPages.set({})
   if (u.kind !== "message" && u.kind !== "bot" && u.kind !== "chat" && u.kind !== "pins") void bring()
 })
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); if (shown.chat !== undefined) void messages(shown.chat) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); target.set(undefined); loading.set([]); running.clear(); failed.clear() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); target.set(undefined); loading.set([]); running.clear(); failed.clear() }
