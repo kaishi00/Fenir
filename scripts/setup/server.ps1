@@ -37,10 +37,13 @@ function Install-Fenir {
   Set-Acl $data $rights
 
   $local = Join-Path $theirs '.fenir\local'
-  # What runs as the owner could have made one of these lead elsewhere, where only an administrator may write.
-  foreach ($part in (Split-Path $local), $local, (Join-Path $local 'identity.json')) {
-    if ((Get-Item -Force $part -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$part is a link to another place. Remove it, then run this again." }
+  # What runs as the owner could make one of these lead elsewhere, where only an administrator may write. Looked at before anything is stopped, and again before it is written.
+  function Assert-NoLinks {
+    foreach ($part in (Split-Path $local), $local, (Join-Path $local 'identity.json')) {
+      if ((Get-Item -Force $part -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$part is a link to another place. Remove it, then run this again." }
+    }
   }
+  Assert-NoLinks
 
   # What the runner has started goes on meanwhile, and the new one finds it. So only these two are ended, and not their tasks.
   Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null
@@ -57,6 +60,7 @@ function Install-Fenir {
   $secret = & $run (Join-Path $app 'packages\server\src\main.ts') local-runner local --dir $data
   if ($LASTEXITCODE -or -not $secret) { throw "The server couldn't make a secret for the runner." }
   New-Item -ItemType Directory -Force $local | Out-Null
+  Assert-NoLinks
   [IO.File]::WriteAllText((Join-Path $local 'identity.json'), (ConvertTo-Json -Compress @{ address = $at; secret = "$secret"; server = $data }))
 
   # Which runner contains commands here (packages/runner/src/containment.ts). If it was Fenir's own for another owner, it is this one's turn.
