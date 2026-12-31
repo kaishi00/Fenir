@@ -4,6 +4,7 @@ import type { Did } from "@fenir/protocol"
 import { type Chats, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { html, readApart, type Read } from "../long/apart.ts"
+import { readers } from "../kept/types.ts"
 import type { NewLong, Saved } from "../long/store.ts"
 import type { Access, Db } from "../storage.ts"
 import type { Drawn } from "./firecrawl.ts"
@@ -15,6 +16,7 @@ const longestName = 300
 /** A page with less text than this, in characters, may show the rest only in a browser. */
 const almostNone = 200
 const isHtml = (type: string) => type === "text/html" || type === "application/xhtml+xml"
+const isPdf = (type: string) => /^application\/(?:x-)?pdf$/.test(type)
 const isText = (type: string) => /^text\/|^application\/(?:[\w.-]+\+)?(?:json|xml)$|^application\/(?:x-ndjson|yaml|x-yaml|toml)$/.test(type)
 
 /** Text that is no page, such as a list or data. */
@@ -48,7 +50,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
   })
 
   async function load(address: string, signal: AbortSignal): Promise<Read> {
-    const { address: at, type, charset, bytes } = await outside.open(address, signal, (t) => t === "" || isHtml(t) || isText(t))
+    const { address: at, type, charset, bytes } = await outside.open(address, signal, (t) => t === "" || isHtml(t) || isPdf(t) || isText(t))
+    if (isPdf(type) || (!type && bytes.toString("latin1", 0, 5) === "%PDF-")) return readApart(readers["application/pdf"]!, bytes, {}, signal)
     const asPage = isHtml(type) || (!type && /^\s*</.test(bytes.toString("latin1", 0, 200))), draw = draws(), read = asPage ? await readApart(html, bytes, { address: at, ...(charset ? { charset } : {}) }, signal) : plain(bytes, charset)
     const size = (r: Read) => r.texts.reduce((n, t) => n + t.text.trim().length, 0)
     if (asPage && draw && size(read) < almostNone) {

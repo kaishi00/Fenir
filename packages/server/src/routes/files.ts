@@ -8,8 +8,8 @@ import { route, Stream, type Context } from "../http.ts"
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 
 route("files", "GET", "/v1/files", (c) => c.kept.list(account(c), c.query.get("words") ?? undefined, c.query.get("before") ?? undefined))
-/** `size`: how many bytes it has. They come after this, in pieces. */
-route("file-begin", "POST", "/v1/files", (c) => { const a = account(c), b = object(c.body, "body"); return { file: c.kept.begin(a, id(b.id), text(b.name, "name"), integer(b.size, "size")) } })
+/** `size`: how many bytes it has. They come after this, in pieces. `smallOf`: a picture of theirs, for the copy that models get of it. */
+route("file-begin", "POST", "/v1/files", (c) => { const a = account(c), b = object(c.body, "body"); return { file: c.kept.begin(a, id(b.id), text(b.name, "name"), integer(b.size, "size"), b.smallOf === undefined ? null : id(b.smallOf, "smallOf")) } })
 route("file", "GET", "/v1/files/:file", (c) => ({ file: c.kept.get(account(c), c.params.file!) }))
 /** The body is the bytes themselves. `at`: where in the file they begin. If something is missing before them, the answer says how far it is, in `has`. */
 route("file-bytes", "PUT", "/v1/files/:file/bytes", async (c) => {

@@ -353,7 +353,7 @@ test("the models are those the person's plan offers", async (t) => {
   const ai = openai(t, { models: () => models })
   await assert.rejects(chatgpt.models(ana, soon()), because("not-signed-in"))
   await signIn()
-  assert.deepEqual(await chatgpt.models(ana, soon()), ["gpt-6.3-astra", "gpt-6.2-sol"].map((id) => ({ id, name: id.toUpperCase(), context: 272_000, efforts: ["low", "medium", "high", "xhigh", "max"] })))
+  assert.deepEqual(await chatgpt.models(ana, soon()), ["gpt-6.3-astra", "gpt-6.2-sol"].map((id) => ({ id, name: id.toUpperCase(), context: 272_000, sees: true, efforts: ["low", "medium", "high", "xhigh", "max"] })))
   assert.equal(ai.sent.at(-1)!.token, "access-secret-1")
   models = json({ error: "access-secret-1" }, 503)
   await assert.rejects(chatgpt.models(ana, soon()), { message: "ChatGPT didn't say which models the plan offers (503). Try again later." })
@@ -362,7 +362,7 @@ test("the models are those the person's plan offers", async (t) => {
     await assert.rejects(chatgpt.models(ana, soon()), { message: "ChatGPT didn't say which models the plan offers. Try again later." }, other)
   }
   models = json({ models: [{ slug: "gpt-6.2-sol", visibility: "list" }] })
-  assert.deepEqual(await chatgpt.models(ana, soon()), [{ id: "gpt-6.2-sol", name: "gpt-6.2-sol", context: 272_000, efforts: ["low", "medium", "high", "xhigh", "max"] }])
+  assert.deepEqual(await chatgpt.models(ana, soon()), [{ id: "gpt-6.2-sol", name: "gpt-6.2-sol", context: 272_000, sees: true, efforts: ["low", "medium", "high", "xhigh", "max"] }])
 })
 
 test("a key in the server's environment is never used", async (t) => {

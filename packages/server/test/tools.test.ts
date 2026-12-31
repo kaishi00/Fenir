@@ -362,7 +362,7 @@ describe("what an answer with tools took", { tags: ["tokens.every-request"] }, (
     })
 
   test("a Bot Chat that gets too long goes on in the middle of an answer, and says from where", async (t) => {
-    const { a, ana, chat: _ } = await setup(t, async () => ({ text: "word ".repeat(264).trim() })), [bot] = await a.bots(ana), chat = bot!.chat, { ask } = a.ai
+    const { a, ana, chat: _ } = await setup(t, async () => ({ text: "word ".repeat(264).trim() }), { small: 1500 }), [bot] = await a.bots(ana), chat = bot!.chat, { ask } = a.ai
     a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null })
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: { ...model, model: "stand-in-small" } })
     await a.send(ana, chat, `no count ${"early ".repeat(60)}`)
@@ -370,6 +370,6 @@ describe("what an answer with tools took", { tags: ["tokens.every-request"] }, (
     await a.send(ana, chat, "use note 1 this")
     const m = await a.answered(ana, chat), all = await a.messages(ana, chat)
     assert.deepEqual([m.state, m.since, a.ai.asked[1]!.messages.length, a.ai.asked[2]!.messages.length], ["done", all[2]!.id, 3, 3])
-    assert.equal(contextOf(a.db(ana), chat, { bot: { name: "Fenir" }, ref: { ...model, model: "stand-in-small" }, context: 1200, tools: a.ai.asked[0]!.tools }).since, all[2]!.id)
+    assert.equal(contextOf(a.db(ana), chat, { bot: { name: "Fenir" }, ref: { ...model, model: "stand-in-small" }, context: 1300, tools: a.ai.asked[0]!.tools }).since, all[2]!.id)
   })
 })
