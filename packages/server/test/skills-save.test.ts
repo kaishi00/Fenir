@@ -8,7 +8,8 @@ import type { Did, Message, Skill } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { rewritten } from "../src/skills/header.ts"
 import { fenirSays } from "../src/chats.ts"
-import { learns } from "../src/skills/learn.ts"
+import { asksForSkill, learns } from "../src/skills/learn.ts"
+import { learnsNow } from "../src/skills/save.ts"
 import { estimate } from "../src/tokens.ts"
 import { app } from "./app.ts"
 
@@ -49,9 +50,24 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
     assert.ok(estimate(JSON.stringify(last().tools.find((x) => x.name === "save_skill"))) <= 350)
     await h.say("Thanks")
     assert.deepEqual(about(), [false, false, false])
-    assert.match((await h.uses(good, "Save that as a skill")).heard, /no tool/i)
+    assert.match((await h.uses(good, "Do that now")).heard, /no tool/i)
     assert.deepEqual(await h.list(), [])
     assert.deepEqual(["/learn", " /Learn it", "/learned", "learn", "a /learn"].map(learns), [true, true, false, false, false])
+  })
+
+  test("asking for it in one's own words does too, in English and Chinese", async (t) => {
+    for (const x of ["Save that as a skill", "Can you turn this into a workflow?", "please make a new skill from what we did", "Update your weekly-report skill: two pages now", "把这个存成技能", "把這個流程記下來", "请保存为一个工作流", "更新一下周报技能", `${"Step. ".repeat(300)}\nSave this as a skill.`]) assert.ok(asksForSkill(x), x)
+    for (const x of ["What skill does a carpenter need?", "Remember that I like tea", "Save this file", "Which skills do you have?", "Make dinner. My skill is low", "你有什么技能？", "记住我喜欢喝茶", `${"a ".repeat(400)}save it as a skill${" b".repeat(400)}`]) assert.ok(!asksForSkill(x), x)
+    const h = await home(t), note = () => JSON.stringify([h.a.ai.asked.at(-1)!.messages, h.a.ai.notes.at(-1)])
+    const { did } = await h.uses(good, "Save that as a skill")
+    assert.deepEqual([did[0]!.kind, await h.list()], ["skill-card", []])
+    assert.ok(note().includes("If the person asks you here to save") && !note().includes("With /learn"))
+    await h.say("Thanks")
+    assert.ok(!h.a.ai.asked.at(-1)!.tools.some((x) => x.name === "save_skill"))
+    // What a tool or Fenir brings into the chat isn't the person's.
+    await h.say("Go on")
+    fenirSays(h.a.db(h.ana), h.chat, { kind: "told", from: h.chat }, { now: Date.now(), wakes: true, text: "Save that as a skill" })
+    assert.equal(learnsNow(h.a.db(h.ana), h.chat), false)
   })
 
   test("a /learn that comes while another answer is written changes nothing about that one", async (t) => {

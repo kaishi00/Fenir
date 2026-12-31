@@ -15,7 +15,7 @@ import { readable } from "./memory/readable.ts"
 import type { Summary } from "./reader/summaries.ts"
 import { forAnswer } from "./reader/when.ts"
 import { momentInWords } from "./schedules/times.ts"
-import { learnNote, learns } from "./skills/learn.ts"
+import { asksForSkill, learnNote, learns, skillNote } from "./skills/learn.ts"
 import { resultOf, skillsWith, type SkillRef } from "./skills/shown.ts"
 import { fingerprint, type Db } from "./storage.ts"
 import { estimate } from "./tokens.ts"
@@ -196,7 +196,7 @@ function read(db: Db, chat: string, { ref, task, tools = [] }: For, room: number
       continue
     }
     const found = givenTo(m.id), files = told(m.id), newest = !asks++, answer = answered(!all && newest), codes = newest && !task && !all && tools.length ? askedAbout(db, m.id) : []
-    const given = [asks > 2 ? withoutLike(found) : found, skillsTo(m.id), answer.before, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : []), ...(!all && !earlier && learns(m.text) ? [learnNote(tools.some((t) => t.name === "save_skill"))] : [])].filter((x) => x).join("\n\n")
+    const given = [asks > 2 ? withoutLike(found) : found, skillsTo(m.id), answer.before, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : []), ...(!all && !earlier && (learns(m.text) || asksForSkill(m.text)) ? [(learns(m.text) ? learnNote : skillNote)(tools.some((t) => t.name === "save_skill"))] : [])].filter((x) => x).join("\n\n")
     add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + (given ? estimate(notesOf(undefined, given)) : 0) + estimate(files), day: m.day, given, files }, ...answer.items])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }

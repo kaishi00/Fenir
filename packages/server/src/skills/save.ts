@@ -1,4 +1,4 @@
-// What a bot suggests to save when the person asks for it with "/learn": always a
+// What a bot suggests to save when the person asks for it, with "/learn" or in their own words: always a
 // card, and the person's tap on that does it. It can be taken back.
 import { randomUUID } from "node:crypto"
 import type { Did, Skill } from "@fenir/protocol"
@@ -13,7 +13,7 @@ import { NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { sameWork } from "./find.ts"
 import { rewritten } from "./header.ts"
-import { learns } from "./learn.ts"
+import { asksForSkill, learns } from "./learn.ts"
 import { lineOf, onePart, type SkillRef } from "./shown.ts"
 import { filesIn, filesOf, sameName, slug, textOf, type Row, type Skills } from "./store.ts"
 import { writing, type SkillUse } from "./use.ts"
@@ -39,7 +39,7 @@ export const learnsNow = (db: Db, chat: string): boolean => {
   const asked = db.prepare(`WITH before AS (SELECT text, sender, wakes, created FROM messages WHERE chat = ?1 AND created < coalesce((SELECT created FROM messages WHERE chat = ?1 AND state = 'writing'), 9e15)),
     last AS (SELECT max(created) AS at FROM before WHERE sender = 'person' OR wakes = 1)
     SELECT text FROM before, last WHERE sender = 'person' AND created <= at AND created > coalesce((SELECT max(created) FROM before, last WHERE sender = 'model' AND created < at), -1)`).all({ 1: chat }) as { text: string }[]
-  return asked.some((m) => learns(m.text))
+  return asked.some((m) => learns(m.text) || asksForSkill(m.text))
 }
 
 /** Saves of a bot, by the ID that its answer shows. What a card holds goes once it is answered. */
@@ -68,7 +68,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
   }
 
   async function save(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<Awaited<ReturnType<Tool["run"]>>> {
-    if (!learnsNow(chats.open(a), chat)) throw new Refused("Not suggested: the person didn't ask for it with /learn.")
+    if (!learnsNow(chats.open(a), chat)) throw new Refused("Not suggested: the person didn't ask for it.")
     const db = chats.open(a), { bot } = chats.get(a, chat), now = writing(db, chat), name = slug(given(input, "name") ?? ""), description = given(input, "description")?.replace(/\s+/g, " ").trim(), text = given(input, "text")
     if (!name) throw new Refused('Say in "name" what the work is, such as weekly-report.')
     const known = () => db.prepare("SELECT s.* FROM skills s JOIN skill_bots b ON b.skill = s.id WHERE b.bot = ?").all(bot) as Row[]
@@ -97,7 +97,7 @@ export function openSkillSaves(chats: Chats, skills: Skills, use: SkillUse, mean
   }
 
   return {
-    /** Only for an answer to "/learn". */
+    /** Only for an answer to someone who asks for it. */
     tool: { ...tool, work: "learning", there: (a, chat) => learnsNow(chats.open(a), chat), run: save } satisfies Tool as Tool,
     /** The person's answer to a card, which counts once: a second one gets the first. */
     answer(a: Access, id: string, answer: "done" | "declined"): Card {
