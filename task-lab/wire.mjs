@@ -20,7 +20,7 @@ export function laidOut(body, { layout, model, parent, brief, key }) {
   const b = { ...body, ...(model ? { model } : {}) }
   if (layout === "today") return b
   const at = body.input.indexOf(t.item), before = body.input.slice(0, at), after = body.input.slice(at + 1)
-  if (layout === "group") return { ...b, prompt_cache_key: key, input: [...before, developer(`${t.core}\n\n# What all tasks of this group need to know\n\n${brief}${t.asked}`), user(`<from-fenir>\n# Your task\n\n${t.goal}\n</from-fenir>`), ...after] }
+  if (layout === "group" || layout === "docs") return { ...b, prompt_cache_key: key, input: [...before, developer(`${t.core}\n\n# What all tasks of this group need to know\n\n${brief}${t.asked}`), user(`<from-fenir>\n# Your task\n\n${t.goal}\n</from-fenir>`), ...after] }
   const { tools, tool_choice, ...rest } = b
   return { ...rest, prompt_cache_key: parent.prompt_cache_key, ...(parent.tools ? { tools: parent.tools } : {}), input: [...parent.input, ...before, developer(`From here on you are no longer in that chat with the person. ${t.core.slice(t.core.indexOf("You are"))}\n\n- Above is the chat that this task came from, to look things up in. Work only on the task below, with the tools that were given last. Don't start tasks and don't use the chat's other tools.\n\n# The task\n\n${t.goal}`), ...after] }
 }

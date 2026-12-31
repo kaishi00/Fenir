@@ -51,6 +51,11 @@ const briefField = { type: "string", description: "With the first of several tas
 function withBrief(b: any): any { for (const x of [b, ...b.input]) for (const t of x.tools ?? []) if (t.name === "start_task") { t.parameters.properties = { brief: briefField, ...t.parameters.properties }; t.parameters.required = ["brief", ...t.parameters.required ?? []] } return b }
 const startsIn = (raw: string) => (endOf(raw)?.output ?? []).filter((o: any) => o.type === "function_call" && o.name === "start_task")
 
+/** Some chats give nearly the same one with each task. The first holds for all. */
+const briefOf = (r: any): string => r.starts.find((x: any) => x.brief)?.brief ?? ""
+/** What every task of the coding group reads first, given with the brief. */
+const docs = () => ["docs/ARCHITECTURE.md", "src/money.js", "test/money.test.js"].map((f) => `\n\n## The file ${f}, as it is now\n\n${fs.readFileSync(path.join(here, "code", f), "utf8")}`).join("")
+
 async function record() {
   // What was planned is the same for both ways of handing over: with --brief, only the last message is answered anew.
   const kind = v.brief ? "brief" : "today", planned: string[] = v.brief ? load("today").chat : [], chatRaw: string[] = []
@@ -76,8 +81,8 @@ async function record() {
 
 /** The same group again, with the chat's answers as they were recorded, up to where the tasks begin. */
 async function run() {
-  const layout = v.layout!, r = load(layout === "group" || layout === "fork" ? "brief" : "today"), canned: string[] = [...r.chat, ...r.start], note = { run: `${v.name}${layout}/${v.worker ?? "same"}/${v.start}`, group: v.group }
-  const brief = r.starts.map((x: any) => x.brief).filter(Boolean).join("\n\n"), key = randomUUID().replaceAll("-", "")
+  const layout = v.layout!, r = load(layout === "today" ? "today" : "brief"), canned: string[] = [...r.chat, ...r.start], note = { run: `${v.name}${layout}/${v.worker ?? "same"}/${v.start}`, group: v.group }
+  const brief = briefOf(r) + (layout === "docs" ? docs() : ""), key = randomUUID().replaceAll("-", "")
   let k = 0, parent: any, warm: Promise<void> | undefined, firstDone!: () => void, first: string | undefined; const oneRead = new Promise<void>((ok) => { firstDone = ok }), begun = performance.now(); let started = 0
   const { a, ana, chat } = await open()
   w.plan = (_b: any, task: any) => (task ? { who: "task", layout, model: v.worker, parent, brief, key, note, done: () => { if (task.goal === first) firstDone() } } : { who: "chat", note })
@@ -99,15 +104,19 @@ async function run() {
   let end: any
   for (let i = 0; i < 2400; i++) { await pause(500); const ts = all(); if (ts.length >= r.starts.length && ts.every((x) => !["running", "queued"].includes(x.state))) { const m = (await a.messages(ana, chat)).at(-1); if ((r.starts.some((x: any) => x.then) ? m.from === "model" && m.state !== "writing" : true) || w.stopped) { end = m; break } } }
   const took = Math.round(performance.now() - started), results: any[] = []
-  for (const x of all()) {
+  // Where the chat doesn't go on by itself, the person asks. Its own answer is what they get of all this.
+  if (!w.stopped && end?.from !== "model") { await a.send(ana, chat, v.group === "coding" ? "All tasks have ended. What came of them, in a few lines?" : "All tasks have ended. Give me the plan for the weekend now, on one screen."); for (let i = 0; i < 480; i++) { await pause(500); end = (await a.messages(ana, chat)).at(-1); if (end.from === "model" && end.state !== "writing") break } }
+  const extra = all().slice(r.starts.length).map((x) => x.title)
+  for (const x of all().slice(0, r.starts.length)) {
     const said = (a.db(ana).prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(x.chat)?.text ?? "") as string
     results.push({ title: x.title, state: x.state, why: x.why, steps: a.db(ana).prepare("SELECT count(*) AS n FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL").get(x.chat).n, ...grade(x, said, results.length), said })
   }
   const right = results.reduce((s, x) => s + x.right, 0), of = results.reduce((s, x) => s + x.of, 0)
-  fs.appendFileSync(path.join(out, "results.jsonl"), `${JSON.stringify({ ...note, took, right, of, results, end: end?.text })}\n`)
-  console.log(note.run, note.group, `${right}/${of}`, `${Math.round(took / 1000)} s`, results.map((x) => `${x.what}:${x.right}/${x.of} ${x.state}${x.why ? `(${x.why})` : ""} ${x.steps}`).join(", "), `spent ${w.spent}`)
+  fs.appendFileSync(path.join(out, "results.jsonl"), `${JSON.stringify({ ...note, took, right, of, extra, plan: planOf(end?.text ?? ""), results, end: end?.text })}\n`)
+  console.log(note.run, note.group, `${right}/${of}`, v.group === "research" ? `plan ${planOf(end?.text ?? "").right}/18` : "", extra.length ? `extra: ${extra.join(", ")}` : "", `${Math.round(took / 1000)} s`, results.map((x) => `${x.what}:${x.right}/${x.of} ${x.state}${x.why ? `(${x.why})` : ""} ${x.steps}`).join(", "), `spent ${w.spent}`)
   for (const x of results) if (x.missed.length) console.log("  ", x.what, x.missed.join(" | "))
 }
+function planOf(text: string) { const missed = Object.values(checks as any).flatMap((c: any) => Object.entries(c.must as Record<string, RegExp>).filter(([, re]) => !re.test(text)).map(([k]) => k)); return { right: 18 - missed.length, missed } }
 function grade(x: any, said: string, i: number) {
   let what = "?", got: Record<string, true | string> = {}
   if (v.group === "coding") {
@@ -122,9 +131,10 @@ function grade(x: any, said: string, i: number) {
   const all = Object.entries(got); return { what, of: all.length, right: all.filter(([, r]) => r === true).length, missed: all.filter(([, r]) => r !== true).map(([k, r]) => `${k}: ${r}`) }
 }
 const real = globalThis.fetch
-async function ask(body: any, note: object, who = "probe"): Promise<any> { // through the same wire, so that it is counted
+async function ask(body: any, note: object, who = "probe"): Promise<any> { try { return await asked(body, note, who) } catch (e) { return { status: 0, raw: `no answer: ${(e as Error).message}` } } }
+async function asked(body: any, note: object, who: string): Promise<any> { // through the same wire, so that it is counted
   const id = randomUUID(); w.asks.set(id, { who, layout: "today", note })
-  const res = await real("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": "fenir", "x-lab": id, ...(body.prompt_cache_key ? { "session-id": body.prompt_cache_key } : {}) }, body: JSON.stringify(body) }), raw = await res.text()
+  const res = await real("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "user-agent": "fenir", "x-lab": id, ...(body.prompt_cache_key ? { "session-id": body.prompt_cache_key } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) }), raw = await res.text()
   return { status: res.status, raw, end: endOf(raw) }
 }
 /** Has the provider read what the chat had asked when it started the tasks. Its answer isn't used. */
@@ -136,12 +146,12 @@ async function probe() {
   const bodies = JSON.parse(fs.readFileSync(path.join(out, `bodies-${v.group}.json`), "utf8")) as { parent: any; tasks: any[]; brief: string }, short = { reasoning: { effort: "low" } }
   const fresh = (b: any, word: string) => { const c = structuredClone(b), d = c.input.find((i: any) => i.role === "developer" && typeof i.content === "string"); d.content = `${word}\n${d.content}`; return c } // so that nothing is found from an earlier probe
   const only = v.only?.split(",")
-  for (const model of [v.main!, ...(v.worker ? [v.worker] : [])]) for (const layout of ["today", "group", "group-own-keys", "fork"]) {
+  for (const model of [v.main!, ...(v.worker ? [v.worker] : [])]) for (const layout of ["today", "group", "group-own-keys", "docs", "fork"]) {
     if (only && !only.includes(layout)) continue
     if (layout === "fork" && model !== v.main) continue
     for (const start of ["together", "apart"]) {
       const word = randomUUID().slice(0, 8), key = randomUUID().replaceAll("-", ""), parent = { ...fresh(bodies.parent, word), prompt_cache_key: key }
-      const all = bodies.tasks.slice(0, 3).map((b) => { const x = laidOut(layout === "fork" ? b : fresh(b, word), { layout: layout.split("-")[0], model, parent, brief: bodies.brief, key } as any); return { ...x, ...short, ...(layout === "today" || layout === "group-own-keys" ? { prompt_cache_key: randomUUID().replaceAll("-", "") } : {}) } })
+      const all = bodies.tasks.slice(0, 3).map((b) => { const x = laidOut(layout === "fork" ? b : fresh(b, word), { layout: layout.split("-")[0], model, parent, brief: bodies.brief + (layout === "docs" ? docs() : ""), key } as any); return { ...x, ...short, ...(layout === "today" || layout === "group-own-keys" ? { prompt_cache_key: randomUUID().replaceAll("-", "") } : {}) } })
       if (layout === "fork") await one(`${model} ${layout} ${start} parent`, { ...parent, model, ...short })
       if (start === "together") await Promise.all(all.map((b, i) => one(`${model} ${layout} ${start} ${i + 1}`, b))); else for (const [i, b] of all.entries()) await one(`${model} ${layout} ${start} ${i + 1}`, b)
     }
@@ -154,8 +164,8 @@ async function bodies() {
   w.replay = (b: any, task: any) => { if (task) { if (!tasks.some((x) => taskOf(x)!.goal === task.goal)) tasks.push(structuredClone(b)); return says([words("ok")]) } if (k < canned.length) { if (startsIn(canned[k]!).length) parent = structuredClone(b); return canned[k++] } return says([words("ok")]) }
   for (const [i, text] of g.says.entries()) { await a.send(ana, chat, text); if (i < g.says.length - 1) await a.answered(ana, chat) }
   for (let i = 0; i < 60 && tasks.length < r.starts.length; i++) await pause(250)
-  fs.writeFileSync(path.join(out, `bodies-${v.group}.json`), JSON.stringify({ parent, tasks, brief: r.starts.map((x: any) => x.brief).filter(Boolean).join("\n\n") }))
-  const b = r.starts.map((x: any) => x.brief).filter(Boolean).join("\n\n"); for (const layout of ["today", "group", "fork"]) console.log(layout, tasks.map((x) => size(laidOut(x, { layout, parent, brief: b, key: "k" } as any))).join(" "))
+  fs.writeFileSync(path.join(out, `bodies-${v.group}.json`), JSON.stringify({ parent, tasks, brief: briefOf(r) }))
+  const b = briefOf(r); for (const layout of ["today", "group", "fork"]) console.log(layout, tasks.map((x) => size(laidOut(x, { layout, parent, brief: b, key: "k" } as any))).join(" "))
   console.log("parent", size(parent), "brief", size(b))
 }
 /** What the plan offers. */
