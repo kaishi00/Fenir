@@ -653,6 +653,12 @@
       "kind": "changed",
       "what": "web"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
     }
    ]
   },

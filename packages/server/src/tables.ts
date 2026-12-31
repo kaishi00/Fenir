@@ -76,6 +76,12 @@ CREATE UNIQUE INDEX people_owner ON people (role) WHERE role = 'owner';
   { name: "runners-household", sql: `
 CREATE UNIQUE INDEX runners_household ON runners (kind) WHERE kind = 'household';
 ` },
+  // `phone`: the key of the phone that a session is tied to, once it came in by it. `told`: the relay that its app was last told of.
+  { name: "away", sql: `
+ALTER TABLE sessions ADD COLUMN phone TEXT;
+ALTER TABLE sessions ADD COLUMN told TEXT;
+CREATE INDEX sessions_phone ON sessions (phone) WHERE phone IS NOT NULL;
+` },
 ]
 
 /** Each space.db */

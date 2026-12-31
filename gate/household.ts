@@ -28,6 +28,7 @@ import { signedIn } from "../packages/server/test/session.ts"
 import { standin } from "../packages/server/test/standin.ts"
 import { meaningStandIn } from "../packages/server/test/meaning.ts"
 import { services } from "../packages/server/test/search-services.ts"
+import * as away from "./cases/away.ts"
 import * as bots from "./cases/bots.ts"
 import * as browser from "./cases/browser.ts"
 import * as chats from "./cases/chats.ts"
@@ -77,7 +78,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, people, commands, chats, tasks, schedules, files, bots, browser, memory, skills, notices, tokens, models, web, claude, chatgpt] // the last two sign people out of their plans
+const areas = () => [runners, people, commands, chats, tasks, schedules, files, bots, browser, memory, skills, notices, tokens, models, web, away, claude, chatgpt] // the last two sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {

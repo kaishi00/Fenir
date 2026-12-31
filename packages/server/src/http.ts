@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net"
 import { EngineError, type Asker, type Provider } from "@fenir/engine"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
+import { openAway, type AwayOpen, type Options as AwayOptions } from "./away/open.ts"
+import { Wire } from "./away/wire.ts"
 import { openApprovals, type Approvals } from "./approvals.ts"
 import { openViews, type Views } from "./views.ts"
 import { openBrowser, type BrowserOf } from "./browser.ts"
@@ -69,7 +71,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; long: Long; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings; away: AwayOpen
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -80,6 +82,8 @@ export type Context = {
   runner(): string
   /** Gives the browser its cookie, or takes it away. */
   setCookie(secret: string | undefined): void
+  /** The key of the phone that asks, if it came by iroh. */
+  phone: string | undefined
   /** The secret, if a cookie brought it. */
   cookie: string | undefined
   /** Throws unless the browser says that one of Fenir's own pages sent this. */
@@ -87,6 +91,8 @@ export type Context = {
 }
 export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number; as: "json" | "bytes" }
 export const routes: Route[] = []
+/** All that a phone gets to by iroh before anyone signed in on it. */
+const beforeSignIn = new Set(["house", "set-up", "join-look", "join", "sign-in"])
 
 /** `largest`: how many bytes a request may bring. `as`: what its body is. Bytes come as a Buffer. */
 export function route(name: string, method: string, path: string, handler: Route["handler"], largest = 1 << 20, as: Route["as"] = "json"): void {
@@ -125,8 +131,8 @@ async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
-/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `parallelAt`: where Parallel is, if not at its own address. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number } = {}): http.Server {
+/** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `parallelAt`: where Parallel is, if not at its own address. `away`: how it is reached from outside. */
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; away?: AwayOptions } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => onWeb.home(), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   o.vm?.onSay(commands.sayWhy)
@@ -161,13 +167,14 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   answers.use({ late: (a, chat) => approvals.withdrawLate(a, chat), now: (a, chat) => approvals.withdraw(a, chat) })
   const pins = openPins(server, updates.say)
   const app = o.web === undefined ? undefined : files(o.web)
+  const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => updates.tell("away"), o.away)
 
   /** By what a request gives up on: the session it came from. */
   const working = new Map<AbortSignal, { session: string; end: () => void }>()
   people.onEnd((s) => { for (const w of working.values()) if (w.session === s.id) w.end() })
 
   async function answer(req: http.IncomingMessage, stop: AbortController): Promise<[number, unknown, http.OutgoingHttpHeaders?]> {
-    const gone = stop.signal
+    const gone = stop.signal, phone = req.socket instanceof Wire ? req.socket.phone : undefined
     let ended = false
     try {
       const { pathname: path, searchParams: query } = new URL(req.url ?? "/", "http://fenir")
@@ -175,7 +182,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
         const params = r.method === req.method ? match(r.path, path) : undefined
         if (!params) continue
         const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1], headers: http.OutgoingHttpHeaders = {}
-        const cookie = bearer ? undefined : /(?:^|;)\s*fenir=([^;\s]+)/.exec(req.headers.cookie ?? "")?.[1]
+        const cookie = bearer || phone ? undefined : /(?:^|;)\s*fenir=([^;\s]+)/.exec(req.headers.cookie ?? "")?.[1]
         const ownSite = () => {
           const from = URL.parse(req.headers.origin ?? "")?.host
           if (req.headers["sec-fetch-site"] !== "same-origin" && !(from && from === req.headers.host)) throw new OtherSite("This has to come from Fenir's own page")
@@ -183,13 +190,15 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
         const session = () => {
           // A browser sends the cookie along whoever asks, so a change needs more than that.
           if (cookie && req.method !== "GET") ownSite()
-          const s = people.check(bearer ?? cookie ?? "") ?? none()
-          names.saw(s.person, req.headers.host)
+          const s = people.check(bearer ?? cookie ?? "", phone) ?? none()
+          if (phone) away.knows(phone)
+          else names.saw(s.person, req.headers.host)
           working.set(gone, { session: s.id, end: () => { ended = true; stop.abort() } })
           return s
         }
+        if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, runnerAsks, jobs, browser, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, reader, memory, asks, approvals, kept, long, skills, meaning, notices, push, web: onWeb, away, phone, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -200,7 +209,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
         }
         return [200, (await r.handler({ ...c, body: await read(req, r) })) ?? {}, headers]
       }
-      return [404, { error: "not found" }]
+      return phone ? none() : [404, { error: "not found" }]
     } catch (e) {
       if (ended) return [401, { error: "not signed in" }]
       const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode || e instanceof WrongPassword || e instanceof OtherSite ? 403 : e instanceof TooSoon ? 429 : e instanceof OutcomeUnknown ? 502
@@ -211,8 +220,8 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     } finally { working.delete(gone) }
   }
 
-  const web = http.createServer(async (req, res) => {
-    if (app && await app(req, res)) return
+  const heard: http.RequestListener = async (req, res) => {
+    if (app && !(req.socket instanceof Wire) && await app(req, res)) return
     const gone = new AbortController()
     res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back
     const [status, body, headers] = await answer(req, gone)
@@ -222,9 +231,13 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     if (res.destroyed) return
     res.writeHead(status, { ...headers, ...said.headers, "content-type": "application/json", "cache-control": "no-store" })
     res.end(said.data)
-  })
+  }
+  const web = http.createServer(heard)
+  /** What comes by iroh. An app there ends its side once it has asked, and still waits for the answer. */
+  const far = http.createServer(heard)
+  Object.assign(far, { httpAllowHalfOpen: true }) // which its types leave out
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
-  web.on("listening", () => { void notices.start(); void schedules.start(); void tasks.resume(); void reader.start(); void kept.start() })
-  web.on("close", () => { views.close(); runnerAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume(); void reader.start(); void kept.start() })
+  web.on("close", () => { void away.close(); views.close(); runnerAsks.close(); schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

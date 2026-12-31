@@ -90,6 +90,14 @@ export const behaviors: Record<string, Behavior> = {
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },
+  "away.reach": {
+    promise: "A phone reaches Fenir from anywhere, the way the owner chose: through a relay, without one, at an address of their own, or not at all.",
+    real: ["Phone"],
+    open: "The app can't yet, and Fenir's own relay isn't there. No real phone has tried it.",
+  },
+  "away.keys": {
+    promise: "From outside, only a phone that someone signed in on gets further than signing in, and what was copied from it opens nothing from another phone.",
+  },
   "chat.reply": {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,

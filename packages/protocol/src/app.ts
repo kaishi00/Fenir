@@ -206,7 +206,7 @@ const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["o
 export type State = (typeof states)[number]
 /** "steered": the person said something meanwhile, so it went on in another answer. */
 const states = ["writing", "done", "steered", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile", "schedules", "tasks", "files", "skills", "web"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "schedules", "tasks", "files", "skills", "web", "away"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
@@ -516,6 +516,18 @@ export function parseWeb(x: unknown): Web {
       return { key: some("key"), searxng: some("searxng"), firecrawl: some("firecrawl"), home: list(o.home, "home", (n) => text(n, "network")), people: list(o.people, "people", (z) => { const p = object(z, "person"); return { person: id(p.person, "person"), ...counts(p) } }) }
     }),
   }
+}
+
+export const awayWays = ["fenir", "relay", "straight", "address", "home"] as const
+/**
+ * How Fenir is reached from outside the home. `way`: through Fenir's own relay, through one of the owner's, with none, at an address of the
+ * owner's own such as Tailscale's, or not at all, and null until the owner chose. `key`: who the server is, for the first three. `at`: where it
+ * is reached straight. `up`: whether it can be reached that way now. `ready`: whether Fenir's own relay is there to choose.
+ */
+export type Away = { way: (typeof awayWays)[number] | null; key: string | null; relay: string | null; address: string | null; at: string[]; up: boolean; trouble: string | null; ready: boolean }
+export function parseAway(x: unknown): Away {
+  const a = object(x, "away"), or = (k: "key" | "relay" | "address" | "trouble") => (a[k] === null ? null : text(a[k], k))
+  return { way: a.way === null ? null : oneOf(a.way, "way", awayWays), key: or("key"), relay: or("relay"), address: or("address"), at: list(a.at, "at", (y) => text(y, "address")), up: a.up === true, trouble: or("trouble"), ready: a.ready === true }
 }
 
 /** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */

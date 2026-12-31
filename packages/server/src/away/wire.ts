@@ -1,0 +1,76 @@
+// How the server is reached without an address: iroh, which finds a way from
+// one key to another, straight or through a relay that can't read along. Each
+// request comes on a stream of its own and is HTTP, as everywhere else.
+import { Duplex } from "node:stream"
+import type { BiStream, Connection, Endpoint } from "@number0/iroh"
+
+export const alpn = Buffer.from("fenir/1")
+
+/** One stream, for Node's HTTP. `phone`: the key of whoever is at the other end. */
+export class Wire extends Duplex {
+  readonly phone: string
+  readonly remoteAddress = "iroh"
+  readonly #s: BiStream
+  constructor(s: BiStream, phone: string) {
+    super({ allowHalfOpen: true })
+    this.#s = s
+    this.phone = phone
+  }
+  override _read(): void { this.#s.recv.read(65536).then((b) => this.push(b.length ? Buffer.from(b) : null), (e) => this.destroy(e)) }
+  override _write(b: Buffer, _: BufferEncoding, done: (e?: Error) => void): void { this.#s.send.writeAll(b).then(() => done(), done) }
+  override _final(done: () => void): void { this.#s.send.finish().then(done, done) }
+  override _destroy(_: Error | null, done: () => void): void {
+    void this.#s.recv.stop(0n).catch(() => {})
+    if (!this.writableFinished) void this.#s.send.reset(0n).catch(() => {})
+    done()
+  }
+  // What HTTP asks of a socket and a stream doesn't have.
+  setTimeout(): this { return this }
+  setNoDelay(): this { return this }
+  setKeepAlive(): this { return this }
+  ref(): this { return this }
+  unref(): this { return this }
+}
+
+/** The server's end, for as long as it is open. */
+export type End = {
+  key: string
+  /** Where it can be reached straight, as far as it knows. */
+  at(): string[]
+  /** Its relay has it, or it needs none. */
+  up(): boolean
+  close(): Promise<void>
+}
+/** `relay`: null for none. `port`: the one it had before, which it gets again if that is free. `on`: whoever connects. `changed`: something it says is another now. */
+export type Bind = (o: { secret: Uint8Array; relay: string | null; port: number | null; on: (c: Connection) => void; changed: () => void }) => Promise<End>
+
+export const binds: Bind = async (o) => {
+  // Only here, so that a computer it isn't made for runs everything else.
+  const { Endpoint, RelayMode, presetMinimal } = await import("@number0/iroh")
+  const open = (port: number | null) => {
+    const b = Endpoint.builder()
+    presetMinimal(b) // no directory: a phone learns the key and the relay from Fenir itself
+    b.secretKey(o.secret)
+    b.alpns([alpn])
+    b.relayMode(o.relay === null ? RelayMode.disabled() : RelayMode.customFromUrls([o.relay]))
+    if (port !== null) b.bindAddr(`0.0.0.0:${port}`)
+    return b.bind()
+  }
+  const end: Endpoint = await open(o.port).catch((e) => { if (o.port === null) throw e; return open(null) })
+  const watching = [end.watchAddr(o.changed), end.watchHomeRelay(o.changed)]
+  void (async () => {
+    for (let next; (next = await end.acceptNext()); ) {
+      const coming = next
+      void (async () => { o.on(await (await coming.accept()).connect()) })().catch(() => {}) // it left again
+    }
+  })().catch(() => {})
+  return {
+    key: end.id().toString(),
+    at: () => end.addr().directAddresses(),
+    up: () => o.relay === null || end.homeRelayStatus().some((r) => r.isConnected),
+    async close() {
+      await Promise.all(watching.map((w) => w.stop()))
+      await end.close()
+    },
+  }
+}
