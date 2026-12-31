@@ -15,7 +15,8 @@ export type Tool = {
 }
 export type Message =
   /** `notes`: what the server adds for the model, which the person didn't write. It says so itself. */
-  | { from: "person"; text: string; notes?: string }
+  /** `fenir`: all of it is from Fenir, such as what came of a task. Providers know only two sides, so it stands on the person's, and an adapter never says that they wrote it. */
+  | { from: "person"; text: string; notes?: string; fenir?: true }
   /** `kept` is Answer.kept, unchanged. */
   | { from: "model"; kept: string }
   /** An answer that broke off, as far as the person can see it. */
