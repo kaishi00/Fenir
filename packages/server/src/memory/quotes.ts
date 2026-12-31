@@ -23,11 +23,15 @@ export function copied(text: string, words: string): boolean {
  * remember" asks for something else.
  */
 const wish = new RegExp(`(?<!${letter})(remember(?!s|ed|ing)|memori[sz]e|keep in mind|merk[e]? (dir|es|das|euch)|behalte|onthoud|recuerda|recuérda|acuérdate|memoriza|souviens|retiens|mémorise|lembre|lembra|ricorda|ricordati|zapamiętaj|запомни|запомните|запам.ятай|kom ihåg|husk at|muista|hatırla|aklında tut|ingatlah|ingat bahwa|nhớ|تذكر|याद रख|记住|記住|记下|記下|覚えて|기억해)`, "u")
-const goes = new RegExp(`(?<!${letter})(forget|delete|remove|erase|lösch|vergiss|vergesst|vergessen sie|vergeet|olvida|olvídalo|oublie|oubliez|esquece|esqueça|dimentica|scorda|zapomnij|забудь|забудьте|glöm|glem|unohda|unut|lupakan|quên|انس|भूल जा|忘掉|忘了|忘记|忘記|忘れて|잊어|borra|elimina|efface|supprime|apaga|apague|cancella|verwijder|wis(?!${letter})|usuń|удали|видали|ta bort|slett|slet|poista|sil(?!${letter})|hapus|xóa|احذف|हटा|删|刪|削除|消して|삭제|지워)`, "u")
-const keeps = /(^|[^\p{L}])(do|did|don't|didn't|can't|never|not) (you |i |we )?(ever )?forget/u
+/** Said to the bot: "delete it" and not "I deleted it". Where this misses a request, the person gets a card. The other way round, something would be gone by mistake. */
+const goes = new RegExp(`(?<!${letter})(?:forget|delete|remove|erase|vergiss|vergesst|vergessen sie|lösch|lösche|löschen sie|vergeet|verwijder|wis|olvida|olvídalo|borra|bórralo|elimina|oublie|oubliez|efface|effacez|supprime|supprimez|esquece|esqueça|apaga|apague|dimentica|scorda|cancella|zapomnij|usuń|забудь|забудьте|удали|удалите|видали|glöm|ta bort|glem|slett|slet|unohda|poista|unut|sil|lupakan|hapus|quên|xóa|انس|احذف|भूल जा|भूल जाओ|हटा दो|忘掉|忘了|忘记|忘記|删掉|删除|刪掉|刪除|忘れて(?![たいし])|削除して(?![たい])|消して(?![たい])|잊어 ?줘|삭제해 ?줘|지워 ?줘)(?!${letter})`, "u")
+/** What turns it around, anywhere in the same sentence. */
+const not = new RegExp(`n't(?!${letter})|(?<!${letter})(?:not|dont|never|no|nothing|without|nicht|nichts|kein|keine|nie|niemals|niet|nooit|geen|nunca|jamás|ne|pas|jamais|não|non|mai|не|ні|никогда|inte|aldrig|ikke|aldri|älä|değil|jangan|đừng|không|لا|मत|नहीं)(?!${letter})|(?<!${letter})n'|[不别別勿]|没有|沒有|ないで|지 ?마`, "u")
+/** What somebody says of themselves: "I forget things". */
+const own = new RegExp(`(?<!${letter})(?:i|ich|ik|yo|je|eu|io|jag|jeg|я|ja|tôi) (?:${letter}+ )?(?:forget|delete|remove|erase|lösche|vergeet|verwijder|wis|efface|oublie|glem|slet|quên|xóa)(?!${letter})|我.{0,3}[忘删刪]`, "u")
 /** Whether words of the person ask to forget something. To speak of it isn't that. */
-export const asksToForget = (words: string): boolean => goes.test(loose(words)) && !keeps.test(loose(words))
-const whether = /(^|[^\p{L}])(do|did|does|don't|didn't|can't) (you|i|we) (still )?(even )?remember/u
+export const asksToForget = (words: string): boolean => loose(words).split(/(?<=[.!?;。！？])/).some((x) => goes.test(x) && !not.test(x) && !own.test(x))
+const whether = /(^|[^\p{L}])((do|did|does|don't|didn't|can't) (you|i|we) (still )?(even )?|(don't|dont|not|never|nicht|nichts|no|não|non|niet) (ever )?)(remember|memori[sz]e|merken?|recuerdes|lembre|ricordare|onthoud)/u
 const asksToRemember = (words: string): boolean => wish.test(loose(words)) && !whether.test(loose(words))
 /** Words for how it is asked and where it stands, which say nothing about what to remember. */
 const nothing = new Set("page pages site website article link file document pdf text read look open check tell remember person user http https www com org net html htm seite artikel datei lies lesen merke merken please bitte yes yeah ok okay sure ja sí oui sim página artículo archivo lee leer article fichier lis lire pagina articolo leggi".split(" "))
