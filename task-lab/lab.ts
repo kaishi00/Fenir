@@ -46,7 +46,9 @@ async function open() {
   return { a, ana, chat }
 }
 const file = (kind: string) => path.join(out, `recorded-${v.group}-${kind}.json`), load = (kind: string) => JSON.parse(fs.readFileSync(file(kind), "utf8"))
-const briefNote = '<from-fenir>\nHere start_task takes one more field, "brief": what all tasks for this need to know, such as decisions, rules and corrections. Give it with the first one only. All of them get it, word for word, before their own goal. So write in each goal only what is that task\'s own.\n</from-fenir>'
+const briefField = { type: "string", description: "With the first of several tasks that you start for one thing: all that every one of them needs to know, such as decisions, corrections and rules. Each gets it word for word before its own goal, so say in the goals only what is that task's own. With the others: empty" }
+/** The request that starts the tasks, with a field more in start_task. */
+function withBrief(b: any): any { for (const x of [b, ...b.input]) for (const t of x.tools ?? []) if (t.name === "start_task") { t.parameters.properties = { brief: briefField, ...t.parameters.properties }; t.parameters.required = ["brief", ...t.parameters.required ?? []] } return b }
 const startsIn = (raw: string) => (endOf(raw)?.output ?? []).filter((o: any) => o.type === "function_call" && o.name === "start_task")
 
 async function record() {
@@ -60,13 +62,14 @@ async function record() {
   const plannedN: number[] = []
   for (const [i, text] of g.says.entries()) {
     last = i === g.says.length - 1
-    if (last && v.brief) { const old = w.replay; w.replay = (b: any, x: any) => { if (!x) b.input.push({ role: "user", content: [{ type: "input_text", text: briefNote }] }); return old(b, x) } }
+    if (last && v.brief) { const old = w.replay; w.replay = (b: any, x: any) => { if (!x) withBrief(b); return old(b, x) } }
     await a.send(ana, chat, text)
     if (last) { for (let i = 0; i < 600 && !chatRaw.some((r) => startsIn(r).length); i++) { await pause(500); const m = (await a.messages(ana, chat)).at(-1); if (m.from === "model" && m.state !== "writing" && !chatRaw.some((r) => startsIn(r).length)) throw new Error(`No tasks were started. It said: ${m.text} ${m.problem ?? ""}`) } await pause(v.dry ? 500 : 3000); break }
     const m = await a.answered(ana, chat); if (m.state !== "done") throw new Error(`The chat: ${m.state} ${m.problem}`)
     plannedN.push(chatRaw.length)
   }
   const at = chatRaw.findIndex((r) => startsIn(r).length), starts = startsIn(chatRaw[at]!)
+  if (starts.length !== n || (v.brief && !starts.some((x: any) => JSON.parse(x.arguments).brief?.length > 200))) throw new Error(`Not usable: ${starts.length} of ${n} tasks. ${JSON.stringify(starts.map((x: any) => x.arguments))}`)
   fs.writeFileSync(file(kind), JSON.stringify({ chat: chatRaw.slice(0, plannedN.at(-1)), start: chatRaw.slice(plannedN.at(-1), at + 1), starts: starts.map((x: any) => JSON.parse(x.arguments)) }, null, 1))
   console.log(kind, starts.length, "tasks", starts.map((x: any) => x.arguments.length).join(" "))
 }
@@ -94,7 +97,7 @@ async function run() {
   }
   const all = () => a.db(ana).prepare("SELECT t.chat, t.state, t.why, c.title FROM tasks t JOIN chats c ON c.id = t.chat ORDER BY t.nr").all() as any[]
   let end: any
-  for (let i = 0; i < 2400; i++) { await pause(500); const ts = all(); if (ts.length >= r.starts.length && ts.every((x) => !["running", "queued"].includes(x.state))) { const m = (await a.messages(ana, chat)).at(-1); if (m.from === "model" && m.state !== "writing" || w.stopped) { end = m; break } } }
+  for (let i = 0; i < 2400; i++) { await pause(500); const ts = all(); if (ts.length >= r.starts.length && ts.every((x) => !["running", "queued"].includes(x.state))) { const m = (await a.messages(ana, chat)).at(-1); if ((r.starts.some((x: any) => x.then) ? m.from === "model" && m.state !== "writing" : true) || w.stopped) { end = m; break } } }
   const took = Math.round(performance.now() - started), results: any[] = []
   for (const x of all()) {
     const said = (a.db(ana).prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(x.chat)?.text ?? "") as string
@@ -149,7 +152,7 @@ async function probe() {
 async function bodies() {
   const r = load("brief"), canned = [...r.chat, ...r.start]; let k = 0, parent: any; const tasks: any[] = [], { a, ana, chat } = await open()
   w.replay = (b: any, task: any) => { if (task) { if (!tasks.some((x) => taskOf(x)!.goal === task.goal)) tasks.push(structuredClone(b)); return says([words("ok")]) } if (k < canned.length) { if (startsIn(canned[k]!).length) parent = structuredClone(b); return canned[k++] } return says([words("ok")]) }
-  for (const text of g.says) { await a.send(ana, chat, text); await a.answered(ana, chat) }
+  for (const [i, text] of g.says.entries()) { await a.send(ana, chat, text); if (i < g.says.length - 1) await a.answered(ana, chat) }
   for (let i = 0; i < 60 && tasks.length < r.starts.length; i++) await pause(250)
   fs.writeFileSync(path.join(out, `bodies-${v.group}.json`), JSON.stringify({ parent, tasks, brief: r.starts.map((x: any) => x.brief).filter(Boolean).join("\n\n") }))
   const b = r.starts.map((x: any) => x.brief).filter(Boolean).join("\n\n"); for (const layout of ["today", "group", "fork"]) console.log(layout, tasks.map((x) => size(laidOut(x, { layout, parent, brief: b, key: "k" } as any))).join(" "))

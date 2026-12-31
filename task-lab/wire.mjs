@@ -34,6 +34,7 @@ export function openWire({ log, most, real = globalThis.fetch, spent = 0 }) {
     if (at !== url) { if (at.startsWith("https://api.openai.com/v1/models")) return w.models ? w.models() : real(input, init); throw new Error("The lab reaches only the model.") }
     const request = new Request(input, init), given = JSON.parse(await request.text()), own = w.asks.get(request.headers.get("x-lab")), t = own ? undefined : taskOf(given), plan = own ?? w.plan(given, t), who = plan.who ?? (t ? "task" : "chat")
     const canned = own ? undefined : w.replay(given, t)
+    if (canned instanceof Response) return canned
     if (canned) { w.onRaw(given, given, canned, t); return new Response(canned, { headers: { "content-type": "text/event-stream" } }) }
     const body = t ? laidOut(given, plan) : given
     const could = size(body) + 6000

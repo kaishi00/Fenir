@@ -7,7 +7,7 @@ export function play(w, { says, words, here, group }) {
   w.model = async (b, t) => {
     const last = b.input.at(-1), s = JSON.stringify(b.input)
     if (!t) {
-      if (/Start one task for each|three tasks side by side/.test(JSON.stringify(b.input.filter((i) => i.role === "user").slice(-2))) && !b.input.some((i) => i.type === 'function_call' && i.name === 'start_task')) return says((group === "coding" ? mods : Object.keys(trips)).map((m, i) => call("start_task", { title: `${m}`, goal: `Do ${m}.`, then: "Sum up.", ...(s.includes('one more field') && !i ? { brief: "Shared rules. ".repeat(100) } : {}) })), use(b))
+      if (/Start one task for each|three tasks side by side/.test(JSON.stringify(b.input.filter((i) => i.role === "user").slice(-2))) && !b.input.some((i) => i.type === 'function_call' && i.name === 'start_task')) return says((group === "coding" ? mods : Object.keys(trips)).map((m, i) => call("start_task", { title: `${m}`, goal: `Do ${m}.`, ...(group === "coding" ? {} : { then: "Sum up." }), ...(s.includes("With the first of several") && !i ? { brief: "Shared rules. ".repeat(100) } : {}) })), use(b))
       if (last.role === "user" && group === "coding" && /Read docs/.test(JSON.stringify(last))) return says([call("read_file", { path: "docs/ARCHITECTURE.md" })], use(b))
       return says([msg("Fine.")], use(b))
     }
