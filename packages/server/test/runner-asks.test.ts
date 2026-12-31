@@ -136,3 +136,13 @@ test("a computer that was removed, or isn't heard of anymore, is let go", async 
   h.server.db.prepare("UPDATE runners SET seen = 1 WHERE id = ?").run(h.runner)
   await assert.rejects(asked, OutcomeUnknown)
 })
+
+test("a computer that stood still for a while keeps its connection, since what came meanwhile is only not read yet", async (t) => {
+  let ended = 0
+  const h = await home(t, async (_, __, { signal }) => { await once(signal, "abort"); ended++ }, { aliveMs: 100 }), asked = h.ask(0)
+  asked.catch(() => {})
+  await until("the start", () => h.end.busy())
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+  await pause(300)
+  assert.deepEqual([ended, h.runnerAsks.connected(h.runner)], [0, true])
+})
