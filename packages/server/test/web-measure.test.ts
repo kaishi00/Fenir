@@ -33,6 +33,7 @@ test("each kind is asked, and what an order did is seen", async (t) => {
   assert.deepEqual([of("needs"), of("made")], [[["node", null, undefined], ["python", false, "not searched"]], [["budget", true, undefined], ["letter", false, undefined]]])
   const three = ["search_web", "read", "make_file"]
   assert.deepEqual([three.filter((x) => tools[0]!.includes(x)), three.filter((x) => tools[1]!.includes(x))], [[], three])
+  assert.ok(r.results.every((x) => x.requests >= 1 && x.input > 0))
   assert.match(report(r, "A stand-in"), /\| needs \| 2 \| 0 \| 1 \| 1 \| 1 \|/)
   // What an earlier run has isn't asked again.
   const saved: number[] = [], asked = tools.length, more = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, most: 1e9, each: 3, only: ["needs", "pdf"], had: r, save: (x) => saved.push(x.results.length) })
