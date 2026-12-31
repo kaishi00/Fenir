@@ -673,7 +673,8 @@ CREATE INDEX approvals_message ON approvals (message);
   { name: "browser-back", sql: "ALTER TABLE chats ADD COLUMN waits INTEGER NOT NULL DEFAULT 0" },
   // What a bot means to come back to. `message`, `start` and `length`: the words that it is about, which stay in their message only. `made`: the answer or the
   // reading that saved it. `earliest`: from when on a look makes sense, `exact` if that was a time and not only a day. `latest`: until when it helps. `next`: when
-  // it is looked at. `follow_sources`: messages that its notes came from later. Without one of them, all that came later is gone too.
+  // it is looked at. `follow_sources`: messages that its notes came from later. Without one of them, all that came later is gone too, and `began`, as JSON, comes back:
+  // what it said and when it was due before the first of them. `told_at`: when the person heard of it.
   // In `bots`: whether it follows up at all, null as long as nobody chose.
   { name: "follows", sql: `
 ALTER TABLE bots ADD COLUMN follows INTEGER;
@@ -681,7 +682,7 @@ CREATE TABLE follows (
   id TEXT PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE,
   message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, start INTEGER NOT NULL, length INTEGER NOT NULL, made TEXT NOT NULL, outside INTEGER NOT NULL,
   what TEXT NOT NULL, why TEXT NOT NULL, look TEXT NOT NULL, known TEXT NOT NULL DEFAULT '', told TEXT NOT NULL DEFAULT '',
-  earliest INTEGER, exact INTEGER NOT NULL DEFAULT 0, latest INTEGER, next INTEGER, looked INTEGER, looks INTEGER NOT NULL DEFAULT 0,
+  earliest INTEGER, exact INTEGER NOT NULL DEFAULT 0, latest INTEGER, next INTEGER, looked INTEGER, looks INTEGER NOT NULL DEFAULT 0, told_at INTEGER, began TEXT,
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'told', 'resolved', 'dismissed', 'expired')), version INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, closed INTEGER
 ) STRICT;
 CREATE INDEX follows_bot ON follows (bot, state);
@@ -693,7 +694,11 @@ CREATE TABLE follow_sources (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX follow_sources_message ON follow_sources (message);
 CREATE TRIGGER follow_sources_out AFTER DELETE ON follow_sources BEGIN
-  UPDATE follows SET look = '', known = '', told = '', version = version + 1 WHERE id = OLD.follow;
+  DELETE FROM follow_sources WHERE follow = OLD.follow;
+  UPDATE follows SET look = '', known = '', told = '', what = coalesce(began ->> 'what', what), why = coalesce(began ->> 'why', why),
+    earliest = iif(began IS NULL, earliest, began ->> 'earliest'), exact = iif(began IS NULL, exact, began ->> 'exact'), latest = iif(began IS NULL, latest, began ->> 'latest'),
+    next = iif(began IS NULL, next, iif(told_at IS NULL, began ->> 'next', NULL)), began = NULL, version = version + 1 WHERE id = OLD.follow;
 END;
+CREATE TRIGGER follows_made_out AFTER DELETE ON messages BEGIN DELETE FROM follows WHERE made = OLD.id; END;
 ` },
 ]

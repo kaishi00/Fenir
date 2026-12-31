@@ -37,6 +37,12 @@ describe("when it is looked at", () => {
     assert.equal(nextLook(t.latest, 1, ny, ms("2027-01-05T14:00:00Z")), null)
     assert.equal(first({ until: "2027-01-04T14:00" }), "2027-01-04T17:00:00.000Z") // halfway, since its morning has passed
   })
+  test("it never comes after its last moment, and days are counted as a calendar does", () => {
+    assert.equal(first({ until: "2027-01-06T08:00" }), "2027-01-05T14:00:00.000Z") // the morning before
+    assert.equal(first({ until: "2027-01-05T08:00" }), "2027-01-05T02:00:00.000Z") // halfway
+    assert.equal(nextLook(timesOf({ until: "2027-01-06" }, ny, monday).latest, 1, ny, ms("2027-01-06T14:00:00Z")), null)
+    assert.equal(first({}, ms("2027-11-05T04:30:00Z")), "2027-11-08T14:00:00.000Z") // winter time begins in between
+  })
   test("what makes no sense is refused", () => {
     for (const t of [{ until: "2027-01-03" }, { at: "2027-01-09", until: "2027-01-08" }, { at: "2027-02-30" }, { until: "2027-02-30" }]) assert.throws(() => first(t), Refused, JSON.stringify(t))
   })
@@ -115,6 +121,8 @@ test("a look that finds nothing rests longer, a told one comes back only at a ti
   assert.deepEqual(await at("2027-01-07T14:00:00Z", { came: "waits", known: "Not out yet", from: [] }), ["open", "2027-01-14T14:00:00.000Z", ""])
   assert.deepEqual(await at("2027-01-14T14:00:00Z", { came: "waits", again: ms("2027-01-15T20:00:00Z"), from: [] }), ["open", "2027-01-15T20:00:00.000Z", ""])
   assert.deepEqual(await at("2027-01-15T20:00:00Z", { came: "told", told: "It is out", from: [] }), ["told", "2027-01-31T14:00:00.000Z", "It is out"])
+  await h.answer(id, "dismiss")
+  assert.equal((await h.answer(id, "reopen")).body.follow.state, "told")
   assert.deepEqual(await at("2027-01-31T14:00:00Z", { came: "waits", from: [] }), ["told", null, "It is out"])
   h.clock.now = ms("2027-02-02T00:00:00Z")
   assert.deepEqual([(await h.list()).length, (await h.list(true))[0]!.state], [0, "expired"])
@@ -128,6 +136,27 @@ test("a new time takes the place of the old one", async (t) => {
   h.note(id, { at: "2027-01-11T12:00", until: null, known: "Moved to Monday", from: [moved.asked] })
   const [f] = await h.list()
   assert.deepEqual([f!.next, f!.exact, f!.latest, f!.known, f!.version], [ms("2027-01-11T17:00:00Z"), true, null, "Moved to Monday", 2])
+})
+
+test("a look that was set stays when only the last day moves, and one for the old last day moves with it", async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), { asked } = await h.say(chat, "I wait for the release, and for the visa"), again = ms("2027-01-06T20:00:00Z")
+  const id = h.save({ message: asked, quote: "wait for the release", made: "a" }), last = h.save({ message: asked, quote: "wait for the release", made: "a", until: "2027-01-05" })
+  h.looked(id, { came: "told", told: "Half of it is out", again, from: [] })
+  h.note(id, { until: "2027-01-20", from: [] })
+  h.note(last, { until: "2027-01-06", from: [] })
+  const next = async (id: string) => (await h.list()).find((f) => f.id === id)!.next
+  assert.deepEqual([await next(id), await next(last)], [again, ms("2027-01-06T14:00:00Z")])
+  // Told once, a look that finds nothing new doesn't begin to rest and look again.
+  h.clock.now = again
+  h.looked(id, { came: "waits", from: [] })
+  assert.equal(await next(id), ms("2027-01-20T14:00:00Z"))
+})
+
+test("one whose time is over takes no news any more, and words are found where they stand as whole words", async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), { asked } = await h.say(chat, "Teamwork is important. The team ships it on Friday."), id = h.save({ message: asked, quote: "team", until: "2027-01-05" })
+  assert.equal((await h.list())[0]!.quote, "The team ships it on Friday.")
+  h.clock.now += 3 * day
+  for (const f of [() => h.resolve(id), () => h.note(id, { until: "2027-02-01", from: [] }), () => h.looked(id, { came: "waits", from: [] })]) assert.throws(f, /isn't open/)
 })
 
 test("a person dismisses one and changes their mind, unless it changed since they looked", async (t) => {
@@ -182,6 +211,62 @@ describe("nothing of it is left once it is forgotten or deleted", { tags: ["memo
     assert.deepEqual([f!.what, f!.known, f!.look, f!.next, h.holds("hospital")], ["The release", "", "", ms("2027-01-08T20:00:00Z"), []])
     await h.undo(forget)
     assert.equal((await h.list())[0]!.known, "They are in hospital then")
+  })
+
+  test("a day and words that came later go too, and it is as it was at the beginning", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "The release is on Friday"), two = await h.say(chat, "Because of my knee surgery it moves to Monday")
+    const id = h.save({ message: one.asked, quote: "The release", at: "2027-01-08" }), before = (await h.list())[0]!
+    h.note(id, { what: "The release after the hospital", at: "2027-01-11", until: "2027-01-12", from: [two.asked] })
+    const moved = (await h.list())[0]!, forget = await h.forget(await h.remember("Has a knee surgery"))
+    assert.deepEqual({ ...(await h.list())[0]!, version: 0 }, { ...before, look: "", version: 0 })
+    assert.deepEqual(h.holds("hospital"), [])
+    await h.undo(forget)
+    assert.deepEqual({ ...(await h.list())[0]!, version: 0 }, { ...moved, version: 0 })
+  })
+
+  test("notes that are newer than a forget stay when it is taken back, and another sentence of the same message counts too", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "The release is on Friday. My knee surgery is that day."), two = await h.say(chat, "The plumber comes too")
+    const id = h.save({ message: one.asked, quote: "The release is on Friday" })
+    h.note(id, { known: "They are in hospital then", from: [one.asked] })
+    const forget = await h.forget(await h.remember("Has a knee surgery"))
+    assert.equal((await h.list())[0]!.known, "")
+    h.note(id, { known: "They are home", from: [two.asked] })
+    await h.undo(forget)
+    assert.equal((await h.list())[0]!.known, "They are home")
+  })
+
+  test("one comes back without its notes if only those are forgotten since, or if what they are from was deleted", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), other = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "My walnut allergy test is on Friday"), two = await h.say(other, "The plumber comes on that day")
+    const a = h.save({ message: one.asked, quote: "walnut allergy test", what: "The result", made: "a" }), b = h.save({ message: one.asked, quote: "walnut allergy test", what: "The bill", made: "a" })
+    h.note(a, { known: "They go by bike to the harbor clinic", from: [] })
+    h.note(b, { known: "Somebody else is there then", from: [two.asked] })
+    const first = await h.forget(await h.remember("Has a walnut allergy")), second = await h.a.call(h.ana, "DELETE", `${h.at}/memory/${await h.remember("Goes to the harbor clinic by bike")}`)
+    assert.equal(second.status, 200)
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`)
+    await h.undo(first)
+    assert.deepEqual(new Map((await h.list()).map((f) => [f.id, f.known])), new Map([[a, ""], [b, ""]]))
+    assert.deepEqual([h.holds("clinic"), h.holds("somebody")], [[], []])
+    await h.undo(second.body.forget)
+    assert.equal((await h.list()).find((f) => f.id === a)!.known, "They go by bike to the harbor clinic")
+  })
+
+  test("an answer that is still being written doesn't keep it away when it has nothing to do with it", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), other = await h.a.chat(h.ana, h.bot.id), { asked } = await h.say(other, "say Water the garden."), walnut = await h.remember("Has a walnut allergy"), bike = await h.remember("Owns a red bicycle")
+    await h.a.send(h.ana, chat, "slow one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty")
+    const writing = (await h.a.messages(h.ana, chat)).at(-1)!
+    const id = h.save({ message: asked, quote: "Water the garden", what: "Whether the walnut allergy is gone", made: writing.id }), first = await h.forget(walnut)
+    await h.forget(bike)
+    await h.undo(first)
+    assert.deepEqual((await h.list()).map((f) => f.id), [id])
+    await h.a.answered(h.ana, chat)
+    assert.deepEqual((await h.list()).map((f) => f.id), [id])
+  })
+
+  test("an answer that is deleted takes what it saved about another chat", async (t) => {
+    const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), other = await h.a.chat(h.ana, h.bot.id), one = await h.say(chat, "The release"), two = await h.say(other, "say Noted")
+    h.save({ message: one.asked, quote: "The release", made: two.answer })
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${other}`)
+    assert.deepEqual(await h.list(true), [])
   })
 
   test("what a later forget is about too stays gone when the first is taken back", async (t) => {
