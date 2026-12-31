@@ -37,8 +37,8 @@ export function OneSchedule({ id }: { id: string }) {
   </div>
 }
 function Ran({ of: c, zone }: { of: Coming; zone: string }) {
-  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, zone)
+  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
   return <li data-glide={c.due}>{task === null ? <span>{when}</span> : <a className="text-button" {...linkTo({ id: "chat", chat: task })}>{when}</a>}
-    <span className="small muted">{c.state === "skipped" ? "Left out" : r && `${r.tried ? "You tried it. " : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how ? became[r.how] : task === null ? "" : became[state]}${r.old ? " It ran as it was set before you changed it." : ""}${task === null ? " It was deleted." : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
+    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? "Left out" : r && `${r.tried ? "You tried it. " : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how ? became[r.how] : task === null ? "" : became[state]}${r.old ? " It ran as it was set before you changed it." : ""}${task === null ? " It was deleted." : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
     {task !== null && <Status chat={task} />}</li>
 }

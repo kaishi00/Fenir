@@ -37,7 +37,7 @@ function Item({ of: r }: { of: InInbox }) {
     <Face bot={bot} size="small" />{unread && <span className="unseen">New: </span>}<b>{c.title}</b>
     <span className="small muted whose">with {bot?.name ?? "Fenir"}</span>
     {s.doing === "idle" ? <span className="small muted">{dayOf(at, true) === "Today" ? timeOf(at) : dayOf(at, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
-    <span className="last muted">{needs(c)}{plain(nameDrawings(r.said))}</span>
+    <span className="last muted">{c.task?.state === "failed" ? <span className="broken">{needs(c)}</span> : needs(c)}{plain(nameDrawings(r.said))}</span>
   </a></li>
 }
 
