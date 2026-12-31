@@ -711,4 +711,6 @@ CREATE TABLE waiting_files (
 CREATE INDEX waiting_files_file ON waiting_files (file);
 ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
 ` },
+  // Whether a person stopped it, also where that left it as it was before they had it go on.
+  { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
 ]

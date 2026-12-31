@@ -6,7 +6,7 @@
 // what is done after a yes stays open when the server stops, and can be answered later.
 import { randomUUID } from "node:crypto"
 import type { Did } from "@fenir/protocol"
-import { addDid, nextN, showAgain, touch, type Chats } from "./chats.ts"
+import { addDid, nextN, showAgain, titleFor, touch, type Chats } from "./chats.ts"
 import { unread } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 
@@ -30,8 +30,10 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   /** By kind: does what was asked, once the answer that asked is gone. In the transaction that saves what the person said. What it gives is done after that. */
   const late = new Map<Shown["of"], (a: Access, db: Db, r: Row, said: Said) => () => void>()
   const isOpen = (a: Access, r: Row) => r.answer === null && (r.later !== null || waiting.has(key(a, r.id)))
+  /** A task's name is looked up, since it can change or be forgotten. */
+  const titled = (db: Db, r: Row) => { const t = r.of === "resume" && db.prepare("SELECT title FROM chats WHERE id = ?").get(r.value); return t ? `“${titleFor(db, r.value, t.title as string)}” was stopped. Let it go on?` : r.title }
   const shown = (a: Access, r: Row): Shown => ({
-    kind: "approval", id: r.id, of: r.of, value: r.value, title: r.title, may: JSON.parse(r.may) as Shown["may"],
+    kind: "approval", id: r.id, of: r.of, value: r.value, title: titled(chats.open(a), r), may: JSON.parse(r.may) as Shown["may"],
     ...(r.later !== null && r.of !== "command" ? { command: (JSON.parse(r.later) as Later).command } : {}), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
@@ -81,6 +83,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   }
 
   const open = (db: Db) => db.prepare(`${rows} WHERE x.answer IS NULL`).all() as Row[]
+  /** In a transaction. */
+  function put(db: Db, chat: string, message: string, id: string, q: Question): void {
+    db.prepare("INSERT INTO approvals (id, message, of, value, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.title, JSON.stringify(q.may), q.later?.part ?? null, q.later ? JSON.stringify(q.later) : null)
+    addDid(db, message, { kind: "approval", id })
+    touch(db, chat)
+    unread(db, message, true, now())
+  }
 
   return {
     allowed,
@@ -95,12 +104,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
       const back = () => { if (signal.reason === closing && q.later) { waiting.delete(key(a, id)); said.reject(closing) } else settle(a, id, "withdrawn") }
       waiting.set(key(a, id), { end: said.resolve })
       try {
-        transaction(db, () => {
-          db.prepare("INSERT INTO approvals (id, message, of, value, title, may, part, later) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, message, q.of, q.value, q.title, JSON.stringify(q.may), q.later?.part ?? null, q.later ? JSON.stringify(q.later) : null)
-          addDid(db, message, { kind: "approval", id })
-          touch(db, chat)
-          unread(db, message, true, now())
-        })
+        transaction(db, () => put(db, chat, message, id, q))
       } catch (e) { waiting.delete(key(a, id)); throw e }
       chats.saved(a.space)
       const late = o.mostMs === undefined ? undefined : setTimeout(back, o.mostMs).unref()
@@ -111,6 +115,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
         signal.removeEventListener("abort", back)
         o.waits?.(false)
       }
+    },
+    /** The same, but nobody waits: the answer goes on without it, and `late` does it if the person says yes. It takes the place of one that asked the same. */
+    offer(a: Access, chat: string, message: string, q: Question & { later: Later }): void {
+      const db = chats.open(a)
+      for (const r of open(db)) if (r.chat === chat && r.of === q.of && r.value === q.value) settle(a, r.id, "withdrawn")
+      transaction(db, () => put(db, chat, message, randomUUID(), q))
+      chats.saved(a.space)
     },
     /** The person's answer. A second one, or one that comes too late, changes nothing and gets what counts. */
     answer(a: Access, id: string, said: Exclude<Said, "withdrawn">): Shown {

@@ -41,7 +41,7 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 ### Rules
 
 - **An answer that ended isn't work that is done.** A task says how it came out with `end_task`, beside its last words, so it takes no extra request: `done`, `partly` with what is missing, which its report ends with, or `person`, which waits for an answer. One that doesn't say is asked once, and then counts as `partly` with the reason `unsaid`.
-- **What stopped stays stopped.** The person writes to it, or tells their bot to go on with it. A bot can't do that in an answer that Fenir began, and a restart and a group never do. It counts as ended for its group.
+- **What stopped stays stopped.** The person writes to it, or asks for it in another chat in their own words, after they stopped it (`resume.ts`). What a file, a page or a bot wants never counts, and nobody is asked because of it. Where the person's words could mean the task but don't make it clear, they get a button. An answer that Fenir began, a restart and a group never have it go on. It counts as ended for its group.
 - **Nothing runs twice.** After a restart, the request that was cut off is asked once more, and counted. A tool that was cut off isn't run again: the model hears that nobody knows how it ended. Twice in the same step, so in the same request or in the same call of a tool, and the task waits for the person.
 - **Several for one thing wake the bot once.** `start_task` has `then`. Tasks of one answer with it share a row in `together`. When none is open, `toTell` in `together.ts` finds it, and `tellBots` writes one `then` card. That is the only place that decides when a group is over. An answer that Fenir began can't start another group. It can go on with the one it was told of, twice (`together.ts`, [stage-4-together.md](stage-4-together.md)).
 - **A person hears** of a task that waits at once. Of the others when they end, or in a group once, through the bot's answer.
@@ -84,7 +84,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] Started, steered, stopped and continued, each result once. `packages/server/test/tasks.test.ts`
 - [x] Three side by side, one steered and one stopped, with the server killed twice midway: nothing ran twice, and the stopped one stayed stopped.
 - [x] Done, partly done, needing the person, and not saying so. A question to an ended one changes nothing.
-- [x] A bot that Fenir woke can't have a stopped one go on. In an answer to the person it can.
+- [x] A bot that Fenir woke can't have a stopped one go on. Asked by the person for exactly that it can, and asked for something else it can't, whatever it read. `packages/server/test/resume.test.ts`, `authority.test.ts`
 - [x] A group of three, one failed and one stopped: one answer, with all three named, also after a restart in between.
 - [x] What is forgotten while a task writes, or is in its title, reaches no model afterwards.
 - [x] One that can't begin leaves its place to the next, and a notification says what a task needs.
