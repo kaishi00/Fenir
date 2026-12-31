@@ -22,7 +22,7 @@ import { limitsOf, nextOf } from "./reader/next.ts"
 import type { Reader } from "./reader/run.ts"
 import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
-import type { End, Tasks } from "./tasks.ts"
+import { cameSince, type End, type Tasks } from "./tasks.ts"
 import { estimate, settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
 
@@ -30,8 +30,8 @@ const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer, unless it uses one that allows more. Then it has to answer without. */
 const mostRounds = 8
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `rounds`: how often an answer that uses it can ask for tools, if that is more than usual. `about`: what else a model is told of it in this chat. */
-export type Tool = Described & { outside?: true; as?(a: Access, chat: string): Partial<Described>; rounds?: number; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `rounds`: how often an answer that uses it can ask for tools, if that is more than usual. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. */
+export type Tool = Described & { outside?: true; as?(a: Access, chat: string): Partial<Described>; rounds?: number; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal): Promise<ToolResult & { did?: DidId }> }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -66,7 +66,9 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
-  const running = new Map<string, { writing: Begun | undefined; stop: AbortController }>()
+  const running = new Map<string, { writing: Begun | undefined; stop: AbortController; news: AbortController }>()
+  /** Something came to a chat, so a tool that only waits needn't any longer. */
+  function heard(db: Db, a: Access, chat: string): void { const r = running.get(key(a.space, chat)); if (r?.writing && cameSince(db, chat, r.writing.message)) r.news.abort() }
   let closed = false
   const settled = (db: Db, id: string, text: string, how: How) => models.counted(id, settle(db, id, text, how))
 
@@ -278,11 +280,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */
-  async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal): Promise<ToolResult & { did?: DidId }> {
+  async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal, news: AbortSignal): Promise<ToolResult & { did?: DidId }> {
     try {
       const tool = toolOf(c)!
       if (!has(a, chat, chats.get(a, chat).kind, tool)) throw new Refused(`You can't use ${c.name} here any more.`)
-      return await tool.run(a, chat, c.input, signal)
+      return await tool.run(a, chat, c.input, signal, news)
     } catch (e) {
       if (signal.aborted) throw e // nobody waits for it any more
       if (e instanceof Refused || e instanceof NotFound) return { text: e.message, failed: true }
@@ -293,7 +295,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
 
   /** Answers until nothing in the chat waits for one. `first` is saved already. */
   async function answerAll(db: Db, a: Access, chat: string, first?: Begun): Promise<void> {
-    const r = { writing: undefined as Begun | undefined, stop: new AbortController() }
+    const r = { writing: undefined as Begun | undefined, stop: new AbortController(), news: new AbortController() }
     let next: Begun | undefined = first
     running.set(key(a.space, chat), r)
     const turn = ({ signal }: AbortController): Turn => ({
@@ -341,11 +343,13 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         const b = r.writing!
         b.step = step(db, b.message, c)
         if (forgotIn(db, chat) !== b.forgot) return { text: "This didn't run.", failed: true }
+        r.news = new AbortController()
+        if (cameSince(db, chat, b.message)) r.news.abort()
         const stopped = Promise.withResolvers<never>(), stop = () => stopped.reject(signal.reason)
         signal.addEventListener("abort", stop, { once: true })
         // What a stopped one still gives is dropped: the model hears that nobody knows how it ended.
         try {
-          const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal)])
+          const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal, r.news.signal)])
           if (given.did?.kind === "forgot") b.forgot = forgotIn(db, chat) // it did that itself, so what else it asked for still goes
           return given
         } finally { signal.removeEventListener("abort", stop) }
@@ -388,9 +392,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   tasks.use({
+    heard: (a, chat) => heard(chats.open(a), a, chat),
     /** It is its turn. What it has to answer is saved. */
     wake(a, chat) {
       const db = chats.open(a)
+      heard(db, a, chat)
       if (closed || running.has(key(a.space, chat)) || !waiting(db, chat)) return // whoever answers it looks again at the end
       let first: Begun
       try { first = transaction(db, () => begin(db, a, chat)) } catch (e) { if (!(e instanceof Refused)) throw e; refuse(db, a, chat, e.message); return }
@@ -429,6 +435,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         }
       })
       attached?.()
+      heard(db, a, chat)
       if (first) void answerAll(db, a, chat, first)
       else chats.saved(a.space)
       if (kind === "task") tasks.next(a)

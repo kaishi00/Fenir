@@ -41,7 +41,7 @@ export function Approval({ of: given, bot, here: where }: { of: Question; bot: B
     <p role="alert"><b>{given.title}</b></p>
     {command !== undefined && <Code kind="Command" text={command} open />}
     {given.of === "site" && given.value.includes(" ") && <p className="small">It reaches {given.value.split(" ").join(", ")}.</p>}
-    <p className="small muted">{given.of === "command" ? "It can do all that your own account on that computer can. " : given.of === "doubt" ? "Look first, if doing it twice would do harm. " : "Apart from these it reaches nothing, and it changes only its own folder. "}{given.of === "doubt" ? "A message instead of an answer leaves it at that." : "A message instead of an answer means no."}</p>
+    <p className="small muted">{given.of === "command" ? `It can do all that your own account on that computer can. If you always allow it, that counts in all chats of ${bot?.name ?? "this bot"}, and each runs it in a folder of its own. ` : given.of === "doubt" ? "Look first, if doing it twice would do harm. " : "Apart from these it reaches nothing, and it changes only its own folder. "}{given.of === "doubt" ? "A message instead of an answer leaves it at that." : "A message instead of an answer means no."}</p>
     <div className="buttons">{given.may.map((m, i) => <button key={m} type="button" className={i ? "button" : "button first"} aria-disabled={!!saying} onClick={() => void say(m)}>{saying === m ? "Saving" : names[m]}</button>)}
       <button type="button" className="button" aria-disabled={!!saying} onClick={() => void say("declined")}>{saying === "declined" ? "Saving" : names.declined}</button></div>
     <p className="problem small" role="alert">{problem}</p>

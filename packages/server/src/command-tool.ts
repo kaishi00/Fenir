@@ -102,6 +102,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
     withdrawn: "The person wrote something instead of a yes, or stopped this, so nothing ran. Read what they said.",
   }
   const toDoubt = (said: Said) => said === "happened" ? "Nobody could tell how it ended. The person says that it did what it was to do. Don't run it again."
+    : said === "again" ? "Nobody knows how it ended. The person wanted it run again, but that didn't start."
     : said === "withdrawn" ? "Nobody knows how it ended, and the person hasn't said. Don't run it again before they did." : "Nobody knows how it ended, and the person wants to leave it at that. Don't run it again."
 
   // They answered after a restart, so the answer that asked is gone. Exactly what they saw runs, and the bot goes on in a new answer.
@@ -132,9 +133,9 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   }
 
   /** What a model gets of a command that ended, or still runs. */
-  async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>): Promise<{ text: string; failed?: true }> {
+  async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
     const code = codeOf(id), end = v.outcome, boxed = (JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command).level === "contained"
-    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. Until then you can do something else.` }
+    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
     const how = end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : "Stopped. What it had done stays.")
       : `Nobody knows how it ended, because the computer stopped meanwhile.${boxed ? " It could change nothing but the folder of this chat, so look there before you run anything again." : ""}`
@@ -165,7 +166,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
       },
     },
     there: (a, chat) => commands.platform(a) !== undefined && levelOf(a, chat) !== "off",
-    async run(a, chat, input, signal, news?: AbortSignal) {
+    async run(a, chat, input, signal, news) {
       const db = chats.open(a), message = writingIn(db, chat), part = partIn(db, message), minutes = input.minutes ?? undefined
       if (minutes !== undefined && (!Number.isSafeInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 10_080)) throw new Refused('"minutes" is a number from 1 to 10080.')
       let id: string, longest = o.atFirstMs ?? atFirst * minute
@@ -202,11 +203,13 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
           if (signal.reason !== closing) commands.requestStop(a, of) // the person stopped this
           throw signal.reason
         }
-        const { command: was } = db.prepare("SELECT command FROM commands WHERE id = ?").get(of) as { command: string }, c = JSON.parse(was) as Command
-        if (v.outcome?.kind !== "unknown" || c.level === "contained") return await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]))
+        const { command: was } = db.prepare("SELECT command FROM commands WHERE id = ?").get(of) as { command: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
+        if (v.outcome?.kind !== "unknown" || c.level === "contained") return await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]), news)
         // It could have done anything. Only the person can look, or knows whether it does harm twice.
-        const before = approvals.said(a, "doubt", of)
+        const before = approvals.said(a, "doubt", of), newer = before === "again" ? db.prepare("SELECT id FROM commands WHERE message = ?1 AND part = ?2 AND rowid > (SELECT rowid FROM commands WHERE id = ?3) ORDER BY rowid LIMIT 1").get({ ...(db.prepare("SELECT message AS '1', part AS '2' FROM commands WHERE id = ?").get(of) as Record<string, string | number | null>), 3: of }) : undefined
+        if (newer) { id = newer.id as string; continue } // it was run again, and that is what counts
         if (before) return { text: toDoubt(before), failed: true }
+        if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
         const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute) }
         const said = await ask(a, chat, message, { of: "doubt", value: of, title: "Nobody knows how this command ended, because the computer stopped meanwhile.", may: now === "ask" || now === "trusted" ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal,
           (x) => { if (x === "again") { start(a, chat, message, part, next); chats.saved(a.space) } })

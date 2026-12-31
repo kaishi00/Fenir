@@ -82,6 +82,25 @@ describe("a bot that runs commands", () => {
     assert.match(await h.run({ code: other }, await h.a.chat(h.ana, h.bot.id)), /No command of this chat/)
   })
 
+  test("a message ends the wait and not the command, and the bot reads it next", { tags: ["commands.long"] }, async (t) => {
+    const h = await home(t, "trusted"), began = Date.now()
+    await h.use({ command: pause(100) })
+    await until("it to run", async () => (await h.cards("command"))[0]?.state === "running")
+    await h.a.send(h.ana, h.chat, "say hello")
+    await until("the second answer", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model" && m.state === "done").length === 2)
+    const all = (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").map((m) => m.text)
+    assert.match(all[0]!, /^It hasn't ended|^It still runs\..*Something new was said to you meanwhile/)
+    assert.match(all[1]!, /hello/)
+    assert.equal((await h.cards("command"))[0]!.state, "running")
+    // The same while it waits for one from before.
+    assert.ok(Date.now() - began < 50_000)
+    await h.use({ code: /f-[0-9a-f]{8}/.exec(all[0]!)![0] })
+    await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE call IS NOT NULL AND result IS NULL").get() !== undefined)
+    await h.a.send(h.ana, h.chat, "say tea")
+    await until("the last answer", async () => /tea/.test((await h.a.messages(h.ana, h.chat)).findLast((m) => m.from === "model")!.text))
+    assert.equal((await h.cards("command"))[0]!.state, "running")
+  })
+
   test("stopping the answer stops what it waits for", { tags: ["commands.long"] }, async (t) => {
     const h = await home(t, "trusted")
     await h.use({ command: pause(100) })
@@ -302,5 +321,18 @@ describe("a command that nobody knows the end of", { tags: ["commands.doubt"] },
     assert.match((await h.a.answered(h.ana, h.chat)).text, /The person says that it did what it was to do\. Don't run it again/)
     assert.deepEqual((await h.sync([], "axx")).run, [])
     assert.deepEqual((await h.cards("command")).map((c) => c.state), ["unknown", "unknown"])
+    // Its first code leads to what it was run as again.
+    assert.match(await h.run({ code: `f-${first.slice(0, 8)}` }), /The person says that it did what it was to do/)
+  })
+
+  test("one that was forgotten isn't offered again", async (t) => {
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50 })
+    const code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "restart Tavira" }))![0], sent = (await h.sync([])).run
+    await h.sync([{ id: sent[0]!.id, state: "running" }])
+    await h.sync([], "other")
+    const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Tavira" })
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
+    assert.match(await h.run({ code }), /^Nobody knows how it ended, and what it was is forgotten/)
+    assert.deepEqual(await h.cards("approval"), [])
   })
 })

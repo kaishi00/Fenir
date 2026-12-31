@@ -27,6 +27,9 @@ const longestAnswer = 8000
 const minute = 60_000, longestWait = 3600_000
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null }
+/** Whether something came to a chat that this answer of it hasn't read. */
+export const cameSince = (db: Db, chat: string, message: string): boolean =>
+  db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND (sender = 'person' OR wakes = 1) LIMIT 1").get({ 1: chat, 2: message }) !== undefined
 /** Why an answer of a task ends between two of its steps. "steer": there is something new to answer. "end": it said how the task came out. */
 export type Pause = "steer" | "end" | "part" | "limit"
 /** How a task came out, as it says itself. `left`: what is missing. */
@@ -48,7 +51,7 @@ const waitsFor: Record<"limit" | "model" | "stopped-twice", string> = {
 
 export function openTasks(server: Server, chats: Chats, now: () => number = Date.now) {
   /** Set once there is something that answers. */
-  let answers: { wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
+  let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
   const timers = new Map<string, NodeJS.Timeout>()
   /** By space and chat: those in the middle of a step that gave up their place, and what tells them that they have one again. */
@@ -222,7 +225,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     pause(db: Db, chat: string, message: string, context: number | null | undefined): Pause | undefined {
       const t = rowOf(db, chat)
       if (!t) return undefined
-      if (!waitsForFiles(db, chat, true) && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND created > (SELECT created FROM messages WHERE id = ?2) AND (sender = 'person' OR wakes = 1) LIMIT 1").get({ 1: chat, 2: message })) return "steer"
+      if (!waitsForFiles(db, chat, true) && cameSince(db, chat, message)) return "steer"
       // It writes its last words beside that, or after it.
       if (saidIn(db, chat, message) && (turnsOf(db, message).at(-1) || wasAsked(db, chat, t.began))) return "end"
       if (usedIn(db, chat) >= t.most) return "limit"
@@ -303,6 +306,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (!isOpen(t)) room(db)
       transaction(db, () => takeUp(db, t, fenirSays(db, chat, { kind: "told", from: o.from }, { now: now(), text, wakes: true, outside: o.outside }).created))
       chats.saved(a.space)
+      answers?.heard(a, chat)
       next(a)
     },
     /** What it did stays, and a message goes on with it. */
