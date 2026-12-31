@@ -392,8 +392,9 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     const asked = a.ai.asked.length
     const { group: g } = await a.ok(ana, "PATCH", `/v1/groups/${group}`, { most: 1_000_000 })
     assert.deepEqual([g.id, g.from, g.tasks, g.most, g.used > 10], [group, chat, [...all.values()].toSorted((x, y) => g.tasks.indexOf(x) - g.tasks.indexOf(y)), 1_000_000, true])
-    assert.deepEqual(await card(), { kind: "limit", group, now: 1_000_000 })
+    assert.equal((await card()).most, undefined)
     await rest(2)
+    assert.deepEqual(await card(), { kind: "limit", group })
     a.db(ana).exec("UPDATE together SET most = 10")
     assert.deepEqual(await card(), { kind: "limit", group }, "nothing waits for it any more")
     assert.equal(a.ai.asked.length, asked + 3 + 1) // each its last words, and the bot once
