@@ -210,8 +210,9 @@ describe("a bot that asks before each command", () => {
     assert.deepEqual([(await h.open()).value, (await h.cards("command"))[0]!.text], ["echo Tavira again", "echo Tavira"])
     assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
     await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
-    await h.say(q, "once")
+    await h.say(q, "always") // which counts this once
     await h.a.answered(h.ana, h.chat)
+    assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
     const next = (await h.sync([])).run[0]!
     assert.equal(next.command, "echo Tavira again")
     await h.sync([{ id: next.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])

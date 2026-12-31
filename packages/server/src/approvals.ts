@@ -18,7 +18,7 @@ export type Later = { part: number; what: object; command: string }
 export type Said = Shown["may"][number] | "declined" | "withdrawn"
 /** Why everything ends when the server does. What waits for the person then isn't taken back. */
 export const closing = new Error("The server stops")
-export type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; title: string; may: string; answer: Said | null; part: number | null; later: string | null }
+export type Row = { id: string; message: string; chat: string; bot: string; of: Shown["of"]; value: string; title: string; may: string; answer: Said | null; part: number | null; later: string | null; goes: number }
 
 const rows = "SELECT x.*, m.chat, c.bot FROM approvals x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat"
 
@@ -54,7 +54,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
     const w = waiting.get(key(a, id)), r = find(db, id)
     if (r?.answer !== null || !isOpen(a, r)) return undefined
     db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
-    if (said === "chat" || said === "always") {
+    // Something in it was forgotten meanwhile, so the yes counts this once and it isn't kept.
+    if ((said === "chat" || said === "always") && !r.goes) {
       for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
       news(db, r.bot)
     }
