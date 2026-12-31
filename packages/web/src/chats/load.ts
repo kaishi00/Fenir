@@ -119,12 +119,19 @@ function taskPage(bot: string, before?: string): Promise<void> {
   }, true)
 }
 /** It was changed on another device. */
-const atOnce = () => once("at once", async () => {
-  const [bot] = Object.keys(taskPages.get())
-  if (!bot) return
-  const { atOnce: n } = object(await askMine("GET", `/v1/tasks?bot=${bot}`), "answer")
-  if (typeof n === "number") allAtOnce(n)
-}, true)
+const atOnce = () => { atOnceOld = true; return once("at once", async () => {
+  // What changes while it is on its way asks again, or it would be missed.
+  while (atOnceOld) {
+    atOnceOld = false
+    const [bot] = Object.keys(taskPages.get())
+    if (!bot) return
+    try {
+      const { atOnce: n } = object(await askMine("GET", `/v1/tasks?bot=${bot}`), "answer")
+      if (typeof n === "number") allAtOnce(n)
+    } catch (e) { atOnceOld = true; throw e }
+  }
+}, true) }
+let atOnceOld = false
 export const allAtOnce = (n: number): void => taskPages.set(Object.fromEntries(Object.entries(taskPages.get()).map(([b, p]) => [b, { ...p, atOnce: n }])))
 export const tasks = (bot: string): Promise<void> => taskPage(bot)
 export const moreTasks = (bot: string): Promise<void> => { const next = taskPages.get()[bot]?.next; return next ? taskPage(bot, next) : Promise.resolve() }

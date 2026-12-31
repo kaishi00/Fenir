@@ -1,4 +1,5 @@
-// An answer in which the model asked for tools has several turns. What it said in them, and what it said last.
+// An answer in which the model asked for tools has several turns. What it said in them, and what it said last, as it was
+// saved: whoever gives that to a model asks `readable` about the message first.
 import type { Db } from "./storage.ts"
 
 /** What the person sees of an answer: what the model said in each of its turns. */
