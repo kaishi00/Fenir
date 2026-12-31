@@ -1,5 +1,7 @@
 // Runners: the code that pairs one, and the secret it got for that. People are in people.ts.
 import { randomInt, randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
 import { fingerprint, newSecret, NotFound, transaction, type Server } from "./storage.ts"
 
 const letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // none that look alike
@@ -13,8 +15,15 @@ export class WrongCode extends Error {
   constructor(message = "This code is wrong, used or expired. Make a new one.") { super(message) }
 }
 
+/** On the server's own computer: the owner's, and the one for everyone else. */
+export type Own = "local" | "household"
+
+/** The file that asks the system to start the household's runner. */
+export const householdWanted = "household-wanted"
+
 export function openPairing(server: Server, now: () => number = Date.now) {
   const { db } = server
+  const handed = (kind: Own) => db.prepare("SELECT value FROM settings WHERE name = ?").get(`${kind}-runner`)?.value as string | undefined
   return {
     newCode(person: string): string {
       const code = typedCode(8)
@@ -39,19 +48,35 @@ export function openPairing(server: Server, now: () => number = Date.now) {
       if (!paired) throw new WrongCode()
       return paired
     },
-    /** The server's own computer, which is never paired. It keeps its place, and its secret is new each time. */
-    local(owner: string, name: string, platform: string): { runner: string; secret: string } {
+    /**
+     * A runner on the server's own computer, which is never paired. It keeps its place, and its secret is new each time.
+     * Without one, it was handed its secret by `handOver` and is started by someone else.
+     */
+    local(owner: string, name: string, platform: string, kind: Own = "local"): { runner: string; secret?: string } {
       const secret = newSecret()
       return transaction(db, () => {
-        const there = db.prepare("UPDATE runners SET person = ?, name = ?, platform = ?, fingerprint = ? WHERE kind = 'local' RETURNING id").get(owner, name, platform, fingerprint(secret))
-        if (there) return { runner: there.id as string, secret }
+        const other = handed(kind), print = other ?? fingerprint(secret), found = other ? {} : { secret }
+        const there = db.prepare("UPDATE runners SET person = ?, name = ?, platform = ?, fingerprint = ? WHERE kind = ? RETURNING id").get(owner, name, platform, print, kind)
+        if (there) return { runner: there.id as string, ...found }
         const runner = randomUUID()
-        db.prepare("INSERT INTO runners (id, person, name, platform, fingerprint, kind) VALUES (?, ?, ?, ?, ?, 'local')").run(runner, owner, name, platform, fingerprint(secret))
-        return { runner, secret }
+        db.prepare("INSERT INTO runners (id, person, name, platform, fingerprint, kind) VALUES (?, ?, ?, ?, ?, ?)").run(runner, owner, name, platform, print, kind)
+        return { runner, ...found }
       })
     },
+    /** For a runner that has another account than the server, which can't start it. Also before there is an owner. */
+    handOver(kind: Own = "local"): string {
+      const secret = newSecret()
+      server.changeSetting(`${kind}-runner`, fingerprint(secret))
+      db.prepare("UPDATE runners SET fingerprint = ? WHERE kind = ?").run(fingerprint(secret), kind)
+      return secret
+    },
+    /** Whether that runner was handed its secret. */
+    handed: (kind: Own) => handed(kind) !== undefined,
     /** For a server that runs nothing on its own computer. `local` turns it on again. */
-    localOff(): void { db.prepare("UPDATE runners SET fingerprint = 'off' WHERE kind = 'local'").run() },
+    localOff(): void {
+      db.prepare("UPDATE runners SET fingerprint = NULL WHERE kind <> 'remote'").run()
+      fs.rmSync(path.join(server.dir, householdWanted), { force: true })
+    },
     checkSecret(secret: string): string | undefined {
       return db.prepare("SELECT id FROM runners WHERE fingerprint = ?").get(fingerprint(secret))?.id as string | undefined
     },

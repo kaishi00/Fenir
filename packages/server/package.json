@@ -2,5 +2,5 @@
   "name": "@fenir/server",
   "private": true,
   "type": "module",
-  "dependencies": { "@fenir/engine": "workspace:*", "@fenir/protocol": "workspace:*", "pdfjs-dist": "6.5.438" }
+  "dependencies": { "@fenir/engine": "workspace:*", "@fenir/home": "workspace:*", "@fenir/protocol": "workspace:*", "pdfjs-dist": "6.5.438" }
 }
