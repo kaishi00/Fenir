@@ -40,6 +40,12 @@ export async function signIn(page: Page): Promise<void> {
 /** The settings are at the side on a computer and at the bottom on a phone. */
 export const settings = (page: Page) => page.getByRole("link", { name: /Settings$/ })
 
+/** The next that the server says. What the app did has to arrive first, and until then there is nothing. */
+export const says = (server: { next(): boolean }): Promise<void> => expect.poll(() => server.next()).toBe(true)
+/** So many messages have reached the server, in the second chat of a recording. */
+export const sent = (server: { asked: string[] }, n: number): Promise<void> => expect.poll(() => server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages").length).toBe(n)
+/** The app is connected for updates. What is said before that, it finds only by loading. */
+export const listens = (server: { asked: string[] }): Promise<void> => expect.poll(() => server.asked).toContain("GET /v1/updates")
 /** Where one writes a message. */
 export const box = (page: Page) => page.getByLabel("Message", { exact: true })
 export async function write(page: Page, text: string): Promise<void> {

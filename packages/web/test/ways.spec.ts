@@ -1,5 +1,5 @@
 // What someone writes while their bot works: it steers, interrupts or waits.
-import { answers, box, button, chat, expect, problem, test, write } from "./app.ts"
+import { answers, box, button, chat, expect, listens, problem, says, test, write } from "./app.ts"
 
 const story = "slow Once there was a wolf who counted to ten, slowly: é, 😀, three.", there = { signedIn: true, after: "POST /v1/chats", byHand: true, path: "/chat/chat-2" } as const
 const waits = (page: Parameters<typeof box>[0]) => page.getByRole("list", { name: "Messages that wait" }).getByRole("listitem")
@@ -8,6 +8,7 @@ test("messages wait above the message box, one is taken back, and one interrupts
   const server = await open("while-working", there), other = page.getByRole("button", { name: "Other ways to send this" })
   await write(page, story)
   await expect(chat(page).getByText("Sending")).toHaveCount(0)
+  await says(server)
   while (server.next());
   await expect(answers(page)).toContainText("Once there")
   await expect(other).toHaveCount(0) // there is nothing to send yet
@@ -18,6 +19,7 @@ test("messages wait above the message box, one is taken back, and one interrupts
     await page.getByRole("menuitem", { name: "Queue" }).click()
     await expect(waits(page).nth(i)).toContainText(text)
     await expect(box(page)).toHaveValue("")
+    await says(server)
     while (server.next());
   }
   await expect(chat(page).getByText("say Then this")).toHaveCount(0) // it isn't in the chat yet
@@ -26,12 +28,14 @@ test("messages wait above the message box, one is taken back, and one interrupts
   await page.getByRole("menuitem", { name: "Edit" }).click()
   await expect(waits(page)).toHaveCount(1)
   await expect(box(page)).toHaveValue("say Never mind")
+  await says(server)
   while (server.next());
 
   await box(page).fill("say This first")
   await button(page, "Send: Steer").click({ delay: 700 }) // holding it opens the same
   await page.getByRole("menuitem", { name: "Interrupt" }).click()
   await expect(chat(page).getByText("say This first")).toBeVisible()
+  await says(server)
   while (server.next());
   await expect(answers(page).first()).toContainText("Stopped. What was written stays.")
   await expect(answers(page)).toHaveCount(3)
@@ -42,17 +46,21 @@ test("messages wait above the message box, one is taken back, and one interrupts
 
   // After a stop it waits for the person.
   await write(page, story)
+  await says(server)
   while (server.next());
   await expect(answers(page).last()).toContainText("Once there")
   await box(page).fill("say When you can")
   await other.click()
   await page.getByRole("menuitem", { name: "Queue" }).click()
   await expect(waits(page)).toHaveCount(1)
+  await says(server)
   while (server.next());
   await button(page, "Stop").click()
+  await says(server)
   while (server.next());
   await expect(page.getByText("Fenir didn’t get to this one. It goes when you send it.")).toBeVisible()
   await button(page, "Send “say When you can”").click()
+  await says(server)
   while (server.next());
   await expect(waits(page)).toHaveCount(0)
   await expect(answers(page).last()).toContainText("When you can")
@@ -64,6 +72,7 @@ test("what Send does first is picked in the settings, and stays", { tag: "@chat.
   await expect(page.getByText("Waits until the answer is done.")).toBeVisible()
   await page.goto(new URL("/chat/chat-2", page.url()).href)
   await write(page, story) // without anything that is being written, it just goes
+  await says(server)
   while (server.next());
   await expect(answers(page)).toContainText("Once there")
   await box(page).fill("say Then this")
@@ -80,6 +89,7 @@ test("what Send does first is picked in the settings, and stays", { tag: "@chat.
 
 test("a steer says when it is read, and nothing looks like an ending between the two parts", { tag: "@chat.steer" }, async ({ page, open }) => {
   const server = await open("while-working", there), at = 1767700000000, base = { chat: "chat-2", from: "model" as const, model: { account: "stand-in", model: "stand-in" } }
+  await listens(server)
   server.tell({ kind: "message", message: { id: "a", n: 900, created: at, text: "Let me look.", state: "writing", ...base } }, { kind: "message", message: { id: "b", chat: "chat-2", n: 901, created: at + 1, text: "Only the blue one", from: "person" } })
   const note = page.getByText("Fenir reads this at the next step, or right after this answer")
   await expect(note).toBeVisible()
