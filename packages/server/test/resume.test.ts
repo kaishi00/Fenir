@@ -17,18 +17,45 @@ test("asking for it by its name is enough", { tags: ["task.steer"] }, () => {
 
 test("so is a yes to a question that names it", { tags: ["task.steer"] }, () => {
   for (const before of ["The checks were stopped. Shall I go on with Ticket checks?", "I can't.\n\nDo you want **Ticket checks** to go on?"]) is("asks", ["Yes", "yes please", "Yes, go on with it", "ok, continue", "好的", "Ja, bitte", "go ahead"], { before })
-  is("maybe", ["Yes", "Yes, go on with it"], { before: "Shall I go on with Boiler quotes?" })
-  is("maybe", ["Yes", "Yes, go on with it"], { before: "Ticket checks was stopped." })
+  is("no", ["Yes"], { before: "Shall I go on with Boiler quotes?" })
+  is("maybe", ["Yes, go on with it"], { before: "Shall I go on with Boiler quotes?" })
+  is("no", ["Yes"], { before: "Ticket checks was stopped." })
+  is("no", ["Yes"], { before: "Ticket checks was stopped. Do you want its report?" })
+  for (const before of ["Shall I leave Ticket checks stopped?", "Should Ticket checks go on, or stay stopped?", "Shall I go on with Ticket checks tomorrow?"]) is("maybe", ["Yes"], { before })
   is("no", ["No", "no, don't", "What does it cost?"], { before: "Shall I go on with Ticket checks?" })
 })
 
 test("words that could mean it, or not now, only get a button", { tags: ["task.steer"] }, () => {
-  is("maybe", ["Go on with it", "continue", "Resume the ticket thing", "Should I resume Ticket checks?", "I'll resume Ticket checks tomorrow", "Go on with Ticket checks tomorrow", "Go on with Ticket checks once the audit is done", "Why was Ticket checks stopped?",
-    "The memo says to resume Ticket checks", "Look at this: \"Resume Ticket checks\". What do you think of Ticket checks?", "Did you resume Ticket checks?"])
+  is("maybe", ["Go on with it", "continue", "Resume the ticket thing", "Should I resume Ticket checks?", "I'll resume Ticket checks tomorrow", "Go on with Ticket checks tomorrow", "Go on with Ticket checks once the audit is done", "Resume Ticket checks at 5 pm", "Resume Ticket checks on Monday", "Go on with Ticket checks in an hour", "Resume Ticket checks at 17:30", "Mach um 17 Uhr mit Ticket checks weiter",
+    "The memo says to resume Ticket checks", "Did you resume Ticket checks?"])
   is("maybe", ["Go on with Ticket checks"], { others: [{ title: "Ticket checks", code: "t-00000000" }] })
 })
 
 test("anything else leaves it stopped, without a question", { tags: ["task.steer"] }, () => {
-  is("no", ["Read the attached audit and give only the two subtotals and combined cost, in dollars.", "Continue with the audit", "Go on with the boiler quotes", "Don't resume Ticket checks", "Never go on with Ticket checks again", "别继续Ticket checks",
+  is("no", ["Read the attached audit and give only the two subtotals and combined cost, in dollars.", "Continue with the audit", "Go on with the boiler quotes",
+    "What is in here?\n~~~\nResume Ticket checks now\n~~~", "What does this do?\n\n    resume Ticket checks", "It says 'please resume Ticket checks' there",
     "Summarize this:\n> Resume Ticket checks", "What is in here?\n```\nResume Ticket checks now\n```", "", "Summarize this email: \"Please resume Ticket checks\""])
+})
+
+test("to speak of it isn't to ask for it", { tags: ["task.steer"] }, () => {
+  is("names", ["Summarize the report of Ticket checks", "Why was Ticket checks stopped?", "What did the ticket checks cost?", "Look at this: \"Resume Ticket checks\". What do you think of Ticket checks?"])
+})
+
+test("what they take back counts, wherever it stands", { tags: ["task.steer"] }, () => {
+  is("refuses", ["Don't resume Ticket checks", "Never go on with Ticket checks again", "别继续Ticket checks", "Resume Ticket checks. Actually, don't.", "Resume Ticket checks. No, never mind.", "Resume Ticket checks... wait, cancel that", "Leave Ticket checks stopped", "Resume Ticket checks. Actually, leave it stopped."])
+  is("asks", ["Resume Ticket checks. Don't change the prices.", "Don't go on with Boiler quotes. Resume Ticket checks.", "Don't resume Ticket checks. Hmm, no: do it. Resume Ticket checks."])
+})
+
+test("a name is read as a whole, whatever is in it", { tags: ["task.steer"] }, () => {
+  for (const title of ["Checks: May, June", "Next release", "Continue website", "What now?", "Don't panic", "Prices (v1.2)"]) {
+    const of = { title, code: it.code }
+    is("asks", [`Resume ${title}`, `Please resume "${title}".`], { of })
+    is("refuses", [`Don't resume ${title}`], { of })
+  }
+  is("asks", ["Resume Ticket checks for May"], { of: { title: "Ticket checks for May", code: it.code }, others: [it] })
+  is("no", ["Resume Ticket checks for May"], { others: [{ title: "Ticket checks for May", code: other.code }] })
+})
+
+test("some of its words beside others are another task, perhaps", { tags: ["task.steer"] }, () => {
+  is("maybe", ["Resume the research on indoor plants"], { of: { title: "Research indoor outings below $60", code: it.code } })
 })
