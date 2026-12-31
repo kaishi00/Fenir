@@ -34,6 +34,10 @@ test("each kind is asked, and what an order did is seen", async (t) => {
   const three = ["search_web", "read", "make_file"]
   assert.deepEqual([three.filter((x) => tools[0]!.includes(x)), three.filter((x) => tools[1]!.includes(x))], [[], three])
   assert.match(report(r, "A stand-in"), /\| needs \| 2 \| 0 \| 1 \| 1 \| 1 \|/)
+  // What an earlier run has isn't asked again.
+  const saved: number[] = [], asked = tools.length, more = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, most: 1e9, each: 3, only: ["needs", "pdf"], had: r, save: (x) => saved.push(x.results.length) })
+  assert.deepEqual([more.results.length, saved.length, new Set(more.results.map((x) => `${x.kind}.${x.id}`)).size], [r.results.length + 3, 3, r.results.length + 3])
+  assert.ok(tools.length - asked <= 8 && more.tokens > r.tokens)
   const made = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, most: 1e9, only: ["orders"] })
   assert.match(made.results.find((x) => x.id === "page.file")!.why ?? "", /^files: 0 became 1/)
 })

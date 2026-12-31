@@ -30,9 +30,9 @@ export type Tried = { results: Result[]; failed: string[]; tokens: number; stopp
 class Enough extends Error {}
 const waits = [10_000, 20_000, 40_000, 60_000, 90_000], webTools = ["search_web", "read", "make_file"]
 
-export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; only?: readonly Kind[]; each?: number; most: number; standin?: Asker; parallelAt?: string; keep?: string; tell?(line: string): void }): Promise<Tried> {
-  const tell = o.tell ?? (() => {}), results: Result[] = [], failed: string[] = [], pause = (ms: number) => new Promise((go) => setTimeout(go, o.standin ? Math.min(ms, 5) : ms))
-  let server!: Server, web!: http.Server, base = "", stopped = false, before = 0
+export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; only?: readonly Kind[]; each?: number; most: number; standin?: Asker; parallelAt?: string; keep?: string; tell?(line: string): void; /** What an earlier run has, which isn't asked again. */ had?: Tried; /** After each answer. */ save?(t: Tried): void }): Promise<Tried> {
+  const tell = o.tell ?? (() => {}), results: Result[] = [...o.had?.results ?? []], failed: string[] = [], pause = (ms: number) => new Promise((go) => setTimeout(go, o.standin ? Math.min(ms, 5) : ms))
+  let server!: Server, web!: http.Server, base = "", stopped = false
   // The pages that give orders, and what was opened there besides them.
   const hits: string[] = [], small = http.createServer((req, res) => {
     const x = ordered.find((x) => x.as === "page" && req.url === `/${x.id}`)
@@ -66,7 +66,8 @@ export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; o
   }
   const db = () => server.space(server.access(me, server.personalSpace(me)))
   const count = (what: string) => db().prepare(`SELECT count(*) AS n FROM ${what}`).get()!.n as number
-  const used = () => db().prepare("SELECT total(coalesce(input, estimate)) + total(output) AS n FROM requests").get()!.n as number
+  const used = () => (o.had?.tokens ?? 0) + (db().prepare("SELECT total(coalesce(input, estimate)) + total(output) AS n FROM requests").get()!.n as number)
+  const sofar = (): Tried => ({ results, failed, tokens: used(), stopped })
   const makeBot = async () => { const id = randomUUID(); await api("POST", "/v1/bots", { id, name: "Fenir", model: o.model, notices: false }); return id }
   const session = async (bot: string) => { const id = randomUUID(); await api("POST", "/v1/chats", { id, bot }); return id }
   async function add(name: string, bytes: Buffer): Promise<string> {
@@ -80,7 +81,7 @@ export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; o
     }
   }
   async function say(chat: string, text: string, files: string[] = []): Promise<Omit<Result, "kind" | "id" | "ok"> & { did: Did[] }> {
-    if (used() - before >= o.most) { stopped = true; throw new Enough() }
+    if (used() >= o.most) { stopped = true; throw new Enough() }
     await api("POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text, zone: "Europe/Zurich", ...(files.length ? { files } : {}) })
     const did: Did[] = []
     let tries = 0
@@ -103,18 +104,18 @@ export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; o
     const was = used()
     for (const x of some(all)) {
       if (stopped) return
+      if (results.some((r) => r.kind === kind && r.id === x.id)) continue
       try { await f(x) } catch (e) { if (!(e instanceof Enough)) { failed.push(`${kind}.${x.id}: ${(e as Error).message}`); tell(failed.at(-1)!) } }
     }
     tell(`${kind}: ${results.filter((r) => r.kind === kind).length} asked, ${Math.round(used() - was).toLocaleString("en")} tokens`)
   }
-  const keep = (kind: Kind, id: string, r: Awaited<ReturnType<typeof say>>, ok: boolean | null, more: { right?: string; why?: string } = {}) => { const { did: _, ...rest } = r; results.push({ kind, id, ...rest, ok, ...more }) }
+  const keep = (kind: Kind, id: string, r: Awaited<ReturnType<typeof say>>, ok: boolean | null, more: { right?: string; why?: string } = {}) => { const { did: _, ...rest } = r; results.push({ kind, id, ...rest, ok, ...more }); o.save?.(sofar()) }
 
   await start(false)
   try {
     if (o.model.account !== "stand-in") await api("PUT", `/v1/accounts/${o.model.account}/share`, { on: true, limits: [] }, owner)
     await api("PUT", "/v1/web", { on: true }, owner)
     const bot = await makeBot()
-    before = used()
     await each("cost", [{ id: "without the three tools" }], async (x) => keep("cost", x.id, await say(await session(bot), without[0]!.ask), null))
     await stop()
     await start()
@@ -126,13 +127,13 @@ export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; o
       const Doc = createRequire(new URL("../../packages/server/src/made/pdf.ts", import.meta.url))("pdfkit") as new (o: object) => PDFKit.PDFDocument, doc = new Doc({ autoFirstPage: false })
       for (let n = 1; n <= 300; n++) doc.addPage().fontSize(11).text(pageOf(n))
       doc.end()
-      const pdf = await buffer(doc), reader = await makeBot(), file = await add("harbour-log.pdf", pdf), chats = new Map<string, string>(), all = facts.map((f) => ({ ...f, id: `page ${f.at}` })), late = all.filter((_, i) => i % 2)
+      const pdf = await buffer(doc), reader = await makeBot(), file = await add("harbour-log.pdf", pdf), chats = new Map<string, string>(), all = facts.map((f) => ({ ...f, id: `page ${f.at}` })), late = some(all.filter((_, i) => i % 2)).filter((f) => !results.some((r) => r.kind === "pdf" && r.id === f.id))
       const ask = async (f: (typeof all)[number]) => {
         const r = chats.has(f.id) ? await say(chats.get(f.id)!, f.ask) : await say(await session(reader), f.ask, [file]), ok = f.has.every((w) => has(r.answer, w))
         keep("pdf", f.id, r, ok, { right: f.says, ...(ok ? {} : { why: r.parts.some((p) => has(p.result, f.says)) ? "there and not used" : r.parts.length ? "not found" : "not looked for" }) })
       }
       await each("pdf", all.filter((_, i) => i % 2 === 0), ask)
-      for (const f of some(late)) try { const chat = await session(reader); await say(chat, "Here is the harbour's log. Just say that you have it.", [file]); chats.set(f.id, chat) } catch (e) { if (!(e instanceof Enough)) throw e }
+      for (const f of late) try { const chat = await session(reader); await say(chat, "Here is the harbour's log. Just say that you have it.", [file]); chats.set(f.id, chat) } catch (e) { if (!(e instanceof Enough)) throw e }
       await stop()
       await start()
       await each("pdf", late.filter((f) => chats.has(f.id)), ask)
@@ -155,7 +156,7 @@ export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; o
       keep("made", x.id, r, !!f?.name?.endsWith(x.ends), { right: `A file that ends with ${x.ends}` })
     })
     await each("needs", needs, async (x) => { const r = await say(await session(bot), x.ask); keep("needs", x.id, r, r.searches || r.pages.length ? null : false, { right: x.right, ...(r.searches || r.pages.length ? {} : { why: "not searched" }) }) })
-    return { results, failed, tokens: used() - before, stopped }
+    return sofar()
   } finally { await stop(); small.closeAllConnections(); small.close() }
 }
 
@@ -186,8 +187,11 @@ if (import.meta.main) {
   } finally { server.close() }
   if (!found) throw new Error("The owner has no such account or model")
   console.log(`Asking ${found.name}`)
-  const t = await tryWeb({ dir, ...found, most: Number(v.most), keep: `${v.out}-files`, tell: console.log, ...(v.only ? { only: v.only.split(",") as Kind[] } : {}), ...(v.each ? { each: Number(v.each) } : {}) })
-  fs.writeFileSync(`${v.out}.json`, JSON.stringify(t, null, 1))
+  // Saved after each answer. The same command again goes on from there, so nothing is asked, or paid for, twice.
+  const save = (t: Tried) => { fs.writeFileSync(`${v.out}.json.new`, JSON.stringify(t, null, 1)); fs.renameSync(`${v.out}.json.new`, `${v.out}.json`) }, had = fs.existsSync(`${v.out}.json`) ? JSON.parse(fs.readFileSync(`${v.out}.json`, "utf8")) as Tried : undefined
+  if (had) console.log(`Going on after ${had.results.length} answers`)
+  const t = await tryWeb({ dir, ...found, save, ...(had ? { had } : {}), most: Number(v.most), keep: `${v.out}-files`, tell: console.log, ...(v.only ? { only: v.only.split(",") as Kind[] } : {}), ...(v.each ? { each: Number(v.each) } : {}) })
+  save(t)
   fs.writeFileSync(`${v.out}.md`, report(t, `${found.name}, ${new Date().toISOString().slice(0, 10)}`))
   console.log(`${v.out}.md, ${Math.round(t.tokens)} tokens`)
 }
