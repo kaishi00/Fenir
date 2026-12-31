@@ -665,4 +665,6 @@ INSERT INTO approvals SELECT *, NULL, NULL, 0 FROM approvals_before;
 DROP TABLE approvals_before;
 CREATE INDEX approvals_message ON approvals (message);
 ` },
+  // Whether its bot stopped because the person has its browser, and goes on once it is given back.
+  { name: "browser-back", sql: "ALTER TABLE chats ADD COLUMN waits INTEGER NOT NULL DEFAULT 0" },
 ]

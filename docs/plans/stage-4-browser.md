@@ -55,10 +55,14 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   is dropped, because the page may be another one by then. Whoever closes the view still has the browser, and the line
   above the message box says so.
 
+- An answer waits at most 30 minutes for the browser. Then the bot says that it waits, and its chat remembers that
+  (`chats.waits`). Giving the browser back lets it go on by itself, in a chat and in a task: Fenir tells it to read the
+  page first and to decide again. What it had asked for before is never done, and it counts as no word of the person's.
+  It doesn't go on if the person stopped it, or turned its browser off.
+
 ## Still to come
 
-1. After it was given back, a bot whose answer had ended goes on only when the person writes.
-2. A try on a real phone, and with the household's own filter on a real computer.
+A try on a real phone, and with the household's own filter on a real computer.
 
 Not built: pictures for the bot, files and downloads, a full desktop. Two browsers run at once for one person. A limit
 for the whole household belongs to the household environment.

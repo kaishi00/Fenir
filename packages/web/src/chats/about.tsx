@@ -109,8 +109,8 @@ const levels: Record<Bot["commands"], { name: string; more: (bot: string) => str
 }
 /** Whether it has a browser of its own, what it may do with commands, and what it does without asking. */
 function Browses({ bot }: { bot: Bot }) {
-  const id = useId(), { value, edit } = useEdit(`${bot.id} browser`), on = value === "true", runs = useEdit(`${bot.id} commands`), [has, setHas] = useState<Allowed>(), [problem, setProblem] = useState(""), [taking, setTaking] = useState<string>()
-  const look = () => askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { const a = object(x, "answer"); setHas({ here: a.browser === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true } }) }) }).catch(() => {})
+  const id = useId(), { value, edit } = useEdit(`${bot.id} browser`), on = value === "true", runs = useEdit(`${bot.id} commands`), [has, setHas] = useState<Allowed>(), [problem, setProblem] = useState(""), [lost, setLost] = useState<string>(), [asking, setAsking] = useState(false), [taking, setTaking] = useState<string>()
+  const look = () => { setAsking(true); return askMine("GET", `/v1/bots/${bot.id}/allowed`).then((x) => { setLost(undefined); const a = object(x, "answer"); setHas({ here: a.browser === true, levels: commandLevels.filter((l) => Array.isArray(a.commands) && a.commands.includes(l)), boxed: typeof a.boxed === "string" ? a.boxed : undefined, sites: list(a.allowed, "allowed", (o) => { const w = object(o, "allowed"); return { of: text(w.of, "of"), value: text(w.value, "value"), chat: w.chat === true } }) }) }).catch((e) => { if (!(e instanceof Over)) setLost((e as Error).message) }).finally(() => setAsking(false)) }
   useEffect(() => { void look() }, [bot.id, bot.n])
   async function back(s: Allowed["sites"][number]) {
     if (taking) return
@@ -118,7 +118,7 @@ function Browses({ bot }: { bot: Bot }) {
     setProblem("")
     try { await askMine("DELETE", `/v1/bots/${bot.id}/allowed`, { of: s.of, value: s.value }); setHas((h) => h && { ...h, sites: h.sites.filter((x) => x !== s) }) } catch (e) { if (!(e instanceof Over)) setProblem(`${(e as Error).message} ${bot.name} may still do it without asking.`) } finally { setTaking(undefined) }
   }
-  if (!has) return null
+  if (!has) return lost === undefined ? null : <section><p className="small" role="alert">What {bot.name} may do with a browser and with commands didn’t load. <span className="muted">{lost}</span></p><div><button type="button" className="button" aria-disabled={asking} onClick={() => { if (!asking) void look() }}>{asking ? "Loading" : "Try again"}</button></div></section>
   const wanted = (runs.value ?? bot.commands) as Bot["commands"], level = has.levels.includes(wanted) ? wanted : "contained"
   return <>{(has.here || on) && <section><div className="turn"><div><b id={id}>Its own browser</b><p className="small muted" id={`${id}more`}>{has.here ? `${bot.name} can open pages, click and type. It keeps its sign-ins, and does things where it is signed in without asking.` : `${bot.name} can’t use it now, because Fenir can’t keep a browser apart on this computer.`}</p></div>
     <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} browser`, String(!on))} /></div>

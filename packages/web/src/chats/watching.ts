@@ -72,7 +72,10 @@ export function useWatching(chat: string) {
     }
   }
   function act(i: BrowserInput): void {
-    if (doing.lost && !(doing.asks && i.do === "answer")) return // what is on the screen is old, and says so
+    // Nothing on the page goes on before that. A pointer that only moves is no reason to say so.
+    if (doing.asks && i.do !== "answer") { if (i.do !== "move" && i.do !== "up") set((w) => ({ ...w, trouble: "Answer the page’s question first." })); return }
+    if (doing.lost && !doing.asks) return // what is on the screen is old, and says so
+    if (!doing.lost) doing.asks = false // the next picture says if it asks something else
     const { queue } = doing, last = queue.at(-1)
     if (i.do === "move" && last?.do === "move") queue.pop()
     if (i.do === "wheel" && last?.do === "wheel") queue[queue.length - 1] = { ...i, by: Math.max(-10_000, Math.min(10_000, last.by + i.by)) }

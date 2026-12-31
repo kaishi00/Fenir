@@ -5,6 +5,7 @@
 // has something to answer, and after a restart that is all it takes to go on.
 import type { Came, Card, Choice, Did, State, Task } from "@fenir/protocol"
 import { cells, choiceOf, type Chosen } from "./bots.ts"
+import { mayBrowse } from "./browser-tool.ts"
 import { cutOff, fenirSays, nextN, owed, showAgain, titleOf, touch, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { addedTo, joined, turnsOf } from "./context.ts"
@@ -297,6 +298,21 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (o.next) db.prepare("INSERT INTO together (id, chat, next) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what })
         db.prepare("INSERT INTO tasks (chat, asked, state, most, began, together) VALUES (?, ?, 'queued', ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), most, created, o.next?.together ?? null)
       })
+      chats.saved(a.space)
+      next(a)
+    },
+    /** The person gave a chat's browser back. Its bot goes on if it had stopped for that, unless they stopped it since or it may not use one any more. */
+    gaveBack(a: Access, chat: string): void {
+      const db = chats.open(a)
+      const goes = transaction(db, () => {
+        if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
+        const t = rowOf(db, chat), last = db.prepare("SELECT state FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)
+        if (t?.state === "stopped" || last?.state === "stopped" || !mayBrowse(db, chat)) return false
+        const { created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
+        if (t) takeUp(db, t, created)
+        return true
+      })
+      if (!goes) return
       chats.saved(a.space)
       next(a)
     },

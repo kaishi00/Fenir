@@ -105,8 +105,12 @@ test("a page's own question is answered, and a connection that breaks comes back
   s.show({ picture: { ...s.picture, n: 2, turn: "person", asks: "Really pay?" } })
   const asks = page.getByRole("group", { name: "The page asks" })
   await expect(asks).toContainText("Really pay?")
+  // Nothing else on the page goes on without an answer, and it says so.
+  await button(page, "Back").click()
+  await expect(s.panel.getByRole("alert")).toHaveText("Answer the page’s question first.")
   await asks.getByRole("button", { name: "Cancel" }).click()
   await expect.poll(() => s.acts).toEqual([{ do: "answer", yes: false }])
+  await expect(s.panel.getByRole("alert")).toHaveCount(0)
   s.show({ picture: { ...s.picture, n: 3, turn: "person", asks: "Your name?", words: "Ana" } })
   await asks.getByLabel("Your answer").fill("Bea")
   await page.keyboard.press("Enter")
@@ -145,6 +149,27 @@ test("what a bot may always do is asked about again once that is taken back", as
   expect((await taken).postDataJSON()).toEqual({ of: "command", value: "ls" })
   await expect(button(page, "Ask again before ls")).toHaveCount(0)
   await expect(button(page, "Ask again before git status")).toBeVisible()
+})
+
+test("a chat says when its bot goes on because it got its browser back", { tag: "@browser.takeover" }, async ({ page, open }) => {
+  const s = await switched(page, open), last = await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2/messages")).json()).messages.at(-1))
+  s.tell({ kind: "message", message: { id: "back-1", chat: "chat-2", n: last.n + 2000, created: last.created + 1, text: "", from: "fenir", card: { kind: "back" } } })
+  await expect(page.getByText("You gave the browser back")).toBeVisible()
+})
+
+test("what a bot may do is asked for again when it didn't come", async ({ page, open }) => {
+  await switched(page, open, ["ls"])
+  let lost = true
+  await page.route("**/v1/bots/*/allowed", (r) => (lost ? r.abort() : r.fallback()))
+  await button(page, "Profile").click()
+  const problem = page.getByRole("alert").filter({ hasText: "browser" })
+  await expect(problem).toBeVisible()
+  await expect(page.getByRole("switch", { name: "Its own browser" })).toHaveCount(0)
+  lost = false
+  await button(page, "Try again").click()
+  await expect(page.getByRole("switch", { name: "Its own browser" })).toBeVisible()
+  await expect(button(page, "Ask again before ls")).toBeVisible()
+  await expect(problem).toHaveCount(0)
 })
 
 test("a command is shown as it is, with how it went and what it printed, and one that runs can be stopped", { tag: "@commands.see" }, async ({ page, open }) => {
