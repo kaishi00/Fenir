@@ -113,7 +113,7 @@
 .go:active { scale: 0.95; }
 .halt, .halt:hover { background: var(--work); color: var(--on-work); }
 .halt .icon { fill: currentColor; }
-.composer:has(textarea:placeholder-shown) .also { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; visibility: hidden; }
+.composer:has(textarea:placeholder-shown):not(:has(.in-box)) .also { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; visibility: hidden; }
 
 .menu-from { min-width: 0; }
 .menu { position: absolute; z-index: 20; bottom: calc(100% + 8px); min-width: 270px; max-width: calc(100vw - 24px); padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow: auto; isolation: isolate; }
@@ -140,15 +140,48 @@
 .sure { display: grid; gap: 12px; }
 
 @media (max-width: 760px) {
-  .said { max-width: 90%; }
+  .said, .mine-in { max-width: 90%; }
   .hint { display: none; }
   .quiet { min-height: 44px; }
   .go { width: 44px; height: 44px; }
   .bot { min-height: 52px; }
 }
 @media (forced-colors: active) {
-  .composer, .menu, .said { border: 1px solid ButtonBorder; }
+  .composer, .menu, .said, .file { border: 1px solid ButtonBorder; }
 }
+
+/* Files, in the message box and in a message. */
+.files { display: flex; flex-wrap: wrap; align-items: start; gap: 6px; }
+.in-box { padding: 10px 10px 2px; max-height: 40vh; overflow: auto; }
+.file { display: flex; align-items: center; gap: 10px; width: 250px; max-width: 100%; min-height: 52px; padding: 7px 12px; border-radius: calc(11px * var(--k)); background: var(--raised-more); text-align: left; }
+.file > .icon { color: var(--muted); }
+.file > div { flex: 1; }
+.file .cut { font-weight: 500; }
+.file a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.file .ribbon { display: block; height: 4px; background: var(--edge); margin: 4px 0 2px; }
+.file .tool { margin-right: -6px; }
+.file .problem { overflow-wrap: anywhere; }
+.file[data-state="gone"] .cut { color: var(--muted); text-decoration: line-through; }
+.with-it { justify-content: end; }
+.mine-in { display: grid; justify-items: end; gap: 6px; }
+.mine .said { max-width: none; }
+.mine:has(.files) { align-items: end; }
+.mine-in { max-width: 84%; }
+.composer[data-over] { background: linear-gradient(var(--field), var(--field)) padding-box, linear-gradient(95deg, var(--turn-2), var(--work-2)) border-box; }
+.composer .tool .icon { transition: rotate 0.2s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.composer[data-over] .composer-end > .tool .icon { rotate: 90deg; }
+
+@media (max-width: 760px) { .mine-in { max-width: 90%; } .its-files .buttons { flex-basis: 100%; padding-left: 31px; } .its-files .sure .buttons { padding: 0; } }
+.goes { display: grid; gap: 4px; padding-top: 4px; overflow-wrap: anywhere; }
+.goes b { font-weight: 600; }
+.its-files li { align-items: start; padding: 8px 0; }
+.its-files li > .icon { margin-top: 2px; color: var(--muted); }
+.its-files b { font-weight: 500; }
+.its-files .text-button { min-height: 0; font-weight: 500; }
+.its-files .link { padding-left: 31px; }
+.its-files .link:has(.slide[inert]) { height: 0; margin-top: -4px; }
+.its-files .sure { padding: 4px 0 10px; }
+.its-files .sure:focus { outline: 0; }
 
 /* Making a bot, and changing one in place. */
 .face.huge { width: 96px; height: 96px; font-size: 2.5rem; }

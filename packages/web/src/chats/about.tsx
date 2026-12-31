@@ -1,5 +1,5 @@
 // Beside a chat: its bot, the bot's model, and what can be done with this session.
-import { integer, most, object, parseChat, type Bot, type Chat } from "@fenir/protocol"
+import { integer, most, object, parseChat, parseFiles, type Bot, type Chat } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { go, linkTo, place } from "../places.ts"
@@ -90,7 +90,7 @@ function Remove({ bot }: { bot: Bot }) {
   if (only) return <p className="small muted">{bot.name} is your only bot, so it can’t be deleted.</p>
   return <section>
     {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => void remove(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); keep() } }}>
-      <p><b>Delete {bot.name}?</b> <span className="muted">Its Bot Chat{!all ? ", all its sessions" : many ? `, its ${many === 1 ? "session" : `${many} sessions`}` : ""} and what it remembers go with it, on all your devices. Nothing of it can be brought back.</span></p>
+      <p><b>Delete {bot.name}?</b> <span className="muted">Its Bot Chat{!all ? ", all its sessions" : many ? `, its ${many === 1 ? "session" : `${many} sessions`}` : ""}, what it remembers and the files that no other bot has go with it, on all your devices. Nothing of it can be brought back.</span></p>
       <div className="field"><p className="small muted">You can keep what your bots remember first.</p><Download /></div>
       <div className="field"><label htmlFor={field}>Type {bot.name} to delete it</label><input id={field} className="input" value={name} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(e) => { setName(e.target.value); setProblem("") }} /></div>
       <div className="buttons"><button type="button" className="button" onClick={keep}>Keep it</button><button className="button first" aria-disabled={saying}>{saying ? "Deleting" : `Delete ${bot.name}`}</button></div>
@@ -109,13 +109,17 @@ function Default({ bot }: { bot: Bot }) {
 function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   const [typed, setTitle] = useState<string>(), title = typed ?? chat.title, [saying, setSaying] = useState(""), [problem, setProblem] = useState(""), [sure, setSure] = useState(false), here = chat.n >= 0
   const [from, setFrom] = useState<number | "looking" | "unknown">("looking"), [also, setAlso] = useState(false)
+  /** Those that would go with it, since no other chat has them. */
+  const [files, setFiles] = useState<string[]>([]), [keeps, setKeeps] = useState(false)
   const name = bot?.name ?? "Fenir"
   /** Its memories stay, unless the person wants them gone too. */
   function ask() {
     setSure(true)
     setAlso(false)
+    setFiles([])
+    setKeeps(false)
     setFrom("looking")
-    askMine("GET", `/v1/chats/${chat.id}`).then((x) => setFrom(integer(object(x, "answer").memories, "memories"))).catch(() => setFrom("unknown"))
+    askMine("GET", `/v1/chats/${chat.id}`).then((x) => { const a = object(x, "answer"); setFiles(a.files === undefined ? [] : parseFiles(a).map((f) => f.name)); setFrom(integer(a.memories, "memories")) }).catch(() => setFrom("unknown"))
   }
   async function rename(e: React.FormEvent) {
     e.preventDefault()
@@ -129,7 +133,7 @@ function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     setSaying("Deleting")
     setProblem("")
     try {
-      await askMine("DELETE", `/v1/chats/${chat.id}${also ? "?forget=true" : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+      await askMine("DELETE", `/v1/chats/${chat.id}${also || keeps ? `?${[also && "forget=true", keeps && "files=keep"].filter(Boolean).join("&")}` : ""}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
       const at = place.get()
       if (at.id === "chat" && at.chat === chat.id) go({ id: "home" })
       take([{ update: { kind: "gone", chat: chat.id } }])
@@ -141,7 +145,9 @@ function Session({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
       {title.trim() !== chat.title && <button className="button first">{saying === "Saving" ? "Saving" : "Save"}</button>}</form>
     {sure ? <div className="sure"><p><b>Delete this session?</b> <span className="muted">It goes away on all your devices, and can’t be brought back.</span></p>
       {typeof from === "string" && <p className="small muted" role="status">{from === "looking" ? `Looking for what ${name} remembers from it` : `What ${name} remembers from it couldn’t be looked up. If you delete it now, ${name} still remembers that.`}</p>}
-      <Slide open={typeof from === "number" && from > 0}>{() => <label className="tick"><input type="checkbox" checked={also} disabled={!!saying} onChange={(e) => setAlso(e.target.checked)} /><span>Also forget {from === 1 ? "the one thing" : `the ${from} things`} {name} remembered from it, also where your other chats say it</span></label>}</Slide><div className="buttons"><button className="button" onClick={() => setSure(false)}>Keep it</button><button className="button first" aria-disabled={from === "looking" || !!saying} onClick={() => void remove()}>{saying === "Deleting" ? "Deleting" : "Delete"}</button></div></div>
+      <Slide open={typeof from === "number" && from > 0}>{() => <label className="tick"><input type="checkbox" checked={also} disabled={!!saying} onChange={(e) => setAlso(e.target.checked)} /><span>Also forget {from === 1 ? "the one thing" : `the ${from} things`} {name} remembered from it, also where your other chats say it</span></label>}</Slide>
+      <Slide open={files.length > 0}>{() => <div className="goes"><p className="small">{files.length === 1 ? <>The file <b>{files[0]}</b> goes with it.</> : <>{files.length} files go with it: {files.slice(0, 3).join(", ")}{files.length > 3 && ` and ${files.length - 3} more`}.</>}</p>
+        <label className="tick"><input type="checkbox" checked={keeps} disabled={!!saying} onChange={(e) => setKeeps(e.target.checked)} /><span>Keep {files.length === 1 ? "this file" : "these files"}, under Files</span></label></div>}</Slide><div className="buttons"><button className="button" onClick={() => setSure(false)}>Keep it</button><button className="button first" aria-disabled={from === "looking" || !!saying} onClick={() => void remove()}>{saying === "Deleting" ? "Deleting" : "Delete"}</button></div></div>
       : <div><button className="text-button" onClick={ask}>Delete this session</button></div>}
     <p className="problem small" role="alert">{problem}</p>
   </section>

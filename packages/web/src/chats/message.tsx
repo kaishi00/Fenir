@@ -1,6 +1,7 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
-import type { Bot, Count, Message, Models } from "@fenir/protocol"
+import type { AddedFile, Bot, Count, Message, Models } from "@fenir/protocol"
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { WithIt } from "../files/files.tsx"
 import { move, rise, spring } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { Sign, useSteady, type Doing, type State } from "../status.tsx"
@@ -12,7 +13,7 @@ import { Looked } from "./looked.tsx"
 import { Markdown } from "./markdown.tsx"
 import { Forgot, RememberedBy, useMessageMenu } from "./remembered.tsx"
 import { Suggested } from "./suggested.tsx"
-import type { Unsent } from "./saves.ts"
+import type { Attached, Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
 import { nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
@@ -21,7 +22,7 @@ import { dateOf, sameDay, timeOf } from "./when.ts"
 export const flights = new Map<string, DOMRect>()
 
 function useFlight(id: string) {
-  const bubble = useRef<HTMLParagraphElement>(null)
+  const bubble = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const from = flights.get(id), e = bubble.current
     flights.delete(id)
@@ -31,9 +32,9 @@ function useFlight(id: string) {
   }, [id])
   return bubble
 }
-export const Said = memo(function Said({ id, text, chat, bot }: { id: string; text: string; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
+export const Said = memo(function Said({ id, text, files, chat, bot }: { id: string; text: string; files: (AddedFile | Attached)[] | undefined; chat: string; /** Undefined while it is on its way. */ bot: string | undefined }) {
   const bubble = useFlight(id), { menu, below } = useMessageMenu({ bot, chat, message: id, text, whose: "your message" })
-  return <><div className="mine">{menu}<p className="said" ref={bubble}><span className="unseen">You: </span>{text}</p></div>{below}</>
+  return <><div className="mine">{text.trim() && menu}<div className="mine-in" ref={(e) => { if (!text.trim()) bubble.current = e }}>{files && <WithIt files={files} />}{text.trim() ? <p className="said" ref={(e) => { bubble.current = e }}><span className="unseen">You: </span>{text}</p> : <span className="unseen">You added this</span>}</div></div>{below}</>
 })
 
 /** Under a message that is still on its way. */
@@ -75,7 +76,7 @@ function Now({ lost, wrote, model, site }: { lost: boolean; wrote: boolean; mode
   return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
 }
 
-function Again({ of: m }: { of: Message }) {
+function Again({ of: m, word = "Ask again" }: { of: Message; word?: string }) {
   const [asking, setAsking] = useState(false), [problem, setProblem] = useState("")
   async function ask() {
     if (asking) return
@@ -83,10 +84,12 @@ function Again({ of: m }: { of: Message }) {
     setProblem("")
     try { await again(m.chat, m.id) } catch (e) { setProblem((e as Error).message) } finally { setAsking(false) }
   }
-  return <><div className="buttons"><button className="button" aria-disabled={asking} onClick={() => void ask()}>{asking ? "Asking" : "Ask again"}</button></div><p className="problem small" role="alert">{problem}</p></>
+  return <><div className="buttons"><button className="button" aria-disabled={asking} onClick={() => void ask()}>{asking ? "Asking" : word}</button></div><p className="problem small" role="alert">{problem}</p></>
 }
-/** Under the last question, when the server stopped before it came to that one. */
+/** Under the last question, when the server stopped before it came to that one, or one of its files won’t come. */
 export function Unanswered({ of }: { of: Message }) {
+  const lost = of.from === "person" ? of.files?.filter((f) => f.state === "failed" || f.state === "gone") ?? [] : []
+  if (lost.length) return <div className="ended"><Sign of="failed" /><div><p><b>This waits for you.</b><span className="muted">{lost.length === 1 ? `“${lost[0]!.name}” isn’t there to read.` : `${lost.length} of its files aren’t there to read.`} Add {lost.length === 1 ? "it" : "them"} again with a new message, or have this one answered without {lost.length === 1 ? "it" : "them"}.</span></p><Again of={of} word="Answer without" /></div></div>
   return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
 }
 

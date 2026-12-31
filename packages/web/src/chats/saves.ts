@@ -5,15 +5,24 @@ import type { AppState, Choice, Message, Models } from "@fenir/protocol"
 /** A message that the server may not have yet. `make`: the session it starts, which the server may not have either. */
 export type Unsent = {
   id: string; chat: string; text: string; created: number
+  /** What goes with it. The server may not have all of it yet either. */
+  files?: Attached[]
   make?: { bot: string; model?: Choice }
   /** "waiting": not on its way. "unsure": it went, and no answer came. "refused": the server said no. */
   how: "waiting" | "sending" | "unsure" | "refused"; why?: string
 }
+export type Attached = { id: string; name: string; size: number }
+/**
+ * A file that someone added on this device, until a message has it and the server has all of it. `where`: the message box that it is in,
+ * by the path of its page, and null once it was sent. `has`: how many of its bytes the server has.
+ * "there": the server has all of it. "read": and it can be read too.
+ */
+export type Upload = Attached & { where: string | null; created: number; has: number; state: "going" | "there" | "read" | "refused"; why?: string }
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */
 export type Head = Omit<AppState, "messages"> & { person: string; place: string | undefined; next: string | null; listed: boolean; older: Record<string, string | null>; models: Models | undefined; reads: Record<string, Read> }
-export type Saved = { head: Head; messages: Record<string, Message[]>; unsent: Unsent[] }
+export type Saved = { head: Head; messages: Record<string, Message[]>; unsent: Unsent[]; uploads: Upload[] }
 
 const name = "fenir", shelf = "saved"
 let opening: Promise<IDBDatabase> | undefined
@@ -38,7 +47,10 @@ export async function read(person: string): Promise<Saved | undefined> {
     if (all.get("person") !== person) { if (all.size) await clear(); return undefined }
     const unsent = [...all].flatMap(([k, v]) => (k.startsWith("unsent ") && k === `unsent ${v?.id}` && ["waiting", "sending", "unsure", "refused"].includes(v.how) && typeof v.created === "number" && typeof v.text === "string" && typeof v.chat === "string" ? [v as Unsent] : [])).sort((x, y) => x.created - y.created)
     const messages = Object.fromEntries([...all].flatMap(([k, v]) => (k.startsWith("chat ") ? [[k.slice(5), v as Message[]]] : [])))
-    return { head: head ?? empty(person), messages, unsent }
+    // One that was in a message box when its message went is in that message.
+    const sent = new Set(unsent.flatMap((u) => u.files?.map((f) => f.id) ?? []))
+    const uploads = [...all].flatMap(([k, v]) => (k.startsWith("file ") && k === `file ${v?.id}` && all.has(`bytes ${v.id}`) ? [{ ...(v as Upload), ...(sent.has(v.id) ? { where: null } : {}) }] : [])).sort((x, y) => x.created - y.created)
+    return { head: head ?? empty(person), messages, unsent, uploads }
   } catch { return undefined } // it isn't allowed here, or is broken. The server has everything but what wasn't sent
 }
 export const empty = (person: string): Head => ({ person, place: undefined, bots: {}, chats: {}, reload: [], old: [], gone: [], goneBots: [], next: null, listed: false, older: {}, models: undefined, reads: {} })
@@ -55,4 +67,12 @@ export const writeUnsent = (person: string, before: Unsent[], now: Unsent[]): Pr
   for (const u of now) if (!before.includes(u)) s.put(u, `unsent ${u.id}`)
   for (const u of before) if (!now.some((x) => x.id === u.id)) s.delete(`unsent ${u.id}`)
 })
+/** `bytes`: only when it was just added. They stay beside it, so that it goes on after the page was closed. */
+export const writeFile = (person: string, u: Upload, bytes?: Blob): Promise<unknown> => shelfFor("readwrite", (s) => {
+  s.put(person, "person")
+  s.put(u, `file ${u.id}`)
+  if (bytes) s.put(bytes, `bytes ${u.id}`)
+})
+export const bytesOf = async (id: string): Promise<Blob | undefined> => (await shelfFor("readonly", (s) => s.get(`bytes ${id}`))).result as Blob | undefined
+export const dropFile = (id: string): Promise<unknown> => shelfFor("readwrite", (s) => { s.delete(`file ${id}`); s.delete(`bytes ${id}`) })
 export const clear = (): Promise<unknown> => shelfFor("readwrite", (s) => { s.clear() })

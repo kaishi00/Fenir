@@ -1,6 +1,7 @@
 // What one bot remembers: to look through, to correct, and to take along.
 import { object, text, type Bot, type ForgetPlaces, type Memory } from "@fenir/protocol"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { words as findFile } from "../files/list.ts"
 import { Icon } from "../icon.tsx"
 import { rise, useGlide } from "../motion.ts"
 import { resize } from "../frame/panels.ts"
@@ -127,7 +128,7 @@ function Forgetting({ of: m, bot, words, asks, onClose }: { of: Memory; bot: Bot
     try {
       const x = await placesOf(bot.id, m.id)
       if (turn.current !== mine) return
-      if (x.places.length || x.texts.length || asks === "back") setFound(x)
+      if (x.places.length || x.texts.length || x.files.length || asks === "back") setFound(x)
       else await go([])
     } catch (e) { if (turn.current === mine) says(e) }
   }
@@ -151,6 +152,7 @@ function Forgetting({ of: m, bot, words, asks, onClose }: { of: Memory; bot: Bot
         <p className="small muted">What says it in completely different words can be missed. Deleting that chat takes care of that too.</p></>
         : <p id={title}><b>Forget this?</b></p>}
       {found.texts.length > 0 && <p className="small">You also wrote it in {found.texts.map((t, i) => <span key={t}>{i > 0 && (i === found.texts.length - 1 ? " and in " : ", in ")}<Written bot={bot} in={t} before={leave} /></span>)}. Forgetting leaves that as it is, so {bot.name} still reads it there until you change it.</p>}
+      {found.files.length > 0 && <p className="small">{found.files.length === 1 ? "A file that you gave it says" : "Files that you gave it say"} this too: {found.files.map((f, i) => <span key={f.id}>{i > 0 && (i === found.files.length - 1 ? " and " : ", ")}<a className="text-button small" {...first(linkTo({ id: "files" }), () => { leave(); findFile.set(f.name) })}>{f.name}</a></span>)}. Forgetting leaves {found.files.length === 1 ? "it" : "them"} as {found.files.length === 1 ? "it is" : "they are"}, so {bot.name} can still read it there until you delete {found.files.length === 1 ? "the file" : "them"}.</p>}
     </div>}
     <p className="problem small" role="alert">{problem}</p>
     {!busy || found || problem ? <div className="buttons">{(found || problem) && <button type="button" className="button first" aria-disabled={busy} onClick={() => { if (!busy) void (sent ? go(sent) : found ? go(found.places.filter((p) => off.includes(keyOf(p)))) : look()) }}>{busy ? "Forgetting" : found && !sent ? "Forget it" : "Try again"}</button>}<button type="button" className="button quiet-button" aria-disabled={busy} onClick={() => { if (!busy) onClose() }}>{sent ? "Close" : "Keep it"}</button></div> : null}

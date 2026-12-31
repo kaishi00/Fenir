@@ -60,7 +60,7 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
@@ -82,7 +82,7 @@ async function house(dir: string, can: string[]) {
     async function ask(method: string, at: string, body?: unknown): Promise<any> {
       clock.now += 60_000
       const res = await fetch(base + at, {
-        method, headers: { connection: "close", origin: base, ...(cookie ? { cookie } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        method, headers: { connection: "close", origin: base, ...(cookie ? { cookie } : {}) }, ...(body === undefined ? {} : { body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) }),
       })
       const set = res.headers.get("set-cookie")
       if (set) cookie = set.split(";")[0]!
@@ -90,7 +90,7 @@ async function house(dir: string, can: string[]) {
       if (method === "DELETE" && at === "/v1/sign-in" && res.ok) place = undefined // it was of whoever left
       // What is made gets its name from where it is made.
       const kind = at.includes("/memory") ? "memory" : single[at.split("/").at(-1)!.split("?")[0]!] ?? ""
-      steps?.push({ ask: { method, path: tidyPath(at), ...(body === undefined ? {} : { body: tidy(body, kind) }) }, status: res.status, answer: tidy(answer, kind) })
+      steps?.push({ ask: { method, path: tidyPath(at), ...(body === undefined || Buffer.isBuffer(body) ? {} : { body: tidy(body, kind) }) }, status: res.status, answer: tidy(answer, kind) })
       return answer
     }
     return {
@@ -775,6 +775,41 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `/v1/asks/${gone.id}`, { answer: "done" })
     await ana.updates(changed("memory"))
     await ana.ask("GET", `${one}/messages`)
+  },
+  "files": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    /** `news`: how often its state changes from its first byte on. */
+    const add = async (name: string, bytes: Buffer, news: number): Promise<string> => {
+      const id = randomUUID()
+      await ana.ask("POST", "/v1/files", { id, name, size: bytes.length })
+      await ana.updates(changed("files"))
+      await ana.ask("PUT", `/v1/files/${id}/bytes?at=0`, bytes)
+      await ana.updates(changed("files"), news)
+      await ana.ask("GET", `/v1/files/${id}`)
+      return id
+    }
+    const send = async (text: string, ...files: string[]) => { await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text, files }); await ana.updates(done) }
+    await ana.ask("GET", "/v1/files")
+    await send("say Sow them from the middle of May.", await add("garden.txt", Buffer.from("Sow the beans from the middle of May.\n".repeat(40)), 2))
+    await add("setup.exe", Buffer.from("MZ\0\0\0 a program"), 1)
+    await send("", await add("Shopping list for the weekend and the days after it.md", Buffer.from("# Shopping\n\n- Milk\n- Bread\n"), 2))
+    await ana.ask("GET", one)
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("GET", "/v1/files?words=garden")
+    await ana.ask("GET", "/v1/space")
+    await ana.ask("GET", "/v1/people")
+    await ana.ask("GET", "/v1/invites")
+    const { person } = await ana.ask("GET", "/v1/me")
+    await ana.ask("PUT", "/v1/space", { person, limit: 5_000_000_000 })
+    await ana.updates(changed("files"))
+    const { files: [{ id }] } = await ana.ask("GET", "/v1/files")
+    await ana.ask("DELETE", `/v1/files/${id}`)
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("GET", one)
+    await ana.ask("DELETE", `${one}?files=keep`)
+    await ana.updates(kind("gone"))
+    await ana.ask("GET", "/v1/files")
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */

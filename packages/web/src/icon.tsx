@@ -17,6 +17,7 @@ const drawings = {
   more: "M6 12h.01M12 12h.01M18 12h.01",
   keep: "M7 4h10v16l-5-4-5 4z",
   copy: "M9 9h11v11H9zM15 9V4H4v11h5",
+  file: "M6 3.500h8l4 4v13H6zM13.500 3.500v4.500H18",
   drop: "M12 4c3.5 4 5.5 6.8 5.5 9.7a5.5 5.5 0 0 1-11 0C6.5 10.8 8.500 8 12 4z",
 }
 export type IconName = keyof typeof drawings

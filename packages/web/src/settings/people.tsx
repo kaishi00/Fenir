@@ -1,13 +1,15 @@
-import { id, integer, object, text } from "@fenir/protocol"
-import { useEffect, useRef, useState } from "react"
+import { id, integer, object, parseSpaces, text, type Space } from "@fenir/protocol"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { copy as copyText, wordFor } from "../copy.ts"
 import { Field, Submit } from "../gate/fields.tsx"
+import { sizeOf } from "../files/files.tsx"
 import { Icon } from "../icon.tsx"
 import { getting, me as who, type Me } from "../me.ts"
 import { rise, useGlide } from "../motion.ts"
 import { askMine } from "../chats/state.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { dateOf } from "../chats/when.ts"
+import { unfolds, useSend } from "./adder.tsx"
 import { put, refresh, useList, type Invite } from "./lists.ts"
 import { Choice, Said } from "./settings.tsx"
 
@@ -66,12 +68,41 @@ export function People({ me }: { me: Me }) {
         : <div><button className="button first" ref={opener} onClick={() => { setOpen(true); setSaid(""); setProblem("") }}><Icon name="plus" size={16} />Invite someone</button></div>)}
       <Said>{said}</Said>
     </section>
+    {owner && <Room />}
     {owner && <section className="part"><details>
       <summary>Someone forgot their password</summary>
       <p className="muted">It can only be reset on the server itself, so nobody can open another person’s Fenir from here. Run this there, {others.length > 1 && "with their name instead of NAME, "}and give them the code it prints.</p>
       <code className="command" tabIndex={0}>pnpm fenir-server reset-password {others.length > 1 ? "NAME" : resetFor(others[0] ?? { id: me.person, name: me.name })}</code>
     </details></section>}
   </>
+}
+/** How much each person may add. The owner sees how much their files take, and nothing else of them. */
+function Room() {
+  const all = useList("space"), [open, setOpen] = useState<string>(), [said, setSaid] = useState(""), list = useRef<HTMLUListElement>(null), was = useRef(open)
+  const done = (words: string) => { setOpen(undefined); setSaid(words) }
+  // Back to what opened it, once that is there again.
+  useLayoutEffect(() => { if (!open && was.current) list.current?.querySelector<HTMLElement>(`[data-glide="${was.current}"] button`)?.focus(); was.current = open }, [open])
+  useGlide(list)
+  if (!all?.length) return null
+  return <section className="part"><h2>Room for files</h2>
+    <p className="muted">How much of this computer each person’s files take. You don’t see which files they are.</p>
+    <ul className="lines limits" ref={list}>{all.map((p) => <li key={p.person} data-glide={p.person}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{p.used ? sizeOf(p.used) : "No files"}{p.limit === null ? "" : p.used ? ` of at most ${sizeOf(p.limit)}` : `, at most ${sizeOf(p.limit)}`}</p></div>
+      {open !== p.person && <button type="button" className="text-button" aria-label={`${p.limit === null ? "Set a limit" : "Change the limit"} for ${p.name}`} onClick={() => { setOpen(p.person); setSaid("") }}>{p.limit === null ? "Set a limit" : "Change the limit"}</button>}
+      {open === p.person && <RoomFor of={p} onDone={done} />}</li>)}</ul>
+    <Said>{said}</Said>
+  </section>
+}
+function RoomFor({ of: p, onDone }: { of: Space; onDone: (words: string) => void }) {
+  const [n, setN] = useState(p.limit === null ? "" : String(p.limit / 1e9)), input = useRef<HTMLInputElement>(null), typed = Number(n.trim().replace(",", ".")), limit = Math.round(typed * 1e9)
+  const save = async (limit: number | null) => { const all = parseSpaces(await askMine("PUT", "/v1/space", { person: p.person, limit })); put("space", () => all); return limit }
+  const says = (l: number | null) => onDone(l === null ? `${p.name} has no limit now.` : `${p.name} may add up to ${sizeOf(l)} now. What is there already stays.`)
+  const { busy, problem, setProblem, send } = useSend(() => save(limit), says), none = useSend(() => save(null), says)
+  return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (n.trim() && limit >= 1 && Number.isSafeInteger(limit)) return send(e); e.preventDefault(); setProblem("Type how many GB, such as 5 or 0.5."); input.current?.focus() }}>
+    <Field label={`GB for ${p.name}’s files`} ref={input} value={n} onChange={setN} inputMode="decimal" autoComplete="off" placeholder="5" />
+    <p className="problem" role="alert">{problem || none.problem}</p>
+    <Submit busy={busy ? "Saving" : undefined} beside={!busy && !none.busy && <button type="button" className="text-button" onClick={() => onDone("")}>Cancel</button>}>Save the limit</Submit>
+    {p.limit !== null && !busy && <div><button type="button" className="text-button" aria-disabled={none.busy} onClick={() => none.send()}>{none.busy ? "Taking it away" : "No limit"}</button></div>}
+  </form>
 }
 const resetFor = (p: { id: string; name: string }) => wordFor(p.name) ?? p.id
 const linkOf = (invite: string) => `${location.origin}/join#${codes.get(invite)}`

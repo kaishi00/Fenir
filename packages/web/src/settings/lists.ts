@@ -1,6 +1,6 @@
-// What the settings show from the server: devices, people, invitations, the web, where models come from and what they took. The copy from
+// What the settings show from the server: devices, people, invitations, the web, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseMeaning, parseModel, parseSpent, parseWeb, text, type Account, type MeaningState, type ModelRef, type Spent, type Web } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseMeaning, parseModel, parseSpaces, parseSpent, parseWeb, text, type Account, type MeaningState, type ModelRef, type Space, type Spent, type Web } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -16,7 +16,7 @@ export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note:
 export type Claude = { on: boolean; signedIn: boolean; note: string }
 /** Which model reads the chats beside them. Null: each chat's own. */
 export type Reader = { model: ModelRef | null }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; web: Web }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; profile: string; meaning: MeaningState; web: Web; space: Space[] }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
@@ -32,6 +32,7 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   profile: (x) => { const p = object(x, "answer"); return text(p.text ?? p.profile, "text") },
   meaning: parseMeaning,
   web: parseWeb,
+  space: (x) => { const s = object(x, "answer"); return parseSpaces({ people: s.space ?? s.people }) },
   chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
@@ -92,7 +93,7 @@ onUpdate((u) => {
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") { refresh("tokens"); refresh("web") } // how often it searched
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "web" ? ["web"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "web" ? ["web"] : u.what === "files" ? ["space"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

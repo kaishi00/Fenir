@@ -10,6 +10,7 @@ type Entry = { id: string; name: string; path: string; icon: IconName; tabs?: Ta
 export const places = [
   { id: "home", name: "Home", path: "/", icon: "home" },
   { id: "chats", name: "Chats", path: "/chats", icon: "chats" },
+  { id: "files", name: "Files", path: "/files", icon: "file" },
   { id: "settings", name: "Settings", path: "/settings", icon: "gear", tabs: [{ id: "account", name: "Account" }, { id: "about", name: "About you" }, { id: "models", name: "Models" }, { id: "web", name: "Web" }, { id: "tokens", name: "Tokens" }, { id: "people", name: "People" }, { id: "look", name: "Look" }] },
 ] as const satisfies Entry[]
 
