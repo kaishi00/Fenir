@@ -196,15 +196,15 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: Fo
     // What Fenir tells the person, such as what came of a task, is there for the bot too, but asks nothing of it.
     if (m.sender === "fenir") {
       const { text, asks: wakes } = fromCard(db, chat, m, room), said = fromFenir(text), files = told(m.id) // a task begins with the pictures it was started for
-      add([{ id: m.id, said: { from: "person", text: said, fenir: true }, size: estimate(said) + estimate(files), of: { files: estimate(files) }, day: m.day, files, pictures: seen(m.id), ...(wakes ? {} : { told: true }) }, ...answered(!all && !asks)])
+      add([{ id: m.id, said: { from: "person", text: said, fenir: true }, size: estimate(said) + estimate(files), of: { files: estimate(files), ...(onlyOurs.has((JSON.parse(m.card!) as Card).kind) ? { rules: estimate(said) } : {}) }, day: m.day, files, pictures: seen(m.id), ...(wakes ? {} : { told: true }) }, ...answered(!all && !asks)])
       if (wakes) asks++
       if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
       continue
     }
     const found = givenTo(m.id), files = told(m.id), pictures = seen(m.id), newest = !asks++, codes = newest && !task && !all && tools.length ? askedAbout(db, m.id) : []
-    const given = [asks > 2 ? withoutLike(found) : found, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
-    const memory = given ? estimate(notesOf(undefined, given)) : 0
-    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + memory + estimate(files), of: { memory, files: estimate(files) }, day: m.day, given, files, pictures }, ...answered(!all && newest)])
+    const remembered = asks > 2 ? withoutLike(found) : found, given = [remembered, ...(codes.length ? [hadAsked(codes)] : []), ...(newest && answering !== undefined && forgets(db, answering) ? [justForgot] : [])].filter((x) => x).join("\n\n")
+    const noted = given ? estimate(notesOf(undefined, given)) : 0, memory = remembered ? Math.min(noted, estimate(notesOf(undefined, remembered))) : 0 // the rest is what Fenir says about it
+    add([{ id: m.id, said: { from: "person", text: m.text }, size: estimate(m.text) + noted + estimate(files), of: { memory, rules: noted - memory, files: estimate(files) }, day: m.day, given, files, pictures }, ...answered(!all && newest)])
     // Our estimate can be too high, so it takes more than is likely to fit.
     if (goesOn && last!.since ? m.id === last!.since : !goesOn && size > 2 * room) { whole = false; break }
   }
@@ -215,9 +215,10 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false }: Fo
   for (const i of items) if (i.pictures?.length) {
     i.hides = Math.min(out, i.pictures.length)
     out -= i.hides
-    const size = (i.hides ? estimate(unseen(i.hides < i.pictures.length)) : 0) + i.pictures.slice(i.hides).reduce((n, p) => n + pictureSize(p), 0)
-    i.size += size
-    put(i.of ??= {}, "files", size)
+    const missing = i.hides ? estimate(unseen(i.hides < i.pictures.length)) : 0, seen = i.pictures.slice(i.hides).reduce((n, p) => n + pictureSize(p), 0)
+    i.size += missing + seen
+    put(i.of ??= {}, "rules", missing)
+    put(i.of, "files", seen)
   }
   for (const [i] of newDays(items).slice(1)) { items[i]!.size += dateSize; put(items[i]!.of ??= {}, "rules", dateSize) } // the first is counted with the system prompt, since a request begins with one wherever it begins
   return { items, whole, goesOn }
@@ -248,6 +249,8 @@ function madeBy(db: Db, task: string | null): string {
   const files = madeIn(db, task)
   return files.length ? `\n\nIt made these files, which the person can open there: ${files.map((f) => `${codeOfFile(f.file)} ("${short(f.name!, 200)}")`).join(", ")}` : ""
 }
+/** What Fenir says with these is all its own. */
+const onlyOurs = new Set<Card["kind"]>(["goal", "part", "back", "how"])
 /** Letters of what came of a task that go to the model in the chat it belongs to. The rest it can look up. */
 const longestReport = 4000
 export const codeOf = (task: string): string => `t-${task.slice(0, 8)}`

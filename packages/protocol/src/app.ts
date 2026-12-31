@@ -271,11 +271,11 @@ const parseTotals = (x: unknown): Totals => {
 }
 export const parseSpent = (x: unknown): Spent[] => list(object(x, "answer").days, "days", (y) => {
   const d = object(y, "day")
-  return { day: text(d.day, "day"), account: id(d.account, "account"), purpose: text(d.purpose, "purpose"), totals: parseTotals(d.totals), made: parseMakeup(d.made) }
+  return { day: text(d.day, "day"), account: id(d.account, "account"), purpose: text(d.purpose, "purpose"), totals: parseTotals(d.totals), made: parseMakeup(d.made, parseTotals(d.totals)) }
 })
 /** Parts that this app doesn't know are left out, and so is all of it in a copy from before there was any. */
-function parseMakeup(x: unknown): Makeup {
-  if (x === undefined) return { parts: {}, split: 0, told: 0, thought: 0 }
+function parseMakeup(x: unknown, { final }: Totals): Makeup {
+  if (x === undefined) return { parts: {}, split: 0, told: final.cached ?? 0, thought: 0 } // what was reused is known, and of the rest nothing
   const m = object(x, "made"), p = object(m.parts, "parts")
   return { parts: Object.fromEntries(inputParts.flatMap((k) => (p[k] === undefined ? [] : [[k, integer(p[k], k)]]))), split: integer(m.split, "split"), told: integer(m.told, "told"), thought: integer(m.thought, "thought") }
 }

@@ -38,6 +38,7 @@ export function makeupOf(all: Spent[]): Makeup {
 }
 /** Never rounded to nothing, or to all if it isn't. */
 export const percent = (n: number, of: number) => (n >= of ? "100%" : n / of < 0.01 ? "under 1%" : `${Math.min(99, Math.round(n / of * 100))}%`)
-export const reused = ({ told, reused: n }: Makeup) => (!told ? "Reuse not known" : n ? `${percent(n, told)} reused` : "Nothing reused")
+/** Of all that was sent. Where only some requests say it, that is the least it can be. */
+export const reused = ({ told, reused: n }: Makeup, { final: { input } }: Totals) => (n ? `${told < input ? "at least " : ""}${percent(n, input)} reused` : told && told >= input ? "Nothing reused" : "Reuse not known")
 /** An estimate, so only its first three digits. */
 export const about = (n: number) => { const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 2); return `about ${number(Math.max(1, Math.round(n / unit) * unit))}` }

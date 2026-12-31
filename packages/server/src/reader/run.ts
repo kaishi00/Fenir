@@ -249,7 +249,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     while (mark) {
       const beside = whole ? besideOf(a, db, chat, mark.created, end, own.room) : undefined, bare = askWith(db, chat, draft, "", l.most, beside?.beside), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
       const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most, beside?.beside)
-      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text, fenir: true }], parts: { chat: estimate(part.text), ...(draft ? { summary: estimate(written([], draft.words)) } : {}) } }, signal)
+      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text, fenir: true }], parts: { chat: estimate(part.text) - part.tools, results: part.tools, ...(draft ? { summary: estimate(written([], draft.words)) } : {}) } }, signal)
       draft = got && keep(got, beside, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto, part.next ? part.next.created - 1 : end)
       if (!draft) return false
       if (part.upto !== undefined) saved = waiting(db, chat)
@@ -265,7 +265,7 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
    */
   async function remember(a: Access, bot: string, { db, ref }: Unread, { messages, last }: Part, signal: AbortSignal, done: () => void): Promise<boolean> {
     const { ids, lines } = known(memory, a, bot, messages.map((m) => m.text), limitsOf(db, ref, models.known(a, ref)).room), forgot = memory.forgot(a, bot)
-    const how = talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room), parts: Parts = { chat: estimate(...messages.map((m) => m.text)), memory: estimate(lines), bot: estimate(how) }
+    const how = talks(a, bot, limitsOf(db, ref, models.known(a, ref)).room), parts: Parts = { chat: estimate(...messages.flatMap((m) => [m.answer, m.text])), memory: estimate(lines), bot: estimate(how) }
     const got = await ask(a, { chat: last.size === 1 ? [...last.keys()][0]! : null, bot }, ref, { system: noticeSystem, tools: [], messages: [{ from: "person", fenir: true, text: noticeText(messages, lines, how) }], parts }, signal)
     if (!got) return false
     const saved = transaction(chats.open(a), () => {

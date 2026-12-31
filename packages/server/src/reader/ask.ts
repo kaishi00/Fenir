@@ -135,13 +135,13 @@ export function draftOf(db: Db, chat: string, from: Draft | undefined, g: Given,
 /** Where reading goes on: at this message, after so many letters of it. */
 export type Mark = { created: number; at: number }
 /** What fits into so many tokens, from a mark on. `upto`: the last exchange in it that is whole. `last`: the last message in it. `next`: undefined once all up to `end` was read. */
-export type Part = { text: string; upto: number | undefined; last: number; next: Mark | undefined }
+export type Part = { text: string; upto: number | undefined; last: number; next: Mark | undefined; /** Our estimate of what is from tools in it. */ tools: number }
 /** The beginning of a text, in so many bytes, with no letter in half. */
 export const bytesOf = (text: string, bytes: number): string => new TextDecoder().decode(Buffer.from(text).subarray(0, bytes), { stream: true })
 /** Tags that a message can hold must not look like ours. */
 export const plain = (text: string) => text.replace(/<(?=\/?(?:chat|person|assistant|tool|summary)\b)/gi, "‹")
 export function transcript(db: Db, chat: string, from: Mark, end: number, tokens: number): Part {
-  const steps = db.prepare("SELECT name, input, result, outside FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr"), clean = readable(db), all: string[] = []
+  const steps = db.prepare("SELECT name, input, result, outside FROM parts WHERE message = ? AND call IS NOT NULL ORDER BY nr"), clean = readable(db), all: string[] = [], tools: number[] = [], total = () => Math.min(tools.reduce((n, x) => n + x, 0), estimate(all.join("\n")))
   let left = tokens * 4, upto: number | undefined, last: number | undefined
   /** Where the exchange that is being read begins. */
   let begins: { parts: number; created: number } | undefined
@@ -153,15 +153,16 @@ export function transcript(db: Db, chat: string, from: Mark, end: number, tokens
     if (!rest) { last = m.created; continue }
     if (size > left) {
       // It ends with a whole exchange if it holds one, so that what is saved says nothing of what comes after.
-      if (begins?.parts) return { text: all.slice(0, begins.parts).join("\n"), upto, last: upto!, next: { created: begins.created, at: 0 } }
+      if (begins?.parts) { all.length = tools.length = begins.parts; return { text: all.join("\n"), tools: total(), upto, last: upto!, next: { created: begins.created, at: 0 } } }
       // Only what is too long for a request of its own is read in pieces.
-      if (all.length) return { text: all.join("\n"), upto: undefined, last: last!, next: { created: m.created, at } }
+      if (all.length) return { text: all.join("\n"), tools: total(), upto: undefined, last: last!, next: { created: m.created, at } }
       const some = bytesOf(rest, left - 30)
-      return { text: `<${tag}>\n${some}\n</${tag}>`, upto: undefined, last: m.created, next: { created: m.created, at: at + some.length } }
+      return { text: `<${tag}>\n${some}\n</${tag}>`, tools: Math.min(estimate(some), Math.max(0, estimate(used.join("\n").slice(at)))), upto: undefined, last: m.created, next: { created: m.created, at: at + some.length } }
     }
     all.push(`<${tag}>\n${rest}\n</${tag}>`)
+    tools.push(used.length ? estimate(used.join("\n").slice(at)) : 0)
     left -= size
     last = m.created
   }
-  return { text: all.join("\n"), upto: end, last: end, next: undefined }
+  return { text: all.join("\n"), tools: total(), upto: end, last: end, next: undefined }
 }

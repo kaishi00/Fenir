@@ -36,13 +36,13 @@ export function TokensPage() {
     {input > 0 && <Sent made={made} input={input} />}
     {shown.length > 0 && <section className="part">
       <h2>What it was for</h2>
-      <ul className="work">{Object.entries(Object.groupBy(shown, (s) => work[s.purpose] ?? "Other work")).map(([name, of]) => ({ name, sum: together(of!), made: makeupOf(of!) })).sort((a, b) => both(b.sum.final) - both(a.sum.final)).map((w) =>
-        <li key={w.name}><span>{w.name}</span>{both(w.sum.final) ? <><b>{counted(w.sum)}</b><span className="muted">{reused(w.made)}</span></> : <span className="muted none">None counted</span>}</li>)}</ul>
+      <ul className="work">{grouped(shown, (s) => work[s.purpose] ?? "Other work").map(([name, of]) => ({ name, sum: together(of), made: makeupOf(of) })).sort((a, b) => both(b.sum.final) - both(a.sum.final)).map((w) =>
+        <li key={w.name}><span>{w.name}</span>{both(w.sum.final) ? <><b>{counted(w.sum)}</b><span className="muted">{reused(w.made, w.sum)}</span></> : <span className="muted none">None counted</span>}</li>)}</ul>
     </section>}
     <section className="part">
       <h2>By account</h2>
       {by.length ? <ul className="spent">{by.map((a) => <li key={a.id}><b>{nameOf(a.id)}</b><dl>
-        <div><dt className="small muted">Counted</dt><dd>{counted(a.sum)}{both(a.sum.final) > 0 && <span className="small muted reuse">{reused(a.made)}</span>}</dd></div>
+        <div><dt className="small muted">Counted</dt><dd>{counted(a.sum)}{both(a.sum.final) > 0 && <span className="small muted reuse">{reused(a.made, a.sum)}</span>}</dd></div>
         <div><dt className="small muted">Estimated</dt><dd>{estimated(a.sum)}</dd></div>
         <div><dt className="small muted">Not known</dt><dd>{unknown(a.sum)}</dd></div>
       </dl></li>)}</ul> : <p className="muted">Nothing in these days.</p>}
@@ -51,14 +51,16 @@ export function TokensPage() {
   </>
 }
 
+/** Object.groupBy is missing in Safari before 17.4. */
+const grouped = (all: Spent[], by: (s: Spent) => string): [string, Spent[]][] => [...new Set(all.map(by))].map((key) => [key, all.filter((s) => by(s) === key)])
 /** What requests were for, by what the server calls it. */
-const work: Record<string, string> = { chat: "Answers in chats", task: "Tasks", summary: "Summaries of long chats", notice: "Noticing things to remember", scope: "Noticing things to remember" }
+const work: Record<string, string> = { chat: "Answers in chats", task: "Tasks", summary: "Summaries of long chats", notice: "Noticing and sorting memories", scope: "Noticing and sorting memories" }
 
 /** All that was counted in one bar: what was sent, whether it was reused, and what was written. */
 function Whole({ sum: { final: { input, output } }, made }: { sum: Totals; made: Makeup }) {
   const parts = [
     { kind: "old", name: "Sent, and reused from before", n: made.reused, more: made.reused > 0 && `${percent(made.reused, input)} of what was sent` },
-    { kind: "new", name: "Sent for the first time", n: made.told - made.reused },
+    { kind: "new", name: "Sent, not reused", n: made.told - made.reused },
     { kind: "unsaid", name: "Sent, reuse not known", n: input - made.told },
     { kind: "out", name: "Written by the models", n: output, more: made.thought > 0 && `at least ${number(made.thought)} of it thinking` },
   ].filter((p) => p.n > 0)
@@ -103,7 +105,7 @@ function Days({ days, nameOf }: { days: Day[]; nameOf: (account: string) => stri
   const at = on === undefined ? undefined : Math.min(on, days.length - 1), day = at === undefined ? undefined : days[at]
   const point = (e: React.PointerEvent) => { const r = frame.current!.getBoundingClientRect(); setOn(Math.max(0, Math.min(days.length - 1, Math.floor((e.clientX - r.left) / r.width * days.length)))) }
   const parts = (d: Day) => [`${counted(d.sum)} counted`, ...(both(d.sum.estimated) ? [`${estimated(d.sum)} estimated`] : []), ...(d.sum.unknown.requests ? [`${unknown(d.sum)}, not known`] : [])]
-  const accounts = Object.entries(Object.groupBy(day?.of.filter((s) => both(s.totals.final)) ?? [], (s) => s.account))
+  const accounts = grouped(day?.of.filter((s) => both(s.totals.final)) ?? [], (s) => s.account)
   const read = days[at ?? days.length - 1]!
   return <div className="chart"><div className="days" ref={frame} role="slider" tabIndex={0} aria-label="Tokens a day" aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${dateOf(read.at)}: ${parts(read).join("; ")}`}
     onPointerDown={point} onPointerMove={point} onPointerLeave={(e) => { if (e.pointerType === "mouse") setOn(undefined) }} onBlur={() => setOn(undefined)}
@@ -120,7 +122,7 @@ function Days({ days, nameOf }: { days: Day[]; nameOf: (account: string) => stri
     {day && <div className="day-tip" aria-hidden="true" style={at! < days.length / 2 ? { left: `${(at! + 1) / days.length * 100}%` } : { right: `${(days.length - at!) / days.length * 100}%` }}>
       <span className="muted">{dateOf(day.at)}</span><b>{counted(day.sum)} counted</b>
       {parts(day).slice(1).map((p) => <span key={p}>{p}</span>)}
-      {accounts.length > 1 && accounts.map(([id, of]) => <span key={id}>{counted(together(of!))} <span className="muted">{nameOf(id)}</span></span>)}
+      {accounts.length > 1 && accounts.map(([id, of]) => <span key={id}>{counted(together(of))} <span className="muted">{nameOf(id)}</span></span>)}
     </div>}
   </div></div>
 }
