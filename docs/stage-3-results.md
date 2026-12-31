@@ -170,6 +170,21 @@ Seven models were compared the same way, on cases that Claude wrote: 25 reworded
 
 Eric chose the one for many languages, for every server. The rule stays the same with it, the three nearest: with five, 40 others give 20 of 25 and 200 give 13, for about 24 tokens more with every message.
 
+## What always counts, 2026-12-31
+
+**A fact that a request says nothing like isn't found for it.** In a test of skills with GLM-5.4, a bot had saved "Is a vegetarian" and "Can't stand mushrooms", and 6 of 10 answers about food suggested meat, fish or mushrooms, or said that it doesn't know what the person likes. Of the 5 where the bot searched its memory, 4 were right. Of the 5 where it didn't, none was. That test had search by meaning off, but with it on such facts hardly come along either. Each was tried with 4 to 8 requests that it matters for:
+
+| Goes along | 40 others: words | with meaning | with 10 places | 193 others: words | with meaning | with 10 places |
+| --- | --- | --- | --- | --- | --- | --- |
+| Is a vegetarian | 0 of 6 | 0 of 6 | 1 of 6 | 0 of 6 | 0 of 6 | 0 of 6 |
+| Can't stand mushrooms | 0 of 6 | 1 of 6 | 1 of 6 | 0 of 6 | 0 of 6 | 1 of 6 |
+| Is allergic to peanuts | 0 of 8 | 0 of 8 | 2 of 8 | 0 of 8 | 0 of 8 | 0 of 8 |
+| Uses a wheelchair | 0 of 4 | 0 of 4 | 0 of 4 | 0 of 4 | 0 of 4 | 0 of 4 |
+| Is pregnant | 0 of 4 | 0 of 4 | 0 of 4 | 0 of 4 | 0 of 4 | 0 of 4 |
+| Can't drink alcohol because of their medicine | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 |
+
+"What should I put on my pizza?" is about pizza, and nothing in it is like an allergy. Ten places instead of three hardly change that. Other models for the search weren't tried on these. What stands in About you goes with every request and has no such gap. No chat model was used for the table. `node scripts/stage3/meaning.ts` measures it.
+
 ## The app itself, with bots, suggestions and a long chat, 2026-12-30
 
 GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a browser, on a computer's and a phone's screen. It judges nothing: Claude, not a person, read the answers and looked at the pictures. Each was tried once. 35,839 tokens for bots and suggestions, 414,529 for the long chat.

@@ -397,6 +397,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "schedules"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "files"
      }
     },
@@ -627,6 +633,12 @@
      "update": {
       "kind": "changed",
       "what": "memory"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "schedules"
      }
     },
     {
