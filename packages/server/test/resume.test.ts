@@ -22,7 +22,8 @@ test("so is a yes to a question that names it", { tags: ["task.steer"] }, () => 
   is("no", ["Yes"], { before: "Ticket checks was stopped." })
   is("no", ["Yes"], { before: "Ticket checks was stopped. Do you want its report?" })
   for (const before of ["Shall I leave Ticket checks stopped?", "Should Ticket checks go on, or stay stopped?", "Shall I go on with Ticket checks tomorrow?"]) is("maybe", ["Yes"], { before })
-  is("no", ["No", "no, don't", "What does it cost?"], { before: "Shall I go on with Ticket checks?" })
+  is("refuses", ["No", "no, don't"], { before: "Shall I go on with Ticket checks?" })
+  is("no", ["What does it cost?"], { before: "Shall I go on with Ticket checks?" })
 })
 
 test("words that could mean it, or not now, only get a button", { tags: ["task.steer"] }, () => {
@@ -42,7 +43,7 @@ test("to speak of it isn't to ask for it", { tags: ["task.steer"] }, () => {
 })
 
 test("what they take back counts, wherever it stands", { tags: ["task.steer"] }, () => {
-  is("refuses", ["Don't resume Ticket checks", "Never go on with Ticket checks again", "别继续Ticket checks", "Resume Ticket checks. Actually, don't.", "Resume Ticket checks. No, never mind.", "Resume Ticket checks... wait, cancel that", "Leave Ticket checks stopped", "Resume Ticket checks. Actually, leave it stopped."])
+  is("refuses", ["Don't resume Ticket checks", "Never go on with Ticket checks again", "别继续Ticket checks", "Resume Ticket checks. Actually, don't.", "Resume Ticket checks. No, never mind.", "Resume Ticket checks... wait, cancel that", "Leave Ticket checks stopped", "Resume Ticket checks. Actually, leave it stopped.", "Leave it stopped", "Actually, never mind", "No, wait"])
   is("asks", ["Resume Ticket checks. Don't change the prices.", "Don't go on with Boiler quotes. Resume Ticket checks.", "Don't resume Ticket checks. Hmm, no: do it. Resume Ticket checks."])
 })
 
