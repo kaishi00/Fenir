@@ -24,7 +24,7 @@ export type Player = {
   /** How long an answer takes. */
   slowMs: number
   /** The same for the app's own files. */
-  slowFilesMs: number
+  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean
   /** Nobody answers, and what was open breaks. */
   down: boolean
   /** Not even the app's own files come. */
@@ -232,6 +232,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
   const server = http.createServer(async (req, res) => {
     if (p.gone) return res.destroy()
     if (p.slowFilesMs && !req.url!.startsWith("/v1/")) await new Promise((go) => setTimeout(go, p.slowFilesMs))
+    if (p.newer && req.url === "/keep.js") return void res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-cache" }).end(fs.readFileSync(path.join(import.meta.dirname, "..", "dist", "keep.js"), "utf8").replace(/"fenir-/, '"fenir-newer-'))
     if (await app(req, res)) return
     if (p.down) return res.destroy()
     let text = ""

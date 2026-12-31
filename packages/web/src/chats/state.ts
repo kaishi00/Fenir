@@ -45,6 +45,14 @@ export function asMe(): (...what: Parameters<typeof ask>) => Promise<unknown> {
 }
 export const askMine = (...what: Parameters<typeof ask>): Promise<unknown> => asMe()(...what)
 
+/**
+ * What another version of the app saved. It may have left out what it didn't know, such as a message's files, and the server says only
+ * what changed since. So it is shown, and all of it is loaded again: as the oldest there can be, it gives way to whatever comes.
+ */
+function another({ bots, chats, messages, ...rest }: AppState): AppState {
+  const each = <T, U>(all: Record<string, T>, f: (x: T) => U) => Object.fromEntries(Object.entries(all).map(([id, x]) => [id, f(x)])), oldest = <T extends { n: number }>(x: T): T => ({ ...x, n: 0 }), had = Object.keys(messages)
+  return { ...rest, bots: each(bots, oldest), chats: each(chats, oldest), messages: each(messages, (m) => m.map(oldest)), reload: had, old: had }
+}
 const onTheirWay = (all: Unsent[]): Unsent[] => all.map((u) => (u.how === "sending" ? { ...u, how: "unsure" } : u))
 /** Puts the saved copy on the screen, `still` saying whose turn it is. An app without one starts empty, and says so by `listed`. `late`: what wasn't sent or told came after all. */
 export async function open(person: string, still: () => boolean, late: () => void): Promise<void> {
@@ -59,12 +67,13 @@ export async function open(person: string, still: () => boolean, late: () => voi
     late()
   })
   if (!saved) { app.set({ ...nothing, person }); return }
-  const { head: { bots: were, chats, reload, old, gone, goneBots = [], person: _, ...head }, messages, unsent, uploads } = saved
+  const { head: { bots: were, chats, reload, old, gone, goneBots = [], person: _, by, ...head }, messages, unsent, uploads } = saved
   try {
     const bots = Object.fromEntries(Object.entries(were).map(([id, b]) => [id, parseBot(b)])) // an older version of the app saved less of each
     // A copy from an older version of the app, or half a one. Loading again costs less than an app that won't open.
     for (const c of Object.values(chats)) if (typeof c.active !== "number" || !Object.hasOwn(bots, c.bot)) throw new Error("not whole")
-    app.set({ ...nothing, ...head, models: head.models && parseModels(head.models), person, data: { bots, chats, messages, reload, old, gone, goneBots }, unsent: onTheirWay(unsent), uploads })
+    const data = { bots, chats, messages, reload, old, gone, goneBots }, ours = by === saves.version
+    app.set({ ...nothing, ...head, ...(ours ? {} : { listed: false }), models: head.models && parseModels(head.models), person, data: ours ? data : another(data), unsent: onTheirWay(unsent), uploads })
   } catch { app.set({ ...nothing, person, unsent: onTheirWay(unsent), uploads }) }
 }
 /** Nothing of this person stays on the device. */
