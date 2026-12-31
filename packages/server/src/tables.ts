@@ -699,6 +699,7 @@ ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
   // Whether a person stopped it, also where that left it as it was before they had it go on.
   { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
   // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
+  // `written` of `messages`: when, of one that waited. Its `created` is when it went in.
   // `given` of `file_bots`: 0 while a file only waits with a message for that bot, which can't read it yet.
   { name: "waiting", sql: `
 CREATE TABLE waiting (
@@ -711,6 +712,7 @@ CREATE TABLE waiting_files (
   file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (waiting, nr)
 ) STRICT;
 CREATE INDEX waiting_files_file ON waiting_files (file);
+ALTER TABLE messages ADD COLUMN written INTEGER;
 ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
 ` },
   // `one`: tokens that a task on its own gets, and `together` those for one thing. 0, here and in every `most`: as many as they need. In a group only the group's count.

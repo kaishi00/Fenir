@@ -6,7 +6,7 @@ import { arrives, filesOfWaiting } from "./kept/rows.ts"
 import type { Db } from "./storage.ts"
 
 /** `files`: the IDs of those that a model can get, or will. */
-export type Kept = { id: string; text: string; zone: string; files: string[] }
+export type Kept = { id: string; text: string; zone: string; written: number; files: string[] }
 
 export function waitingIn(db: Db, chat: string, now: () => number = Date.now): Waiting[] {
   const all = db.prepare("SELECT id, text, how, held, created FROM waiting WHERE chat = ? AND text IS NOT NULL ORDER BY nr").all(chat)
@@ -27,7 +27,7 @@ export function add(db: Db, chat: string, w: { id: string; text: string; zone: s
 /** Takes one out, to go into the chat. */
 export function take(db: Db, chat: string, id: string): Kept | undefined {
   const files = goodFilesIn(db, id)
-  const w = db.prepare("DELETE FROM waiting WHERE id = ? AND chat = ? AND text IS NOT NULL RETURNING id, text, zone").get(id, chat) as Omit<Kept, "files"> | undefined
+  const w = db.prepare("DELETE FROM waiting WHERE id = ? AND chat = ? AND text IS NOT NULL RETURNING id, text, zone, created AS written").get(id, chat) as Omit<Kept, "files"> | undefined
   if (w) touch(db, chat)
   return w && { ...w, files }
 }
