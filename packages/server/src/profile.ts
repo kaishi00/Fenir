@@ -116,7 +116,7 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
       description: "Suggests one line. It counts once they agree. personality is yours: for lasting wishes about how you talk. profile is for what all of their bots should know. What only you keep goes into remember.",
       input: {
         type: "object", required: ["to", "line"],
-        properties: { to: { type: "string", enum: ["personality", "profile"] }, line: { type: "string", description: "One short sentence" }, replaces: { type: "string", description: "The line it replaces, word for word" } },
+        properties: { to: { type: "string", enum: ["personality", "profile"] }, line: { type: "string" }, replaces: { type: "string", description: "The old line, word for word" } },
       },
       async run(a, chat, { to, line, replaces }) {
         if ((to !== "personality" && to !== "profile") || typeof line !== "string" || (replaces !== undefined && typeof replaces !== "string")) throw new Refused("`to` is personality or profile, and `line` is a text.")

@@ -11,7 +11,7 @@ import { addedTo, joined, turnsOf } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
-import { waitsForFiles } from "./kept/rows.ts"
+import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
 import { usedIn } from "./tokens.ts"
 import { mostPages } from "./web/pages.ts"
@@ -58,7 +58,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   chats.showsDid("task", (a, id): Did | undefined => {
     try { const { title, task } = chats.get(a, id); return task && { kind: "task", task: id, title, state: task.state } } catch (e) { if (e instanceof NotFound) return undefined; throw e }
   })
-  chats.showsCard("task", (a, card) => { const now = chats.open(a).prepare("SELECT title FROM chats WHERE id = ?").get(card.task); return { card: { ...card, ...(now ? { title: now.title as string } : { task: null }) } } })
+  chats.showsCard("task", (a, card) => { const now = chats.open(a).prepare("SELECT title FROM chats WHERE id = ?").get(card.task); const files = madeIn(chats.open(a), card.task); return { card: { ...card, ...(now ? { title: now.title as string } : { task: null }), ...(files.length ? { files } : {}) } } })
 
   /** In the caller's transaction, as all that follows here. */
   function put(db: Db, chat: string, state: Task["state"], why: Task["why"] = null, until: number | null = null): void {
@@ -114,7 +114,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     for (const { id, chat, next } of db.prepare(`SELECT id, chat, next FROM together g WHERE told IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'writing')
         AND NOT EXISTS (SELECT 1 FROM tasks WHERE together = g.id AND state IN ('queued', 'running', 'waiting'))`).all() as { id: string; chat: string; next: string }[]) {
       db.prepare("UPDATE together SET told = ? WHERE id = ?").run(now(), id)
-      const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? ORDER BY t.nr").all(id) as Came[]
+      const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? ORDER BY t.nr").all(id) as unknown as Came[]
       fenirSays(db, chat, { kind: "then", tasks: all } satisfies Card, { now: now(), wakes: true, text: next })
     }
   }
