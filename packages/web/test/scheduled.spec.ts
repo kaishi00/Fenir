@@ -1,0 +1,140 @@
+// Scheduled tasks and Inbox on screen, against what a real server was recorded saying.
+import type { Page } from "@playwright/test"
+import { button, chat, expect, test } from "./app.ts"
+
+/** Monday, January 5, 2026, after both of them ran. */
+const on = (page: Page) => page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12, 30))
+const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
+const item = (page: Page, name: string) => page.locator(".inbox").getByRole("link", { name })
+
+test("Home shows what came, what is new in it stands out until it was read, and one opens as a conversation", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  const server = await open("scheduled", ran)
+  await expect(page.getByRole("heading", { name: "Inbox, 1 new" })).toBeVisible()
+  await expect(item(page, "New: Kettle prices")).toContainText("Two shops have it for less.")
+  await expect(item(page, "New: Kettle prices")).toContainText("New answer") // also once the list of chats came
+  await expect(item(page, "Morning weather")).toContainText("It stays dry until Thursday.")
+  await expect(item(page, "New: Morning weather")).toHaveCount(0)
+  await item(page, "Kettle prices").click()
+  await expect(page).toHaveURL(/\/chat\/chat-4$/)
+  await expect(chat(page)).toContainText("Two shops have it for less.")
+  await expect(page.locator("#message")).toBeVisible() // it can be gone on with
+  await expect.poll(() => server.asked).toContain("PUT /v1/chats/chat-4/read")
+  await page.goBack()
+  await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible()
+  await expect(item(page, "Kettle prices")).toBeVisible()
+  await expect(item(page, "New: Kettle prices")).toHaveCount(0)
+})
+
+test("Inbox shows its saved copy without a connection, and leads from a run to its schedule and back to each run", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  const server = await open("scheduled", { ...ran, path: "/inbox" })
+  await expect(item(page, "Morning weather")).toBeVisible()
+  server.down = true
+  await page.getByRole("link", { name: "Back to Home" }).click()
+  await page.getByRole("link", { name: "See all in Inbox" }).click()
+  await expect(item(page, "Morning weather")).toBeVisible()
+  server.down = false
+  await item(page, "Morning weather").click()
+  await page.getByRole("link", { name: "Its schedule" }).click()
+  await expect(page).toHaveURL(/\/coming-up\/schedule-1$/)
+  await expect(page.locator("main")).toContainText("What comes of it goes to Inbox. Nothing else happens with it.")
+  await expect(page.locator("main")).toContainText("Tuesday, January 6 at 9:30 AM, UTC. Every day. If Fenir is off then, it’s done once when it’s back.")
+  await page.getByRole("link", { name: "Monday, January 5 at 9:30 AM" }).click()
+  await expect(page).toHaveURL(/\/chat\/chat-3$/)
+})
+
+test("a result that failed or needs the person says so in Inbox", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  await page.route("**/v1/inbox", async (r) => {
+    const x = await (await r.fetch()).json(), [one, two] = x.runs
+    Object.assign(one.chat, { n: 9999 }); Object.assign(one.chat.task, { state: "waiting", why: "person", ended: null })
+    Object.assign(two.chat, { n: 9999 }); Object.assign(two.chat.task, { state: "failed" })
+    await r.fulfill({ json: x })
+  })
+  await open("scheduled", { ...ran, path: "/inbox" })
+  await expect(item(page, "Kettle prices")).toContainText("It needs an answer from you.")
+  await expect(item(page, "Morning weather")).toContainText("It didn’t get to the end.")
+})
+
+test("what a bot does with a result says that the person wanted it, and leads to the run and its schedule", { tag: "@schedule.act" }, async ({ page, open }) => {
+  await on(page)
+  await open("scheduled", { ...ran, path: "/chat/chat-1" })
+  const card = page.getByRole("article").filter({ hasText: "Kettle prices" })
+  await expect(card).toContainText("You wanted Fenir to act on it: say I would take the second one.")
+  await expect(card.getByRole("link", { name: "Its schedule" })).toBeVisible()
+  await card.getByRole("link", { name: "Open the task" }).click()
+  await expect(page).toHaveURL(/\/chat\/chat-4$/)
+})
+
+test("one that is set only reports, unless the person says what the bot does with it, and says which model it may use", { tag: ["@schedule.act", "@schedule.run"] }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = []
+  await page.route("**/v1/schedules", async (r) => {
+    if (r.request().method() === "GET") return r.fallback()
+    const b = r.request().postDataJSON()
+    sent.push(b)
+    await r.fulfill({ json: { schedule: { ...b, chat: b.bot, own: b.zone === null, zone: b.zone ?? "America/New_York", state: "on", version: 1, next: Date.UTC(2026, 0, 9, 15), undo: false, wants: null, last: null } } })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  const add = button(page, "Add a scheduled task")
+  await add.click()
+  await expect(page.getByLabel("Name")).toBeFocused()
+  await button(page, "Set it").click()
+  await expect(page.getByText("Give it a name.")).toBeVisible()
+  await page.getByLabel("Name").fill("Backups")
+  await button(page, "Set it").click()
+  await expect(page.getByText("Write what it should do.")).toBeVisible()
+  await page.getByLabel("What it should do").fill("Look whether last night’s backup is there")
+  await page.getByLabel("When").fill("2026-01-09T15:00")
+  await expect(page.getByText("Nothing is done with it, and no further model is asked.")).toBeVisible()
+  await button(page, "Set it").click()
+  await expect(page.getByText("Set: Backups")).toBeVisible()
+  await expect(add).toBeFocused()
+
+  await add.click()
+  await page.getByLabel("Name").fill("Backups 2")
+  await page.getByLabel("What it should do").fill("Look again")
+  await page.getByLabel("What comes of it goes to").selectOption("The Bot Chat")
+  await expect(page.getByLabel("You hear of it")).toHaveCount(0) // it comes once
+  await page.getByLabel("How often").selectOption("Every day")
+  await page.getByLabel("You hear of it").selectOption("Only when there is something to tell")
+  await page.getByLabel("Let Fenir act").check()
+  await button(page, "Set it").click()
+  await expect(page.getByText("Write what Fenir should do with it.")).toBeVisible()
+  await page.getByLabel("What Fenir should do with it").fill("Tell me only if it is missing")
+  await page.getByRole("button", { name: /^The one Fenir uses/ }).click()
+  await page.getByRole("dialog").getByRole("button", { name: /^Stand-in/ }).last().click()
+  await page.keyboard.press("Escape")
+  await button(page, "Set it").click()
+  await expect(page.getByText("Set: Backups 2")).toBeVisible()
+  expect(sent.map((b) => b.job)).toEqual([{ title: "Backups", to: "inbox", act: null, tell: "always", model: null }, { title: "Backups 2", to: "bot-chat", act: "Tell me only if it is missing", tell: "news", model: { account: "stand-in", model: expect.any(String) } }])
+})
+
+test("one can be tried at once, and its page says how each time came out and what it took", { tag: ["@schedule.run", "@schedule.quiet"] }, async ({ page, open }) => {
+  await on(page)
+  let tried = 0, schedule: unknown
+  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, ...more })
+  await page.route("**/v1/schedules/schedule-1", async (r) => {
+    const x = await (await r.fetch()).json(), one = x.comings[0]
+    x.schedule.job.tell = "news"
+    schedule = x.schedule
+    await r.fulfill({ json: { ...x, used: 12345, comings: [{ ...one, run: { ...one.run, how: "nothing", used: 2345, tried: true } }, { ...one, due: one.due - 86_400_000, run: run({ old: true }) }, { ...one, due: one.due - 2 * 86_400_000, state: "skipped", run: null }] } })
+  })
+  await page.route("**/v1/schedules/schedule-1/turn", async (r) => {
+    expect(r.request().postDataJSON()).toMatchObject({ what: "try" })
+    if (!tried++) return r.fulfill({ status: 409, json: { error: "It is being done already, or waits for you." } })
+    await r.fulfill({ json: { schedule } })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  const all = page.locator(".runs li")
+  await expect(all.nth(0)).toContainText("You tried it. There was nothing to tell. About 2,345 tokens.")
+  await expect(all.nth(1)).toContainText("It is done. It ran as it was set before you changed it. It was deleted.")
+  await expect(all.nth(2)).toContainText("Left out")
+  await expect(page.getByText("About 12,345 tokens in the last 30 days.")).toBeVisible()
+  const now = page.getByRole("button", { name: "Try now: Morning weather" })
+  await now.click()
+  await expect(page.getByText("It is being done already, or waits for you.")).toBeVisible()
+  await now.click()
+  await expect(page.getByText("Started: Morning weather")).toBeVisible()
+})

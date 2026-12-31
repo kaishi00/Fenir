@@ -554,4 +554,23 @@ INSERT INTO clock DEFAULT VALUES;
 ALTER TABLE notices ADD COLUMN slot TEXT;
 CREATE INDEX notices_slot ON notices (slot) WHERE slot IS NOT NULL;
 ` },
+  // Scheduled tasks. `job`: as JSON, for a schedule that starts a task. A coming with `reaches` is a run: `task` is its chat, `reaches` and `act` are how it was
+  // set when it began, `inbox` whether it is there, `delivered` when what came of it went out, and `acted` the message that asked the bot to act on it.
+  // `tell`: as it was set when it began. `how`: how it came out. `old`: the schedule was changed meanwhile. `tried`: the person had it done beside its times. `fails`: how many failed in a row.
+  { name: "runs", sql: `
+ALTER TABLE schedules ADD COLUMN job TEXT;
+ALTER TABLE schedules ADD COLUMN fails INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN task TEXT REFERENCES chats ON DELETE SET NULL;
+ALTER TABLE comings ADD COLUMN reaches TEXT;
+ALTER TABLE comings ADD COLUMN act TEXT;
+ALTER TABLE comings ADD COLUMN inbox INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN delivered INTEGER;
+ALTER TABLE comings ADD COLUMN acted TEXT;
+ALTER TABLE comings ADD COLUMN tell TEXT;
+ALTER TABLE comings ADD COLUMN how TEXT;
+ALTER TABLE comings ADD COLUMN old INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comings ADD COLUMN tried INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX comings_task ON comings (task) WHERE task IS NOT NULL;
+CREATE INDEX comings_inbox ON comings (inbox) WHERE inbox = 1;
+` },
 ]

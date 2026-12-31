@@ -254,3 +254,16 @@
 .reminds .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 14px; }
 .reminds .input { background: var(--bg); font-family: inherit; font-size: 1rem; }
 .reminds select.input { appearance: none; padding-right: 36px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 18px; }
+
+/* Scheduled tasks and Inbox. */
+.does { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reminder summary, .suggested summary { cursor: pointer; color: var(--muted); width: max-content; }
+.as-label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+.buttons a.text-button, .label-row a.text-button { display: inline-flex; align-items: center; text-decoration: none; }
+.home .label-row { align-items: center; margin-bottom: -6px; }
+.links { gap: 4px 18px; }
+.rows.inbox { margin-top: 0; }
+.rows.inbox b { font-weight: 500; }
+.rows.inbox .unread b { font-weight: 700; }
+.runs { display: grid; gap: 10px; }
+.runs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }

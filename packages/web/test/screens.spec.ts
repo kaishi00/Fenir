@@ -6,6 +6,7 @@ import { button, expect, invite, password, secret, settings, signIn, test } from
 
 type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
 const inside = { after: "PUT /v1/me/password", signedIn: true }
+const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
 const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a new server": (_, open) => open("set-up"),
   "who you are": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click() },
@@ -64,6 +65,11 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
   "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),
   "what is coming up": async (page, open) => { await open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/coming-up" }); await button(page, "Change: Water the tomatoes").click(); await button(page, "Add a reminder").click(); await button(page, "Change your time zone").click() },
+  "Home with something in Inbox": (_, open) => open("scheduled", ran),
+  "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
+  "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
+  "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },
+  "what a bot does with what came of one": (_, open) => open("scheduled", { ...ran, path: "/chat/chat-1" }),
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 

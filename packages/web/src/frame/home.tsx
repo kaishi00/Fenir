@@ -1,4 +1,5 @@
 import { useBots, Row, Rows } from "../chats/lists.tsx"
+import { InboxOnHome } from "../chats/inbox.tsx"
 import { Soon } from "../chats/reminders.tsx"
 import { accountOf, app, sessions } from "../chats/state.ts"
 import { Icon, type IconName } from "../icon.tsx"
@@ -13,6 +14,7 @@ export function Home({ me }: { me: Me }) {
     <h2 className="lead">What’s on your mind, {me.name}?</h2>
     <div className="home-main">
       <div className="narrow"><Soon /></div>
+      <InboxOnHome />
       {bots.length > 0 && <section><h2 className="label">{bots.length > 1 ? "Bot Chats" : "Bot Chat"}</h2><ul className="rows">{bots.map((b) => chats[b.chat] && <Row key={b.id} chat={chats[b.chat]!} bot={b} />)}</ul></section>}
       {!bots.length && !listed && <p className="muted" role="status">Loading your chats</p>}
       <Rows label="Sessions" />

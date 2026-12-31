@@ -1,5 +1,5 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
-import type { Bot, Count, Message, Models } from "@fenir/protocol"
+import type { Bot, Count, Message, Models, Resulted } from "@fenir/protocol"
 import { memo, useLayoutEffect, useRef, useState } from "react"
 import { move, rise, spring } from "../motion.ts"
 import { linkTo } from "../places.ts"
@@ -14,7 +14,7 @@ import { Came, SetBy } from "./reminders.tsx"
 import { Suggested } from "./suggested.tsx"
 import type { Unsent } from "./saves.ts"
 import { again, sentAt, tryAgain } from "./send.ts"
-import { nameOf, unkept } from "./state.ts"
+import { app, nameOf, unkept } from "./state.ts"
 import { dateOf, sameDay, timeOf } from "./when.ts"
 
 /** Where the message box was for messages that were just sent from it, so that they come out of it. */
@@ -88,19 +88,27 @@ export function Unanswered({ of }: { of: Message }) {
   return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
 }
 
-const became = { queued: "It waits for its turn.", running: "It is working on it.", waiting: "It waits.", done: "It is done.", partly: "Part of it is done.", failed: "It didn’t get to the end.", stopped: "It was stopped." }
+export const became = { queued: "It waits for its turn.", running: "It is working on it.", waiting: "It waits.", done: "It is done.", partly: "Part of it is done.", failed: "It didn’t get to the end.", stopped: "It was stopped." }
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
-  const { card } = m
-  if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} /></article>
+  const { card } = m, schedule = useStore(app, (a) => (card?.kind === "goal" ? a.data.chats[m.chat]?.task?.schedule : undefined))
+  if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? "The task" : "Passed on from the chat"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live={false} />{schedule && <a className="text-button" {...linkTo({ id: "soon", schedule })}>Its schedule</a>}</article>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
-  if (card?.kind !== "task") return null
+  if (card?.kind !== "task" && card?.kind !== "result") return null
   return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : became[card.state]}</p>
     {m.text && <Markdown text={m.text} live={false} />}
-    {card.task !== null && <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>}
+    {card.kind === "result" && <Acts of={card} />}
+    {(card.task !== null || (card.kind === "result" && card.schedule !== null)) && <div className="buttons links">{card.task !== null && <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>}
+      {card.kind === "result" && card.schedule !== null && <a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>Its schedule</a>}</div>}
   </article>
+}
+
+/** Why the bot answers it without being asked: the person wanted that for this scheduled task. */
+function Acts({ of }: { of: Resulted }) {
+  const name = useStore(app, (a) => a.data.bots[of.for]?.name)
+  return <p className="small muted">You wanted {name ?? "the bot"} to act on it: {of.act}</p>
 }
 
 /** `task`: whether it is in one, which goes on when someone writes to it. */

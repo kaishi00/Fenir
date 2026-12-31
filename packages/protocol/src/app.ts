@@ -94,19 +94,21 @@ const doings = ["nothing", "thinking", "writing"] as const
  * `task`: only for a task, which isn't in the list of sessions.
  */
 export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; task?: Task }
-const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "stopped-twice", "unsaid"] as const
+const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "stopped-twice", "unsaid", "nothing"] as const
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
  * `state`: a task says itself how it came out, since an answer that ended doesn't mean that the work is done. "partly": what it reported says what is missing.
- * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out.
- * `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `ended`: null while it isn't.
+ * `why`: what it waits for: more tokens, a model that is at its limit, an answer from the person, or their word after the server stopped twice in the same step. "unsaid", with "partly": it ended without saying how it came out. "nothing", with "done": a run of a scheduled task that had nothing to tell.
+ * `schedule`: only for a run of a scheduled task, which one it is. `until`: when it goes on by itself, if it does. `used` of at most `most` tokens, as far as anybody knows. `ended`: null while it isn't.
  */
-export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null }
+export type Task = { from: string; goal: string; state: (typeof taskStates)[number]; why: (typeof reasons)[number] | null; until: number | null; most: number; used: number; ended: number | null; schedule?: string }
 /**
  * What Fenir itself says in a chat. "goal": a task began. "part": it goes on, in a new answer so that none gets too long. "check": before it ends, it goes
  * through what the person wrote meanwhile. "how": it ended without saying how it came out, and is asked. "told": its bot passed something on to it, `from` a chat. "then": all that a bot started together have ended, as `tasks` says, and it goes on. "task": what came of one, in the chat it belongs to.
  */
-export type Card = { kind: "goal" | "part" | "check" | "how" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[] } | ({ kind: "task" } & Came) | Reminded
+export type Card = { kind: "goal" | "part" | "check" | "how" } | { kind: "told"; from: string } | { kind: "then"; tasks: Came[] } | ({ kind: "task" } & Came) | Reminded | Resulted
+/** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
+export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
 export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
 /** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. */
@@ -262,6 +264,7 @@ function parseTask(x: unknown): Task {
   return {
     from: id(t.from, "from"), goal: text(t.goal, "goal"), state: oneOf(t.state, "state", taskStates), why: reasons.find((r) => r === t.why) ?? null,
     until: or0(t.until, "until"), most: integer(t.most, "most"), used: integer(t.used, "used"), ended: or0(t.ended, "ended"),
+    ...(t.schedule === undefined ? {} : { schedule: id(t.schedule, "schedule") }),
   }
 }
 
@@ -295,6 +298,7 @@ function parseCard(x: unknown): Card | null {
     case "told": return { kind: c.kind, from: id(c.from, "from") }
     case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame) }
     case "task": return { kind: c.kind, ...parseCame(c) }
+    case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
     case "reminder": return { kind: c.kind, schedule: c.schedule === null ? null : id(c.schedule, "schedule"), due: integer(c.due, "due"), zone: text(c.zone, "zone"), more: integer(c.more, "more"), done: c.done === null ? null : integer(c.done, "done"), again: c.again === true }
   }
   return null

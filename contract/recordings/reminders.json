@@ -341,6 +341,7 @@
            "every": 1
           },
           "missed": "once",
+          "job": null,
           "id": "schedule-1",
           "bot": "bot-1",
           "chat": "chat-2",
@@ -434,6 +435,7 @@
            "every": 1
           },
           "missed": "once",
+          "job": null,
           "id": "schedule-1",
           "bot": "bot-1",
           "chat": "chat-2",
@@ -500,6 +502,7 @@
           "every": 1
          },
          "missed": "once",
+         "job": null,
          "id": "schedule-1",
          "bot": "bot-1",
          "chat": "chat-2",
@@ -535,6 +538,7 @@
        "every": 1
       },
       "missed": "once",
+      "job": null,
       "id": "schedule-1",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -695,6 +699,7 @@
           "zone": "America/New_York",
           "repeat": null,
           "missed": "once",
+          "job": null,
           "id": "schedule-2",
           "bot": "bot-1",
           "chat": "chat-2",
@@ -839,6 +844,7 @@
           "zone": "America/New_York",
           "repeat": null,
           "missed": "once",
+          "job": null,
           "id": "schedule-2",
           "bot": "bot-1",
           "chat": "chat-2",
@@ -905,6 +911,7 @@
           "every": 1
          },
          "missed": "once",
+         "job": null,
          "id": "schedule-1",
          "bot": "bot-1",
          "chat": "chat-2",
@@ -956,6 +963,7 @@
          "zone": "America/New_York",
          "repeat": null,
          "missed": "once",
+         "job": null,
          "id": "schedule-2",
          "bot": "bot-1",
          "chat": "chat-2",
@@ -991,6 +999,7 @@
        "every": 1
       },
       "missed": "once",
+      "job": null,
       "id": "schedule-1",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -1008,6 +1017,7 @@
       "zone": "America/New_York",
       "repeat": null,
       "missed": "once",
+      "job": null,
       "id": "schedule-2",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -1043,6 +1053,7 @@
      "zone": "America/New_York",
      "repeat": null,
      "missed": "once",
+     "job": null,
      "id": "schedule-2",
      "bot": "bot-1",
      "chat": "chat-2",
@@ -1091,6 +1102,7 @@
           "zone": "America/New_York",
           "repeat": null,
           "missed": "once",
+          "job": null,
           "id": "schedule-2",
           "bot": "bot-1",
           "chat": "chat-2",
@@ -1155,6 +1167,7 @@
        "every": 1
       },
       "missed": "once",
+      "job": null,
       "id": "schedule-1",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -1172,6 +1185,7 @@
       "zone": "America/New_York",
       "repeat": null,
       "missed": "once",
+      "job": null,
       "id": "schedule-2",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -1207,6 +1221,7 @@
      "zone": "America/New_York",
      "repeat": null,
      "missed": "once",
+     "job": null,
      "id": "schedule-2",
      "bot": "bot-1",
      "chat": "chat-2",
@@ -1255,6 +1270,7 @@
           "zone": "America/New_York",
           "repeat": null,
           "missed": "once",
+          "job": null,
           "id": "schedule-2",
           "bot": "bot-1",
           "chat": "chat-2",
@@ -1319,6 +1335,7 @@
        "every": 1
       },
       "missed": "once",
+      "job": null,
       "id": "schedule-1",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -1359,6 +1376,7 @@
      "zone": "UTC",
      "repeat": null,
      "missed": "once",
+     "job": null,
      "id": "schedule-3",
      "bot": "bot-1",
      "chat": "chat-1",
@@ -1396,6 +1414,7 @@
       "zone": "UTC",
       "repeat": null,
       "missed": "once",
+      "job": null,
       "id": "schedule-3",
       "bot": "bot-1",
       "chat": "chat-1",
@@ -1416,6 +1435,7 @@
        "every": 1
       },
       "missed": "once",
+      "job": null,
       "id": "schedule-1",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -1504,6 +1524,7 @@
        "every": 1
       },
       "missed": "once",
+      "job": null,
       "id": "schedule-1",
       "bot": "bot-1",
       "chat": "chat-2",
@@ -1567,6 +1588,7 @@
      "zone": "UTC",
      "repeat": null,
      "missed": "once",
+     "job": null,
      "id": "schedule-3",
      "bot": "bot-1",
      "chat": "chat-1",
@@ -1580,7 +1602,8 @@
       "due": 1767605400000,
       "state": "came",
       "more": 0,
-      "done": 1767606720000
+      "done": 1767606720000,
+      "run": null
      }
     }
    }
@@ -1655,6 +1678,7 @@
        "every": 1
       },
       "missed": "once",
+      "job": null,
       "id": "schedule-1",
       "bot": "bot-1",
       "chat": "chat-2",

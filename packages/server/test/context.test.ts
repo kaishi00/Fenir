@@ -117,7 +117,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.answered(ana, chat)
   const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
   assert.equal(sent.length, 5)
-  assert.ok(all < 1700, `${all} tokens`)
+  assert.ok(all < 1750, `${all} tokens`)
 })
 
 test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {

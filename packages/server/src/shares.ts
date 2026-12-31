@@ -83,7 +83,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
           const window = limit.days * day
           const uses = db.prepare(`SELECT started, ${spent} AS tokens FROM uses WHERE space = ? AND account = ? AND person = ? AND started > ? ORDER BY started`).all(owner.space, account, person, at - window) as { started: number; tokens: number }[]
           let left = uses.reduce((n, u) => n + u.tokens, 0)
-          if (most !== undefined && left + estimate > most * limit.tokens) throw new Refused("This would leave too little of the limit for the person's own messages.")
+          if (most !== undefined && left + estimate > most * limit.tokens) throw new Refused("The last fifth of the limit on this model is kept for what you write yourself, and this would have used some of it.")
           if (left >= limit.tokens) {
             // It opens once enough of them are too long ago to count.
             const last = uses.find((u) => (left -= u.tokens) < limit.tokens)!

@@ -1,0 +1,44 @@
+// One scheduled task, and all that came of it.
+import { integer, list, object, parseComing, parseSchedule, type Coming, type Schedule } from "@fenir/protocol"
+import { useEffect, useRef, useState } from "react"
+import { useGlide } from "../motion.ts"
+import { linkTo } from "../places.ts"
+import { NoAnswer, Refused } from "../server.ts"
+import { useList } from "../settings/lists.ts"
+import { Status } from "../status.tsx"
+import { useStore } from "../store.ts"
+import { line } from "./connection.ts"
+import { useBots } from "./lists.tsx"
+import { number } from "../settings/totals.ts"
+import { became } from "./message.tsx"
+import { One } from "./reminders.tsx"
+import { app, askMine, chatIn, Over } from "./state.ts"
+import { momentIn } from "./when.ts"
+
+export function OneSchedule({ id }: { id: string }) {
+  const all = useList("schedules"), bots = useBots(), told = useStore(line, (l) => l.told), [whole, setWhole] = useState<{ schedule: Schedule; comings: Coming[]; used: number }>(), [problem, setProblem] = useState(""), [said, setSaid] = useState(""), page = useRef<HTMLDivElement>(null)
+  useGlide(page)
+  // The list is asked for again whenever something about them changed or the connection came back, and so is this one.
+  useEffect(() => {
+    let here = true
+    askMine("GET", `/v1/schedules/${id}`).then((x) => { const o = object(x, "answer"); if (here) { setProblem(""); setWhole({ schedule: parseSchedule(o.schedule), comings: list(o.comings, "comings", parseComing), used: integer(o.used, "used") }) } },
+      (e) => { if (here && !(e instanceof Over)) setProblem(e instanceof Refused && e.status === 404 ? "This isn’t there any more." : e instanceof NoAnswer ? "" : (e as Error).message) })
+    return () => { here = false }
+  }, [id, all])
+  const listed = all?.schedules.find((s) => s.id === id), s = listed && listed.version >= (whole?.schedule.version ?? 0) ? listed : whole?.schedule
+  if (!s) return <p className="muted" role="status">{problem || (told ? "This hasn’t been loaded on this device yet. It comes when the connection is back." : "Loading")}</p>
+  return <div className="coming" ref={page}>
+    <ul><One of={s} own={all?.zone.own ?? null} name={bots.find((b) => b.id === s.bot)?.name ?? "Fenir"} many={bots.length > 1} alone onSaid={setSaid} /></ul>
+    <p className="small muted copied" role="status">{said}</p>
+    <section><h2 className="label">What came of it</h2>
+      {!!whole?.used && <p className="muted small">About {number(whole.used)} tokens in the last 30 days.</p>}
+      {!whole ? <p className="muted small" role="status">{told ? "It comes when the connection is back." : "Loading"}</p> : whole.comings.length ? <ul className="runs">{whole.comings.map((c) => <Ran key={c.due} of={c} zone={s.zone} />)}</ul> : <p className="muted small">Nothing yet.</p>}</section>
+    <p className="problem small" role="alert">{problem}</p>
+  </div>
+}
+function Ran({ of: c, zone }: { of: Coming; zone: string }) {
+  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, zone)
+  return <li data-glide={c.due}>{task === null ? <span>{when}</span> : <a className="text-button" {...linkTo({ id: "chat", chat: task })}>{when}</a>}
+    <span className="small muted">{c.state === "skipped" ? "Left out" : r && `${r.tried ? "You tried it. " : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how ? became[r.how] : task === null ? "" : became[state]}${r.old ? " It ran as it was set before you changed it." : ""}${task === null ? " It was deleted." : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
+    {task !== null && <Status chat={task} />}</li>
+}
