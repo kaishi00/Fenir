@@ -70,11 +70,15 @@ async function record() {
     last = i === g.says.length - 1
     if (last && v.brief) { const old = w.replay; w.replay = (b: any, x: any) => { if (!x) withBrief(b); return old(b, x) } }
     await a.send(ana, chat, text)
-    if (last) { for (let i = 0; i < 600 && !chatRaw.some((r) => startsIn(r).length); i++) { await pause(500); const m = (await a.messages(ana, chat)).at(-1); if (m.from === "model" && m.state !== "writing" && !chatRaw.some((r) => startsIn(r).length)) throw new Error(`No tasks were started. It said: ${m.text} ${m.problem ?? ""}`) } await pause(v.dry ? 500 : 3000); break }
+    if (last) { // it can start them in one answer or one after the other
+      const t1 = performance.now(), so = () => chatRaw.slice(plannedN.at(-1)).filter(endOf), count = () => so().reduce((k, r) => k + startsIn(r).length, 0)
+      for (let i = 0; i < 1200 && count() < n; i++) { await pause(250); const x = so().at(-1); if (x && !(endOf(x).output ?? []).some((o: any) => o.type === "function_call")) break }
+      console.log(`${count()} of ${n} tasks started in ${so().filter((r) => startsIn(r).length).length} answers, ${Math.round((performance.now() - t1) / 1000)} s`); await pause(v.dry ? 300 : 2000); break
+    }
     const m = await a.answered(ana, chat); if (m.state !== "done") throw new Error(`The chat: ${m.state} ${m.problem}`)
     plannedN.push(chatRaw.length)
   }
-  const at = chatRaw.findIndex((r) => startsIn(r).length), starts = startsIn(chatRaw[at]!)
+  const at = chatRaw.findLastIndex((r) => endOf(r) && startsIn(r).length), starts = chatRaw.slice(plannedN.at(-1), at + 1).flatMap(startsIn).slice(0, n)
   if (starts.length !== n || (v.brief && !starts.some((x: any) => JSON.parse(x.arguments).brief?.length > 200))) throw new Error(`Not usable: ${starts.length} of ${n} tasks. ${JSON.stringify(starts.map((x: any) => x.arguments))}`)
   fs.writeFileSync(file(kind), JSON.stringify({ chat: chatRaw.slice(0, plannedN.at(-1)), start: chatRaw.slice(plannedN.at(-1), at + 1), starts: starts.map((x: any) => JSON.parse(x.arguments)) }, null, 1))
   console.log(kind, starts.length, "tasks", starts.map((x: any) => x.arguments.length).join(" "))
@@ -89,7 +93,7 @@ async function run() {
   w.plan = (_b: any, task: any) => (task ? { who: "task", layout, model: v.worker, parent, brief, key, note, done: () => { if (task.goal === first) firstDone() } } : { who: "chat", note })
   w.replay = (b: any, task: any) => {
     if (task || k >= canned.length) return undefined
-    if (startsIn(canned[k]!).length) parent = structuredClone(b), started = performance.now()
+    if (startsIn(canned[k]!).length && !parent) parent = structuredClone(b), started = performance.now()
     return canned[k++]
   }
   w.before = async (_b: any, task: any) => {
@@ -164,7 +168,7 @@ async function probe() {
 /** The first requests of a group, as Fenir makes them, for the probe. Nothing is sent. */
 async function bodies() {
   const r = load("brief"), canned = [...r.chat, ...r.start]; let k = 0, parent: any; const tasks: any[] = [], { a, ana, chat } = await open()
-  w.replay = (b: any, task: any) => { if (task) { if (!tasks.some((x) => taskOf(x)!.goal === task.goal)) tasks.push(structuredClone(b)); return says([words("ok")]) } if (k < canned.length) { if (startsIn(canned[k]!).length) parent = structuredClone(b); return canned[k++] } return says([words("ok")]) }
+  w.replay = (b: any, task: any) => { if (task) { if (!tasks.some((x) => taskOf(x)!.goal === task.goal)) tasks.push(structuredClone(b)); return says([words("ok")]) } if (k < canned.length) { if (startsIn(canned[k]!).length) parent ??= structuredClone(b); return canned[k++] } return says([words("ok")]) }
   for (const [i, text] of g.says.entries()) { await a.send(ana, chat, text); if (i < g.says.length - 1) await a.answered(ana, chat) }
   for (let i = 0; i < 60 && tasks.length < r.starts.length; i++) await pause(250)
   fs.writeFileSync(path.join(out, `bodies-${v.group}.json`), JSON.stringify({ parent, tasks, brief: briefOf(r) }))

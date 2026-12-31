@@ -7,7 +7,7 @@ export function play(w, { says, words, here, group }) {
   w.model = async (b, t) => {
     const last = b.input.at(-1), s = JSON.stringify(b.input)
     if (!t) {
-      if (/Start one task for each|three tasks side by side/.test(JSON.stringify(b.input.filter((i) => i.role === "user").slice(-2))) && !b.input.some((i) => i.type === 'function_call' && i.name === 'start_task')) return says((code ? mods : Object.keys(trips)).map((m, i) => call("start_task", { title: `${m}`, goal: `Do ${m}.`, ...(code ? {} : { then: "Sum up." }), ...(s.includes("With the first of several") && !i ? { brief: "Shared rules. ".repeat(100) } : {}) })), use(b))
+      if (/Start one task for each|three tasks side by side/.test(JSON.stringify(b.input.filter((i) => i.role === "user").slice(-2))) && b.input.filter((i) => i.type === 'function_call' && i.name === 'start_task').length < (code ? mods : Object.keys(trips)).length) return says((code ? mods : Object.keys(trips)).slice(process.env.ONE ? b.input.filter((i) => i.name === 'start_task').length : 0).slice(0, process.env.ONE ? 1 : 9).map((m, i) => call("start_task", { title: `${m}`, goal: `Do ${m}.`, ...(code ? {} : { then: "Sum up." }), ...(s.includes("With the first of several") && (!i && !b.input.some((x) => x.name === "start_task")) ? { brief: "Shared rules. ".repeat(100) } : {}) })), use(b))
       if (last.role === "user" && code && /Read docs/.test(JSON.stringify(last))) return says([call("read_file", { path: "docs/ARCHITECTURE.md" })], use(b))
       return says([msg("Fine.")], use(b))
     }
