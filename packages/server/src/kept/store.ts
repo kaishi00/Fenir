@@ -67,7 +67,7 @@ async function without(file: string, secrets: string[], signal: AbortSignal): Pr
       const clean: string[] = []
       for (let at = 0; at < t.text.length;) {
         const end = t.text.indexOf("\n", at + some), part = t.text.slice(at, at = end < 0 ? t.text.length : end)
-        clean.push(s.hide(part))
+        clean.push(s.hide(part.replace(/https?:\/\/[^\s<>"]+/g, (address) => s.hideIn(address)))) // an address writes them in its own way
         await new Promise((r) => setImmediate(r))
         signal.throwIfAborted()
       }

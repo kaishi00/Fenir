@@ -338,12 +338,13 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
   })
 
   test("the bot never reads in a file what it must not read on a page, and its person gets the file as it is", { tags: ["browser.secrets"] }, async (t) => {
-    const text = `Name,Code\nAna,walnut-42\n${"Bea,none\n".repeat(20_000)}Card,4242-4242-4242-4242\n`, { ana, use, get } = await shop(t, { "codes.csv": Buffer.from(text) }, ["walnut-42", "4242424242424242"])
+    const text = `Name,Code\nAna,walnut-42\n${"Bea,none\n".repeat(20_000)}Card,4242-4242-4242-4242\nLink,https://shop.test/?to=ana%40home.test&x=1\n`, { ana, use, get } = await shop(t, { "codes.csv": Buffer.from(text) }, ["walnut-42", "4242424242424242", "ana@home.test"])
     const m = await use("browser", { do: "read" }), code = /f-[0-9a-f]{8}/.exec(m.text)![0]
-    for (const find of ["Ana", "Card"]) {
-      const got = (await use("read", { what: code, find })).text
+    for (const words of ["Ana", "Card", "Link"]) {
+      const got = (await use("read", { what: code, words })).text
+      assert.ok(got.includes(words))
       assert.match(got, /\[hidden\]/)
-      assert.doesNotMatch(got, /walnut-42|4242/)
+      assert.doesNotMatch(got, /walnut-42|4242|home\.test/)
     }
     assert.equal(await (await get(ana, m.made[0]!.file)).text(), text)
   })

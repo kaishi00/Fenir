@@ -431,19 +431,21 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       // The page tells what it has, and never hears what is looked for.
       const found = await Promise.race([f.locator("fenir-at=all").evaluateAll(wordsIn).catch(() => f.isDetached() ? [] : undefined), pause(1500)])
       if (!found) return
-      const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text, , , shapeless]) => !shapeless && hides(text))
+      const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
       // In a long text, one can stand in several elements next to each other.
-      for (const [i, [, , , , parts]] of found.entries()) for (let from = 0; parts && from < parts.length; from++) {
-        const texts: string[] = []
-        for (let to = from; to < parts.length && texts.join("").length < longestSplit; to++) {
-          const part = parts[to]!
-          texts.push(typeof part === "string" ? part : found[part]![0])
-          if (texts.length < 2 || !hides(texts.join("")) || texts.some(hides)) continue
-          for (const p of parts.slice(from, to + 1)) has[typeof p === "string" || found[p]![3] ? i : p] = true
-          break
+      for (const [i, [, , , , all]] of found.entries()) {
+        const parts = (all ?? []).map((p) => (typeof p === "string" ? { at: i, text: p } : { at: p, text: found[p]![0] })).filter((p) => p.text)
+        for (let from = 0; from < parts.length; from++) {
+          let to = from, text = ""
+          while (to < parts.length && text.length < longestSplit) text += parts[to++]!.text
+          if (!hides(text)) continue
+          text = parts[from]!.text
+          for (let end = from + 1; end < to && !hides(parts[end - 1]!.text); end++) if (hides(text += parts[end]!.text)) { if (!hides(parts[end]!.text)) also.push(...parts.slice(from, end + 1).map((p) => p.at)); break }
         }
       }
-      const outer = new Set(found.flatMap(([, parent], i) => (has[i] && parent >= 0 ? [parent] : []))), at = [...has.keys()].filter((i) => has[i] && (!outer.has(i) || s.hide(found[i]![2]) !== found[i]![2]))
+      /** What can be painted over: one without a shape is where the next one around it is. */
+      const shaped = (i: number): number => (i >= 0 && found[i]![3] ? shaped(found[i]![1]) : i)
+      const outer = new Set(found.flatMap(([, parent], i) => (has[i] && parent >= 0 ? [parent] : []))), at = [...new Set([...[...has.keys()].filter((i) => has[i] && (!outer.has(i) || hides(found[i]![2]))), ...also].map(shaped))].filter((i) => i >= 0)
       // All of a frame at once: what is painted over the first ones stands in the page too, and would move the places of the others.
       if (at.length) over.push(f.locator(`fenir-at=${at.join()}`))
       same.push(at.map((i) => [i, found[i]![0]]))
