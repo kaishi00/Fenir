@@ -45,6 +45,15 @@ describe("what counts as a loop", { tags: ["work.loops"] }, () => {
     assert.ok(!s.stuck() && again() === "Gone")
   })
 
+  test("a call that can't run at all, for its name or its input, ends the same way", async (t) => {
+    const { a, ana, chat, calls } = await setup(t, () => ({ text: "never" }))
+    for (let n = 0; n < 20; n++) a.ai.next.push({ name: "nothing_like_it", input: { text: "x", ...(n % 2 ? { other: null } : {}) } })
+    await a.send(ana, chat, "say It isn't there")
+    await until("the answer", async () => { const m = (await a.messages(ana, chat)).at(-1)!; return m.from === "model" && m.state !== "writing" })
+    // Three times, three more that count as refused, and then its last words.
+    assert.deepEqual([calls.length, a.ai.asked.length, a.ai.asked.at(-1)!.answerNow], [0, 7, true])
+  })
+
   test("a test that is run again after a change is no loop, however often it fails", async (t) => {
     const s = await steps(t)
     for (let i = 0; i < 20; i++) {

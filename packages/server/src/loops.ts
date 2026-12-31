@@ -25,7 +25,7 @@ type Row = { same: string; gave: string | null; tool: string; failed: number | n
 
 /** With the names in one order, since a model can give them in another. */
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v)
-export const sameOf = (c: ToolCall, { aside = [] }: Does = {}): string => fingerprint(JSON.stringify([c.name, sorted(Object.fromEntries(Object.entries(c.input).filter(([k]) => !aside.includes(k))))]))
+export const sameOf = (c: ToolCall, { aside = [] }: Does = {}): string => fingerprint(JSON.stringify([c.name, sorted(Object.fromEntries(Object.entries(c.input).filter(([k, v]) => !aside.includes(k) && v !== null && v !== "")))]))
 
 /** Each result can have codes of its own, though it says the same, and each look at a page in the browser has its number. */
 const gaveOf = (text: string): string => fingerprint(text.replace(/\b[a-z]-[0-9a-f]{8}\b/g, "").replace(/^Page \d+/gm, "Page"))
@@ -60,8 +60,9 @@ export function refusal(db: Db, chat: string, c: ToolCall, does: Does): string |
 
 /** Saves what came of a step, which has its row. Gives what the model gets: that, and a word if it leads nowhere. */
 export function noted(db: Db, chat: string, message: string, nr: number, c: ToolCall, does: Does, given: Gave): string {
-  const { looks = false, watches = false } = does, same = sameOf(c, does), gave = gaveOf(given.text), { all } = stepsOf(db, chat)
-  const what = given.refused ? came.refused : given.unknown ? came.unknown : given.waits ? came.waits : given.failed ? came.nothing : !all.some((r) => (r.same === same || (looks && r.tool === c.name)) && r.gave === gave) ? came.fresh : watches ? came.waits : came.nothing
+  const { looks = false, watches = false } = does, same = sameOf(c, does), gave = gaveOf(given.text), { all, since: before } = stepsOf(db, chat)
+  // One for a tool that isn't there, or with an input that isn't valid, never runs, so `refusal` wasn't asked.
+  const what = given.refused || before.filter((r) => r.same === same && r.came === came.nothing).length >= sameMost ? came.refused : given.unknown ? came.unknown : given.waits ? came.waits : given.failed ? came.nothing : !all.some((r) => (r.same === same || (looks && r.tool === c.name)) && r.gave === gave) ? came.fresh : watches ? came.waits : came.nothing
   db.prepare("UPDATE step_counts SET same = ?, gave = ?, came = ?, failed = ? WHERE message = ? AND nr = ?").run(same, gave, what, Number(given.failed ?? false), message, nr)
   if (what === came.fresh) return given.text
   const { since } = stepsOf(db, chat), mine = since.filter((r) => r.same === same && r.came !== came.refused).length, add = (words: string) => `${given.text}\n\n<from-fenir>\n${words}\n</from-fenir>`
