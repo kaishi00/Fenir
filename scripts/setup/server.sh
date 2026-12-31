@@ -20,12 +20,13 @@ home=$(sudo -H -u "$owner" sh -c 'echo "$HOME"')
 case $node in /*) ;; *) node=$PWD/$node ;; esac
 cd / # the other accounts may not open the folder that this was started in
 [ -d "$from/node_modules" ] || fail "Run pnpm install first."
-"$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
-if [ -f "$from/release.json" ]; then "$node" "$from/scripts/setup/links.ts" "$from"; fi
-
 if [ "$system" = Linux ]; then
   [ -d /run/systemd/system ] || fail "This needs systemd, which starts Fenir with the computer."
-  sh "$from/scripts/setup/linux.sh"
+  sh "$from/scripts/setup/linux.sh" # with what Node itself needs, so before it is used
+fi
+"$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
+
+if [ "$system" = Linux ]; then
   account=fenir data=/var/lib/fenir
   getent passwd fenir >/dev/null || useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin fenir
   others=/var/lib/fenir-home
@@ -59,6 +60,7 @@ mkdir "$app.new/scripts"
 cp -R "$from/scripts/setup" "$app.new/scripts/"
 cp "$from/pnpm-lock.yaml" "$from/pnpm-workspace.yaml" "$app.new/"
 install -m 755 "$node" "$app.new/node"
+if [ -f "$from/release.json" ]; then "$node" "$app.new/scripts/setup/links.ts" "$app.new"; fi
 chown -R -h 0:0 "$app.new"
 chmod -R u=rwX,go=rX "$app.new"
 "$app.new/node" --version >/dev/null 2>&1 || fail "This Node doesn't work outside its own folder. Install the one from nodejs.org and use that."
