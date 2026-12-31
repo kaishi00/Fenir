@@ -32,6 +32,10 @@ export interface Records {
   outcome(id: string): { outcome: Outcome; output?: Output } | undefined
   /** Commands the server hasn't confirmed yet. */
   open(): string[]
+  /** Every command that is noted here. */
+  all(): string[]
+  /** Removes what is noted of one that the server confirmed. It must never be sent here again. */
+  forget(id: string): void
   confirm(ids: string[]): void
 }
 
@@ -88,8 +92,12 @@ function read(file: string): unknown {
   try { return JSON.parse(text) } catch { throw new Error(`${file} is damaged`) }
 }
 
+/** No command's ID has a dot. */
+const goneEnd = ".gone"
+
 export function openRecords(dir: string): Records {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  for (const name of fs.readdirSync(dir)) if (name.endsWith(goneEnd)) try { fs.rmSync(path.join(dir, name), { recursive: true, force: true }) } catch { /* the next start tries again */ }
   syncFolder(path.dirname(path.resolve(dir)))
   const recordFile = path.join(dir, "record.json")
   writeDurable(recordFile, JSON.stringify({ id: randomUUID() }), { exclusive: true })
@@ -137,6 +145,14 @@ export function openRecords(dir: string): Records {
       return { outcome: parseOutcome(end.outcome), ...(end.output === undefined ? {} : { output: parseOutput(end.output) }) }
     },
     open: () => fs.readdirSync(dir).filter((name) => isId(name) && has(name, "order.json") && !has(name, "confirmed.json")),
+    all: () => fs.readdirSync(dir).filter((name) => isId(name) && has(name, "order.json")),
+    forget(id) {
+      if (!has(id, "confirmed.json")) throw new Error("The server hasn't confirmed this command")
+      // At once, so that nobody sees half of it. What a crash leaves goes at the next start.
+      const gone = `${folder(id)}${goneEnd}`
+      retry(() => fs.renameSync(folder(id), gone))
+      fs.rmSync(gone, { recursive: true, force: true, maxRetries: 5 })
+    },
     confirm(ids) {
       for (const id of ids) if (has(id, "end.json")) {
         writeDurable(path.join(folder(id), "confirmed.json"), "{}", { exclusive: true })

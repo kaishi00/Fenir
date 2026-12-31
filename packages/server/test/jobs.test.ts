@@ -1,0 +1,66 @@
+// The files of a deleted chat's commands, with a real runner and its live connection.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
+import { describe, test, type TestContext } from "node:test"
+import type { Command } from "@fenir/protocol"
+import { openAsks } from "../../runner/src/asks.ts"
+import { openJobs } from "../../runner/src/jobs.ts"
+import { runLoop } from "../../runner/src/loop.ts"
+import { openRecords } from "../../runner/src/records.ts"
+import { folder, until, windows } from "../../runner/test/helpers.ts"
+import { openCommands } from "../src/commands.ts"
+import { app } from "./app.ts"
+
+async function home(t: TestContext) {
+  const a = await app(t), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern")
+  const { code } = await a.ok(ana, "POST", "/v1/runners/code"), { runner, secret } = await a.ok(ana, "POST", "/v1/pair", { code, name: "pc", platform: process.platform })
+  const dir = folder(t), records = openRecords(path.join(dir, "records")), at = a.server.access(ana.person, ana.space), commands = openCommands(a.server)
+  let stop: (() => Promise<void>) | undefined
+  t.after(() => stop?.())
+  const work: Omit<Command, "id" | "space"> = { job: "", command: "", shell: windows ? "powershell" : "bash", level: "trusted", hosts: [], timeoutMs: 60_000 }
+  return {
+    a, ana, bot, records, chat: () => a.chat(ana, bot.id),
+    /** As a bot's tool does it: the job has the chat's ID. */
+    run: (chat: string, command: string) => commands.queue(at, runner, { ...work, job: chat, command }, chat),
+    view: (id: string) => commands.view(at, id),
+    at: (job: string) => path.join(dir, "jobs", ana.space, job),
+    noted: () => records.all().map((id) => records.command(id).job),
+    connect() {
+      const closing = new AbortController(), asks = openAsks({ address: a.base, secret, can: { jobs: openJobs({ dir, records }).doing } }), loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
+      stop = async () => { closing.abort(); await loop; await asks.close(); stop = undefined }
+    },
+    leave: () => stop!(),
+  }
+}
+const writes = windows ? "Set-Content notes.txt secret" : "echo secret > notes.txt; mkdir -p kept/deep; echo x > kept/deep/x; chmod -R a-w kept; mkdir shut; chmod 000 shut"
+
+describe("the files of a deleted chat's commands", { tags: ["work.files-go"] }, () => {
+  test("they go with the chat, also while one runs, and others stay", async (t) => {
+    const h = await home(t), [one, two] = [await h.chat(), await h.chat()]
+    const sleep = (seconds: number) => `${windows ? "Start-Sleep" : "sleep"} ${seconds}`
+    const all = [h.run(one, writes), h.run(two, writes)], running = h.run(one, sleep(50)), other = h.run(two, sleep(8))
+    h.connect()
+    await until("two to end, and one to run", () => all.every((id) => h.view(id).state === "settled") && h.view(running).state === "running")
+    assert.ok(fs.existsSync(path.join(h.at(one), "work", "notes.txt")))
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${one}`)
+    await until("the files to go", () => !fs.existsSync(h.at(one)) && !h.noted().includes(one))
+    assert.deepEqual([[...new Set(h.noted())], fs.readFileSync(path.join(h.at(two), "work", "notes.txt"), "utf8").trim()], [[two], "secret"])
+    await until("the other chat's to end", () => h.view(other).state === "settled")
+    assert.deepEqual(h.view(other).outcome, { kind: "ended", exitCode: 0 })
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}`, { name: "Fern" })
+    await until("the bot's to go", () => !fs.existsSync(h.at(two)) && !h.noted().length)
+  })
+
+  test("a computer that was away hears of it when it is back", async (t) => {
+    const h = await home(t), chat = await h.chat()
+    h.connect()
+    const id = h.run(chat, writes)
+    await until("it to end", () => h.view(id).state === "settled" && !h.records.open().length)
+    await h.leave()
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+    assert.ok(fs.existsSync(h.at(chat)))
+    h.connect()
+    await until("the files to go", () => !fs.existsSync(h.at(chat)) && !h.noted().length)
+  })
+})

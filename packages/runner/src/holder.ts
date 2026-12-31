@@ -15,9 +15,11 @@ import { checkContainment, contain, type Contained } from "./containment.ts"
 import { takeShare } from "./share.ts"
 import { startTree, type Tree } from "./processes.ts"
 import { openRecords, writeDurable, type Records } from "./records.ts"
+import { openRoom } from "./room.ts"
 
 /** "shutdown": this computer is turning off, so what the command did is left unknown. */
-type By = "person" | "timeout" | "shutdown"
+type By = "person" | "timeout" | "shutdown" | "disk"
+/** Those that others can ask for. */
 const reasons: readonly string[] = ["person", "timeout", "shutdown"] satisfies By[]
 const stoppedBy = (by: By): Outcome => (by === "shutdown" ? { kind: "unknown", why: "shutdown" } : { kind: "stopped", by })
 const windows = process.platform === "win32"
@@ -135,7 +137,8 @@ function serverFolder(runner: string): string[] {
   const { server } = identity(runner)
   return server ? [server] : []
 }
-function identity(runner: string): { server?: string; containedOnly?: true } {
+/** `room`: how many bytes each person's files may take, if several use this computer. */
+function identity(runner: string): { server?: string; containedOnly?: true; room?: number } {
   const file = path.join(runner, "identity.json")
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }
@@ -198,11 +201,16 @@ async function hold(recordDir: string): Promise<void> {
 async function run(c: Command, runner: string, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
   const refused = (e: unknown): Outcome => ({ kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
   const job = path.join(runner, "jobs", c.space, c.job), work = path.join(job, "work")
-  let how: Plan | undefined, output: number, tree: Tree, stop: By | undefined
+  let how: Plan | undefined, output: number, tree: Tree, stop: By | undefined, room: Awaited<ReturnType<typeof openRoom>> | undefined
   void asked.promise.then((by) => { stop = by })
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
-    if (identity(runner).containedOnly) takeShare(c.space) // this process too, and all that it starts
+    const { containedOnly, room: most } = identity(runner)
+    if (containedOnly) {
+      takeShare(c.space) // this process too, and all that it starts
+      room = await openRoom({ folder: path.join(runner, "jobs", c.space), output: outputFile, ...(most === undefined ? {} : { most }) })
+      if ("why" in room) return { kind: "refused", why: room.why }
+    }
     const answer = await plan(c, runner, job, work, outputFile)
     if ("why" in answer) return { kind: "refused", why: answer.why }
     how = answer
@@ -218,13 +226,17 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     return refused(e)
   }
   const limit = setTimeout(() => asked.resolve("timeout"), c.timeoutMs)
-  let stopping = false
+  const over = new AbortController()
+  let stopping = false, full: string | undefined
+  if (room && "watch" in room) room.watch(over.signal).then((why) => { full = why; asked.resolve("disk") }, (e) => { if (!over.signal.aborted) { full = `${(e as Error).message}.`; asked.resolve("disk") } })
   const stopped = asked.promise.then(async (by): Promise<Outcome> => {
     stopping = true
     return (await tree.stop(graceMs)) ? stoppedBy(by) : { kind: "unknown", why: "stop-unconfirmed" }
   })
   try {
     const outcome = await Promise.race([stopped, tree.exited.then((exitCode): Outcome | Promise<Outcome> => (stopping ? stopped : { kind: "ended", exitCode }))])
+    over.abort()
+    if (outcome.kind === "stopped" && outcome.by === "disk") try { fs.writeSync(output, `\n[Fenir] Stopped. ${full}\n`) } catch { /* no room for it, but how it ended still counts */ }
     if (how.close) {
       if (outcome.kind === "ended") await tree.stop(0) // what it left running loses its limits' other half, the network filter
       const blocked = how.blocked!()
@@ -234,6 +246,7 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
   } catch (e) { return refused(e) }
   finally {
     clearTimeout(limit)
+    over.abort()
     fs.closeSync(output)
     await how.close?.().catch(() => {})
   }

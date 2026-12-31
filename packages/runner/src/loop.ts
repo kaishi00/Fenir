@@ -62,7 +62,7 @@ export async function runLoop(o: { address: string; secret: string; records: Rec
   async function survey(): Promise<Report[]> {
     const reports: Report[] = [...refused.values()]
     for (const id of records.open()) {
-      if (refused.has(id) || sending.has(id)) continue
+      if (refused.has(id) || sending.has(id) || records.stage(id) === "none") continue // or it was removed meanwhile
       const { space } = records.command(id)
       let stage = records.stage(id)
       if (stage === "claimed") {

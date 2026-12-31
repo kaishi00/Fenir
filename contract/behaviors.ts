@@ -59,6 +59,13 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Linux", "Mac", "Windows"],
     open: "Only the installation on Linux has it, and it wasn't seen on a real computer yet.",
   },
+  "work.files-go": {
+    promise: "When a person deletes a chat or a bot, the files that its commands made or changed in their own folder go from the computer that ran them, at the latest when that computer is next connected.",
+  },
+  "work.room": {
+    promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
+    open: "Only on Linux, like the commands of members and guests.",
+  },
   "work.home-closed": {
     promise: "What a member's or a guest's command opens on Fenir's own computer is outside the home, whatever name or address it uses.",
     real: ["Linux", "Mac", "Windows"],

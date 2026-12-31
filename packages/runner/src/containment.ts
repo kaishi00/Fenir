@@ -94,6 +94,17 @@ async function closeOtherSpaces(runner: string, space: string): Promise<string> 
   return sid
 }
 
+/** Before a folder is removed, contained commands lose what they were given in it. Otherwise Windows would look for it from then on. */
+export async function forgetGrants(folder: string): Promise<void> {
+  if (!windows) return
+  const srtWin = resolveSrtWin({ path: VENDORED_SRT_WIN_EXE }), key = (p: string) => p.replace(/^\\\\\?\\/, "").toLowerCase() + "\\", own = key(fs.realpathSync.native(folder))
+  const { persistentGrants } = await getWindowsSandboxUserStatusAsync({ srtWin }).catch(() => ({ persistentGrants: undefined })) // nothing was ever contained here
+  const its = (persistentGrants && "roots" in persistentGrants ? persistentGrants.roots ?? [] : []).filter((p) => key(p).startsWith(own))
+  if (!its.length) return
+  const done = await permissionTurn()
+  try { await promisify(execFile)(srtWin.exe, [...srtWin.prependArgs, "acl", "forget", "--json", ...its], { windowsHide: true, timeout: 600_000 }) } finally { done() }
+}
+
 /**
  * On Windows, changing who may use a folder also writes down again what
  * everything inside it had a moment ago, and that can undo what another command
