@@ -1,4 +1,4 @@
-import { id, integer, object, parseSpaces, text, type Space } from "@fenir/protocol"
+import { appLink, id, integer, object, parseSpaces, text, type Away, type Space } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { copy as copyText, wordFor } from "../copy.ts"
@@ -12,6 +12,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { dateOf } from "../chats/when.ts"
 import { unfolds, useSend } from "./adder.tsx"
 import { put, refresh, useList, type Invite } from "./lists.ts"
+import { Scan } from "./scan.tsx"
 import { Choice, Said } from "./settings.tsx"
 
 const roles: Record<string, string> = { owner: "Looks after this Fenir", member: "Member", guest: "Guest" }
@@ -22,7 +23,7 @@ getting.on(() => { if (!who()) codes.clear() })
 const local = /^(localhost|127\..*|\[::1\])$/.test(location.hostname)
 
 export function People({ me }: { me: Me }) {
-  const owner = me.role === "owner", people = useList("people"), made = useList("invites", owner), rows = useRef<HTMLUListElement>(null), opener = useRef<HTMLButtonElement>(null)
+  const owner = me.role === "owner", people = useList("people"), made = useList("invites", owner), away = useList("away", owner), rows = useRef<HTMLUListElement>(null), opener = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState<string>(), [said, setSaid] = useState(""), [problem, setProblem] = useState("")
   // Whoever just joined is a person now, also while the list of invitations is still on its way.
   const invites = made?.filter((i) => !people?.some((p) => p.name === i.name))
@@ -48,7 +49,7 @@ export function People({ me }: { me: Me }) {
     } catch (e) { setProblem(`${(e as Error).message} The link for ${i.name} may still work.`) } finally { setBusy(undefined) }
   }
   async function copy(i: Invite) {
-    setSaid((await copyText(linkOf(i.id))) ? `The link for ${i.name} is copied.` : "This browser doesn’t allow copying. Select the link instead.")
+    setSaid((await copyText(linkOf(i.id, away))) ? `The link for ${i.name} is copied.` : "This browser doesn’t allow copying. Select the link instead.")
   }
   return <>
     <section className="part">
@@ -60,8 +61,9 @@ export function People({ me }: { me: Me }) {
             <button className="text-button" aria-label={`${busy === i.id ? "Withdrawing" : "Withdraw"} the invitation for ${i.name}`} aria-disabled={!!busy} onClick={() => void withdraw(i)}>{busy === i.id ? "Withdrawing" : "Withdraw"}</button>
             {codes.has(i.id) && i.expires > now && <button className="button" id={`copy-${i.id}`} aria-label={`Copy link for ${i.name}`} onClick={() => void copy(i)}>Copy link</button>}
           </div>
-          {codes.has(i.id) && i.expires > now && <div className="link"><code tabIndex={0} aria-label={`The link for ${i.name}`}>{linkOf(i.id)}</code>
-            <p className="small muted">{local ? "This address only works on the server’s own computer. Open Fenir at its address in your network, and invite from there." : "Send it to them. It’s shown only now, so copy it before you close Fenir."}</p></div>}
+          {codes.has(i.id) && i.expires > now && <div className="link"><code tabIndex={0} aria-label={`The link for ${i.name}`}>{linkOf(i.id, away)}</code>
+            <p className="small muted">{local && !away?.address ? "This address only works on the server’s own computer. Open Fenir at its address in your network, and invite from there." : "Send it to them. It’s shown only now, so copy it before you close Fenir."}</p>
+            {away && <><Scan text={scanned(i.id, away)} name={`The code for ${i.name} to scan`} /><p className="small muted">With the Fenir app on their phone, they can scan this instead.{!away.address && (away.way === null || away.way === "home") && " It works only in your own network, until you choose another way under Remote access."}</p></>}</div>}
         </li>)}
       </ul> : <p className="muted" role="status">Loading who is here</p>}
       <p className="problem" role="alert">{problem}</p>
@@ -108,7 +110,9 @@ function RoomFor({ of: p, onDone }: { of: Space; onDone: (words: string) => void
   </form>
 }
 const resetFor = (p: { id: string; name: string }) => wordFor(p.name) ?? p.id
-const linkOf = (invite: string) => `${location.origin}/join#${codes.get(invite)}`
+const linkOf = (invite: string, away: Away | undefined) => `${(away?.address ?? location.origin).replace(/\/$/, "")}/join#${codes.get(invite)}`
+/** Who Fenir is and every way to it, so that the phone needs nothing typed. An address only if there is no other way. */
+const scanned = (invite: string, { key, relay, at, address }: Away) => appLink({ key, relay, at, address: address ?? (key ? null : location.origin), code: codes.get(invite)! })
 
 function InviteForm({ close }: { close: (made: Invite | undefined) => void }) {
   const [name, setName] = useState(""), [role, setRole] = useState<keyof typeof can>("member"), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), first = useRef<HTMLInputElement>(null)

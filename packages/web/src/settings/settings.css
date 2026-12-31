@@ -121,3 +121,13 @@
 .wide th { text-align: left; font-weight: 600; }
 .wide td, .wide th { padding: 7px 18px 7px 0; white-space: nowrap; }
 @media (forced-colors: active) { .days i:not(.part) { background: ButtonText; } .days [data-on] i:not(.part) { background: Highlight; } .whole .old { background: GrayText; } .whole .new, .sent .bar { background: ButtonText; } .whole .out { background: Highlight; } .whole i, .sent .bar { forced-color-adjust: none; } }
+
+.ways { display: grid; gap: 4px; margin: 0 -10px; isolation: isolate; }
+.ways li { display: grid; gap: 6px; }
+.ways .pick { flex-wrap: wrap; gap: 0 12px; min-height: 52px; padding: 8px 10px; text-align: left; }
+.ways b { color: var(--ink); }
+.ways .pick .muted { flex-basis: 100%; }
+.ways .pick[aria-disabled="true"] { cursor: default; }
+.ways li > :not(.pick) { margin: 0 10px 8px; }
+@media (forced-colors: active) { .ways [data-chosen] { outline: 2px solid Highlight; outline-offset: -2px; } }
+.scan { width: min(260px, 100%); border-radius: calc(8px * var(--k)); forced-color-adjust: none; }

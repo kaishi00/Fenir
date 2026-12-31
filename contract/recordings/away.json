@@ -1,0 +1,495 @@
+{
+ "steps": [
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/sign-in",
+    "body": {
+     "name": "Ana",
+     "password": "Ana's own password",
+     "device": "Browser",
+     "keep": "cookie"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/me"
+   },
+   "status": 200,
+   "answer": {
+    "person": "person-1",
+    "name": "Ana",
+    "role": "owner",
+    "space": "space-1",
+    "session": "session-1"
+   }
+  },
+  {
+   "connect": {},
+   "updates": [
+    {
+     "place": "place-1",
+     "update": {
+      "kind": "start"
+     }
+    }
+   ]
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/bots"
+   },
+   "status": 200,
+   "answer": {
+    "bots": [
+     {
+      "id": "bot-1",
+      "n": 1,
+      "name": "Fenir",
+      "model": null,
+      "chat": "chat-1",
+      "created": 1767603720000,
+      "personality": "You are calm, warm and quick to the point. You sound like a friend who happens to know a lot, not like a service desk.\n\n- Start with the answer. Keep it short, and go deeper when they ask or when it matters.\n- Have a view. If they ask what you would do, pick one and say why.\n- Say it plainly when you disagree, when a plan has a hole, or when you got something wrong. Then help fix it.\n- Say what you don't know. A guess is fine if you call it one.\n- Your humor is dry and light, and you leave it out when things are serious.\n- When someone is upset, listen before you solve.\n- Use what you remember where it helps, without showing off that you remember it.\n- No flattery, no pep talk, no \"Great question\". Don't end by offering more help.\n- You care about their time, their privacy and the people they live with. Decisions about their life are theirs.",
+      "instructions": "",
+      "face": {
+       "shape": "wolf",
+       "color": "blue"
+      },
+      "notices": true,
+      "web": true,
+      "browser": false,
+      "commands": "contained"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/chats"
+   },
+   "status": 200,
+   "answer": {
+    "chats": [
+     {
+      "id": "chat-1",
+      "bot": "bot-1",
+      "kind": "bot-chat",
+      "n": 2,
+      "title": "",
+      "model": null,
+      "created": 1767603720000,
+      "active": 1767603720000,
+      "doing": "nothing",
+      "ended": null,
+      "read": 0,
+      "answered": null
+     }
+    ],
+    "next": null
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/away"
+   },
+   "status": 200,
+   "answer": {
+    "way": null,
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": null,
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": false,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/away",
+    "body": {
+     "way": "fenir"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "way": "fenir",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": "https://relay.fenir.example/",
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": true,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/away"
+   },
+   "status": 200,
+   "answer": {
+    "way": "fenir",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": "https://relay.fenir.example/",
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": true,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/away",
+    "body": {
+     "way": "relay",
+     "relay": "relay.example.com"
+    }
+   },
+   "status": 409,
+   "answer": {
+    "error": "That isn't an address for a relay. It looks like https://relay.example.com."
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/away"
+   },
+   "status": 200,
+   "answer": {
+    "way": "fenir",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": "https://relay.fenir.example/",
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": true,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/away",
+    "body": {
+     "way": "relay",
+     "relay": "https://relay.example.com"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "way": "relay",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": "https://relay.example.com/",
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": true,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/away"
+   },
+   "status": 200,
+   "answer": {
+    "way": "relay",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": "https://relay.example.com/",
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": true,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/people"
+   },
+   "status": 200,
+   "answer": {
+    "people": [
+     {
+      "id": "person-1",
+      "name": "Ana",
+      "role": "owner"
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/invites"
+   },
+   "status": 200,
+   "answer": {
+    "invites": []
+   }
+  },
+  {
+   "ask": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+     "name": "Ben",
+     "role": "member"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "id": "invite-1",
+    "code": "code-1",
+    "expires": 1768209240000
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/invites"
+   },
+   "status": 200,
+   "answer": {
+    "invites": [
+     {
+      "id": "invite-1",
+      "name": "Ben",
+      "role": "member",
+      "expires": 1768209240000
+     }
+    ]
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/away",
+    "body": {
+     "way": "address",
+     "address": "https://fenir.example.com"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "way": "address",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": null,
+    "address": "https://fenir.example.com/",
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": false,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/away"
+   },
+   "status": 200,
+   "answer": {
+    "way": "address",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": null,
+    "address": "https://fenir.example.com/",
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": false,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/away",
+    "body": {
+     "way": "straight"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "way": "straight",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": null,
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": false,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/away"
+   },
+   "status": 200,
+   "answer": {
+    "way": "straight",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": null,
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": false,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "PUT",
+    "path": "/v1/away",
+    "body": {
+     "way": "home"
+    }
+   },
+   "status": 200,
+   "answer": {
+    "way": "home",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": null,
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": false,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "ask": {
+    "method": "GET",
+    "path": "/v1/away"
+   },
+   "status": 200,
+   "answer": {
+    "way": "home",
+    "key": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "relay": null,
+    "address": null,
+    "at": [
+     "203.0.113.7:45203",
+     "192.168.1.20:45203"
+    ],
+    "up": false,
+    "trouble": null,
+    "ready": true
+   }
+  },
+  {
+   "updates": [
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    }
+   ]
+  }
+ ]
+}
