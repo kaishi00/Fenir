@@ -285,8 +285,11 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     await until("the other to wait", async () => await state(two) === "waiting")
     await a.ok(ana, "POST", `/v1/tasks/${two}/stop`)
     await until("the stop", async () => await state(two) === "stopped")
+    // Also once it goes on with something else.
+    await a.send(ana, two, "ask What now?")
+    await until("it to wait again", async () => await state(two) === "waiting")
     await give("bot", two)
     await new Promise((r) => setTimeout(r, 100))
-    assert.deepEqual([await state(two), (await said(two)).includes("fenir back")], ["stopped", false])
+    assert.ok(!(await said(two)).includes("fenir back"))
   })
 })

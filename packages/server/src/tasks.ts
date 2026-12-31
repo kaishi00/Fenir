@@ -71,6 +71,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function put(db: Db, chat: string, state: Task["state"], why: Task["why"] = null, until: number | null = null): void {
     const ended = state === "done" || state === "partly" || state === "failed" || state === "stopped"
     db.prepare("UPDATE tasks SET state = ?, why = ?, until = ?, ended = ?, was = CASE WHEN ? THEN NULL ELSE was END WHERE chat = ?").run(state, why, until, ended ? now() : null, Number(ended || why === "person"), chat)
+    if (ended) db.prepare("UPDATE chats SET waits = 0 WHERE id = ?").run(chat) // nor for its browser, whoever opens it again
     touch(db, chat)
     showAgain(db, chat)
     untold.add(db)
