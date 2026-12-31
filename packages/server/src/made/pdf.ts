@@ -239,5 +239,5 @@ export async function pdf(blocks: Block[], name: string, { wide, high }: Paper):
     doc.endMarkedContent()
   }
   doc.end()
-  return { data: await done, notes: missing.size ? [`No font for PDFs has these signs, so a box stands for each: ${sample([...missing])}.`] : [] }
+  return { data: await done, notes: [`It has ${count === 1 ? "1 page" : `${count} pages`}.`, ...(missing.size ? [`No font for PDFs has these signs, so a box stands for each: ${sample([...missing])}.`] : [])] }
 }

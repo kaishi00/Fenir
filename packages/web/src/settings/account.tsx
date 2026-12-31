@@ -9,6 +9,7 @@ import { useStore } from "../store.ts"
 import { ChangePassword, Devices } from "./devices.tsx"
 import { Notify } from "./notify.tsx"
 import { Choice, Said } from "./settings.tsx"
+import { Version } from "./version.tsx"
 
 const roles: Record<string, string> = { owner: "You look after this Fenir", member: "Member", guest: "Guest" }
 
@@ -47,5 +48,6 @@ export function Account({ me }: { me: Me }) {
       <div><button className="button" onClick={() => void copy(asText()).then((ok) => setCopied(ok ? "Copied" : "This browser doesn’t allow copying"))}>Copy the connection log</button></div>
       <Said>{copied}</Said>
     </section>
+    <Version />
   </>
 }

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Password, shortest, Submit } from "../gate/fields.tsx"
 import { useWait } from "../gate/wait.ts"
 import { dayOf, timeOf } from "../chats/when.ts"
@@ -50,7 +51,7 @@ export function Devices({ me }: { me: Me }) {
 
 export function ChangePassword({ me }: { me: Me }) {
   const [open, setOpen] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null)
-  const close = (words: string) => { setOpen(false); setSaid(words); requestAnimationFrame(() => opener.current?.focus()) }
+  const close = (words: string) => { flushSync(() => { setOpen(false); setSaid(words) }); requestAnimationFrame(() => opener.current?.focus()) }
   return <section className="part">
     <h2>Password</h2>
     {open ? <Form me={me} close={close} /> : <div><button className="button" ref={opener} onClick={() => { setOpen(true); setSaid("") }}>Change your password</button></div>}

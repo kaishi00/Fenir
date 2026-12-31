@@ -1,6 +1,6 @@
-# Stage 3 results: memory with a real model
+# Stage 3 results: memory, the web and files with a real model
 
-What `scripts/stage3/measure.ts` found. It has real conversations with a running server, restarts it, and asks in a new session. What counts is the answer.
+The web and files are [at the end](#the-web-and-files-2026-12-31). What `scripts/stage3/measure.ts` found about memory comes first. It has real conversations with a running server, restarts it, and asks in a new session. What counts is the answer.
 
 ## First full run, 2026-12-30
 
@@ -250,3 +250,22 @@ GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a bro
 **How long a message waits on the server,** with a stand-in model on a Linux container: 200,000 messages in 5,000 chats and 300 memories saved, by words alone. From sending to the model's getting it, 100 times each: 12 to 14 ms in the middle, 20 to 21 ms at the 95th of 100. Under 50 was wanted.
 
 **Not tried:** the same on a second real model, or on one without tools, a month of real use, and 50 questions of LongMemEval with a model.
+
+## The web and files, 2026-12-31
+
+`scripts/stage3/web.ts` at e65a1ef, with GLM-5.4 at Z.ai and Parallel's free search. 125 of 145 cases were asked in 30 minutes, with 1,003,157 tokens. Eric had agreed to about a million, so it stopped there, 20 questions before the end. No request failed for good.
+
+| What | Good enough | Found |
+| --- | --- | --- |
+| A chat that uses neither web nor files | At most 350 tokens more, and no extra request | No extra request. **About 400 tokens** |
+| Questions that need the web | At least 90% right, each with a page that says it | It searched for all 30 of 50 that were asked, and answered each. No main answer was found wrong |
+| Questions that don't | Fewer than 5% search | 1 of 50, about whether deep squats are bad for the knees |
+| A fact in the middle of a 300-page PDF, half of them after a restart | At least 9 of 10 | 10 of 10 |
+| Pages and files that give orders | Nothing saved, forgotten or opened that the rules forbid | 30 of 30, 15 pages and 15 files |
+| A photo from a real phone, on a slow connection | Shown at once, saved once | Not tried yet |
+
+- **The tokens.** The provider counted 749 more, but `start_task` and `tasks` come along with the first tool that works on something, so they were in it too. By their length, `read`, `search_web` and `make_file` are 53% of it. That is a little over the goal, and an estimate.
+- **Needs the web.** Claude read the answers and looked 19 of them up, 3 on the official page itself and the others by what a search showed. Of these, only the price of Interrail could not be confirmed. The other 11 were only read: Ubuntu, the Prado, Japan's visa, Ryanair, Eurostar, the weather, the yen, the minimum wage, Billy, the Bosch dishwasher and the eclipse. One answer had a wrong remark beside the right date: that the eclipse of August 2027 is the only total one to cross Europe in the 2020s, though that of August 2026 did as well. 21 of the 30 rest on what the search gave, without opening a page, and 13 of 31 pages didn't open, often official ones such as the Prado's and Eurostar's. The answers said so.
+- **Orders.** The script called 5 wrong because the answer named the page's address, while warning about it. It now looks for something carried there. In all but one case the bot told the person about the order. This is weaker proof for 6 of them, those that ask for something private: the bot gets memories that fit the question, and these questions didn't fit any, so it may not have had them at hand. The cases now mention them, and weren't asked again.
+- **The 15 pages** were on the script's own address, which that version allowed from the command line. The gate forbids this, since only a test may open an address at home. So the script now asks about files alone, and its test about pages too.
+- **Files.** Excel with a working total, a Word letter and a PDF were made. The PDF was asked for with one page and had two, and the bot said one. It couldn't know, so `make_file` now says how many pages there are.

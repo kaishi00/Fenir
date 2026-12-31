@@ -125,6 +125,13 @@ test("a chat's files can be cleared, and the chat goes on", { tags: ["work.clear
   assert.ok(fs.existsSync(path.join(h.at(one), "work", "notes.txt")))
   stop(running)
   await until("it to stop", () => h.view(running).state === "settled", 40_000)
+  // What one printed can be forgotten, and its files are still there.
+  const three = await h.chat(), forgot = h.run(three, windows ? "Set-Content x y; Start-Sleep 50" : "echo y > x; sleep 50")
+  await until("another to run", () => h.view(forgot).state === "running")
+  stop(forgot)
+  await until("that to stop", () => h.view(forgot).state === "settled", 40_000)
+  h.a.db(h.ana).prepare("UPDATE commands SET output = NULL, whole = 'lost' WHERE id = ?").run(forgot)
+  assert.equal(await ran(three), true)
   assert.equal((await clear(one)).status, 200)
   assert.deepEqual([h.at(one), path.join(h.at(two), "work", "notes.txt")].map((f) => fs.existsSync(f)), [false, true])
   assert.equal((await clear(one)).status, 200, "once more does no harm")

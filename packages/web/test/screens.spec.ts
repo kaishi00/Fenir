@@ -49,6 +49,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a picture, large": async (page, open) => { await open("pictures", { signedIn: true, after: "GET /v1/files", path: "/chat/chat-2" }); await button(page, "Open IMG_2041.HEIC").locator("img").waitFor(); await button(page, "Open IMG_2041.HEIC").click(); await page.getByRole("dialog").waitFor(); await page.waitForTimeout(350) },
   "a picture for a model that can’t see": async (page, open) => { await open("pictures", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }); await blind(page); await taken(page); await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "", buffer: painted(900, 600) }); await page.getByText(/can’t see pictures/).waitFor() },
   "Files": async (page, open) => { await open("files", { signedIn: true, after: "PUT /v1/space", path: "/files" }); await button(page, "Delete garden.txt").click(); await page.getByText("Delete this file?").waitFor() },
+  "a download on an iPhone's home screen": async (page, open) => {
+    await page.addInitScript(() => { Object.defineProperty(navigator, "userAgent", { value: "iPhone" }); Object.defineProperty(navigator, "canShare", { value: () => true }); Object.defineProperty(navigator, "share", { value: async () => { throw new DOMException("No", "NotAllowedError") } }) })
+    await page.route("**/v1/files/*/content", (r) => r.fulfill({ body: "Sow the beans" }))
+    await open("files", { signedIn: true, after: "PUT /v1/space", path: "/files" })
+    await page.getByRole("link", { name: "Download garden.txt" }).click()
+    await button(page, "Save or open").waitFor()
+  },
   "what a bot made": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Garden plan.docx").first().waitFor() },
   "a made file with versions, open": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Garden plan.docx").last().click(); await page.getByLabel("Version").waitFor(); await page.getByRole("dialog").getByText("Water").waitFor() },
   "a made table, open": async (page, open) => { await open("made-files", { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }); await button(page, "Open Costs.xlsx").click(); await page.getByRole("cell", { name: "€30.30" }).waitFor() },

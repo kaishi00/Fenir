@@ -272,6 +272,10 @@
 .made .file > div { flex: 1 1 150px; min-width: 0; }
 .made .file > .buttons { flex: none; }
 .made .file .button { background: var(--raised-more); }
+.to-save { width: min(360px, calc(100vw - 32px)); margin: auto; padding: 20px; border: 0; border-radius: calc(18px * var(--k)); background: var(--raised); color: var(--ink); }
+.to-save::backdrop { background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.to-save h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.to-save p { margin: 8px 0 16px; }
 .viewer-top .version { width: auto; max-width: 45%; height: 36px; padding: 0 10px; font: inherit; font-size: 0.875rem; background: var(--raised-more); }
 .paper { flex: 1; min-height: 0; overflow: auto; width: min(100%, 860px); margin: 0 auto; padding: 8px 24px calc(28px + env(safe-area-inset-bottom)); }
 .paper:focus-visible { outline-offset: -3px; }
