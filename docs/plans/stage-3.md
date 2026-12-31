@@ -450,7 +450,7 @@ export type Limits = {
 }
 ```
 
-- `cacheMs` and `cached` come from pi-ai's own model data (`promptCache`, in seconds, and `cost`), for the retention Fenir asks for. It has no `promptCache` for OpenAI, so `pi.ts` has that from OpenAI's own page: 30 minutes from GPT-5.6 on, 5 before. Where that is missing, they are 0 and 1. **What the provider reports wins:** two requests that began with the same bytes as the one before, within `cacheMs`, and came back with a cached count of 0, set that model's `cacheMs` to 0 until one has more. **No count isn't 0.** pi-ai gives 0 also when the provider said nothing, and `pi.ts` turns that into unknown. So this counts only for a provider whose answer really says 0, and changes nothing for the others.
+- `cacheMs` and `cached` come from pi-ai's own model data (`promptCache`, in seconds, and `cost`), for the retention Fenir asks for. It has no `promptCache` for OpenAI, so `pi.ts` has that from OpenAI's own page: about 30 minutes from GPT-5.5 on, 5 before. Where that is missing, they are 0 and 1. **What the provider reports wins:** two requests that began with the same bytes as the one before, within `cacheMs`, and came back with a cached count of 0, set that model's `cacheMs` to 0 until one has more. **No count isn't 0.** pi-ai gives 0 also when the provider said nothing, and `pi.ts` turns that into unknown. So this counts only for a provider whose answer really says 0, and changes nothing for the others.
 - 30,000 is where we start for a large model, not a rule. E2 measures it per model, and a changed number needs only `limits`.
 - **Prepare** when one of these holds:
   - *It pays:* `worthAt` is reached and the chat is quiet. The request goes out within half of `cacheMs`, or after 3 minutes if there is no cache.
