@@ -278,7 +278,7 @@
        "problem": "The stand-in failed, as it was asked to.",
        "count": {
         "kind": "unknown",
-        "input": 660
+        "input": 711
        }
       }
      }
@@ -466,7 +466,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 668,
+         "input": 719,
          "output": 5,
          "cached": null
         }
@@ -780,7 +780,7 @@
        "count": {
         "kind": "estimated",
         "tokens": {
-         "input": 682,
+         "input": 733,
          "output": 5,
          "cached": null
         }

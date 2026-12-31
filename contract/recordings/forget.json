@@ -1331,7 +1331,8 @@
     ],
     "texts": [
      "profile"
-    ]
+    ],
+    "files": []
    }
   },
   {
@@ -1452,7 +1453,8 @@
    "status": 200,
    "answer": {
     "places": [],
-    "texts": []
+    "texts": [],
+    "files": []
    }
   },
   {
@@ -2751,7 +2753,8 @@
      "read": 0,
      "answered": 1767605580001
     },
-    "memories": 1
+    "memories": 1,
+    "files": []
    }
   },
   {

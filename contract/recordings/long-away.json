@@ -626,6 +626,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "files"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "skills"
      }
     },

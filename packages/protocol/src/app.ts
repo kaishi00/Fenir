@@ -95,10 +95,24 @@ const doings = ["nothing", "thinking", "writing", "asks"] as const
 export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null } }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
-  | { from: "person" }
+  /** `files`: what they added to it. */
+  | { from: "person"; files?: AddedFile[] }
   /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. */
   | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[] }
 )
+/**
+ * How far a file is. "stalled": nothing of it came for a while, so it is still on the device it comes from. "reading": it is here, and Fenir
+ * takes the text out of it. A message is answered once all of its files are "ready".
+ */
+const fileStates = ["arriving", "stalled", "reading", "ready", "failed"] as const
+/** `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
+export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[] }
+/** A file as its message shows it. "gone": it was deleted, and only its name is left. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
+export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number } } | { id: null; name: string; state: "gone" }
+/** How many files fit into a message, how large each can be, and how much of it goes in one piece at most, in bytes. */
+export const mostFiles = 10, largestFile = 25 * 2 ** 20, largestPiece = 2 ** 20
+/** How much a person's files take, in bytes. `limit`: null if there is none. */
+export type Space = { person: string; name: string; used: number; limit: number | null }
 /**
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
@@ -119,14 +133,14 @@ export type Did =
   | { kind: "asks"; id: string; what: (typeof wants)[number]; text: string | null; replaces: string[]; answer: (typeof askAnswers)[number] }
 /** One thing a bot remembers. `chat` and `message`: where it comes from, null if that is gone or it was typed in. `about`: when it was true, if that is another time. `applies`: the situation it holds for, null for always. `history`: what it replaced, the last first. */
 export type Memory = { id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; created: number; about: number | null; applies: string | null; history: { text: string; created: number; replaced: number }[] }
-/** What forgetting it takes besides itself: where else in the bot's chats it was said, and what stays as it is, which the person wrote. */
-export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][] }
+/** What forgetting it takes besides itself: where else in the bot's chats it was said. And what stays as it is: what the person wrote, and their files that say it. */
+export type ForgetPlaces = { places: { chat: string; message: string; start: number; length: number; text: string }[]; texts: (typeof writtenFor)[number][]; files: { id: string; name: string }[] }
 /** What a person writes that goes with every message to a bot. */
 export const writtenFor = ["profile", "personality", "instructions"] as const
 const suggestedTo = ["profile", "personality"] as const, suggestionAnswers = ["open", "added", "declined"] as const, wants = ["remember", "correct", "forget"] as const, askAnswers = ["open", "done", "declined"] as const
 export type State = (typeof states)[number]
 const states = ["writing", "done", "too-long", "stopped", "interrupted", "failed"] as const
-const asked = ["me", "devices", "people", "models", "memory", "profile", "skills", "web"] as const
+const asked = ["me", "devices", "people", "models", "memory", "profile", "files", "skills", "web"] as const
 
 export type Update =
   /** Connected from now on. Load the lists. */
@@ -243,10 +257,30 @@ export function parseDid(x: unknown): Did | undefined {
   }
 }
 
+const about = (f: Record<string, unknown>) => ({
+  name: text(f.name, "name"), type: f.type === null ? null : text(f.type, "type"), size: integer(f.size, "size"), state: fileStates.find((s) => s === f.state) ?? "reading", // a newer server may know more
+  ...(f.problem === undefined ? {} : { problem: text(f.problem, "problem") }),
+})
+export function parseFile(x: unknown): KeptFile {
+  const f = object(x, "file")
+  return { id: id(f.id), ...about(f), has: integer(f.has, "has"), created: integer(f.created, "created"), chats: list(f.chats, "chats", (c) => id(c, "chat")) }
+}
+export const parseFiles = (x: unknown): KeptFile[] => list(object(x, "answer").files, "files", parseFile)
+export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").people, "people", (y) => {
+  const p = object(y, "person")
+  return { person: id(p.person, "person"), name: text(p.name, "name"), used: integer(p.used, "used"), limit: p.limit === null ? null : integer(p.limit, "limit") }
+})
+function parseAdded(x: unknown): AddedFile {
+  const f = object(x, "file")
+  if (f.id === null) return { id: null, name: text(f.name, "name"), state: "gone" }
+  const part = f.part === undefined ? undefined : object(f.part, "part")
+  return { id: id(f.id), ...about(f), ...(part ? { part: { tokens: integer(part.tokens, "tokens"), of: integer(part.of, "of") } } : {}) }
+}
+
 export function parseMessage(x: unknown): Message {
   const m = object(x, "message")
   const all = { id: id(m.id), chat: id(m.chat, "chat"), n: integer(m.n, "n"), created: integer(m.created, "created"), text: text(m.text, "text") }
-  if (oneOf(m.from, "from", ["person", "model"]) === "person") return { ...all, from: "person" }
+  if (oneOf(m.from, "from", ["person", "model"]) === "person") return { ...all, from: "person", ...(m.files === undefined ? {} : { files: list(m.files, "files", parseAdded) }) }
   return {
     ...all, from: "model", model: parseModel(m.model), state: oneOf(m.state, "state", states),
     ...(m.problem === undefined ? {} : { problem: text(m.problem, "problem") }),
@@ -362,6 +396,7 @@ export function parseForgetPlaces(x: unknown): ForgetPlaces {
   return {
     places: list(a.places, "places", (y) => { const p = object(y, "place"); return { chat: id(p.chat, "chat"), message: id(p.message, "message"), start: integer(p.start, "start"), length: integer(p.length, "length"), text: text(p.text, "text") } }),
     texts: list(a.texts ?? [], "texts", (t) => oneOf(t, "text", writtenFor)),
+    files: list(a.files ?? [], "files", (y) => { const f = object(y, "file"); return { id: id(f.id), name: text(f.name, "name") } }),
   }
 }
 export const parseMemories = (x: unknown): Memory[] => list(object(x, "answer").memories, "memories", parseMemory)

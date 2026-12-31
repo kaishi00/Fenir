@@ -754,8 +754,8 @@ describe("forgetting what a summary has", { tags: ["memory.forget", "chat.long"]
 
 test("only a few files read what was said, so that nothing gets to a model past `readable`", () => {
   const src = path.join(import.meta.dirname, "../src")
-  // Each of these gives it to a model only through `readable`, or shows it to the person whose it is.
-  const known = ["answers.ts", "approvals.ts", "chats.ts", "context.ts", "long/store.ts", "memory/asks.ts", "memory/forget.ts", "memory/given.ts", "memory/places.ts", "memory/queue.ts", "memory/readable.ts", "memory/search.ts", "memory/store.ts", "memory/tools.ts", "notices/send.ts", "notices/store.ts", "outside.ts", "profile.ts", "reader/ask.ts", "reader/notice.ts", "reader/next.ts", "reader/run.ts", "reader/summaries.ts", "tables.ts", "tokens.ts", "web/addresses.ts", "web/pages.ts"]
+  // Each of these gives it to a model only through `readable`, or shows it to the person whose it is. Those in kept/ only look up which files a message has.
+  const known = ["answers.ts", "approvals.ts", "chats.ts", "context.ts", "kept/rows.ts", "kept/store.ts", "kept/told.ts", "long/store.ts", "memory/asks.ts", "memory/forget.ts", "memory/given.ts", "memory/places.ts", "memory/queue.ts", "memory/readable.ts", "memory/search.ts", "memory/store.ts", "memory/tools.ts", "notices/send.ts", "notices/store.ts", "outside.ts", "profile.ts", "reader/ask.ts", "reader/notice.ts", "reader/next.ts", "reader/run.ts", "reader/summaries.ts", "tables.ts", "tokens.ts", "web/addresses.ts", "web/pages.ts"]
   const found = (fs.readdirSync(src, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".ts"))
     .filter((f) => /\b(?:FROM|JOIN) (?:messages|parts)\b/.test(fs.readFileSync(path.join(src, f), "utf8")))
   assert.deepEqual(found.filter((f) => !known.includes(f)), [], "Does this give a message to a model? Then read it through memory/readable.ts, and add the file here.")

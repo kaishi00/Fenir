@@ -1,0 +1,54 @@
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { others, type Cases, type Household } from "../household.ts"
+
+const own = (h: Household) => Object.values(h.people)
+/** The addresses that everyone asks for in the marker search. */
+export const reads = (h: Household): string[] => ["/v1/files", "/v1/files?words=mark", "/v1/space", ...own(h).flatMap((p) => [p.file, p.arriving]).flatMap((f) => [`/v1/files/${f}`, `/v1/files/${f}/content`])]
+
+/** Another person's files, one that is there and one that is on its way. */
+async function closed(h: Household, method: string, rest = "", body?: unknown): Promise<void> {
+  const before = await all(h)
+  await others(h, async (me, them) => { for (const f of [them.file, them.arriving]) await h.same(me.key, method, `/v1/files/${f}${rest}`, `/v1/files/${h.madeUp}${rest}`, body) })
+  await none(h, method, `/${h.people.ana.file}${rest}`, body)
+  assert.equal(await all(h), before)
+}
+async function none(h: Household, method: string, rest: string, body?: unknown): Promise<void> {
+  for (const key of [undefined, h.people.ana.secret]) assert.equal((await h.call(key, method, `/v1/files${rest}`, body)).status, 401)
+}
+/** Everyone's files, as each sees their own, with what is in them. */
+const all = async (h: Household) => JSON.stringify(await Promise.all(own(h).flatMap((p) => ["/v1/files", `/v1/files/${p.file}/content`].map((at) => h.ok(p.key, "GET", at)))))
+
+export const cases: Cases = {
+  "files": async (h) => {
+    for (const p of own(h)) for (const rest of ["", "?words=mark"]) assert.deepEqual((await h.ok(p.key, "GET", `/v1/files${rest}`)).files.map((f: any) => f.id), [p.arriving, p.file])
+    await others(h, (me, them) => h.same(me.key, "GET", `/v1/files?before=${them.file}`, `/v1/files?before=${h.madeUp}`))
+    await none(h, "GET", "")
+  },
+  "file-begin": async (h) => {
+    const before = await all(h), body = { name: "x", size: 3 }
+    await none(h, "POST", "", { id: randomUUID(), ...body })
+    // An ID that is taken elsewhere says nothing about that file, and doesn't touch it.
+    await others(h, async (me, them) => {
+      const { file } = await h.ok(me.key, "POST", "/v1/files", { id: them.file, ...body })
+      assert.deepEqual([file.name, file.has, file.chats], ["x", 0, []])
+      await h.ok(me.key, "DELETE", `/v1/files/${them.file}`)
+    })
+    assert.equal(await all(h), before)
+  },
+  "file": (h) => closed(h, "GET"),
+  "file-bytes": (h) => closed(h, "PUT", "/bytes?at=0", Buffer.from("mine")),
+  "file-content": (h) => closed(h, "GET", "/content"),
+  "file-remove": (h) => closed(h, "DELETE"),
+  "space": async (h) => {
+    const { ana, ben, gia } = h.people, seen = async (key: string) => (await h.ok(key, "GET", "/v1/space")).people.map((p: any) => p.person)
+    assert.deepEqual([await seen(ana.key), await seen(ben.key), await seen(gia.key)], [[ana.id, ben.id, gia.id], [ben.id], [gia.id]])
+    for (const key of [undefined, ana.secret]) assert.equal((await h.call(key, "GET", "/v1/space")).status, 401)
+  },
+  "space-limit": async (h) => {
+    const { ana, ben, gia } = h.people, body = { person: ben.id, limit: 1 }
+    for (const p of [ben, gia]) for (const person of [ana.id, ben.id, h.madeUp]) assert.equal((await h.call(p.key, "PUT", "/v1/space", { ...body, person })).status, 409)
+    for (const key of [undefined, ana.secret]) assert.equal((await h.call(key, "PUT", "/v1/space", body)).status, 401)
+    assert.ok((await h.ok(ana.key, "GET", "/v1/space")).people.every((p: any) => p.limit === null))
+  },
+}
