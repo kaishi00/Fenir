@@ -55,7 +55,6 @@ const isOpen = (t: Row) => t.state === "queued" || t.state === "running" || t.st
 /** Also one that had ended, was taken up again and then stopped, which is what it was before. */
 const isHeld = (t: Row) => t.state === "stopped" || t.held > 0 || t.why === "stopped-twice"
 const rowOf = (db: Db, chat: string) => db.prepare("SELECT chat, state, why, was, until, most, began, ended, held FROM tasks WHERE chat = ?").get(chat) as Row | undefined
-const lastDay = (db: Db, chat: string) => db.prepare("SELECT day FROM messages WHERE chat = ? AND day IS NOT NULL ORDER BY created DESC LIMIT 1").get(chat)?.day as string | undefined
 /** What the person is told of one that waits. */
 const waitsFor: Record<"model" | "stopped-twice", string> = {
   model: "Its model can't be used now.",
@@ -106,7 +105,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const { id } = fenirSays(db, parent, { kind: "task", task: chat, title, state, why }, { now: now(), text, outside })
     if (!quiet && (state === "waiting" || goesOn === null)) note(db, id, state === "done" ? "done" : "failed", now()) // else its bot says something once all of them have ended
   }
-  const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
+  const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true })
   function waits(db: Db, chat: string, why: keyof typeof waitsFor | "limit", o: { until?: number | null; problem?: string | undefined } = {}): void {
     put(db, chat, "waiting", why, o.until ?? null)
     // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile, or someone wrote to it.
@@ -157,7 +156,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function takeUpAgain(db: Db): void {
     // One that had its answer and only waited for a place goes on too, with nothing cut off.
     for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued'").all() as { chat: string }[]) if (!owed(db, chat)) transaction(db, () => { goOn(db, chat); touch(db, chat) })
-    for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'running'").all() as { chat: string }[]) transaction(db, () => {
+    // One whose question ended with the server goes on like one that ran, and hears that nobody answered.
+    for (const { chat } of db.prepare("SELECT chat FROM tasks t WHERE state = 'running' OR (state = 'waiting' AND why = 'approval' AND NOT EXISTS (SELECT 1 FROM approvals x JOIN messages m ON m.id = x.message WHERE m.chat = t.chat AND x.answer IS NULL AND x.later IS NOT NULL))").all() as { chat: string }[]) transaction(db, () => {
       const last = db.prepare("SELECT problem, (SELECT count(*) FROM parts WHERE message = m.id AND result IS NOT NULL) AS steps, (SELECT json_array(name, input) FROM parts WHERE message = m.id AND call IS NOT NULL AND result IS NULL ORDER BY nr LIMIT 1) AS at FROM messages m WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 2").all(chat) as { problem: string | null; steps: number; at: string | null }[]
       const twice = !owed(db, chat) && last.length === 2 && last.every((m) => m.problem === cutOff) && !last[0]!.steps && last[0]!.at === last[1]!.at
       if (!owed(db, chat)) goOn(db, chat)
@@ -349,7 +349,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       }
       if (owed(db, chat)) return true
       const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"
-      if (good && !stuck(db, chat) && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
+      if (good && !stuck(db, chat) && mayMiss(db, chat, t.began)) { fenirSays(db, chat, { kind: "check" }, { now: now(), wakes: true }); return true }
       // One that got nowhere has said what is in its way, and waits like one that asks, also where it wanted another tool instead.
       const { canSay } = end, said = end.said ?? (good && stuck(db, chat) ? { how: "person", left: null } satisfies Said : undefined), was = asBefore(db, t)
       // A question to one that had ended is answered there, like in any other chat, and changes nothing.
@@ -358,7 +358,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!good) holdWaiting(db, chat)
         return false
       }
-      if (good && !said && canSay && !wasAsked(db, chat, t.began)) { fenirSays(db, chat, { kind: "how" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null }); return true }
+      if (good && !said && canSay && !wasAsked(db, chat, t.began)) { fenirSays(db, chat, { kind: "how" }, { now: now(), wakes: true }); return true }
       if (!good) put(db, chat, "failed")
       else if (!said) put(db, chat, "partly", "unsaid")
       else if (said.how === "person") put(db, chat, "waiting", "person")
@@ -389,7 +389,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!chats.modelOf(a, o.from)) throw new Refused("Choose a model first.")
         const own: Choice | null = choiceOf(from)
         db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
-        const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false, day: lastDay(db, o.from) ?? null })
+        const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
         if (o.next?.repair) repair(db, o.next.together)
         const limits = limitsOf(db), most = o.most === undefined ? (o.next ? 0 : limits.one) : o.most ?? 0
         if (o.asked) handOn(db, o.from, o.asked, said)
@@ -410,7 +410,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
         const t = rowOf(db, chat)
         if ((t && !isOpen(t)) || !mayBrowse(db, chat)) return false
-        const { created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
+        const { created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true })
         if (t) takeUp(db, t, created)
         return true
       })

@@ -94,6 +94,9 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
   },
+  "chat.time": {
+    promise: "A bot knows the day, the time and the time zone where the person is whenever it begins to answer or goes on with a task, and when something was sent earlier than that. It asks nobody for it.",
+  },
   "chat.steer": {
     promise: "What a person writes while their bot is working is in its very next request, and nothing the bot did is cut off or lost.",
     joined: true,
@@ -369,6 +372,13 @@ export const behaviors: Record<string, Behavior> = {
   "browser.files": {
     promise: "What a page offers a bot for download is a file below its answer, which its person opens or saves.",
     joined: true,
+  },
+  "browser.attach": {
+    promise: "A bot gives a page a file that its person sent or named in the chat, and asks them before it gives a page any other.",
+    joined: true,
+  },
+  "browser.turns": {
+    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",

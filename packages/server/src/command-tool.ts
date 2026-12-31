@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto"
 import type { Bot, Command, Did, Outcome } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
-import { closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
+import { askPerson, closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands, type View } from "./commands.ts"
 import { codeOf, plain, type Long } from "./long/store.ts"
@@ -138,17 +138,13 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   approvals.late("doubt", (a, db, r, said) => afterRestart(a, db, r, said, ((JSON.parse(r.later!) as Later).what as Doubt).again, toDoubt(said)))
   tasks.onStop((a, chat) => { approvals.withdraw(a, chat); for (const id of commands.open(a, chat)) commands.requestStop(a, id) })
 
-  /** Asks the person, and gives a task's place to another meanwhile. `id`: the command that `then` starts, if it does. */
+  const asks = askPerson(approvals, tasks)
+  /** `id`: the command that `then` starts, if it does. */
   async function ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, id: string, then: (said: Said) => void): Promise<Said> {
-    const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
-    signal.throwIfAborted()
-    try { then(said) } finally {
-      try { await tasks.placeFor(a, chat, signal) } catch (e) { // it runs while this waits for its place
-        if (signal.aborted && signal.reason !== closing && commands.open(a, chat).includes(id)) commands.requestStop(a, id) // the person stopped this
-        throw e
-      }
+    try { return await asks(a, chat, message, q, signal, then) } catch (e) { // it runs while this waits for its place
+      if (signal.aborted && signal.reason !== closing && commands.open(a, chat).includes(id)) commands.requestStop(a, id) // the person stopped this
+      throw e
     }
-    return said
   }
 
   /** What a model gets of a command that ended, or still runs. */

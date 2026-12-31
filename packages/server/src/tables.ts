@@ -776,6 +776,8 @@ CREATE TRIGGER follow_sources_out AFTER DELETE ON follow_sources BEGIN
 END;
 CREATE TRIGGER follows_made_out AFTER DELETE ON messages BEGIN DELETE FROM follows WHERE made = OLD.id; END;
 ` },
+  // `zone`: where the person was when a message was sent or an answer began, so that its time always reads the same. From here on `written` is also when an answer began, if a clock was set back since what is before it.
+  { name: "times", sql: "ALTER TABLE messages ADD COLUMN zone TEXT" },
   // What stands on a device that can take a notification away again, the last of each chat or reminder. `at`: when its answer was made. `asks`: the question in it.
   // It stays without its chat, or nobody would know that there is something to take away.
   { name: "notices-shown", sql: `

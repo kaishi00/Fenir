@@ -209,7 +209,10 @@ test("a list says that an answer failed until one has looked", { tag: "@chat.act
   await (await lists(page)).getByRole("link", { name: /^Fenir/ }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Fenir" })).toBeVisible()
   while (server.next());
-  await (await lists(page)).getByRole("link", { name: /No answer$/ }).click()
+  // Amber says that it went wrong. Violet would say that the bot waits for the person.
+  const failed = (await lists(page)).getByRole("link", { name: /No answer$/ })
+  await expect(failed.locator(".status")).toHaveCSS("color", await page.evaluate(() => matchMedia("(prefers-color-scheme: light)").matches) ? "rgb(143, 82, 0)" : "rgb(255, 180, 84)")
+  await failed.click()
   await expect(answers(page)).toContainText("There’s no answer.")
   await expect((await lists(page)).getByRole("link", { name: /^With Fenir/ })).toBeVisible()
   await expect(page.getByRole("link", { name: /No answer$/ })).toHaveCount(0)

@@ -78,8 +78,8 @@ const ends: Partial<Record<Answer["state"], { sign: Doing; title: (empty: boolea
 
 const now = { doing: { doing: "thinking", words: "thinking" }, writes: { doing: "writing", words: "writing" }, asks: { doing: "attention", words: "waiting for your answer" }, lost: { doing: "disconnected", words: "" } } as const
 /** `site`: what it is reading, null while it searches the web, and undefined while it does neither. */
-function Now({ lost, asks, wrote, model, site }: { lost: boolean; asks: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
-  const web = useMemo((): State | undefined => (site === undefined ? undefined : { doing: "working", words: site === null ? "Searching the web" : `Reading ${site}` }), [site])
+function Now({ lost, asks, wrote, model, site, queued }: { lost: boolean; asks: boolean; queued: boolean; wrote: boolean; model: string; site: string | null | undefined }) {
+  const web = useMemo((): State | undefined => (queued ? { doing: "working", words: "Waiting for a browser to be free. As many are in use here as can run at once" } : site === undefined ? undefined : { doing: "working", words: site === null ? "Searching the web" : `Reading ${site}` }), [site, queued])
   const s = useSteady(lost ? now.lost : asks ? now.asks : web ?? (wrote ? now.writes : now.doing))
   return <p className="now small muted"><Sign of={s.doing} />{lost ? "No connection. The answer goes on, and you’ll see it when it’s back." : s.doing === "working" ? s.words : `${model} is ${s.words}`}</p>
 }
@@ -97,7 +97,7 @@ function Again({ of: m, word = "Ask again" }: { of: Message; word?: string }) {
 /** Under the last question, when the server stopped before it came to that one, or one of its files won’t come. */
 export function Unanswered({ of }: { of: Message }) {
   const lost = of.from === "person" ? of.files?.filter((f) => f.state === "failed" || f.state === "gone") ?? [] : []
-  if (lost.length) return <div className="ended"><Sign of="failed" /><div><p><b>This waits for you.</b><span className="muted">{lost.length === 1 ? `“${lost[0]!.name}” isn’t there to read.` : `${lost.length} of its files aren’t there to read.`} Add {lost.length === 1 ? "it" : "them"} again with a new message, or have this one answered without {lost.length === 1 ? "it" : "them"}.</span></p><Again of={of} word="Answer without" /></div></div>
+  if (lost.length) return <div className="ended"><Sign of="attention" /><div><p><b>This waits for you.</b><span className="muted">{lost.length === 1 ? `“${lost[0]!.name}” isn’t there to read.` : `${lost.length} of its files aren’t there to read.`} Add {lost.length === 1 ? "it" : "them"} again with a new message, or have this one answered without {lost.length === 1 ? "it" : "them"}.</span></p><Again of={of} word="Answer without" /></div></div>
   return <div className="ended"><Sign of="failed" /><div><p><b>This wasn’t answered.</b><span className="muted">Your message is saved. Nothing is asked again unless you say so.</span></p><Again of={of} /></div></div>
 }
 
@@ -133,7 +133,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
   return <article className="reply" ref={all} aria-busy={writing}>
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
-    {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} />}
+    {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.of !== "resume" /* nothing waits for that */ && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} queued={!!m.did?.some((d) => d.kind === "browsed" && d.queued)} />}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.some((d) => d.kind === "command") && <Ran chat={m.chat} all={m.did.filter((d) => d.kind === "command")} />}
