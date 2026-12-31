@@ -234,7 +234,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
         const says = `${fact!} ${applies ?? ""}`, olds = [...new Set(named(names as string[]))], before = mark ? (await Promise.all(olds.map((id) => memory.one(a, bot, id).catch(() => [])))).flat() : []
         // What they said puts something else in that memory, and the rest is as it was, also where it is from.
         const one = olds.length === 1 ? before[0] : undefined, was = one && `${one.text}\n${one.applies ?? ""}`
-        const edits = was !== undefined && changed !== undefined && editsOnly(saidOf(textOf(changed), change!, was), was, says)
+        const edits = was !== undefined && changed !== undefined && editsOnly(saidOf(textOf(changed), change!, was), [one!.text, one!.applies ?? ""], [fact!, applies ?? ""])
         const source = edits ? (one!.source ? { source: one!.source } : {}) : mark && !vouches(theirs, [says], 0.5, adds) ? { source: sourceOf(db, chat, says) } : {}
         const card = asking("remember", [says], 0.5, olds.length && mark ? latest(before) : undefined, edits)
         signal.throwIfAborted()

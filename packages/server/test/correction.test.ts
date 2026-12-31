@@ -108,12 +108,49 @@ test("only what the person said is put into a memory, and the rest stands in its
   no(less, old, old.replace("60", "40").replace("室内", "室外"))
 })
 
+test("what the person denies, measures in something else or doesn't end stays out of a change", () => {
+  const yes = (said: string, old: string, text: string) => assert.ok(editsOnly(said, old, text), `${said}: ${text}`), no = (said: string, old: string, text: string) => assert.ok(!editsOnly(said, old, text), `${said}: ${text}`)
+  // The opposite of what they said, in their own words.
+  no("Family outings must not be outdoors and the budget is $40", was, now.replace("indoors", "outdoors"))
+  no("Draußen geht nicht", "Ausflüge nur drinnen", "Ausflüge nur draußen")
+  yes("My dentist isn't on Monday but on Friday", "The dentist is on Monday", "The dentist is on Friday")
+  yes("My dentist is on Friday not Monday", "The dentist is on Monday", "The dentist is on Friday")
+  no("My dentist is not on Friday but on Monday", "The dentist is on Monday", "The dentist is on Friday")
+  no("The outing budget is not $40", was, now)
+  no("The outing has to cost no less than $40", was, now)
+  no("The outing costs more than $40", was, now)
+  yes("Don't spend over $40 on it", was, now)
+  yes("The outing budget is no more than $40", was, now)
+  // Minutes aren't money.
+  const near = "The outing costs under $60 and is 30 minutes away"
+  no("The outing is 40 minutes away", near, near.replace("$60", "$40"))
+  no("The outing is $40", near, near.replace("30", "40"))
+  yes("The outing is 40 minutes away", near, near.replace("30", "40"))
+  yes("The outing budget is 40 now", was, now)
+  // Every word that goes counts, common ones and the middle of a long memory too.
+  no("I drink coffee now", "Drinks tea only in the morning", "Drinks coffee")
+  const long = `Packs ${Array.from({ length: 40 }, (_, i) => `thing${String.fromCharCode(97 + i % 26)}${i > 25 ? "x" : ""}`).join(" ")} for tea`
+  no("I pack coffee", long, long.replace("thingr things", "coffee"))
+  // Words inside of others say nothing.
+  no("Maya now wants it indoors for $40", was, now.replace("indoors, ", ""))
+  yes("It no longer needs to be close to a bus stop", "Outings are indoors, close to a bus stop", "Outings are indoors")
+})
+
+test("when a memory applies changes only if the person says so", () => {
+  const coffee = "I drink green coffee now"
+  assert.ok(editsOnly(coffee, ["Drinks black tea", "at dinner"], ["Drinks green coffee", "at dinner"]))
+  for (const applies of ["", "at lunch"]) assert.ok(!editsOnly(coffee, ["Drinks black tea", "at dinner"], ["Drinks green coffee", applies]), applies)
+  assert.ok(!editsOnly(coffee, ["Drinks tea", "at dinner"], ["Drinks green coffee", ""]))
+})
+
 test("the words for a change have to be about that memory", () => {
   const family = "The family outing budget is $40 now.", both = `${family} The school trip is $90.`
   for (const [message, words, is] of [
     [asks, change, true], ["Our outing budget changed. It is $40 now.", "It is $40 now", true], [both, both, true], [both, "The family outing budget is $40", true],
     [both, "The school trip is $90", false], ["The school trip budget is $40 instead of $60", "The school trip budget is $40 instead of $60", false], ["Under $40 now, keep the rest", "Under $40 now", false],
   ] as const) assert.equal(editsOnly(saidOf(message, words, was), was, now), is, message)
+  // A word like "costs" is in every sentence about money.
+  assert.equal(saidOf("The school trip costs $90.", "The school trip costs $90.", was), "")
   // Of several amounts only the one for it, and none if that isn't clear.
   for (const words of [both, family, "$90"]) assert.ok(!editsOnly(saidOf(both, words, was), was, now.replace("$40", "$90")), words)
   const one = "The family outing is $40 now and the school trip $90"
