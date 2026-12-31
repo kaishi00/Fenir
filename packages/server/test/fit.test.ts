@@ -10,7 +10,7 @@ import { contextOf } from "../src/context.ts"
 import { app, model, type App, type Device } from "./app.ts"
 
 type Answer = Extract<Message, { from: "model" }>
-const small = { account: "stand-in", model: "stand-in-small" } // it takes 1600 tokens, and keeps 400 of them free
+const small = { account: "stand-in", model: "stand-in-small" } // it takes 1760 tokens, and keeps 440 of them free
 const change = (a: App, d: Device, chat: string, model: ModelRef | null) => a.call(d, "PATCH", `/v1/chats/${chat}`, { model })
 /** Sent to the model in the last request. */
 const sent = (a: App) => a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : JSON.parse(m.kept).standin as string))
@@ -45,7 +45,7 @@ describe("switching models", { tags: ["chat.switch-model"] }, () => {
     const said = (body: any) => body.messages.filter((m: any) => m.role === "user" || m.role === "assistant").map((m: any) => [m.role, written(typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text).join(""))])
     const all = [["user", "say One"], ["assistant", "One"], ["user", "end early Two"], ["assistant", "Two"], ["user", "say Three"], ["assistant", "Three"], ["user", "say Four"]]
     for (const [i, n] of [1, 3, 5, 7].entries()) assert.deepEqual(said(p.asked[i]!.body), all.slice(0, n))
-    for (const { body } of p.asked) assert.equal(JSON.stringify(body.messages).split("say One\\n\\n<from-fenir>\\nToday is ").length, 2)
+    for (const { body } of p.asked) assert.equal(JSON.stringify(body.messages).split("say One\\n\\n<from-fenir>\\nIt is now ").length, 2)
   })
 
   test("an answer being written ends with the model it began with, and the next has the new one", { tags: ["settings.live"] }, async (t) => {
@@ -169,7 +169,7 @@ describe("a chat that is too long", () => {
   test("an answer that no model was asked for doesn't say from where it was read", async (t) => {
     const p = await provider()
     t.after(() => p.close())
-    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1400 }]
+    p.models = [{ id: "small", display_name: "Small", max_input_tokens: 1560 }]
     const a = await app(t, { reads: noSummary }), ana = a.person("Ana", "owner"), [bot] = await a.bots(ana), chat = bot!.chat, id = randomUUID()
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model })
     await talk(a, ana, chat, 1, 6)
@@ -195,11 +195,11 @@ describe("a chat that is too long", () => {
     const all = (context: number, ref = model) => contextOf(db, chat, { bot: { name: bot!.name }, ref, context }).since === undefined, other = { ...model, model: "stand-in-2" }
     await a.send(ana, chat, "hang")
     const estimate = contextOf(db, chat, { bot: { name: bot!.name }, ref: model }).estimate
-    assert.ok(estimate > 300 && estimate < 800, `${estimate}`)
-    assert.equal(all(1100), true)
-    count(800) // and so 900 with the answer, where 825 fit
-    assert.equal(all(1100), false)
-    assert.equal(all(1300), true)
+    assert.ok(estimate > 300 && estimate < 900, `${estimate}`)
+    assert.equal(all(1200), true)
+    count(900) // and so 1000 with the answer, where 900 fit
+    assert.equal(all(1200), false)
+    assert.equal(all(1500), true)
     count(100) // our estimate would be more
     assert.equal(all(700), true)
     // Another model's own count says nothing exact about this one, and neither do the thoughts in it.

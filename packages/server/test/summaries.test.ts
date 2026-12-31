@@ -18,7 +18,7 @@ import { summary } from "./standin.ts"
 type Answer = Extract<Message, { from: "model" }>
 const small = { account: "stand-in", model: "stand-in-small" }, mid = { account: "stand-in", model: "mid" }
 /** Room for 12,000 tokens. A summary pays from 3,000 on, 1,800 stay word for word. */
-const more = [{ id: "mid", name: "Mid", context: 16_200 }]
+const more = [{ id: "mid", name: "Mid", context: 16_400 }]
 const text = (r: AskRequest) => { const m = r.messages.at(-1)!; return "text" in m ? m.text : "" }
 /** What was sent in the last request, as people read it. */
 const sent = (a: App) => a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : JSON.parse(m.kept).standin as string))
@@ -157,7 +157,7 @@ describe("another model for a long chat", { tags: ["chat.long", "chat.switch-mod
   })
 
   test("a summary that waits while the chat grows is replaced by one that covers more, and the chat never gets stuck", async (t) => {
-    const { a, ana, chat, db, ready } = await setup(t, { small: 2100 }) // room for what is remembered about the last message too
+    const { a, ana, chat, db, ready } = await setup(t, { small: 2260 }) // room for what is remembered about the last message too
     await talk(a, ana, chat, 1, 5, 800)
     await ready()
     const first = waiting(db, chat)!

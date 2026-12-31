@@ -105,7 +105,7 @@ export function openSchedules(server: Server, chats: Chats, o: { tell?: (person:
   /** One that is due comes, or is left out because Fenir was off. In the caller's transaction. */
   function come(db: Db, r: Row, at: number): void {
     const say = (due: number, more: number, again: boolean) => {
-      const zone = zoneOf(db, r), { id } = fenirSays(db, chatOf(db, r), { kind: "reminder", schedule: r.id, due, zone, more, done: null, again }, { now: at, text: r.words, outside: r.outside > 0, day: dateIn(at, zone) })
+      const zone = zoneOf(db, r), { id } = fenirSays(db, chatOf(db, r), { kind: "reminder", schedule: r.id, due, zone, more, done: null, again }, { now: at, text: r.words, outside: r.outside > 0 })
       // What it says may have been forgotten since it was set. The person still gets it, and no model does.
       for (const forget of forgetsOf(db, r.id)) db.prepare("INSERT INTO hidden (message, start, length, forget) VALUES (?, 0, ?, ?)").run(id, r.words.length, forget)
       noteReminder(db, id, r.id, at)
