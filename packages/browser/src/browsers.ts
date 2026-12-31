@@ -436,10 +436,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       for (const [i, [, , , , all]] of found.entries()) {
         const parts = (all ?? []).map((p) => (typeof p === "string" ? { at: i, text: p } : { at: p, text: found[p]![0] })).filter((p) => p.text)
         for (let from = 0; from < parts.length; from++) {
-          let to = from, text = ""
-          while (to < parts.length && text.length < longestSplit) text += parts[to++]!.text
+          // Of a long first one, only its end can go on in the next.
+          const first = parts[from]!.text.slice(-longestSplit)
+          let to = from + 1, text = first
+          while (to < parts.length && text.length < first.length + longestSplit) text += parts[to++]!.text
           if (!hides(text)) continue
-          text = parts[from]!.text
+          text = first
           for (let end = from + 1; end < to && !hides(parts[end - 1]!.text); end++) if (hides(text += parts[end]!.text)) { if (!hides(parts[end]!.text)) also.push(...parts.slice(from, end + 1).map((p) => p.at)); break }
         }
       }
