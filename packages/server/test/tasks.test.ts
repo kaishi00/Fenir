@@ -181,7 +181,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.match(said.text, new RegExp(`^Started: ${code}`))
     await until("its request", () => a.ai.asked.some((r) => r.system.includes("# The task")))
     const own = a.ai.asked.find((r) => r.system.includes("# The task"))!
-    assert.match(own.system, /in their own words\n\n<person>\nPlease look into the boiler\n<\/person>/)
+    assert.match(own.system, /in their own words\n\n<person>\nPlease look into the boiler\n<\/person>\nThey sent this on \w+, \w+ \d+, \d+ at [^\n]+ \(UTC\)\.$/, "and when, since \"tomorrow\" counts from there")
     assert.deepEqual([own.tools.map((x) => x.name), a.ai.asked[0]!.tools.map((x) => x.name)], [["note", "end_task"], ["note", "start_task", "tasks"]])
     const use = async (input: object) => { a.ai.next.push({ name: "tasks", input }); await a.send(ana, chat, "Go on"); return (await a.answered(ana, chat)).text }
     assert.equal(await use({}), `${code} running: Look into it`)

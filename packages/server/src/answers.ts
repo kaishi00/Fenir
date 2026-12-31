@@ -5,7 +5,7 @@ import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as 
 import type { Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
 import { addDid, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
-import { contextOf, fromFenir, type Fit, type For } from "./context.ts"
+import { contextOf, fromFenir, sentOn, type Fit, type For } from "./context.ts"
 import { dayIn, zoneNow } from "./days.ts"
 import { ended as forgetEnded } from "./memory/forget.ts"
 import { forgotIn, readable } from "./memory/readable.ts"
@@ -68,7 +68,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   const db = chats.open(a), { asked, kind, bot } = db.prepare("SELECT c.kind, c.bot, t.asked FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { kind: string; bot: string; asked: string | null }
   const mine = tools.filter((t) => has(a, chat, kind, t)), seen = models.sees(a, ref), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
-  const task = asked === null ? {} : { task: { goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text FROM messages WHERE id = ? AND sender = 'person'").get(id); return m ? [[read(id, m.text as string), ...codesOf(db, id)].filter((x) => x).join("\n")] : [] }) } }
+  const task = asked === null ? {} : { task: { goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text, created, written, zone, day FROM messages WHERE id = ? AND sender = 'person'").get(id) as { text: string } & Parameters<typeof sentOn>[0] | undefined; return m ? [{ text: [read(id, m.text), ...codesOf(db, id)].filter((x) => x).join("\n"), on: sentOn(m) }] : [] }) } }
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [] }
 }
 
@@ -165,8 +165,9 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   function begin(db: Db, a: Access, chat: string, zone = zoneNow(db)): Begun {
     const ref = chats.modelOf(a, chat)!, message = randomUUID()
     touch(db, chat)
-    // It is there first, since its request says when it began.
-    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, zone) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?)").run(message, chat, nextN(db), nextTime(db, chat), ref.account, ref.model, zone)
+    // It is there first, since its request says when it began. After a clock was set back, `created` keeps the order and `written` has the time.
+    const at = now(), created = laterThan(db, chat, at)
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, zone, written) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?, ?)").run(message, chat, nextN(db), created, ref.account, ref.model, zone, created - at < 60_000 ? null : at)
     tell(db, chat, { reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
     const asked = askedIn(db, chat, message), looking = asked && !tasks.is(db, chat) ? memory?.before(a, chat, asked.text, asked.before) : undefined
     const { fit, request, left } = looking ? { ...wouldBe(db, () => next(db, a, chat, ref, message)), left: 0 } : withMemory(db, a, chat, ref, undefined, message), forgot = forgotIn(db, chat)
