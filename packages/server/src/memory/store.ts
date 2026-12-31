@@ -10,7 +10,6 @@ import { emptyLog, NotFound, transaction, type Access, type Db, type Server } fr
 import { openThreads } from "../threads.ts"
 import { estimate } from "../tokens.ts"
 import { countOf, ended, forget, lookFor, staysGone, takeBack, type Forgotten } from "./forget.ts"
-import { savedSource } from "./source.ts"
 import { changedSince, give, sentIn, shown, type Limits } from "./given.ts"
 import { idOf } from "./lines.ts"
 import { indexFirst, indexSome } from "./queue.ts"
@@ -444,7 +443,7 @@ export function openMemory(server: Server, chats: Chats, now: () => number = Dat
       const db = chats.open(a)
       const m = db.prepare("SELECT text, source FROM memories WHERE id = ?").get(id) as { text: string; source: string | null } | undefined
       const now = m?.source == null ? undefined : db.prepare("WITH RECURSIVE next (id) AS (SELECT replaced_by FROM memories WHERE id = ?1 UNION SELECT m.replaced_by FROM memories m JOIN next ON m.id = next.id) SELECT text FROM memories WHERE id IN next AND replaced_by IS NULL").get({ 1: id })?.text as string | undefined
-      return { text: m?.text ?? null, ...(m?.source == null ? {} : { source: savedSource(m.source) }), ...(now === undefined ? {} : { now }), undone: db.prepare("SELECT 1 FROM forgotten WHERE id = ? AND undone = 1").get(id) !== undefined }
+      return { text: m?.text ?? null, ...(m?.source == null ? {} : { source: JSON.parse(m.source) as Source }), ...(now === undefined ? {} : { now }), undone: db.prepare("SELECT 1 FROM forgotten WHERE id = ? AND undone = 1").get(id) !== undefined }
     },
     async close(): Promise<void> {
       for (const t of timers.values()) clearTimeout(t)
