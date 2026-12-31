@@ -173,7 +173,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, ow
   const what = "Runs a command on Fenir's own computer and gives what it prints. This chat has a folder there, where it starts and where files stay."
   const shellOf = (a: Access) => commands.platform(a) === "win32" ? "powershell" : "bash"
   return {
-    name: "run", outside: true, rounds: 30, work: true,
+    name: "run", outside: true, work: true, watches: () => true, // a build, a test and a site all change what the same command gives. And one that nobody knows the end of is asked about below
     description: what,
     as: (a, chat) => ({ description: `${what} It runs in ${shellOf(a) === "bash" ? "bash" : "PowerShell"}. ${levelOf(a, chat) === "contained" ? "It can change nothing but that folder, and reaches only the sites that you name." : "It can do all that the person's own account there can, so be careful."}` }),
     input: {

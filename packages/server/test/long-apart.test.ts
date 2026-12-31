@@ -20,11 +20,14 @@ test("a reader gets at no file, address, database or program", async (t) => {
   // One port for both. Windows can give one for TCP that it keeps to itself for UDP, and then another one is tried.
   const both = async (left = 20): Promise<number> => {
     const server = http.createServer((_, r) => { r.end("x") }).on("connection", () => { came++ }), heard = dgram.createSocket("udp4").on("message", () => { came++ })
-    server.listen(0, "127.0.0.1")
-    await once(server, "listening")
-    const { port } = server.address() as AddressInfo
-    heard.bind(port, "127.0.0.1")
-    try { await once(heard, "listening") } catch (e) {
+    let port = 0
+    try {
+      server.listen(0, "127.0.0.1")
+      await once(server, "listening")
+      port = (server.address() as AddressInfo).port
+      heard.bind(port, "127.0.0.1")
+      await once(heard, "listening")
+    } catch (e) {
       server.close()
       heard.close()
       if (!left) throw e

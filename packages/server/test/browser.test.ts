@@ -78,8 +78,8 @@ describe("a person's browser, asked for by the server", real, () => {
   })
 
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
-    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" })
-    const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal)
+    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" }, () => assert.fail("no file here"))
+    const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal, undefined, true)
     await assert.rejects(use({ do: "read" }), Refused)
     chats.changeBot(a, bot, { browser: true })
     const first = await use({ do: "open", address: "http://shop.test/" }), number = (text: string) => /page (\d+)/i.exec(text)![1]
@@ -90,6 +90,20 @@ describe("a person's browser, asked for by the server", real, () => {
     const bought = await use({ do: "click", ref: ref(first.text, /Buy/), page: number(old.text) })
     assert.match(bought.text, /Thanks/)
     assert.equal(chats.browsed(a, bot), true)
+  })
+
+  test("a download comes whole", { tags: ["browser.files"] }, async (t) => {
+    const report = Buffer.from(Array.from({ length: 2_500_000 }, (_, i) => i * 7 % 251)), got: { name: string; data: Buffer }[] = []
+    const { browser, chats, ana: { a, chat } } = await home(t, (q, r) => {
+      if (q.url === "/report") return void r.setHeader("content-type", "application/octet-stream").setHeader("content-disposition", "attachment; filename=report.bin").end(report)
+      r.end("<a href=/report>Report</a>")
+    })
+    const tool = browserTool(chats, browser, { platform: () => "linux" }, () => ({ got: async (_, __, f) => { got.push(f); return `Downloaded ${f.name}` } }))
+    const run = async (input: Record<string, unknown>) => (await tool.run(a, chat, input, new AbortController().signal, undefined, true)).text, page = (s: string) => Number(/Page (\d+)/.exec(s)![1])
+    chats.open(a).prepare("UPDATE bots SET browser = 1").run()
+    const first = await run({ do: "open", address: "http://shop.test/" })
+    assert.match(await run({ do: "click", ref: ref(first, /Report/), page: page(first) }), /Downloaded report\.bin/)
+    assert.deepEqual(got.map((f) => [f.name, f.data.equals(report)]), [["report.bin", true]])
   })
 
   test("nobody uses it in another's chat, or where they have none", { tags: ["browser.box"] }, async (t) => {

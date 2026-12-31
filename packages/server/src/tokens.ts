@@ -2,7 +2,7 @@
 // count is final. Without one there is an estimate, or it isn't known at all, and
 // the three are never added up. Some providers can be asked for a count later.
 import { EngineError } from "@fenir/engine"
-import type { Asked, Count, Spent, Tokens } from "@fenir/protocol"
+import type { Asked, Count, Part, Spent, Tokens } from "@fenir/protocol"
 import { nextN, type Chats } from "./chats.ts"
 import type { Models } from "./models.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
@@ -15,26 +15,29 @@ const minute = 60_000, lookAfter = [minute, 10 * minute, 60 * minute, 24 * 60 * 
 const page = 100
 
 type Request = { estimate: number; input: number | null; output: number | null; cached: number | null; provider_id: string | null }
-export type How = { state: "done" | "stopped" | "failed" | "interrupted" | "lost"; ended: number; tokens?: Tokens | null; refused?: boolean }
+export type How = { state: "done" | "stopped" | "failed" | "interrupted" | "lost"; ended: number; tokens?: Tokens & { thought?: number } | null; refused?: boolean }
 
 /** Closes a request's row, and says what it took. `text`: what came of it. */
 export function settle(db: Db, id: string, text: string, { state, ended, tokens, refused }: How): Count | undefined {
   const r = db.prepare("SELECT estimate, input, output, cached, provider_id FROM requests WHERE id = ?").get(id) as Request
   const arrived = text !== "" || r.provider_id !== null || r.input !== null || r.output !== null || state === "done"
-  const count: Count | undefined = tokens ? { kind: "final", tokens }
+  const count: Count | undefined = tokens ? { kind: "final", tokens: { input: tokens.input, output: tokens.output, cached: tokens.cached } }
     : refused ? undefined
     // At least one, because a count that never came isn't zero.
     : arrived ? { kind: "estimated", tokens: { input: r.input ?? Math.max(1, r.estimate), output: Math.max(r.output ?? 1, estimate(text)), cached: r.cached } }
     : { kind: "unknown", input: r.estimate }
   const said = count && count.kind !== "unknown" ? count.tokens : r
   const later = count && count.kind !== "final" && r.provider_id !== null ? ended + lookAfter[0]! : null
-  db.prepare("UPDATE requests SET state = ?, counted = ?, input = ?, output = ?, cached = ?, ended = ?, look_at = ? WHERE id = ?")
-    .run(state, count?.kind ?? "none", said.input, said.output, said.cached, ended, later, id)
+  db.prepare("UPDATE requests SET state = ?, counted = ?, input = ?, output = ?, cached = ?, thought = ?, ended = ?, look_at = ? WHERE id = ?")
+    .run(state, count?.kind ?? "none", said.input, said.output, said.cached, tokens?.thought ?? null, ended, later, id)
   return count
 }
 
 /** What a chat's requests took, for a limit. What a provider had kept counts a tenth, which is about what it costs. What nobody knows counts as we estimated it. */
 export const usedIn = (db: Db, chat: string): number => Math.round(Number(db.prepare("SELECT total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END) AS n FROM requests WHERE chat = ?").get(chat)!.n))
+
+/** The same of all tasks of a group that there are, in one look. */
+export const usedByGroup = (db: Db, group: string): number => Number(db.prepare("SELECT total(n) AS n FROM (SELECT round(total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END)) AS n FROM requests WHERE chat IN (SELECT chat FROM tasks WHERE together = ?) GROUP BY chat)").get(group)!.n)
 
 /** What all of an answer's requests took. The least certain of them says how sure the sum is, and one that nobody knows doesn't make it smaller. What was cached is known only if all of them said so. */
 export function sumOf(db: Db, message: string): Count | undefined {
@@ -60,26 +63,42 @@ export function requestsOf(db: Db, chat: string, before?: string): { requests: A
   return { requests, next: rows.length > page ? requests.at(-1)!.id : null }
 }
 
+/** What it was for. A task answers in a chat of its own. */
+const whyOf = "CASE WHEN task AND purpose = 'chat' THEN 'task' ELSE purpose END"
 /** What a person's requests took by day, account and purpose, the last day first. `zone`: whose days, such as Europe/Berlin. */
 export function spent(db: Db, since: number, zone: string): Spent[] {
-  // Every time zone is off by whole quarters of an hour, so the database does nearly all of the adding up.
+  // Every time zone is off by whole quarters of an hour, so the database does nearly all of the adding up. The number stands in the query, because one that is given to it counts as a fraction, and so would each quarter.
   const quarter = 15 * minute, format = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" })
   const rows = db.prepare(`
-    SELECT started / ?1 AS quarter, account, purpose, counted, count(*) AS requests, sum(estimate) AS estimate, sum(input) AS input, sum(output) AS output, sum(cached) AS cached
-    FROM requests WHERE started >= ?2 AND ended IS NOT NULL AND counted <> 'none' GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC, 2, 3`)
-    .all({ 1: quarter, 2: since }) as { quarter: number; account: string; purpose: string; counted: Count["kind"]; requests: number; estimate: number; input: number; output: number; cached: number | null }[]
+    SELECT started / ${quarter} AS quarter, account, ${whyOf} AS why, counted, count(*) AS requests, sum(estimate) AS estimate, sum(input) AS input, sum(output) AS output, sum(cached) AS cached,
+      total(iif(cached IS NULL, 0, input)) AS told, total(thought) AS thought, total(iif(parts IS NULL, 0, input)) AS split
+    FROM requests WHERE started >= ? AND ended IS NOT NULL AND counted <> 'none' GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC, 2, 3`)
+    .all(since) as { quarter: number; account: string; why: string; counted: Count["kind"]; requests: number; estimate: number; input: number; output: number; cached: number | null; told: number; thought: number; split: number }[]
   const days = new Map<number, string>(), all = new Map<string, Spent>(), none = (): Tokens => ({ input: 0, output: 0, cached: null })
-  for (const r of rows) {
+  const at = (r: { quarter: number; account: string; why: string }): Spent => {
     if (!days.has(r.quarter)) days.set(r.quarter, format.format(r.quarter * quarter))
-    const day = days.get(r.quarter)!, key = JSON.stringify([day, r.account, r.purpose])
-    if (!all.has(key)) all.set(key, { day, account: r.account, purpose: r.purpose, totals: { final: none(), estimated: none(), unknown: { requests: 0, input: 0 } } })
-    const { totals } = all.get(key)!
+    const day = days.get(r.quarter)!, key = JSON.stringify([day, r.account, r.why])
+    if (!all.has(key)) all.set(key, { day, account: r.account, purpose: r.why, totals: { final: none(), estimated: none(), unknown: { requests: 0, input: 0 } }, made: { parts: {}, split: 0, told: 0, thought: 0 } })
+    return all.get(key)!
+  }
+  for (const r of rows) {
+    const { totals, made } = at(r)
     if (r.counted === "unknown") { totals.unknown.requests += r.requests; totals.unknown.input += r.estimate; continue }
     const t = totals[r.counted]
     t.input += r.input
     t.output += r.output
     if (r.cached !== null) t.cached = (t.cached ?? 0) + r.cached
+    if (r.counted === "final") { made.told += r.told; made.thought += r.thought; made.split += r.split }
   }
+  // Each part has the share of the provider's count that it has of our estimate. Read here, since the database takes 20 times as long to look into JSON.
+  const split = db.prepare(`SELECT started / ${quarter} AS quarter, account, ${whyOf} AS why, input, parts FROM requests WHERE started >= ? AND ended IS NOT NULL AND counted = 'final' AND parts IS NOT NULL`)
+  for (const r of split.iterate(since) as Iterable<{ quarter: number; account: string; why: string; input: number; parts: string }>) {
+    const of = JSON.parse(r.parts) as Record<Part, number>, { parts } = at(r).made
+    let all = 0
+    for (const part in of) all += of[part as Part]
+    for (const part in of) parts[part as Part] = (parts[part as Part] ?? 0) + of[part as Part] * r.input / (all || 1)
+  }
+  for (const { made: { parts } } of all.values()) for (const p of Object.keys(parts) as Part[]) parts[p] = Math.round(parts[p]!)
   return [...all.values()]
 }
 

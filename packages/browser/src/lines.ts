@@ -9,10 +9,11 @@ export type ToBrowsers = { n: number } & (
   | { do: "input"; bot: string; chat: string; input: Input }
   | { do: "takeOver" | "handBack" | "turn" | "watch" | "dropChat"; bot: string; chat: string }
   | { do: "dropBot"; bot: string }
+  | { do: "take"; bot: string; chat: string; id: string }
   | { do: "running" | "kept" }
   /** Gives up on an earlier call with this number. */
   | { do: "stop" }
-  /** The last picture was passed on, so the next one can come. */
+  /** The last picture or piece of a file was passed on, so the next one can come. */
   | { do: "seen" }
   /** The answer to `check`. */
   | { do: "checked"; why?: string | undefined }
@@ -23,6 +24,7 @@ export type FromBrowsers =
   | { n: number; none: string }
   | { n: number; failed: true }
   | { n: number; picture: Omit<Picture, "jpeg"> & { jpeg?: string } }
+  | { n: number; piece: string }
   /** Whether people can still be kept apart here. Asked before every start. */
   | { n: number; check: true }
 

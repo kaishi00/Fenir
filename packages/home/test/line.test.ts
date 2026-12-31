@@ -57,3 +57,12 @@ test("a program that says something else, or ends at once, only ends the line", 
     p.kill()
   }
 })
+
+test("a door that fails ends only what came through it, with an error", async () => {
+  const [inside, outside] = duplexPair()
+  const doors = openDoors(outside, { broken: () => { throw new Error("no such folder") }, who: (s) => { s.end("me") } }), line = openLine(inside)
+  await assert.rejects(text(line.through("broken")), /That door failed/)
+  assert.equal(await text(line.through("who")), "me")
+  doors.close()
+  await line.ended
+})

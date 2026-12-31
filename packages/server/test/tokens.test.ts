@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
 import { openEndpoint, providers, type Asker, type Endpoint } from "@fenir/engine"
-import { parseAsked, parseSpent, type Asked, type Tokens } from "@fenir/protocol"
+import { parseAsked, parseSpent, type Asked, type Part, type Tokens } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { app, type App, type Device } from "./app.ts"
@@ -14,10 +14,10 @@ const asked = async (a: App, d: Device, chat: string): Promise<Asked[]> => parse
 const totals = async (a: App, d: Device, query = "since=0") => parseSpent(await a.ok(d, "GET", `/v1/tokens?${query}`))
 const space = (a: App, d: Device) => a.server.space(a.server.access(d.person, d.space))
 /** A request as it is saved, without one being sent. */
-function row(a: App, d: Device, r: { started: number; account?: string; purpose?: string; counted?: string; tokens?: Tokens; estimate?: number; ended?: number | null }): void {
+function row(a: App, d: Device, r: { started: number; account?: string; purpose?: string; counted?: string; tokens?: Tokens; estimate?: number; ended?: number | null; parts?: Partial<Record<Part, number>>; thought?: number; task?: boolean }): void {
   const { input = null, output = null, cached = null } = r.tokens ?? {}
-  space(a, d).prepare("INSERT INTO requests (id, chat, message, account, model, purpose, state, counted, estimate, input, output, cached, started, ended) VALUES (?, 'gone', 'gone', ?, 'm', ?, 'done', ?, ?, ?, ?, ?, ?, ?)")
-    .run(randomUUID(), r.account ?? "one", r.purpose ?? "chat", r.counted ?? "final", r.estimate ?? 7, input, output, cached, r.started, r.ended === undefined ? r.started + 1 : r.ended)
+  space(a, d).prepare("INSERT INTO requests (id, chat, message, account, model, purpose, state, counted, estimate, input, output, cached, started, ended, parts, thought, task) VALUES (?, 'gone', 'gone', ?, 'm', ?, 'done', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(randomUUID(), r.account ?? "one", r.purpose ?? "chat", r.counted ?? "final", r.estimate ?? 7, input, output, cached, r.started, r.ended === undefined ? r.started + 1 : r.ended, r.parts ? JSON.stringify(r.parts) : null, r.thought ?? null, Number(r.task ?? false))
 }
 
 describe("counts", { tags: ["tokens.every-request"] }, () => {
@@ -76,7 +76,7 @@ describe("counts", { tags: ["tokens.every-request"] }, () => {
     row(a, ana, { started: at + hour, counted: "none" })
     row(a, ana, { started: at + hour, counted: "unknown", ended: null })
     const none = { input: 0, output: 0, cached: null }, no = { requests: 0, input: 0 }
-    assert.deepEqual(await totals(a, ana), [
+    assert.deepEqual((await totals(a, ana)).map(({ made: _, ...rest }) => rest), [
       { day: "2026-01-06", account: "one", purpose: "chat", totals: { final: { input: 100, output: 2, cached: 50 }, estimated: none, unknown: { requests: 1, input: 7 } } },
       { day: "2026-01-06", account: "one", purpose: "title", totals: { final: none, estimated: { input: 5, output: 5, cached: null }, unknown: no } },
       { day: "2026-01-06", account: "two", purpose: "chat", totals: { final: { input: 1000, output: 3, cached: null }, estimated: none, unknown: no } },
@@ -91,6 +91,21 @@ describe("counts", { tags: ["tokens.every-request"] }, () => {
     assert.equal((await totals(a, ana, `since=${at + 1}`)).length, 3)
     assert.deepEqual(await totals(a, ana, ""), [], "the last 30 days")
     for (const wrong of ["since=soon", "since=-1", "since=", "since=0&zone=Mars/Base"]) assert.equal((await a.call(ana, "GET", `/v1/tokens?${wrong}`)).status, 400, wrong)
+  })
+
+  test("what was sent splits up by what it was, in shares of the provider's own count", { tags: ["tokens.where-they-went"] }, async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), at = Date.UTC(2026, 0, 5, 12)
+    row(a, ana, { started: at, tokens: { input: 1000, output: 50, cached: 400 }, parts: { rules: 100, tools: 100, chat: 200 }, thought: 30 })
+    row(a, ana, { started: at + hour, tokens: { input: 300, output: 5, cached: null }, parts: { rules: 100, chat: 50 } })
+    row(a, ana, { started: at + hour, tokens: { input: 70, output: 5, cached: 0 } }) // from before the parts were saved
+    row(a, ana, { started: at + hour, tokens: { input: 40, output: 5, cached: 0 }, parts: { rules: 1, chat: 1 }, task: true })
+    // What nobody counted is in none of it.
+    row(a, ana, { started: at + hour, counted: "estimated", tokens: { input: 500, output: 5, cached: 100 }, parts: { rules: 500 } })
+    row(a, ana, { started: at + hour, counted: "unknown", parts: { rules: 500 } })
+    assert.deepEqual((await totals(a, ana)).map((s) => [s.purpose, s.made]), [
+      ["chat", { parts: { rules: 450, tools: 250, chat: 600 }, split: 1300, told: 1070, thought: 30 }],
+      ["task", { parts: { rules: 20, chat: 20 }, split: 40, told: 40, thought: 0 }],
+    ])
   })
 
   test("a chat's requests come a page at a time, and its totals stay when it is deleted", async (t) => {

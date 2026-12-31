@@ -53,7 +53,9 @@ test("many long results fit, each with its beginning", async (t) => {
   for (let i = 1; i < 8; i++) assert.match(text, new RegExp(`${i + 1}\\. Title ${i}\nhttps://a\\.example/${i}\nBegin ${i} `))
   assert.ok(!text.includes("Title 8"))
   // The answer's room is for searches and reading together.
-  for (let i = 0; i < 8; i++) h.a.ai.next.push({ name: "search_web", input: q })
+  let n = 0
+  h.s.parallel = (r, res) => { n++; json(res, 200, result(r.body.id, Array.from({ length: 10 }, (_, i) => ({ url: `https://a.example/${n}/${i}`, title: `Title ${i}`, publish_date: null, excerpts: [`Begin ${i} ${"ü word ".repeat(600)}`] })))) }
+  for (let i = 0; i < 8; i++) h.a.ai.next.push({ name: "search_web", input: { ...q, words: [`more ${i}`] } })
   assert.match((await h.say(h.ana, chat)).text, /has read as much as it can/)
   // An address is whole or not there.
   h.a.ai.next.length = 0
