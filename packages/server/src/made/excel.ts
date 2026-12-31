@@ -10,7 +10,7 @@ import { attribute, CantMake, contents, head, package_, properties, related, wor
 /** What a number is shown as. `money`: with this sign, in front or behind. */
 type Shown = "date" | "time" | "moment" | `percent ${number}` | `money ${string}`
 type Cell = { value: Value; shown?: Shown } | { formula: Formula; written: string }
-type Sheet = { name: string; rows: (Cell | undefined)[][]; columns: number }
+type Sheet = { name: string; own: boolean; rows: (Cell | undefined)[][]; columns: number }
 
 const day = 86_400_000, zero = Date.UTC(1899, 11, 30)
 function read(text: string): { value: Value; shown?: Shown } {
@@ -33,7 +33,7 @@ function read(text: string): { value: Value; shown?: Shown } {
 
 /** A line such as "## Costs" begins a sheet. Rows can also be a table in Markdown, since models write those too. */
 function sheetsIn(text: string): { name: string | undefined; rows: string[][] }[] {
-  const lines = text.split("\n"), table = lines.some((l) => l.includes("|") && rule.test(l) && l.includes("-"))
+  const lines = text.split("\n")
   const sheets: { name: string | undefined; lines: string[] }[] = [{ name: undefined, lines: [] }]
   let quoted = false
   for (const l of lines) {
@@ -43,7 +43,7 @@ function sheetsIn(text: string): { name: string | undefined; rows: string[][] }[
     sheets.at(-1)!.lines.push(l)
   }
   return sheets.map((s) => {
-    const first = s.lines.findIndex((l) => l.trim()), last = s.lines.findLastIndex((l) => l.trim()), its = first < 0 ? [] : s.lines.slice(first, last + 1)
+    const first = s.lines.findIndex((l) => l.trim()), last = s.lines.findLastIndex((l) => l.trim()), its = first < 0 ? [] : s.lines.slice(first, last + 1), table = its.some((l) => l.includes("|") && rule.test(l) && l.includes("-"))
     return { name: s.name, rows: !its.length ? [] : table ? its.filter((l) => l.includes("|") && !rule.test(l)).map(cellsOf) : rowsIn(its.join("\n")) }
   }).filter((s) => s.rows.length || s.name)
 }
@@ -51,7 +51,7 @@ function sheetsIn(text: string): { name: string | undefined; rows: string[][] }[
 function named(names: (string | undefined)[]): string[] {
   const used = new Set<string>(["history"])
   return names.map((n, i) => {
-    const base = (n ?? `Sheet${i + 1}`).replace(/[[\]:*?/\\]/g, " ").replace(/^'+|'+$/g, "").trim().slice(0, 31).toWellFormed() || `Sheet${i + 1}`
+    const base = (n ?? `Sheet${i + 1}`).replace(/[[\]:*?/\\]/g, " ").trim().slice(0, 31).toWellFormed().replace(/^['\s]+|['\s]+$/g, "") || `Sheet${i + 1}`
     let name = base
     for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base.slice(0, 27)} ${k}`
     used.add(name.toLowerCase())
@@ -89,7 +89,7 @@ function open(text: string, most?: number) {
   const names = named(written.map((s) => s.name)), place = (sheet: number, row: number, column: number) => `${names.length > 1 ? `${names[sheet]}!` : ""}${lettersOf(column)}${row + 1}`
   if (written.some((s) => s.rows.length > mostRows || s.rows.some((r) => r.length > mostColumns))) throw new CantMake(`An Excel sheet holds at most ${mostRows} rows and ${mostColumns} columns.`)
   const sheets = written.map((s, at): Sheet => ({
-    name: names[at]!, columns: s.rows.reduce((n, r) => Math.max(n, r.length), 0),
+    name: names[at]!, own: s.name !== undefined, columns: s.rows.reduce((n, r) => Math.max(n, r.length), 0),
     rows: s.rows.map((r, row) => r.map((c, column): Cell | undefined => {
       if (!c.trim()) return undefined
       if (/^\s*=./s.test(c)) {
@@ -132,7 +132,7 @@ export function showsTable(text: string, formulas: boolean): MadeSheet[] {
     return [{ name: null, head: rows.length > 1, more: Math.max(0, rows.length - mostToShow), rows: rows.slice(0, mostToShow).map((r) => r.map((c) => ({ text: c, ...(/^[-+]?[\d.,]*\d%?$/.test(c.trim()) ? { right: true } : {}) }))) }]
   }
   const { sheets, result, shownAt, headed } = open(text, 300_000)
-  return sheets.map((s, n) => ({ name: sheets.length > 1 ? s.name : null, head: headed(s), more: Math.max(0, s.rows.length - mostToShow), rows: s.rows.slice(0, mostToShow).map((r, row) => r.map((c, column) => {
+  return sheets.map((s, n) => ({ name: sheets.length > 1 || s.own ? s.name : null, head: headed(s), more: Math.max(0, s.rows.length - mostToShow), rows: s.rows.slice(0, mostToShow).map((r, row) => r.map((c, column) => {
     if (!c) return { text: "" }
     const v = "value" in c ? c.value : result(n, row, column)
     return v === undefined ? { text: "written" in c ? c.written : "" } : { text: written(v, shownAt(n, row, column)), ...(typeof v === "number" ? { right: true } : {}) }

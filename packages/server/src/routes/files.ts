@@ -36,9 +36,9 @@ route("file-picture", "GET", "/v1/files/:file/picture", (c) => { const f = c.kep
 route("file-text", "GET", "/v1/files/:file/text", (c) => c.kept.source(account(c), c.params.file!))
 /** The same as a page, for a frame in the app. Nothing in it runs, it gets nothing from anywhere, and it isn't of Fenir's own site there. */
 route("file-page", "GET", "/v1/files/:file/page", (c) => {
-  const { source, text } = c.kept.source(account(c), c.params.file!)
+  const { source, text } = c.kept.source(account(c), c.params.file!), { name } = c.kept.get(account(c), c.params.file!)
   if (source !== "page") throw new NotFound()
-  const data = Buffer.from(text), drawing = /^\s*(?:<\?xml[^>]*>|<!--[^]*?-->|<!doctype svg[^>]*>|\s)*<svg\b/i.test(text)
+  const data = Buffer.from(text), drawing = /\.svg$/i.test(name)
   return new Stream((res) => void res.writeHead(200, {
     "content-length": data.length, "content-type": drawing ? "image/svg+xml" : "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-dns-prefetch-control": "off", "cross-origin-resource-policy": "same-origin",
     "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",

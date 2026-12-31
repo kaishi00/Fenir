@@ -34,7 +34,7 @@ function* rowsBy(text: string, by: string, formulas = false): Generator<Cell[]> 
   }
 }
 /** What stands between the cells: what the first row has the most of. */
-const betweenIn = (text: string): string => { const line = text.split("\n", 1)[0]!.replace(/"(?:[^"]|"")*"/g, ""); return between.map((b) => ({ b, n: line.split(b).length })).reduce((x, y) => (y.n > x.n ? y : x)).b }
+const betweenIn = (text: string): string => { const line = text.replace(/(^|[,;\t\n])"(?:[^"]|"")*"/g, "$1").split("\n", 1)[0]!; return between.map((b) => ({ b, n: line.split(b).length })).reduce((x, y) => (y.n > x.n ? y : x)).b }
 export const rowsIn = (text: string): string[][] => [...rowsBy(text, betweenIn(text), true)].map((r) => r.map((c) => c.text))
 
 /** Also with a currency, a percent sign or gaps, and a dash alone, which says that there is nothing. */

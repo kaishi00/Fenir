@@ -32,7 +32,7 @@ export async function build({ name, content, paper }: Asked): Promise<Built> {
     case "pdf": return { ...await (await import("./pdf.ts")).pdf(markdown(text), title, paper), text }
     case "xlsx": return { ...excel(text, title), text }
   }
-  if (source !== "table") return { data: Buffer.from(text), notes: [], text }
+  if (source !== "table") return { data: Buffer.from(content), notes: [], text }
   const { text: safe, marked } = harmless(text)
   // Excel takes a file without this mark for one in the letters of old computers. Then "ü" comes out wrong.
   return { data: Buffer.from(`\ufeff${safe}`), text: safe, notes: marked ? [`${marked} ${marked === 1 ? "cell got" : "cells got"} an apostrophe in front, since a spreadsheet would run what begins with =, +, - or @. For formulas, make an .xlsx.`] : [] }

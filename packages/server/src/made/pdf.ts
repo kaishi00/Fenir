@@ -206,7 +206,9 @@ export async function pdf(blocks: Block[], name: string, { wide, high }: Paper):
         const list = begin(parent, "L"), look: Look = { size: body }, last = b.start === undefined ? "" : `${b.start + b.items.length - 1}.`, inside = Math.max(indent, linesOf([{ text: last }], 1e6, look)[0]!.wide + 7)
         b.items.forEach((item, i) => {
           const li = begin(list, "LI"), label = begin(li, "Lbl"), mark = linesOf([{ text: item.box === undefined ? (b.start === undefined ? "•" : `${b.start + i}.`) : item.box ? "☒" : "☐" }], 1e6, look)[0]!
-          need(body * tall)
+          // Its sign stays with what begins it.
+          const first = item.blocks[0], heads = first?.kind === "heading" ? sizes[first.level - 1]! : 0
+          need(first?.kind === "code" ? 9 * tall + 16 : first?.kind === "table" ? 6 * body * tall : first?.kind === "heading" ? 10 + (linesOf(first.runs, wide - margin - left - inside, { size: heads, bold: true }).length * heads + 3 * body) * tall : body * tall)
           const top = y
           label.add(() => draw(mark, left + (b.start === undefined || item.box !== undefined ? 4 : inside - 6 - mark.wide), top, look, color))
           label.end()

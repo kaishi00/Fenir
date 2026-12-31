@@ -76,7 +76,7 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
 
   test("any file that is only text is what it wrote, and its code reads it again in another chat", async (t) => {
     const h = await home(t)
-    const ics = "BEGIN:VCALENDAR\nSUMMARY:Zahnarzt für Älteste\nEND:VCALENDAR", m = await h.make(await h.chat(), { name: "../../etc/Termin.ics", content: ics }), [f] = m.made as [Made]
+    const ics = "BEGIN:VCALENDAR\nSUMMARY:Zahnarzt für Älteste\r\nEND:VCALENDAR", m = await h.make(await h.chat(), { name: "../../etc/Termin.ics", content: ics }), [f] = m.made as [Made]
     assert.deepEqual([f.name, (await h.bytes(f.file)).toString()], ["Termin.ics", ics])
     h.a.ai.next.push({ name: "read", input: { what: /f-[0-9a-f]{8}/.exec(m.text)![0] } })
     const other = await h.chat()
@@ -121,7 +121,7 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Thanks", files: [id] })
     await h.a.answered(h.ana, chat)
     const code = `f-${(h.a.db(h.ana).prepare("SELECT id FROM long WHERE file = ?").get(id)!.id as string).slice(0, 8)}`
-    for (const replaces of [code, "mine.md"]) assert.match((await h.make(chat, { name: "mine.md", content: "Changed", replaces })).text, /The person added this file, so it stays as it is/)
+    for (const replaces of [code, "mine.md"]) assert.match((await h.make(chat, { name: "mine.md", content: "Changed", replaces })).text, /You didn't make this file, so it stays as it is/)
     assert.equal((await h.bytes(id)).toString(), "The person's own")
     assert.equal((await h.a.call(h.ana, "GET", `/v1/files/${id}/text`)).status, 404)
 
@@ -131,6 +131,45 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     assert.doesNotMatch((await h.make(his, { name: "moss.md", content: "x", replaces: "moss.md" }, ben)).text, /Moss wrote|f-[0-9a-f]{8}/)
     assert.deepEqual([await h.list(ben), h.onDisk(ben)], [[], []])
     for (const at of ["", "/content", "/text", "/page"]) assert.equal((await h.a.call(ben, "GET", `/v1/files/${theirs.made[0]!.file}${at}`)).status, 404)
+  })
+
+  test("one that is given to another bot stays whole, only its maker changes it, and it outlives its maker", async (t) => {
+    const h = await home(t), chat = await h.chat(), moss = h.a.bot(h.ana, "Moss").id, theirs = await h.chat(h.ana, moss), one = await h.make(chat, { name: "a.docx", content: "First" }), id = one.made[0]!.file, code = /f-[0-9a-f]{8}/.exec(one.text)![0]
+    const bytes = await h.bytes(id)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${theirs}/messages`, { id: randomUUID(), text: "say Thanks", files: [id] })
+    assert.equal((await h.a.answered(h.ana, theirs)).text, "Thanks")
+    assert.deepEqual([(await h.get(id)).state, await h.bytes(id)], ["ready", bytes])
+    for (const replaces of ["a.docx", code]) assert.match((await h.make(theirs, { name: "a.docx", content: "Moss", replaces })).text, /You didn't make this file|You made no file/)
+    const two = await h.make(chat, { name: "a.docx", content: "Second", replaces: code })
+    assert.match(two.text, /a new version/)
+    await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.a.db(h.ana).prepare("SELECT bot FROM chats WHERE id = ?").get(chat)!.bot}`, { name: "Fern" })
+    assert.deepEqual((await h.get(id)).made!.versions.map((v) => v.id), [id, two.made[0]!.file])
+  })
+
+  test("deleting one takes only the turn that made it, also while the answer goes on", async (t) => {
+    const h = await home(t), chat = await h.chat(), of = (name: string) => ({ name: "make_file", input: { name, content: `Words of ${name}` } })
+    h.a.ai.next.push(of("a.md"), of("b.md"))
+    await h.a.send(h.ana, chat, "Make both")
+    const m = await h.a.answered(h.ana, chat), [a] = m.did as Made[], left = () => JSON.stringify(h.a.db(h.ana).prepare("SELECT * FROM parts").all())
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${a!.file}`)
+    assert.deepEqual([left().includes("Words of a.md"), left().includes("Words of b.md")], [false, true])
+    await h.a.send(h.ana, chat, "say Good")
+    assert.equal((await h.a.answered(h.ana, chat)).text, "Good")
+    const sent = JSON.stringify(h.a.ai.asked.at(-1)!.messages)
+    assert.deepEqual([/Made: \S+ \\"a\.md/.test(sent), /Made: \S+ \\"b\.md/.test(sent)], [false, true])
+
+    // The person deletes it as soon as they see it.
+    const { ask } = h.a.ai
+    let asked = 0
+    t.mock.method(h.a.ai, "ask", async (r: Parameters<typeof ask>[0]) => {
+      if (++asked === 2) await h.a.ok(h.ana, "DELETE", `/v1/files/${(await h.list())[0]!.id}`)
+      return ask(r)
+    })
+    h.a.ai.next.push(of("c.md"))
+    await h.a.send(h.ana, chat, "Make another")
+    await h.a.answered(h.ana, chat)
+    assert.ok(asked >= 2)
+    assert.equal(left().includes("Words of c.md"), false)
   })
 
   test("it goes with its chat, unless the person keeps the files", async (t) => {
@@ -162,6 +201,11 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     assert.match(rules, /^sandbox; default-src 'none';/)
     assert.doesNotMatch(rules, /allow-|script|https?:/)
     assert.match((await h.bytes(f!.file)).toString(), /<h1>Hi/)
+    // Its name says what it is, not how it begins.
+    for (const [name, type] of [["y.html", "text/html; charset=utf-8"], ["y.svg", "image/svg+xml"]] as const) {
+      const { made: [y] } = await h.make(await h.chat(), { name, content: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' })
+      assert.equal((await fetch(`${h.a.base}/v1/files/${y!.file}/page`, { headers: { authorization: `Bearer ${h.ana.secret}` } })).headers.get("content-type"), type)
+    }
     const { made: [md] } = await h.make(await h.chat(), { name: "x.md", content: "Hi" })
     assert.equal((await h.a.call(h.ana, "GET", `/v1/files/${md!.file}/page`)).status, 404)
   })
@@ -208,6 +252,23 @@ describe("the files themselves", { tags: ["file.make"] }, () => {
     assert.deepEqual(showsTable("a,b\n12.5%,=B3-B4\nx,2026-12-31\ny,2026-12-01", true)[0]!.rows.map((r) => r.map((c) => c.text)), [["a", "b"], ["12.5%", "30"], ["x", "2026-12-31"], ["y", "2026-12-01"]])
   })
 
+  test("formulas come to what Excel makes of them, and one that it would refuse is only text", async () => {
+    const come = (f: string) => showsTable(`TRUE,5,x\nFALSE,,2\n${f}`, true)[0]!.rows[2]![0]!.text
+    for (const [f, is] of Object.entries({ "=AND(A1:A2)": "FALSE", "=OR(A1:A2)": "TRUE", "=AND(A2,TRUE)": "FALSE", '=AND(C1:C1)': "#VALUE!", '=COUNT(TRUE,"2",B1:C2)': "4", '=COUNTIF(B1:B10,"")': "9", '=COUNTIF(B1:B10,"<>")': "1", '=COUNTIF(B1:B10,"<>5")': "9", '=IFERROR(1/0,"no")': "no" })) assert.equal(come(f), is, f)
+    const { data, notes } = await made("a.xlsx", "x\n=IF()\n=IFERROR(1)\n=ROUND(1,2,3)")
+    assert.doesNotMatch(parts(data)["xl/worksheets/sheet1.xml"]!, /<f>/)
+    assert.match(notes[0]!, /IF takes 2 to 3/)
+  })
+
+  test("each sheet is read by itself, and keeps its name", async () => {
+    const all = showsTable("## Budget\n| a | b |\n|--|--|\n| 1 | 2 |\n## Rest\nc,d\n3,4", true)
+    assert.deepEqual(all.map((s) => [s.name, s.rows.map((r) => r.map((c) => c.text))]), [["Budget", [["a", "b"], ["1", "2"]]], ["Rest", [["c", "d"], ["3", "4"]]]])
+    assert.equal(showsTable("## Budget\na,b", true)[0]!.name, "Budget")
+    assert.deepEqual(showsTable('"one, and\nmore";b\n1;2', true)[0]!.rows[0]!.map((c) => c.text), ["one, and\nmore", "b"])
+    const book = parts((await made("a.xlsx", `## ${"x".repeat(30)}'s costs\na`)).data)["xl/workbook.xml"]!
+    assert.match(book, /name="x{30}"/)
+  })
+
   test("a formula that needs itself, or millions of cells, ends", async () => {
     const [round] = showsTable("a,b\n=B2,=A2", true)
     assert.deepEqual(round!.rows[1]!.map((c) => c.text), ["=B2", "=A2"])
@@ -221,6 +282,12 @@ describe("the files themselves", { tags: ["file.make"] }, () => {
     assert.deepEqual([...links.matchAll(/Target="([^"]*)" TargetMode="External"/g)].map((m) => m[1]), ["https://example.com", "https://example.com/p.png"])
     assert.match(p["word/document.xml"]!, /&amp; &lt;b&gt;/)
     assert.doesNotMatch(p["docProps/core.xml"]!, /creator|modified/i)
+  })
+
+  test("the steps of a list have the same numbers in Word as in the app", async () => {
+    const p = parts((await made("a.docx", "1. a\n   3. b\n2. [x] c\n3. d")).data)
+    assert.doesNotMatch(p["word/numbering.xml"]!, /lowerLetter|lowerRoman/)
+    assert.equal(p["word/document.xml"]!.match(/<w:numPr>/g)!.length, 4)
   })
 
   test("lists, tables and marks are read as the app shows them", () => {

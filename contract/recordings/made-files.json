@@ -257,7 +257,7 @@
          "kind": "made",
          "file": "file-1",
          "name": "Garden plan.docx",
-         "size": 3490,
+         "size": 3475,
          "source": "markdown"
         }
        ]
@@ -381,7 +381,7 @@
          "kind": "made",
          "file": "file-1",
          "name": "Garden plan.docx",
-         "size": 3490,
+         "size": 3475,
          "source": "markdown"
         }
        ]
@@ -964,7 +964,7 @@
          "kind": "made",
          "file": "file-1",
          "name": "Garden plan.docx",
-         "size": 3490,
+         "size": 3475,
          "source": "markdown",
          "newer": true
         }
@@ -1016,7 +1016,7 @@
          "kind": "made",
          "file": "file-4",
          "name": "Garden plan.docx",
-         "size": 3497,
+         "size": 3482,
          "source": "markdown"
         }
        ]
@@ -1140,7 +1140,7 @@
          "kind": "made",
          "file": "file-4",
          "name": "Garden plan.docx",
-         "size": 3497,
+         "size": 3482,
          "source": "markdown"
         }
        ]
@@ -1161,8 +1161,8 @@
       "id": "file-4",
       "name": "Garden plan.docx",
       "type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "size": 3497,
-      "has": 3497,
+      "size": 3482,
+      "has": 3482,
       "created": 1767604140000,
       "state": "ready",
       "chats": [
@@ -1174,13 +1174,13 @@
         {
          "id": "file-1",
          "name": "Garden plan.docx",
-         "size": 3490,
+         "size": 3475,
          "created": 1767603960000
         },
         {
          "id": "file-4",
          "name": "Garden plan.docx",
-         "size": 3497,
+         "size": 3482,
          "created": 1767604140000
         }
        ]
@@ -1247,8 +1247,8 @@
      "id": "file-1",
      "name": "Garden plan.docx",
      "type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-     "size": 3490,
-     "has": 3490,
+     "size": 3475,
+     "has": 3475,
      "created": 1767603960000,
      "state": "ready",
      "chats": [
@@ -1260,13 +1260,13 @@
        {
         "id": "file-1",
         "name": "Garden plan.docx",
-        "size": 3490,
+        "size": 3475,
         "created": 1767603960000
        },
        {
         "id": "file-4",
         "name": "Garden plan.docx",
-        "size": 3497,
+        "size": 3482,
         "created": 1767604140000
        }
       ]
@@ -1296,8 +1296,8 @@
      "id": "file-4",
      "name": "Garden plan.docx",
      "type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-     "size": 3497,
-     "has": 3497,
+     "size": 3482,
+     "has": 3482,
      "created": 1767604140000,
      "state": "ready",
      "chats": [
@@ -1309,13 +1309,13 @@
        {
         "id": "file-1",
         "name": "Garden plan.docx",
-        "size": 3490,
+        "size": 3475,
         "created": 1767603960000
        },
        {
         "id": "file-4",
         "name": "Garden plan.docx",
-        "size": 3497,
+        "size": 3482,
         "created": 1767604140000
        }
       ]
@@ -1490,7 +1490,7 @@
         "kind": "made",
         "file": "file-1",
         "name": "Garden plan.docx",
-        "size": 3490,
+        "size": 3475,
         "source": "markdown",
         "newer": true
        }
@@ -1605,7 +1605,7 @@
         "kind": "made",
         "file": "file-4",
         "name": "Garden plan.docx",
-        "size": 3497,
+        "size": 3482,
         "source": "markdown"
        }
       ]

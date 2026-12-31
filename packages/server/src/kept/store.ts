@@ -21,6 +21,7 @@ import { buildAside } from "../made/run.ts"
 import { plain } from "../memory/places.ts"
 import { hereZone, ownZone } from "../schedules/store.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
+import { forgetMade } from "./forget.ts"
 import { chatsToLookAt, madeNow, newest, stallsAfter, stateOf } from "./rows.ts"
 import { deleted } from "./told.ts"
 import { bare, enoughToTell, harmless, isPicture, readers, typeOf, works } from "./types.ts"
@@ -39,7 +40,7 @@ const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN message
 /** Where paper has another size than in the rest of the world, by the time zone. */
 const letters = /^(?:US\/|Canada\/|Pacific\/Honolulu$|America\/(?!Argentina|Araguaina|Asuncion|Bahia|Belem|Boa_Vista|Buenos_Aires|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Guayaquil|La_Paz|Lima|Maceio|Manaus|Montevideo|Noronha|Porto_|Recife|Rio_Branco|Santarem|Sao_Paulo))/
 
-type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; first: string | null }
+type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; first: string | null; maker: string | null }
 
 /** A piece that doesn't go on from what is here. `has`: from where the file does. */
 export class Gap extends Refused {
@@ -104,10 +105,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       for (const x of db.prepare("SELECT message, nr, name FROM message_files WHERE file = ? AND told IS NOT NULL").all(id)) db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(deleted(x.name as string), x.message!, x.nr!)
       for (const l of db.prepare("SELECT id, bot FROM long WHERE file = ?").all(id))
         db.prepare("UPDATE parts SET result = 'The person deleted this file.' WHERE name = 'read' AND instr(substr(result, 1, 300), ?) AND message IN (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat WHERE c.bot = ?)").run(`\n${codeOf(l.id as string)}, "`, l.bot!)
-      // What a bot wrote for it is in its call. The answer stays as the person sees it, without what it did for it.
       const { made } = db.prepare("SELECT m.id AS made FROM files f LEFT JOIN messages m ON m.id = f.made AND m.state <> 'writing' WHERE f.id = ?").get(id)!
-      if (made !== null) { db.prepare("DELETE FROM parts WHERE message = ?").run(made!); db.prepare("UPDATE messages SET kept = NULL WHERE id = ?").run(made!) }
       db.prepare("DELETE FROM files WHERE id = ?").run(id)
+      if (made !== null) forgetMade(db, made as string) // one that is still being written does it at its end
       showTasks(db, id)
     }
     return () => { wipe(a, disks); emptyLog(db); if (ids.length) say(a, [...seen]) }
@@ -124,7 +124,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   // Before the messages of a chat or a bot go, since they say which files it had. `keep`: the person keeps the files.
   chats.onRemove((db, a, { chat, bot }, keep) => remove(db, a, keep ? [] : (chat !== undefined
     ? db.prepare(onlyThere).all({ 1: chat })
-    : db.prepare("SELECT file AS id FROM file_bots x WHERE bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots WHERE file = x.file AND bot <> ?1)").all({ 1: bot! })).map((r) => r.id as string)))
+    // A file goes with all its versions, so it stays if another bot has any of them.
+    : db.prepare("SELECT x.file AS id FROM file_bots x JOIN files f ON f.id = x.file WHERE x.bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots o JOIN files v ON v.id = o.file WHERE o.bot <> ?1 AND (v.id = f.id OR v.first = f.first))").all({ 1: bot! })).map((r) => r.id as string)))
 
   /** Whether it is still the one that work began on. An app may delete a file and begin another with its ID. */
   const still = (db: Db, f: Row) => any(db, f.id)?.disk === f.disk
@@ -193,7 +194,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       }
       const without = db.prepare("SELECT b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE f.id = ? AND f.state = 'ready' AND f.type NOT LIKE 'image/%' AND NOT EXISTS (SELECT 1 FROM long WHERE file = b.file AND bot = b.bot AND whole = 1) LIMIT 1")
       for (let to; f && (to = without.get(id));) {
-        try { await long.save(a, { ...(f.source === null ? {} : { id }), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
+        try { await long.save(a, { ...(f.maker === to.bot ? { id } : {}), kind: "file", bot: to.bot as string, name: f.name, file: id, texts: linesOf(textAt(a, f.disk)) }, signal) } catch (e) { if (e instanceof NotFound) continue; throw e }
         changed(a, id)
       }
     } catch (e) {
@@ -220,8 +221,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   function madeBy(db: Db, bot: string, what: string): Row & { first: string } {
     const start = idOf(what), low = (x: string) => short(x, 1000).toLowerCase()
     const all = db.prepare("SELECT f.* FROM files f JOIN file_bots b ON b.file = f.id WHERE b.bot = ? AND f.small_of IS NULL ORDER BY f.rowid DESC").all(bot) as Row[], codes = new Map(db.prepare("SELECT id, file FROM long WHERE bot = ? AND kind = 'file'").all(bot).map((l) => [l.file, l.id as string]))
-    const same = all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start))), mine = same.find((f) => f.first !== null)
-    if (!mine) throw new Refused(same.length ? "The person added this file, so it stays as it is. Make a new one without `replaces`, under another name." : `You made no file with this code.${all.some((f) => f.first !== null) ? ` Yours are:\n${all.filter((f) => f.first !== null).slice(0, 10).map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
+    const same = all.filter((f) => (start === undefined ? low(f.name) === low(what) : f.id.startsWith(start) || codes.get(f.id)?.startsWith(start))), mine = same.find((f) => f.maker === bot)
+    if (!mine) throw new Refused(same.length ? "You didn't make this file, so it stays as it is. Make a new one without `replaces`, under another name." : `You made no file with this code.${all.some((f) => f.maker === bot) ? ` Yours are:\n${all.filter((f) => f.maker === bot).slice(0, 10).map((f) => `${codeOf(f.id)}: "${short(f.name)}"`).join("\n")}` : ""}`)
     return all.find((f) => f.first === mine.first) as Row & { first: string }
   }
 
@@ -367,7 +368,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
           const message = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined, limit = limitOf(a.person)
           if (message === undefined || (before && !find(db, before.id))) throw new NotFound()
           if (limit !== null && usedBy(db) + data.length > limit) throw new Refused("There is no room left for this person's files. They can delete some, or ask the owner of this Fenir for more room.")
-          db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?)").run(id, disk, as, kind.type, data.length, data.length, now(), now(), message, kind.source, before?.first ?? id)
+          db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, source, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?)").run(id, disk, as, kind.type, data.length, data.length, now(), now(), message, kind.source, before?.first ?? id, bot)
           db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(id, bot)
           for (const v of before ? db.prepare("SELECT id FROM files WHERE first = ? AND id <> ?").all(before.first, id) : []) showTasks(db, v.id as string)
           addDid(db, message, { kind: "made", id }) // with the file, so that it is shown also if the answer is stopped now
@@ -380,7 +381,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       chats.saved(a.space)
       tell(a.person)
       // Not stopped with the answer, since the file is there now. The next start does it if this one can't.
-      await long.save(a, { id, kind: "file", bot, name: as, file: id, texts: [{ text }] }, signal)
+      try { await long.save(a, { id, kind: "file", bot, name: as, file: id, texts: [{ text }] }, signal) } catch (e) {
+        if (signal.aborted) throw e
+        if (!(e instanceof NotFound)) { console.error(`A made file couldn't be saved for reading: ${(e as Error).name}`); notes.push("You can't read it again yet.") }
+      }
       return [`Made: ${code}, "${short(as, 200)}"${before ? `, a new version of ${codeOf(before.id)}` : ""}. The person sees it below your answer, where they can open and download it.`, ...notes].join("\n")
     },
     remove(a: Access, id: string): void {

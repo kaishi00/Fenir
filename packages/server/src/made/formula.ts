@@ -12,11 +12,13 @@ export type Node =
 /** `text`: as it is written into the file. */
 export type Formula = { text: string; tree: Node }
 
-const known = new Set(`ABS AND AVERAGE AVERAGEIF AVERAGEIFS CEILING CHOOSE COLUMN COLUMNS CONCATENATE COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS DATE DATEDIF DATEVALUE DAY DAYS EDATE EOMONTH EXACT EXP FALSE FIND FLOOR FV
-  HLOOKUP HOUR IF IFERROR INDEX INT IPMT IRR ISBLANK ISERROR ISNUMBER ISTEXT LARGE LEFT LEN LN LOG LOG10 LOOKUP LOWER MATCH MAX MEDIAN MID MIN MINUTE MOD MONTH NETWORKDAYS NOT NOW NPER NPV OR PI PMT POWER PPMT PRODUCT PROPER PV
-  QUARTILE RANK RATE REPLACE REPT RIGHT ROUND ROUNDDOWN ROUNDUP ROW ROWS SEARCH SECOND SIGN SMALL SQRT STDEV SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT TEXT TIME TODAY TRANSPOSE TRIM TRUE TRUNC UPPER VALUE VAR VLOOKUP WEEKDAY WEEKNUM WORKDAY YEAR YEARFRAC`.split(/\s+/))
-/** Newer ones, which Excel only knows by this name in a file. */
-const newer = new Map("CONCAT DAYS IFNA IFS ISOWEEKNUM MAXIFS MINIFS SWITCH TEXTJOIN XOR XLOOKUP XMATCH".split(" ").map((n) => [n, `_xlfn.${n}`]))
+/** How many things each takes, at least and at most. Excel calls a file broken in which one has fewer or more. */
+const known = new Map(`ABS/1 AND/1- AVERAGE/1- AVERAGEIF/2-3 AVERAGEIFS/3- CEILING/2 CHOOSE/2- COLUMN/0-1 COLUMNS/1 CONCATENATE/1- COUNT/1- COUNTA/1- COUNTBLANK/1 COUNTIF/2 COUNTIFS/2- DATE/3 DATEDIF/3 DATEVALUE/1 DAY/1 EDATE/2 EOMONTH/2 EXACT/2 EXP/1 FALSE/0 FIND/2-3 FLOOR/2 FV/3-5
+  HLOOKUP/3-4 HOUR/1 IF/2-3 IFERROR/2 INDEX/2-4 INT/1 IPMT/4-6 IRR/1-2 ISBLANK/1 ISERROR/1 ISNUMBER/1 ISTEXT/1 LARGE/2 LEFT/1-2 LEN/1 LN/1 LOG/1-2 LOG10/1 LOOKUP/2-3 LOWER/1 MATCH/2-3 MAX/1- MEDIAN/1- MID/3 MIN/1- MINUTE/1 MOD/2 MONTH/1 NETWORKDAYS/2-3 NOT/1 NOW/0 NPER/3-5 NPV/2- OR/1- PI/0 PMT/3-5 POWER/2 PPMT/4-6 PRODUCT/1- PROPER/1 PV/3-5
+  QUARTILE/2 RANK/2-3 RATE/3-6 REPLACE/4 REPT/2 RIGHT/1-2 ROUND/2 ROUNDDOWN/2 ROUNDUP/2 ROW/0-1 ROWS/1 SEARCH/2-3 SECOND/1 SIGN/1 SMALL/2 SQRT/1 STDEV/1- SUBSTITUTE/3-4 SUBTOTAL/2- SUM/1- SUMIF/2-3 SUMIFS/3- SUMPRODUCT/1- TEXT/2 TIME/3 TODAY/0 TRANSPOSE/1 TRIM/1 TRUE/0 TRUNC/1-2 UPPER/1 VALUE/1 VAR/1- VLOOKUP/3-4 WEEKDAY/1-2 WEEKNUM/1-2 WORKDAY/2-3 YEAR/1 YEARFRAC/2-3
+  CONCAT/1- DAYS/2 IFNA/2 IFS/2- ISOWEEKNUM/1 MAXIFS/3- MINIFS/3- SWITCH/3- TEXTJOIN/3- XOR/1- XLOOKUP/3-6 XMATCH/2-4`.split(/\s+/).map((x): [string, [number, number]] => { const [name, takes] = x.split("/") as [string, string], [least, most = least] = takes.split("-") as [string, string?]; return [name, [Number(least), Number(most || 255)]] }))
+/** Newer ones, which Excel only knows by another name in a file. */
+const newer = new Set("CONCAT DAYS IFNA IFS ISOWEEKNUM MAXIFS MINIFS SWITCH TEXTJOIN XOR XLOOKUP XMATCH".split(" "))
 
 const token = /\s+|"((?:[^"]|"")*)"|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?(\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3})(?![\p{L}\p{N}_(.!])|([A-Za-z][A-Za-z0-9.]*)(?=\s*\()|(TRUE|FALSE)\b|(<>|<=|>=|[-+*/^&=<>%(),;])/iuy
 export const mostRows = 1_048_576, mostColumns = 16_384
@@ -53,9 +55,9 @@ export function formula(written: string, sheets: string[], own: number): Formula
         text += (sheet === undefined ? "" : `'${sheets[at]!.replaceAll("'", "''")}'!`) + cells.toUpperCase()
       } else if (name !== undefined) {
         const up = name.toUpperCase()
-        if (!known.has(up) && !newer.has(up)) return `Fenir doesn't write ${up.slice(0, 30)} into a file`
+        if (!known.has(up)) return `Fenir doesn't write ${up.slice(0, 30)} into a file`
         parts.push({ kind: "name", text: up })
-        text += newer.get(up) ?? up
+        text += newer.has(up) ? `_xlfn.${up}` : up
       } else if (truth !== undefined) { parts.push({ kind: "value", value: truth.toUpperCase() === "TRUE" }); text += truth.toUpperCase() }
       else if (sign !== undefined) { const as = sign === ";" ? "," : sign; parts.push({ kind: "sign", text: as }); text += as } // where a comma is for decimals, people write them so
     }
@@ -87,6 +89,8 @@ export function formula(written: string, sheets: string[], own: number): Formula
           do inside.push(parts[at]?.kind === "sign" && [",", ")"].includes((parts[at] as { text: string }).text) ? { is: "value", value: "" } : pair(0, deep + 1)); while (next(","))
           if (!next(")")) wrong("a bracket is missing")
         }
+        const [least, most] = known.get(p.text)!
+        if (inside.length < least || inside.length > most) wrong(`${p.text} takes ${least === most ? least : most === 255 ? `at least ${least}` : `${least} to ${most}`} in its brackets`)
         return { is: "does", name: p.text, with: inside }
       }
       if (p?.kind === "sign" && p.text === "(") { const n = pair(0, deep + 1); if (!next(")")) wrong("a bracket is missing"); return n }
@@ -167,6 +171,9 @@ export function worksOut(get: (sheet: number, row: number, column: number) => { 
   const count = (all: Node[], f: (v: Value | undefined) => boolean) => all.reduce((sum, n) => { if (n.is !== "cells") return sum + Number(f(single(n))); for (const v of cells(n)) sum += Number(f(v)); return sum }, 0)
   /** Such as ">5" or "Food". */
   function fits(want: Value | undefined): (v: Value | undefined) => boolean {
+    // Empty cells: "" also finds empty text, "=" and "<>" go only by whether there is anything.
+    if (want === "") return (v) => v === undefined || v === ""
+    if (want === "=" || want === "<>") return (v) => (v === undefined) === (want === "=")
     const [, sign = "=", rest] = typeof want === "string" ? /^(<>|<=|>=|=|<|>)?([^]*)$/.exec(want)! : [, "=", want], than = typeof rest === "string" && rest.trim() && Number.isFinite(Number(rest)) ? Number(rest) : rest ?? 0
     if (typeof than === "string" && /[*?~]/.test(than)) throw new Unknown()
     return (v) => { const same = v !== undefined && !isError(v) && typeof v === typeof than, c = same ? compare(v, than!) : NaN; return sign === "<>" ? c !== 0 : sign === "=" ? c === 0 : sign === "<" ? c < 0 : sign === ">" ? c > 0 : sign === "<=" ? c <= 0 : c >= 0 }
@@ -180,7 +187,7 @@ export function worksOut(get: (sheet: number, row: number, column: number) => { 
       case "AVERAGE": return of((n) => (n.length ? Number((sum(n) / n.length).toPrecision(15)) : error("#DIV/0!")))
       case "MIN": return of((n) => n.reduce((x, y) => Math.min(x, y), n[0] ?? 0))
       case "MAX": return of((n) => n.reduce((x, y) => Math.max(x, y), n[0] ?? 0))
-      case "COUNT": return count(all, (v) => typeof v === "number")
+      case "COUNT": return all.reduce((sum, n) => sum + (n.is === "cells" ? count([n], (v) => typeof v === "number") : Number(!isError(number(single(n))))), 0) // "2" counts here, but not in a cell
       case "COUNTA": return count(all, (v) => v !== undefined)
       case "IF": {
         const is = single(all[0]!)
@@ -190,15 +197,21 @@ export function worksOut(get: (sheet: number, row: number, column: number) => { 
         return then ? single(then) ?? 0 : Boolean(is)
       }
       case "IFERROR": { const v = single(all[0]!); return isError(v) ? all[1] && single(all[1]) : v }
-      case "AND": case "OR": return of((n) => (name === "AND" ? n.every(Boolean) : n.some(Boolean)))
+      case "AND": case "OR": {
+        const found: boolean[] = []
+        for (const n of all) for (const v of n.is === "cells" ? cells(n) : [number(single(n))]) { if (isError(v)) return v; if (typeof v === "number" || typeof v === "boolean") found.push(Boolean(v)) }
+        return !found.length ? error("#VALUE!") : name === "AND" ? found.every(Boolean) : found.some(Boolean)
+      }
       case "NOT": case "ABS": return of(([n = 0]) => (name === "NOT" ? !n : Math.abs(n)))
       case "ROUND": case "ROUNDUP": case "ROUNDDOWN": return of(([x = 0, digits = 0]) => rounds(x, digits, name === "ROUND" ? Math.round : name === "ROUNDUP" ? Math.ceil : Math.floor))
       case "COUNTIF": case "SUMIF": case "AVERAGEIF": {
         const [where, want, from = where] = all
         if (where?.is !== "cells" || from?.is !== "cells" || !want) throw new Unknown()
-        const is = fits(single(want)), values = [...cells(where)].map(is)
-        if (name === "COUNTIF") return values.filter(Boolean).length
-        const { rows, columns } = size(where.sheet), wide = Math.min(where.to[1], columns - 1) - where.from[1] + 1, tall = Math.min(where.to[0], rows - 1) - where.from[0] + 1, found: number[] = []
+        const is = fits(single(want)), values = [...cells(where)].map(is), { rows, columns } = size(where.sheet)
+        // The cells after the last one that has anything are empty too.
+        if (name === "COUNTIF") return values.filter(Boolean).length + (is(undefined) ? (where.to[0] - where.from[0] + 1) * (where.to[1] - where.from[1] + 1) - values.length : 0)
+        if (is(undefined) && (where.sheet !== from.sheet || where.to[1] >= columns || from.from[0] < where.from[0])) throw new Unknown() // what belongs to those could have something
+        const wide = Math.min(where.to[1], columns - 1) - where.from[1] + 1, tall = Math.min(where.to[0], rows - 1) - where.from[0] + 1, found: number[] = []
         for (let i = 0; i < wide * tall; i++) if (values[i]) { const v = cell(from.sheet, from.from[0] + Math.floor(i / wide), from.from[1] + i % wide); if (isError(v)) return v; if (typeof v === "number") found.push(v) }
         return name === "SUMIF" ? sum(found) : found.length ? sum(found) / found.length : error("#DIV/0!")
       }

@@ -15,6 +15,7 @@ import { note } from "./notices/store.ts"
 import { markFor, readOutside } from "./outside.ts"
 import { profileOf } from "./profile.ts"
 import type { Kept } from "./kept/store.ts"
+import { forgetMade } from "./kept/forget.ts"
 import { waitsForFiles } from "./kept/rows.ts"
 import { codesOf, tell } from "./kept/told.ts"
 import { limitsOf, nextOf } from "./reader/next.ts"
@@ -212,6 +213,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const clean = forgotIn(db, chat) === b.began, said = tasks.saidIn(db, chat, b.message)
       if (!clean) db.prepare("DELETE FROM parts WHERE message = ?").run(b.message)
       close(db, b.message, clean ? end : { ...end, kept: undefined })
+      forgetMade(db, b.message)
       memory?.ended(a, b.message) // first, since a task's report repeats what it says
       if (!tasks.ended(db, chat, b.message, { ...end, said: clean || !said ? said : { ...said, left: null }, canSay: b.request.tools.length > 0 })) note(db, b.message, end.state, now())
       if (how.state === "stopped") readTo(db, chat)

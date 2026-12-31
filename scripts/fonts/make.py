@@ -4,7 +4,7 @@
 # take newer ones:
 #   npm install @fontsource/noto-sans-jp @fontsource/noto-sans-sc @fontsource/noto-sans-kr @fontsource/noto-sans-tc @fontsource/noto-emoji @fontsource/noto-sans-symbols-2 dejavu-fonts-ttf
 #   pip install fonttools brotli
-#   python3 scripts/fonts/make.py <where node_modules is>
+#   python3 scripts/fonts/make.py <the folder that node_modules is in>
 import io, os, sys
 import brotli
 from fontTools import subset

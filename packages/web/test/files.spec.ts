@@ -349,6 +349,14 @@ test("what a bot made opens without being saved, with its versions, and can be s
 
   await button(page, "Open Costs.xlsx").click()
   await expect(page.getByRole("dialog").getByRole("row").last()).toContainText("Total€30.30")
+
+  // Deleted on another device meanwhile: what was kept of it here doesn't show any more.
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await page.route(/\/v1\/files\/file-\d+$/, (r) => r.fulfill({ status: 404, json: { error: "not found" } }))
+  await button(page, "Open Costs.xlsx").click()
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("This file was deleted.")
+  await expect(page.getByRole("dialog").getByRole("row")).toHaveCount(0)
 })
 test("the page of all files has those that a bot made, and once one is deleted its card says so", { tag: "@file.make" }, async ({ page, open }) => {
   await open("made-files", { ...made, path: "/files" })

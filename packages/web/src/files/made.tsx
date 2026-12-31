@@ -11,6 +11,7 @@ import { move, out } from "../motion.ts"
 import { Refused } from "../server.ts"
 import { useStore } from "../store.ts"
 import { contentOf, sizeOf } from "./files.tsx"
+import { changes } from "./list.ts"
 
 type Made = Extract<Did, { kind: "made" }>
 type Shown = { id: string; name: string; source: Writing }
@@ -36,7 +37,7 @@ type Version = { id: string; name: string; created: number }
 const got = new Map<string, MadeText>(), mostKept = 20
 function Viewer({ of: first, from, onClose }: { of: Shown; from: HTMLElement; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null), inside = useRef<HTMLDivElement>(null), leaving = useRef(false), label = useId()
-  const [at, setAt] = useState<Version>({ ...first, created: 0 }), [versions, setVersions] = useState<Version[]>([]), [text, setText] = useState(got.get(first.id)), [problem, setProblem] = useState(""), on = useStore(line, (l) => l.on), told = useStore(line, (l) => l.told)
+  const [at, setAt] = useState<Version>({ ...first, created: 0 }), [versions, setVersions] = useState<Version[]>([]), [text, setText] = useState(got.get(first.id)), [problem, setProblem] = useState(""), on = useStore(line, (l) => l.on), told = useStore(line, (l) => l.told), changed = useStore(changes)
   /** Between the button that opened it and here. */
   const small = () => { const a = from.getBoundingClientRect(), b = inside.current!.getBoundingClientRect(); return { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(.2)`, opacity: 0 } }
   useLayoutEffect(() => {
@@ -44,15 +45,25 @@ function Viewer({ of: first, from, onClose }: { of: Shown; from: HTMLElement; on
     move(box.current, [{ backgroundColor: "transparent" }, {}], 240)
     move(inside.current, [small(), { transform: "none", opacity: 1 }], 300)
   }, [])
+  function failed(e: unknown): void {
+    if (e instanceof Over) return
+    const gone = e instanceof Refused && e.status === 404
+    if (gone) { got.delete(at.id); setText(undefined) } // also what was kept of it here
+    setProblem(gone ? "This file was deleted." : (e as Error).message)
+  }
   useEffect(() => {
     let mine = true
-    const failed = (e: unknown) => { if (mine && !(e instanceof Over)) setProblem(e instanceof Refused && e.status === 404 ? "This file was deleted." : (e as Error).message) }
     setProblem("")
     setText(got.get(at.id))
-    if (!got.has(at.id)) askMine("GET", `/v1/files/${at.id}/text`).then((x) => { const t = parseMadeText(x); got.set(at.id, t); if (got.size > mostKept) got.delete(got.keys().next().value!); if (mine) setText(t) }).catch(failed)
-    if (!versions.length) askMine("GET", `/v1/files/${at.id}`).then((x) => { if (mine) setVersions(parseFile(object(x, "answer").file).made?.versions ?? []) }).catch(failed)
+    if (!got.has(at.id)) askMine("GET", `/v1/files/${at.id}/text`).then((x) => { const t = parseMadeText(x); got.set(at.id, t); if (got.size > mostKept) got.delete(got.keys().next().value!); if (mine) setText(t) }).catch((e) => { if (mine) failed(e) })
     return () => { mine = false }
   }, [at.id, on])
+  // Its versions, again whenever a file changed, since another can come while this is open.
+  useEffect(() => {
+    let mine = true
+    askMine("GET", `/v1/files/${at.id}`).then((x) => { if (mine) setVersions(parseFile(object(x, "answer").file).made?.versions ?? []) }).catch((e) => { if (mine && (!text || (e instanceof Refused && e.status === 404))) failed(e) })
+    return () => { mine = false }
+  }, [at.id, on, changed])
   async function close() {
     if (leaving.current) return
     leaving.current = true
@@ -77,7 +88,8 @@ function What({ of: { source, text, sheets }, id, name }: { of: MadeText; id: st
   return <pre>{text}</pre>
 }
 function Table({ of: { name, head, more, rows } }: { of: MadeSheet }) {
-  const wide = Math.max(0, ...rows.map((r) => r.length)), cells = (r: MadeSheet["rows"][number], Tag: "td" | "th") => Array.from({ length: wide }, (_, i) => <Tag key={i} {...(Tag === "th" ? { scope: "col" } : {})} className={(Tag === "th" ? rows[1] : r)?.[i]?.right ? "right" : undefined}>{r[i]?.text}</Tag>)
+  // A short row ends in one wide cell, since a sheet can have thousands of columns.
+  const wide = rows.reduce((n, r) => Math.max(n, r.length), 0), cells = (r: MadeSheet["rows"][number], Tag: "td" | "th") => [...r, ...(r.length < wide ? [undefined] : [])].map((c, i) => <Tag key={i} {...(c ? {} : { colSpan: wide - r.length })} {...(Tag === "th" ? { scope: "col" } : {})} className={(Tag === "th" ? rows[1] : r)?.[i]?.right ? "right" : undefined}>{c?.text}</Tag>)
   return <section>{name !== null && <h2>{name}</h2>}
     <div className="written"><div className="wide" tabIndex={0} role="region" aria-label={name ?? "Table"}><table>{head && <thead><tr>{cells(rows[0]!, "th")}</tr></thead>}<tbody>{rows.slice(head ? 1 : 0).map((r, i) => <tr key={i}>{cells(r, "td")}</tr>)}</tbody></table></div></div>
     {more > 0 && <p className="small muted">{more.toLocaleString("en-US")} more {more === 1 ? "row is" : "rows are"} in the file.</p>}</section>

@@ -635,11 +635,12 @@ CREATE INDEX links_long ON links (long);
 UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
 DROP TABLE asked;
 ` },
-  // Files that a bot made. `made`: the message that made it. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself.
+  // Files that a bot made. `made`: the message that made it. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
   { name: "made-files", sql: `
 ALTER TABLE files ADD COLUMN made TEXT REFERENCES messages ON DELETE SET NULL;
 ALTER TABLE files ADD COLUMN source TEXT;
 ALTER TABLE files ADD COLUMN first TEXT;
+ALTER TABLE files ADD COLUMN maker TEXT REFERENCES bots ON DELETE SET NULL;
 CREATE INDEX files_made ON files (made) WHERE made IS NOT NULL;
 CREATE INDEX files_first ON files (first) WHERE first IS NOT NULL;
 ` },

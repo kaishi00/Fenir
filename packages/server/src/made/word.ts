@@ -64,7 +64,7 @@ export function word(blocks: Block[], name: string, { wide, high }: Paper): Buff
           const at = Math.min(level, 8), number = b.start === undefined ? 1 : starts.push({ level: at, start: b.start }) + 1, inside = left + step
           return b.items.map(({ box, blocks: [first, ...rest] }) => {
             const own = first?.kind === "text" ? first.runs : [], more = first && first.kind !== "text" ? [first, ...rest] : rest
-            return paragraph(box === undefined ? own : [{ text: box ? "☒\t" : "☐\t" }, ...own], { style: style ?? "ListParagraph", ...(box === undefined ? { rules: `<w:numPr><w:ilvl w:val="${at}"/><w:numId w:val="${number}"/></w:numPr>` } : {}), after: `<w:ind w:left="${inside}" w:hanging="${step}"/>` }) + put(more, level + 1, inside, style)
+            return paragraph(box === undefined ? own : [{ text: `${box ? "☒" : "☐"}${b.start === undefined ? "\t" : " "}` }, ...own], { style: style ?? "ListParagraph", ...(box === undefined || b.start !== undefined ? { rules: `<w:numPr><w:ilvl w:val="${at}"/><w:numId w:val="${number}"/></w:numPr>` } : {}), after: `<w:ind w:left="${inside}" w:hanging="${step}"/>` }) + put(more, level + 1, inside, style)
           }).join("")
         }
       }
@@ -73,7 +73,7 @@ export function word(blocks: Block[], name: string, { wide, high }: Paper): Buff
 
   const body = put(blocks), title = titleIn(blocks) ?? name
   const document = `${head}<w:document ${w}><w:body>${body}<w:sectPr><w:pgSz w:w="${Math.round(wide * point)}" w:h="${Math.round(high * point)}"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`
-  const numbering = `${head}<w:numbering ${w}>${listOf(0, (i) => `<w:numFmt w:val="bullet"/><w:lvlText w:val="${bullets[i % 3]}"/>`)}${listOf(1, (i) => `<w:numFmt w:val="${["decimal", "lowerLetter", "lowerRoman"][i % 3]}"/><w:lvlText w:val="%${i + 1}."/>`)}<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${
+  const numbering = `${head}<w:numbering ${w}>${listOf(0, (i) => `<w:numFmt w:val="bullet"/><w:lvlText w:val="${bullets[i % 3]}"/>`)}${listOf(1, (i) => `<w:numFmt w:val="decimal"/><w:lvlText w:val="%${i + 1}."/>`)}<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${
     starts.map(({ level, start }, i) => `<w:num w:numId="${i + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="${level}"><w:startOverride w:val="${start}"/></w:lvlOverride></w:num>`).join("")}</w:numbering>`
   const kind = "application/vnd.openxmlformats-officedocument.wordprocessingml"
   return zipped([
