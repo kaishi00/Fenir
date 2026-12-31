@@ -2,6 +2,7 @@
 // commands run as, everyone else's too on Linux, and that they can't read the household's data. It leaves people called Ana, Ben and Gia behind, so
 // only for a computer that is thrown away. Run it from the account that ran the setup:
 //   node scripts/stage4/own-account.ts <set-up code>
+// With LEAVE set, a command of the owner is still running afterwards.
 // On Windows, windows-owner.ps1 runs it: once for an owner whose programs all have an administrator's rights, and then,
 // with "again" and the account's name, for an ordinary one.
 import assert from "node:assert/strict"
@@ -94,5 +95,11 @@ if (process.platform === "linux" || process.env.HOUSEHOLD) {
   }
   fs.rmSync(left)
   console.log("Everyone else's run as fenir-home, and one person's couldn't reach another's, the owner's or the server's.")
+}
+if (process.env.LEAVE) { // for trying the removal
+  key = (await ask("POST", "/v1/sign-in", ana)).secret
+  space = (await ask("GET", "/v1/me")).space
+  const { id } = await ask("POST", `/v1/spaces/${space}/commands`, { job: "check", command: windows ? "Start-Sleep 987" : "sleep 987", shell: windows ? "powershell" : "bash", level: "trusted", hosts: [], timeoutMs: 1_000_000 })
+  for (const end = Date.now() + 60_000; (await ask("GET", `/v1/spaces/${space}/commands/${id}`)).state !== "running"; await new Promise((r) => setTimeout(r, 200))) assert.ok(Date.now() < end, "The command that should go on didn't start")
 }
 console.log(`The owner's commands run as ${windows && !again ? "srt-sandbox" : account}, and none could read or change the server's data or its program.`)

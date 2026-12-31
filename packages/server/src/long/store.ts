@@ -159,7 +159,7 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   }
 
   const tool: Tool = {
-    name: "read", outside: true, work: "too",
+    name: "read", outside: true, work: "too", looks: true, watches: (input) => /^https?:/i.test(String(input.what).trim()), // a page can change, such as that of a build
     description: "Reads a web page, file or long text in pieces. With only `what`: its beginning and headings.",
     input: {
       type: "object", required: ["what"],
