@@ -86,6 +86,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const ended = state === "done" || state === "partly" || state === "failed" || state === "stopped", was = rowOf(db, chat)!
     if (was.state !== state || was.why !== why) noted(db, chat, state, why)
     db.prepare("UPDATE tasks SET state = ?, why = ?, until = ?, ended = ?, was = CASE WHEN ? THEN NULL ELSE was END WHERE chat = ?").run(state, why, until, ended ? now() : null, Number(ended || why === "person"), chat)
+    if (ended) db.prepare("UPDATE chats SET active = ? WHERE id = ?").run(now(), chat) // the last that ended comes first
     if (ended) for (const w of settle(db, chat, state, now())) touch(db, w.chat) // `next` lets them go on
     if (ended) db.prepare("UPDATE chats SET waits = 0 WHERE id = ?").run(chat) // nor for its browser, whoever opens it again
     if (state === "stopped" || state === "failed") holdWaiting(db, chat)

@@ -116,6 +116,16 @@ describe("a task", { tags: ["task.run"] }, () => {
     for (const x of all) assert.equal((await is(x, "done")).task.last, "Done")
     for (const bad of [0, 17, 1.5, "2"]) assert.equal((await a.call(ana, "PUT", "/v1/tasks/at-once", { n: bad })).status, 400)
   })
+  test("the one that ended last comes first, whenever it began", { tags: ["task.find"] }, async (t) => {
+    const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), long = await start("use note 1 x // say Long")
+    await until("its step", () => g.waiting === 1)
+    const short = await start("say Short")
+    await is(short, "done")
+    await new Promise((r) => setTimeout(r, 5))
+    await g.next()
+    await is(long, "done")
+    assert.deepEqual((await a.ok(ana, "GET", "/v1/tasks")).tasks.map((x: { id: string }) => x.id), [long, short])
+  })
   test("the list says what each said last while it works, and its last words once it has some", { tags: ["task.find"] }, async (t) => {
     const g = gate(), { a, ana, start, is } = await setup(t, { go: g.go }), ask = a.ai.ask, f = a.follow(ana, { state: await a.fresh(ana) })
     let nr = 0

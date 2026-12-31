@@ -112,19 +112,21 @@ export const taskPages = store<Record<string, { next: string | null; atOnce: num
 function taskPage(bot: string, before?: string): Promise<void> {
   return once(`tasks ${bot}`, async () => {
     if (before !== undefined && !taskPages.get()[bot]) return // all of it is loaded anew, so an older try has nothing to go on from
+    if (!Object.keys(taskPages.get()).length) atOnceOld = false
     const known = new Set(Object.keys(app.get().data.chats)), below = before === undefined ? Infinity : taskPages.get()[bot]!.below
     const x = object(await askMine("GET", `/v1/tasks?bot=${bot}${before === undefined ? "" : `&before=${before}`}`), "answer"), some = list(x.tasks, "tasks", parseChat), next = parseNext(x)
     putTasks(bot, some, next, below, known)
     taskPages.set({ ...taskPages.get(), [bot]: { next, atOnce: typeof x.atOnce === "number" ? x.atOnce : 4, below: some.at(-1)?.active ?? 0 } })
+    if (atOnceOld) void atOnce() // it changed while this was on its way
   }, true)
 }
 /** It was changed on another device. */
 const atOnce = () => { atOnceOld = true; return once("at once", async () => {
   // What changes while it is on its way asks again, or it would be missed.
   while (atOnceOld) {
-    atOnceOld = false
     const [bot] = Object.keys(taskPages.get())
     if (!bot) return
+    atOnceOld = false
     try {
       const { atOnce: n } = object(await askMine("GET", `/v1/tasks?bot=${bot}`), "answer")
       if (typeof n === "number") allAtOnce(n)
