@@ -151,3 +151,21 @@ test("a task reads what the person linked to in the chat it came from, as much a
   assert.equal(known(h.a.db(h.ana), own.id, `${h.base}/2`), `${h.base}/2`)
   assert.equal(known(h.a.db(h.ana), elsewhere, `${h.base}/2`), undefined)
 })
+
+test("a task that begins after another opens what that one found, and one that has nothing from it can't", { tags: ["web.read", "task.together"] }, async (t) => {
+  const h = await home(t, { "/first": '<p>It goes on <a href="/deep">here</a>.', "/deep": "<p>The well is dry." }, { tools: [{ name: "dig", description: "Digs.", input: { type: "object" }, work: true, run: async () => ({ text: "" }) }] }), chat = await h.open()
+  const reads = (path: string) => `use read 1 {"what":"${(h.base + path).replaceAll("/", "\\u002f")}"}`
+  h.a.ai.next.push(
+    { name: "start_task", input: { title: "Find it", goal: `${reads("/first")} // say Found it`, then: "Say it" } },
+    { name: "start_task", input: { title: "Read on", goal: reads("/deep"), then: "Say it", after: ["Find it"] } },
+  )
+  await h.a.send(h.ana, chat, `Read ${h.base}/first`)
+  const ended = async (title: string) => (await h.a.messages(h.ana, chat)).find((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === title)?.text
+  await until("the bot, which was told of both", async () => (await h.a.messages(h.ana, chat)).slice(-2).map((m) => (m.from === "fenir" ? m.card?.kind : m.from === "model" && m.state)).join() === "then,done")
+  assert.match((await ended("Read on"))!, /The well is dry/)
+  h.a.ai.next.push({ name: "start_task", input: { title: "Alone", goal: reads("/deep") } })
+  await h.a.send(h.ana, chat, "And now by itself")
+  await until("the one alone", async () => (await ended("Alone")) !== undefined)
+  assert.match((await ended("Alone"))!, /only opened if the person wrote it/)
+  assert.deepEqual(h.asked, ["/first", "/deep"])
+})

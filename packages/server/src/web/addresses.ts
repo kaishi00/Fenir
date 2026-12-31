@@ -18,9 +18,10 @@ export function* addressesIn(text: string): Generator<string> {
   }
 }
 
-/** The address in one form if it may be opened in this chat. A task may open what the chats that it came from and that told it something may, and what is in a goal that the person wrote. */
+/** The address in one form if it may be opened in this chat: a task also what the chats that it came from may, those that told it something, and the tasks whose result it has. In a goal that the person wrote it counts as theirs. */
 export function known(db: Db, chat: string, address: string): string | undefined {
-  const others = db.prepare("SELECT parent AS chat FROM chats WHERE id = ?1 AND kind = 'task' UNION SELECT card ->> 'from' FROM messages WHERE chat = ?1 AND card ->> 'kind' = 'told'").all({ 1: chat }).map((r) => r.chat as string)
+  const others = db.prepare(`WITH RECURSIVE up (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN up ON c.id = up.chat WHERE c.kind = 'task') SELECT chat FROM up WHERE chat <> ?1
+    UNION SELECT coalesce(card ->> 'from', card ->> 'task') AS chat FROM messages WHERE chat = ?1 AND sender = 'fenir' AND EXISTS (SELECT 1 FROM tasks WHERE chat = ?1)`).all({ 1: chat }).map((r) => r.chat as string | null).filter((c) => c !== null)
   for (const c of [chat, ...others]) { const it = knownIn(db, c, address); if (it) return it }
   return undefined
 }
