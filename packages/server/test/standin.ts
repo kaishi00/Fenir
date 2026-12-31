@@ -24,10 +24,12 @@ const isReading = (r: AskRequest) => { const last = r.messages.at(-1); return la
 export const summary = (o: { instructions?: string[]; gone?: number[]; asked?: string; decided?: string; open?: string; facts?: string } = {}) => JSON.stringify({ instructions: [], gone: [], asked: "", decided: "", open: "", facts: "- They talked.", ...o })
 
 /** That question, if it is only about what is worth remembering. */
-export const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('"instructions"')
+export const isNoticing = (r: AskRequest) => isReading(r) && !text(r).includes('"instructions"') && !isScoping(r)
+/** Or about when memories matter. */
+const isScoping = (r: AskRequest) => isReading(r) && text(r).includes('{"limits": ')
 type Way = { how: "done" | "partly" | "person" | undefined }
 const text = (r: AskRequest) => { const m = r.messages.at(-1); return m && "text" in m ? m.text : "" }
-type Noticed = { text: string; quote: string; stated?: boolean; applies?: string; about?: string; replaces?: string[]; change?: string }
+type Noticed = { text: string; quote: string; stated?: boolean; applies?: string; matters?: string; serious?: boolean; about?: string; replaces?: string[]; change?: string }
 type Wish = { line: string; quote: string; replaces?: string }
 /** The same, of how the person wants to be talked to. */
 export const wishing = (...talk: Wish[]) => JSON.stringify({ remember: [], talk })
@@ -35,25 +37,34 @@ export const wishing = (...talk: Wish[]) => JSON.stringify({ remember: [], talk 
 export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
 
 /** `small`: how much the small one reads. `uncounted`: it doesn't say how much a request with a tool took. */
-export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; next: { name: string; input: object }[] } {
-  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], next: { name: string; input: object }[] = []
+export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: { name: string; input: object }[]; means: Record<string, string> } {
+  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: { name: string; input: object }[] = [], means: Record<string, string> = {}
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
     asked, notes, next,
+    /** What it does for a message in plain words, for a test where it counts what the person said. */
+    means,
     /** The pictures of each request, with the place of their message in front. */
     pictures,
     /** What the reader asked, beside the chats. `reads` answers it. */
     read,
     /** What it asked only to notice what is worth remembering. `notices` answers it. */
     noticed,
+    /** What it asked only about when memories matter. `scopes` answers it. */
+    scoped,
     models: async () => [
       { id: "stand-in", name: "Stand-in", efforts: ["off", "low", "medium", "high"], effort: "medium", fast: { costs: "price", times: 2 } },
-      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: o.small ?? 1400, efforts: [] }, ...o.more ?? [],
+      { id: "stand-in-2", name: "Another stand-in", efforts: ["low", "medium", "high", "xhigh", "max"] }, { id: "stand-in-small", name: "Small stand-in", context: o.small ?? 1600, efforts: [] }, ...o.more ?? [],
     ],
     ...(o.lookUp ? { lookUp: o.lookUp } : {}),
     signIn: no, signOut: async () => ({ revoked: true }),
     async ask(r) {
+      if (isScoping(r)) {
+        const n = scoped.push(r), text = await (o.scopes?.(r, n) ?? '{"limits": []}')
+        r.signal.throwIfAborted()
+        return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: "{}" }
+      }
       if (isReading(r)) {
         const n = (isNoticing(r) ? noticed : read).push(r), text = await (isNoticing(r) ? o.notices?.(r, n) ?? noticing() : o.reads?.(r, n) ?? summary())
         r.signal.throwIfAborted()
@@ -76,6 +87,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
     let last: string = r.messages.findLast((m) => m.from === "person")?.text ?? ""
     const { signal } = r, goal = last.startsWith("<from-fenir>") && !last.includes("passes this on") ? /# The task\n\n([^]*?)(?=\n\n# |$)/.exec(r.system)?.[1] : undefined
     last = goal ?? /passes this on:\n\n([^]*)\n<\/from-fenir>/.exec(last)?.[1] ?? last
+    last = means[last] ?? last
     const does = r.tools.length && !r.system.includes("# The task") ? next.shift() : undefined, came = r.messages.at(-1)
     if (does) return { text: "", calls: [{ id: `n${asked.length}`, name: does.name, input: { ...does.input } }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: JSON.stringify({ standin: "", calls: does.name }) }
     if (came?.from === "tool" && !last.startsWith("use ")) { r.write(came.text); return { text: came.text, calls: [], tokens: { input: 30, output: 5, cached: 10 }, cut: false, kept: JSON.stringify({ standin: came.text }) } }

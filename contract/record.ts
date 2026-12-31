@@ -41,7 +41,7 @@ async function house(dir: string, can: string[]) {
   const pieces: (() => void)[] = []
   /** Whoever asks for a summary, until `summarize`. */
   const summaries: ((text: string) => void)[] = []
-  const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
+  const ai = standin({ small: 4140, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
   // What is searched with, and one site.
   const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"
@@ -138,7 +138,7 @@ async function house(dir: string, can: string[]) {
     }
   }
   return {
-    server, people, browser, clock, internet,
+    server, people, browser, clock, internet, ai,
     /** A model service of their own. */
     home,
     /** Lets so many minutes go by. */
@@ -804,15 +804,16 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     for (const web of [false, true]) { await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { web }); await ana.updates(kind("bot")) }
     await does(`${search} / I’ll look. // use read 1 ${JSON.stringify({ what: page })} // say From the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)`)
     await ana.ask("GET", "/v1/web")
-    // What it read could have asked for these, so the person does.
-    const beans = await does(`${remember({ text: "Sows beans in the middle of May", quote: "nothing of theirs" })} // say Shall I keep that?`)
+    // Which "that" is meant could come from the page, so the person says.
+    const means = (text: string, o: object, then: string) => { h.ai.means[text] = `${remember(o)} // say ${then}`; return does(text) }
+    const beans = await means("Remember that", { text: "Sows beans in the middle of May", quote: "Remember that" }, "Shall I keep that?")
     await ana.ask("POST", `/v1/asks/${beans.id}`, { answer: "done" })
     await ana.updates(changed("memory"))
     const { memories: [{ id }] } = await ana.ask("GET", `/v1/bots/${fenir.id}/memory`), code = `m-${id.slice(0, 8)}`
-    const june = await does(`${remember({ text: "Sows beans in June", quote: "nothing of theirs", replaces: [code] })} // say Shall I change it?`)
+    const june = await means("Please remember this", { text: "Sows beans in June", quote: "Please remember this", replaces: [code] }, "Shall I change it?")
     await ana.ask("POST", `/v1/asks/${june.id}`, { answer: "declined" })
     await ana.updates(kind("message"))
-    const gone = await does(`${remember({ forget: [code], quote: "nothing of theirs" })} // say Shall I forget it?`)
+    const gone = await means("Please forget that", { forget: [code], quote: "Please forget that" }, "Shall I forget it?")
     await ana.ask("POST", `/v1/asks/${gone.id}`, { answer: "done" })
     await ana.updates(changed("memory"))
     await ana.ask("GET", `${one}/messages`)

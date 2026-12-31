@@ -305,6 +305,18 @@ test("the picker works by keyboard alone", async ({ page, open }) => {
   await expect(page.getByRole("dialog", { name: "Model" })).toHaveCount(0)
 })
 
+test("the picker stays open when the bots come after it", async ({ page, open }) => {
+  let come = () => {}
+  const held = new Promise<void>((go) => { come = go })
+  await page.route("**/v1/bots", async (r) => { await held; await r.fallback() })
+  await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/new" })
+  await page.getByRole("button", { name: "Models are loading, model" }).click()
+  const picker = page.getByRole("dialog", { name: "Model" })
+  await expect(picker).toHaveText("Loading the models")
+  come()
+  await expect(picker.getByRole("textbox", { name: "Find a model" })).toBeVisible()
+})
+
 test("the keyboard stays in the picker when another device takes a pin away", { tag: "@models.pins" }, async ({ page, open, isMobile }) => {
   const server = await open("effort", { ...inChat, after: "PATCH /v1/bots/bot-1 #3" }), { picker, model } = await models(page)
   await model(/^GPT-6\.3 Astra/).first().focus()

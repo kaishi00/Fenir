@@ -120,10 +120,10 @@ test("what it looks up shows while it does, and what was sent and read under its
   expect(elsewhere).toEqual([])
 })
 
-test("a bot that read something from outside asks before it remembers, corrects or forgets", { tag: "@web.outside" }, async ({ page, open }) => {
+test("told to remember “that” after it read something from outside, a bot asks what is meant", { tag: "@web.outside" }, async ({ page, open }) => {
   const server = await open("web", { ...last, after: "POST /v1/chats/chat-2/messages #2" }), reply = answers(page).last()
   const card = page.getByRole("group", { name: "Fenir asks to remember this" })
-  await expect(card).toContainText("It read something from outside in this chat, so it asks you first")
+  await expect(card).toContainText("It read something from outside in this chat, so it asks whether that’s what you meant")
   await expect(card).toContainText("Sows beans in the middle of May")
   server.slowMs = 200
   await button(page, "Remember it").click()
