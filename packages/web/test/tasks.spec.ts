@@ -169,6 +169,19 @@ test("a search goes on page by page, and looks at everything once the connection
   await expect.poll(() => server.asked.filter((a) => a.includes("words=walnuts")).length).toBe(1)
 })
 
+test("another device's number shows here when it came while the tasks were still loading", { tag: ["@task.find", "@app.slow-connection"] }, async ({ page, open }) => {
+  const server = await open("tasks", beside)
+  let go = () => {}, n = 0
+  const held = new Promise<void>((r) => (go = r))
+  await page.route("**/v1/tasks?*", async (r) => { const x = await (await r.fetch()).json(), first = !n++; if (first) await held; await r.fulfill({ json: { ...x, atOnce: first ? 1 : 6 } }) })
+  await theTasks(page).click()
+  await expect.poll(() => n).toBe(1)
+  server.tell({ kind: "changed", what: "tasks" })
+  await page.waitForTimeout(300)
+  go()
+  await expect(button(page, "6 at once, change")).toBeVisible()
+})
+
 test("another device's number shows here, and one that ended or went meanwhile isn't open here any more", { tag: ["@task.find", "@task.start"] }, async ({ page, open }) => {
   const server = await open("tasks", beside)
   await theTasks(page).click()

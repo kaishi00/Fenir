@@ -434,7 +434,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   // Answers in several requests, with something said beside a tool and without, and one that breaks off after it used one.
   "tools": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
-    for (const text of ["use look_up 1 the bins go out on Thursday / Let me look that up.", "use look_up 2 walnuts", "use look_up 1 the time / One moment. // end early It is ten past"]) {
+    for (const text of ["use look_up 1 the bins go out on Thursday / Let me look that up.", "use look_up 2 walnuts %n", "use look_up 1 the time / One moment. // end early It is ten past"]) {
       await say(ana, one, text)
       await ana.updates(done)
     }

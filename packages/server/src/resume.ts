@@ -11,7 +11,7 @@ const polite = new RegExp(`${word("please|ok|okay|yes|yeah|yep|sure|now|then|so|
 /** What an ask can begin with where the name comes before "go on". Without one, "X keeps going wrong" says how it is. */
 const begins = new RegExp(`${word("mach|macht|machen sie|setze?|let|(?:can|could|would|will) you|i want|i(?:'d| would) like|kannst du|könntest du|kun je|kan du|puedes|puoi|podes|peux[ -]tu")}|请|請|让|讓|把|将|將|帮我|幫我|を|[을를]`, "u")
 /** What can stand between "go on" and the name. */
-const between = new RegExp(`${word("with|on|working|work|doing|from|stopped|paused|von|an|sur|sobre|su|над|с|со|з|із|på|dengan|với|ile|fort|pls|plz|today|immediately|right away|asap|sofort|heute|hoy|aujourd'hui")}|做|跑|处理|處理|执行|執行|运行|運行|完成|进行|進行|完|下去|的`, "gu")
+const between = new RegExp(`${word("with|on|working|work|doing|from|stopped|paused|von|an|sur|sobre|su|над|с|со|з|із|på|dengan|với|ile|fort|pls|plz|today|immediately|right away|asap|sofort|heute|hoy|aujourd'hui")}|做|跑|处理|處理|执行|執行|运行|運行|完成|进行|進行|完|下去|的|一下|ください|下さい|ほしい|欲しい|주세요|주십시오|줘요?`, "gu")
 /** What can follow the name where more is said about the same ask: "for May", "and tell me". Anything else could make it a sentence about the task. */
 const goesOn = new RegExp(`^[^\\p{L}\\p{N}]*(?:$|${word("for|and|but|with|without|using|from|where|to|so|then|because|since|again|über|für|und|aber|mit|ohne|weil|para|y|pero|con|sin|pour|et|mais|avec|sans|e|ma|per|com|mas|en|maar|voor|для|и|но|с")}|并|並|然后|然後|还有|還有|但|[^\\p{L}\\p{N}]*[(:，。、；])`, "u")
 /** Asked like a question, and still meant. */
@@ -22,7 +22,7 @@ const agrees = new RegExp(`^(?:${word("yes|yeah|yep|sure|ok|okay|please|do|do it
 /** Other words for it, that only count in such a question. */
 const starts = new RegExp(word("start|run|pick|get|bring|finish|starten|starte|lancer|relancer|avviare|iniciar|arrancar"), "u")
 /** What else is in such a question. */
-const asker = new RegExp(`${word("shall|should|do|you|want|me|to|i|may|soll|ich|darf|damit|möchtest|du|dass|quieres|que|lo|veux|je|dois|es|sie|ihn|them|up|back|going|running|wieder|erneut|nochmal|de nuevo|otra vez|à nouveau|like|can|right|away|here")}|要|我|想|吗|嗎|它|这个|這個`, "gu")
+const asker = new RegExp(`${word("shall|should|do|you|want|me|to|i|may|soll|ich|darf|damit|möchtest|du|dass|quieres|que|lo|veux|je|dois|es|sie|ihn|kann|kan|zal|ik|nun|ermee|het|moet|them|up|back|going|running|wieder|erneut|nochmal|de nuevo|otra vez|à nouveau|like|can|right|away|here")}|要|我|想|吗|嗎|它|这个|這個`, "gu")
 /** A time of day, a day, or after some time. */
 const at = new RegExp(`${word("(?:at|um|à|a las|às|alle|kl) \\d{1,2}|\\d{1,2}(?::\\d{2})?\\s?(?:am|pm|a\\.m|p\\.m|uhr|h|o'clock)|\\d{1,2}:\\d{2}|noon|midnight|(?:in|after|en|dans|em|tra|через) (?:\\d+|an?|one|two|half an|einer|una|une) \\p{L}+|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch")}|\\d+\\s?[点點时時시]|[一二三四五六七八九十]+[点點]|星期|[下这這]?[周週][一二三四五六日]|(?:小时|小時|分钟|分鐘|天)[后後]`, "u")
 /** Takes back what was just said: "never mind", "leave it stopped". */
@@ -75,8 +75,9 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
     if (which !== "it") { if (which || alone || some) says = "maybe"; continue }
     const first = part.slice(0, verb.index), lead = [self, ...wordsOf(loose(it.title))].reduce((s, w) => s.replaceAll(w, " "), first).replace(polite, " ")
     const at0 = part.indexOf(self), after = part.slice(verb.index + verb[0].length), bare = (s: string) => s.replace(polite, " ").replace(between, " ")
+    // "Let it continue to fail" says how it goes on.
     const clear = at0 < 0 ? !shares(part.replace(goOn, " ").replace(polite, " ").replace(between, " "), it.title).else.length
-      : at0 < verb.index ? (begins.test(first) || /^(?:weitermachen|fortsetzen)$/.test(verb[0])) && !after.includes("的") && goesOn.test(bare(after)) : !letters.test(bare(after.slice(0, after.indexOf(self)))) && (goesOn.test(after.slice(after.indexOf(self) + self.length)) || goesOn.test(bare(after.slice(after.indexOf(self) + self.length))))
+      : at0 < verb.index ? (begins.test(first) || /^(?:weitermachen|fortsetzen)$/.test(verb[0])) && !after.includes("的") && !/^\s*to(?!\p{L})/u.test(after) && goesOn.test(bare(after)) : !letters.test(bare(after.slice(0, after.indexOf(self)))) && (goesOn.test(after.slice(after.indexOf(self) + self.length)) || goesOn.test(bare(after.slice(after.indexOf(self) + self.length))))
     says = clear && !letters.test(lead) && !not.test(sentence) && !later.test(sentence) && !at.test(sentence) && (!/[?？]\s*$/.test(sentence) || asksYou.test(first)) ? "asks" : "maybe"
   }
   if (says === "asks" || says === "refuses" || known === "it" || not.test(own) || !own.trim()) return says
