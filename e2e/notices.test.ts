@@ -303,3 +303,34 @@ describe("a notification for Ana that was still on its way is never shown to who
     await expect.poll(async () => (await shown(b.page)).length).toBe(1)
   })
 })
+
+test("a notification says what it is in the language of the app, also when the answer is hidden, and in the next language once that is changed", { tags: ["notify.answer", "app.language"] }, async (t) => {
+  const { ana, browser, signIn, turnOn, deliver, next, say } = await setting(t), b = await browser()
+  await signIn(b, "Ana")
+  await turnOn(b)
+  // A language that Fenir doesn't have, kept as one is that it has.
+  const speak = async (language: string, words: Record<string, string>) => {
+    await b.page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await b.page.evaluate(async ({ language, words }) => {
+      await (await caches.open((await caches.keys())[0]!)).put(`/words/${language}.json`, new Response(JSON.stringify(words), { headers: { "content-type": "application/json" } }))
+      localStorage.setItem("fenir.language", language)
+    }, { language, words })
+    await b.page.reload()
+    await expect(b.page.locator("html")).toHaveAttribute("lang", language)
+  }
+  await speak("en-XA", { "New answer": "Néw ánswér", "There’s no whole answer. Open the chat to go on.": "Nó whólé ánswér" })
+  const hide = b.page.getByRole("switch", { name: "Show the beginning of the answer" })
+  await hide.click()
+  await expect(hide).toHaveAttribute("aria-checked", "false")
+  const body = async () => (await shown(b.page)).map((n) => n.body)
+  await say(ana, "say Tea is ready")
+  await deliver(b, await next(1))
+  await expect.poll(body).toEqual(["Néw ánswér"])
+  await say(ana, "fail")
+  await deliver(b, await next(2))
+  await expect.poll(body).toEqual(["Nó whólé ánswér"])
+  await speak("en-XB", { "New answer": "Another" })
+  await say(ana, "say Cake is ready")
+  await deliver(b, await next(3))
+  await expect.poll(body).toEqual(["Another"])
+})

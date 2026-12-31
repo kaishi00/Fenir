@@ -42,7 +42,7 @@ const shelf = (mode, f) => new Promise((done, fail) => {
   }
 })
 
-const kept = () => shelf("readonly", (s) => { const all = ["device", "preview", "ids", "read", "shown", "newest"].map((k) => s.get(k)); return { get result() { return all.map((r) => r.result) } } })
+const kept = () => shelf("readonly", (s) => { const all = ["device", "preview", "ids", "read", "shown", "newest", "language"].map((k) => s.get(k)); return { get result() { return all.map((r) => r.result) } } })
 /**
  * Takes away what shouldn't be there any more, by the same rule as in notices.ts, and says how many there were. An iPhone
  * doesn't know that one with the same tag takes the place of the one before.
@@ -63,8 +63,19 @@ self.addEventListener("push", (e) => {
     }
   }))
 })
+/** What a notification says in the app's own words, in the language of the app here (notices.ts). In English if that can't be had. */
+async function speaker(language) {
+  let words = {}
+  if (language && language !== "en") try {
+    const f = `/words/${language}.json`, got = await caches.match(f) ?? await fetch(f, { signal: AbortSignal.timeout(4000) })
+    if (isWords({ pathname: f }, got)) words = await got.json()
+  } catch { /* English does */ }
+  return (text, about) => words[about ? `${text} // ${about}` : text] || text
+}
+/** Told apart also where nothing of the chat may show. A new kind gets its own words here. */
+const plainly = (why, say) => why === "test" ? say("Notifications work on this device.") : why === "answered" ? say("New answer") : why === "reminder" ? say("Reminder", "a notification that the person asked for") : say("There’s no whole answer. Open the chat to go on.")
 async function show(e) {
-  const [mine, preview, ids = [], read = {}, shown = {}, newest = {}] = await kept()
+  const [mine, preview, ids = [], read = {}, shown = {}, newest = {}, language] = await kept()
   // Nobody here wants any. A subscription that is still there was left behind.
   if (!mine) { const old = await self.registration.pushManager.getSubscription(); await old?.unsubscribe(); return }
   let told
@@ -72,7 +83,7 @@ async function show(e) {
   if (told.device !== mine) return // for someone who had this browser before. The subscription there is now may be a new one, so it stays
   const { chat, at } = told, again = ids.includes(told.id), tag = told.slot ?? chat ?? "test" // a reminder keeps a place of its own beside what else its chat has
   if (chat && (at <= (read[chat] ?? 0) || at < (shown[tag] ?? 0))) return // it was read by now, or a newer one overtook it
-  const key = crypto.randomUUID(), plain = told.why === "test" ? "Notifications work on this device." : told.why === "answered" ? "New answer" : told.why === "reminder" ? "Reminder" : "There’s no whole answer. Open the chat to go on."
+  const key = crypto.randomUUID(), plain = plainly(told.why, await speaker(language))
   await self.registration.showNotification(told.bot, { body: (preview !== false && told.preview) || plain, tag, data: { device: mine, chat, at, plain, key }, icon: "/icon-192.png", ...(again ? { silent: true } : { renotify: true }) })
   await shelf("readwrite", (s) => {
     if (chat) s.put(Object.fromEntries(Object.entries({ ...shown, [tag]: at }).sort((a, b) => b[1] - a[1]).slice(0, 200)), "shown")

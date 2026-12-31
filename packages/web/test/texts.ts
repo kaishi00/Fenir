@@ -32,7 +32,7 @@ export type Found = { texts: Map<string, Set<string>>; wrong: string[] }
 function look(file: string, server: boolean, found: Found): void {
   const code = fs.readFileSync(path.join(root, file), "utf8"), { program, errors: bad } = parseSync(file, code)
   if (bad.length) throw new Error(`${file}: ${bad[0]!.message}`)
-  const says = server || /\/words\.ts"/.test(code) // some have a say of their own
+  const says = server || file.endsWith("/keep.js") || /\/words\.ts"/.test(code) // some have a say of their own
   const strict = server || !notYet.has(file), at = (n: Node) => `${file}:${code.slice(0, n.start).split("\n").length}`
   const wrong = (n: Node, what: string) => { const line = `${at(n)}: ${what}`; if (!found.wrong.includes(line)) found.wrong.push(line) }
   function takes(n: Node, call: Node): void {
@@ -98,7 +98,7 @@ const oneWay = /(?:^|[\s;{])((?:margin|padding|border)-(?:left|right)[\w-]*|left
 export function find(): Found {
   const found: Found = { texts: new Map(), wrong: [] }
   for (const f of files("packages/web/src")) {
-    if (/\.tsx?$/.test(f)) look(f, false, found)
+    if (/\.tsx?$/.test(f) || f.endsWith("/keep.js")) look(f, false, found)
     // Signs are drawn, and look the same everywhere.
     if (f.endsWith(".css") && !notYet.has(f) && f !== "packages/web/src/status.css") for (const [i, line] of fs.readFileSync(path.join(root, f), "utf8").split("\n").entries()) {
       const no = oneWay.exec(line)
