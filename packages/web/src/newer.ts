@@ -1,0 +1,38 @@
+// Moves an open page to a new version of the app. keep.js fetches it beside the old one, which would otherwise stay
+// for as long as the page is open, and leave out whatever only the new one knows.
+import { line } from "./chats/connection.ts"
+import { app, unkept } from "./chats/state.ts"
+import { place } from "./places.ts"
+
+/** For so long away, nobody is in the middle of something there, such as taking a photo for a message. */
+const awayMs = 600_000
+let is = false, touched = false, left = 0
+const load = () => { if (is && !unkept.get() && !app.get().unsent.some((u) => u.how === "sending")) location.reload() }
+
+/** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. */
+export async function getNew(): Promise<void> {
+  if (is) return location.reload() // it is here already
+  const all = navigator.serviceWorker, came = new Promise((go) => { all?.addEventListener("controllerchange", go, { once: true }); setTimeout(go, 20_000) })
+  const r = await all?.getRegistration().catch(() => undefined)
+  if (r && await r.update().then(() => true, () => false)) await came
+  location.reload()
+}
+
+export function keepNew(): void {
+  const all = navigator.serviceWorker
+  if (!all) return
+  for (const e of ["pointerdown", "keydown", "wheel"]) addEventListener(e, () => { touched = true }, { passive: true, capture: true, once: true })
+  if (all.controller) all.addEventListener("controllerchange", () => { is = true; if (!touched) load() }) // the first one ever is no newer than this page
+  // Someone who goes elsewhere is done with what was here, and what they were writing in a chat is kept.
+  place.on(() => { if (is) setTimeout(load) }) // once a message that goes with it is on its way
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") left = Date.now()
+    else if (Date.now() - left > awayMs && !["settings", "bot", "memory"].includes(place.get().id)) load()
+  })
+  // Once the page is there, since it only helps the next time.
+  setTimeout(() => void all.register("/keep.js").then((r) => {
+    // A server that was away may have come back with a new version. Where a browser blocks this, `r` can be nothing.
+    let on = line.get().on
+    line.on(() => { const now = line.get().on; if (now && !on) void r?.update().catch(() => {}); on = now })
+  }).catch(() => {}), 2000)
+}

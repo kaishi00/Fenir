@@ -1,5 +1,6 @@
 import { id, integer, object, parseSpaces, text, type Space } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { copy as copyText, wordFor } from "../copy.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { sizeOf } from "../files/files.tsx"
@@ -64,7 +65,7 @@ export function People({ me }: { me: Me }) {
         </li>)}
       </ul> : <p className="muted" role="status">Loading who is here</p>}
       <p className="problem" role="alert">{problem}</p>
-      {owner && (open ? <InviteForm close={(one) => { setOpen(false); if (one) { setSaid(`The link for ${one.name} is ready.`); requestAnimationFrame(() => document.getElementById(`copy-${one.id}`)?.focus()) } else back() }} />
+      {owner && (open ? <InviteForm close={(one) => { flushSync(() => { setOpen(false); if (one) setSaid(`The link for ${one.name} is ready.`) }); if (one) { requestAnimationFrame(() => document.getElementById(`copy-${one.id}`)?.focus()) } else back() }} />
         : <div><button className="button first" ref={opener} onClick={() => { setOpen(true); setSaid(""); setProblem("") }}><Icon name="plus" size={16} />Invite someone</button></div>)}
       <Said>{said}</Said>
     </section>

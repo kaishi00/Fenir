@@ -27,7 +27,7 @@ export async function browser(page: Page, { permission = "default", says = "gran
       await w.slow
       return sub = s
     } }, getNotifications: async () => [], showNotification: async () => {} }
-    put(navigator, "serviceWorker", { register: async () => r, ready: r.active ? Promise.resolve(r) : new Promise(() => {}), getRegistration: async () => r, addEventListener() {} })
+    put(navigator, "serviceWorker", { register: async () => r, ready: r.active ? Promise.resolve(r) : new Promise(() => {}), getRegistration: async () => r, addEventListener() {}, removeEventListener() {} })
   }, { permission, says, without, agent })
   return asked
 }

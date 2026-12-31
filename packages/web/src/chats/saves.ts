@@ -27,9 +27,11 @@ export type Upload = Attached & { where: string | null; created: number; has: nu
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */
-export type Head = Omit<AppState, "messages"> & { person: string; place: string | undefined; next: string | null; listed: boolean; older: Record<string, string | null>; models: Models | undefined; reads: Record<string, Read> }
+export type Head = Omit<AppState, "messages"> & { person: string; place: string | undefined; next: string | null; listed: boolean; older: Record<string, string | null>; models: Models | undefined; reads: Record<string, Read>; /** Which version of the app saved it. */ by?: string }
 export type Saved = { head: Head; messages: Record<string, Message[]>; unsent: Unsent[]; uploads: Upload[] }
 
+/** This version of the app: the name of its file has a sum of all that is in it. */
+export const version = new URL(import.meta.url).pathname
 const name = "fenir", shelf = "saved"
 let opening: Promise<IDBDatabase> | undefined
 const open = () => opening ??= new Promise<IDBDatabase>((done, fail) => {
@@ -68,7 +70,7 @@ export const empty = (person: string): Head => ({ person, place: undefined, bots
 /** `changed`: the chats whose messages changed. Without any, they go. */
 export const write = (head: Head, changed: [chat: string, messages: Message[] | undefined][]): Promise<unknown> => shelfFor("readwrite", (s) => {
   s.put(head.person, "person")
-  s.put(head, "head")
+  s.put({ ...head, by: version }, "head")
   for (const [chat, m] of changed) if (m) s.put(m, `chat ${chat}`); else s.delete(`chat ${chat}`)
 })
 /** Only those that changed, each on its own, so that two tabs keep each other's. */

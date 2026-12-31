@@ -20,6 +20,10 @@ export type Own = "local" | "household"
 
 /** The file that asks the system to start the household's runner. */
 export const householdWanted = "household-wanted"
+/** What the household's machine was last made or updated for. */
+export const householdMade = "household-made"
+/** The setting that says why the household's commands wait, while their machine is made. */
+export const householdSays = "household-says"
 
 export function openPairing(server: Server, now: () => number = Date.now) {
   const { db } = server

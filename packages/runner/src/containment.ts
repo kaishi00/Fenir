@@ -22,8 +22,9 @@ const windows = process.platform === "win32", mac = process.platform === "darwin
  * `work` is the job's folder, `home` its own home folder and `temporary` its
  * folder for temporary files. The runner's folder is closed, apart from those
  * three. So is each of `closed`. `space` holds all jobs of one space. `output` is the file it prints to.
+ * `out`: what keeps it out of the home, if that is outside this computer.
  */
-export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[]; homeClosed: boolean; networks: string[] }
+export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[]; homeClosed: boolean; networks: string[]; out?: string | undefined }
 export type Contained = {
   file: string; args: string[]; cwd: string; env: Record<string, string>
   /** What it tried and was refused. */
@@ -210,7 +211,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   }
   const links: string[] = [], name = `fenir-${id}`
   // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
-  const filter = l.homeClosed ? openWayOut(openHome({ networks: () => l.networks })) : undefined
+  const filter = l.homeClosed && !l.out ? openWayOut(openHome({ networks: () => l.networks })) : undefined
   const close = async () => {
     filter?.close()
     filter?.closeAllConnections()
@@ -221,7 +222,7 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
   try {
     const apple = mac ? await linkAppleFolders(name, temporary, links) : []
     if (filter) { filter.listen(0, "127.0.0.1"); await once(filter, "listening") }
-    const via = filter && `http://127.0.0.1:${(filter.address() as net.AddressInfo).port}`
+    const via = l.homeClosed && l.out ? l.out : filter && `http://127.0.0.1:${(filter.address() as net.AddressInfo).port}`
     await SandboxManager.initialize({
       network: { ...(via ? { parentProxy: { http: via, https: via, noProxy: "" } } : {}), allowedDomains: l.hosts, deniedDomains: [], deniedResolvedAddresses: localNetworks, strictAllowlist: true },
       filesystem: {

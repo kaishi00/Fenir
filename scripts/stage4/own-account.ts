@@ -25,12 +25,12 @@ key = (await ask("POST", again ? "/v1/sign-in" : "/v1/set-up", again ? ana : { .
 let { space } = await ask("GET", "/v1/me")
 
 /** Without a computer's name, so on Fenir's own. */
-async function run(level: "contained" | "trusted", command: string) {
-  const { id } = await ask("POST", `/v1/spaces/${space}/commands`, { job: "check", command, shell: windows ? "powershell" : "bash", level, hosts: [], timeoutMs: 150_000 })
-  for (const end = Date.now() + 180_000; ; await new Promise((r) => setTimeout(r, 200))) {
+async function run(level: "contained" | "trusted", command: string, hosts: string[] = [], shell = windows ? "powershell" : "bash", ms = 180_000) {
+  const { id } = await ask("POST", `/v1/spaces/${space}/commands`, { job: "check", command, shell, level, hosts, timeoutMs: 150_000 })
+  for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 200))) {
     const v = await ask("GET", `/v1/spaces/${space}/commands/${id}`)
     if (v.state === "settled") return v
-    assert.ok(Date.now() < end, `${command} is still ${v.state}`)
+    assert.ok(Date.now() < end, `${command} is still ${v.state}: ${v.waiting}`)
   }
 }
 // Only who is signed in at the screen can contain commands on Windows. And where all programs can read the server's data, the runner refuses the others.
@@ -56,9 +56,10 @@ if (windows && !again) {
 }
 const runners = (await ask("GET", "/v1/runners")).runners as { kind: string; connection: string }[]
 // The household's hasn't started yet, since nobody has needed it.
-assert.deepEqual(runners.map((r) => [r.kind, r.connection]).sort(), [...(process.platform === "linux" ? [["household", "disconnected"]] : []), ["local", "connected"]])
+assert.deepEqual(runners.map((r) => [r.kind, r.connection]).sort(), [["household", "disconnected"], ["local", "connected"]])
 
-if (process.platform === "linux") {
+// On a Mac or PC they are in a machine that is made now, which takes some minutes. GitHub's usual Macs can't run one.
+if (process.platform === "linux" || process.env.HOUSEHOLD) {
   const mine = os.homedir(), left = `${mine}/.fenir-check`
   fs.writeFileSync(left, "x", { mode: 0o644 })
   const joined: { key: string; space: string }[] = []
@@ -71,7 +72,7 @@ if (process.platform === "linux") {
     joined.push({ key, space: (await ask("GET", "/v1/me")).space })
   }
   const [ben, gia] = joined as [typeof joined[0], typeof joined[0]]
-  const as = (who: typeof ben, command: string) => { key = who.key; space = who.space; return run("contained", command) }
+  const as = (who: typeof ben, command: string, hosts: string[] = []) => { key = who.key; space = who.space; return run("contained", command, hosts, "bash", 900_000) }
   const hello = await as(ben, "id -un; echo ben > mine; pwd")
   const [account, work] = hello.output.head.trim().split("\n")
   assert.deepEqual([hello.outcome, account], [{ kind: "ended", exitCode: 0 }, "fenir-home"])
@@ -80,12 +81,17 @@ if (process.platform === "linux") {
     const v = await as(gia, command)
     assert.ok(v.outcome.kind === "ended" && v.outcome.exitCode !== 0, `Gia: ${command} gave ${JSON.stringify(v)}`)
   }
+  // Out through the filter, which is on this side, and only to the sites that were named.
+  assert.match((await as(ben, "curl -s -m 30 -o /dev/null -w '%{http_code}' https://nodejs.org/", ["nodejs.org"])).output.head, /^[23]/)
+  assert.notEqual((await as(ben, "curl -s -m 10 https://nodejs.org/")).outcome.exitCode, 0)
+  if (process.platform === "linux") {
   // Only its own account can look into the share, so this asks as root.
   const share = (name: string) => spawnSync("sudo", ["-n", "cat", `/sys/fs/cgroup/system.slice/fenir-household.service/person-${gia.space}/${name}`], { encoding: "utf8" }).stdout
   const sleeps = as(gia, "sleep 3")
   for (const end = Date.now() + 20_000; !share("cgroup.procs"); await new Promise((r) => setTimeout(r, 100))) assert.ok(Date.now() < end, "Gia's command has no share of its own")
   assert.match(share("memory.max"), /^\d+$/m)
   await sleeps
+  }
   fs.rmSync(left)
   console.log("Everyone else's run as fenir-home, and one person's couldn't reach another's, the owner's or the server's.")
 }
