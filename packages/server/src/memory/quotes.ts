@@ -5,15 +5,23 @@ import { wordsOf } from "./words.ts"
 export const loose = (t: string) => t.normalize("NFKC").toLowerCase().replace(/[‘’‚′]/g, "'").replace(/[“”„«»″]/g, '"').replace(/\s+/g, " ").trim()
 /** `words` have to say something: "it" is in nearly every text. */
 export const quoted = (text: string, words: string): boolean => wordsOf(words).length > 0 && loose(text).includes(loose(words))
-/** The same for words that needn't say anything by themselves, such as "yes, please" to a question. */
-export const copied = (text: string, words: string): boolean => loose(words) !== "" && loose(text).includes(loose(words))
 /** In writing with spaces between words, words don't begin or end inside of one. */
 export const letter = "(?![\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}])[\\p{L}\\p{M}\\p{N}]"
 const within = new RegExp(`${letter}$`, "u"), begins = new RegExp(`^${letter}`, "u")
 /** The same, but only as whole words: "I like tea" isn't in "I like teams". For words that aren't saved yet. */
-export function quotedWhole(text: string, words: string): boolean {
-  if (!quoted(text, words)) return false
+export const quotedWhole = (text: string, words: string): boolean => quoted(text, words) && copied(text, words)
+/** The same for words that needn't say anything by themselves, such as "yes, please" to a question. */
+export function copied(text: string, words: string): boolean {
+  if (!/[\p{L}\p{N}]/u.test(words)) return false
   const all = loose(text), it = loose(words), first = begins.test(it), last = within.test(it)
   for (let at = all.indexOf(it); at >= 0; at = all.indexOf(it, at + 1)) if (!(first && within.test(all.slice(Math.max(0, at - 2), at))) && !(last && begins.test(all.slice(at + it.length, at + it.length + 2)))) return true
   return false
 }
+
+/**
+ * Whether words of the person ask to remember something, in the languages that people use most. In another one, or put in
+ * another way, they are asked. "Do you remember" asks for something else.
+ */
+const wish = new RegExp(`(?<!${letter})(remember(?!s|ed|ing)|memori[sz]e|keep in mind|merk[e]? (dir|es|das|euch)|behalte|onthoud|recuerda|recuérda|acuérdate|memoriza|souviens|retiens|mémorise|lembre|lembra|ricorda|ricordati|zapamiętaj|запомни|запомните|запам.ятай|kom ihåg|husk at|muista|hatırla|aklında tut|ingatlah|ingat bahwa|nhớ|تذكر|याद रख|记住|記住|记下|記下|覚えて|기억해)`, "u")
+const whether = /(^|[^\p{L}])(do|did|does|don't|didn't|can't) (you|i|we) (still )?(even )?remember/u
+export const asksToRemember = (words: string): boolean => wish.test(loose(words)) && !whether.test(loose(words))

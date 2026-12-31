@@ -102,8 +102,7 @@ CREATE TABLE asks (
 
 | What is marked | `remember`, a correction, a forget, later saving a skill |
 | --- | --- |
-| This answer has 2, or the message it answers does | Only as a card |
-| This answer has 1 | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. They also have to be about it: half of the words of what is saved are in them, and at least one of each thing that is forgotten. Otherwise a card |
+| Something | Saved if `quote` is in one of the person's own messages in this chat and is about it: half of the words of what is saved are in it. Also if the message being answered asks to remember something ("Read it and remember when it opens"), since then what the page says is what they asked for. A correction or a forget needs words about it (at least one of each thing that is forgotten) that were said after what it changes, and with 2 in the message being answered. Otherwise a card (Eric, 2026-12-30: information is not authority, and reading alone brings no card) |
 | Nothing | As today |
 
 - `Did` gets `{ kind: "asks"; id: string; what: "remember" | "correct" | "forget"; text: string | null; replaces: string[]; answer: "open" | "done" | "declined" }`. Its texts are looked up when it is read, as for the others.

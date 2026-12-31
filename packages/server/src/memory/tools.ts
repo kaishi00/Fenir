@@ -1,11 +1,11 @@
 // What a bot can do with its memory while it answers. The bot and the chat come
 // from the server. What a model says about its sources is checked against what
 // the person wrote.
-import { most as limits } from "@fenir/protocol"
+import { most as limits, type Memory as Remembered } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
-import { markOf, readOutside } from "../outside.ts"
+import { askedBefore, markOf, readOutside } from "../outside.ts"
 import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
@@ -15,7 +15,7 @@ import type { AsksOpen, Wanted } from "./asks.ts"
 import { stillNamed } from "./forget.ts"
 import { alike, changedSince } from "./given.ts"
 import { factOf, naming } from "./places.ts"
-import { copied, quoted } from "./quotes.ts"
+import { asksToRemember, copied, quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { looksSecret, withoutSecrets } from "./secrets.ts"
 import { wordsOf } from "./words.ts"
@@ -30,7 +30,7 @@ const mostAlike = 3
 const text = (description: string) => ({ type: "string", description })
 const whenToKeep = "Use it when they ask, or say something that will matter later, whatever it is about. Not for small talk, secrets, one-time questions, a passing cold, or a diagnosis of yours."
 /** For a bot that doesn't notice anything by itself. */
-const onlyAsked = "Use it only when they ask: they turned off that you keep things by yourself. Never for secrets."
+const onlyAsked = "Use it only when they ask, as they chose. Never for secrets or a diagnosis of yours."
 const described = {
   search_memory: {
     name: "search_memory", description: "Looks through your memories and your old chats with this person. Use it for something from before that isn't here.",
@@ -69,6 +69,8 @@ function passageOf(db: Db, bot: string, code: string): { id: string; chat: strin
   if (found.length !== 1) throw new Refused("There is no passage with this code. Take one that a search gave.")
   return found[0]!
 }
+
+const saidAt = (db: Db, message: string) => db.prepare("SELECT created FROM messages WHERE id = ?").get(message)?.created as number | undefined
 
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
 function saidIn(db: Db, chat: string, words: string | undefined, is = quoted): string | undefined {
@@ -159,15 +161,26 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
           return id
         })
         const said = saidIn(db, chat, quote), changed = saidIn(db, chat, change), mark = now ? markOf(db, now.id) : 0, theirs = [said && quote, changed && change].filter((x) => x).join("\n")
-        /** What comes from outside could be written to be remembered. So the person is asked, unless it only is in what came before, and they said it themselves: at least such a part of the words of each of these texts. */
-        const asking = (texts: string[], part: number) => (now && (mark === 2 || (mark === 1 && !vouches(theirs, texts, part))) ? async (w: Wanted) => {
+        /**
+         * What comes from outside informs a bot and allows it nothing. So once some is in what it read, only the person's own
+         * words let it save or forget: at least such a part of the words of each of these texts, or that they ask for it now.
+         * Without them they are asked. For what is `old` they have to be about this moment: said after it, and now if this
+         * answer read something itself.
+         */
+        const lately = now ? askedBefore(db, chat, saidAt(db, now.id)!) : [], isNow = (id: string | undefined) => id !== undefined && lately.includes(id)
+        const words = [said, changed].filter((x) => x !== undefined), since = Math.min(...words.map((id) => saidAt(db, id)!))
+        const vouched = (texts: string[], part: number, old?: number) => (old === undefined && isNow(said) && asksToRemember(quote!))
+          || (vouches(theirs, texts, part) && (old === undefined || (since >= old && (mark === 1 || words.every(isNow)))))
+        /** When the person said the last of these, or else when it was saved. */
+        const latest = (all: Remembered[]) => Math.max(0, ...all.map((m) => (m.message && saidAt(db, m.message)) || m.created))
+        const asking = (texts: string[], part: number, old?: number) => (now && mark && !vouched(texts, part, old) ? async (w: Wanted) => {
           if (memory.forgot(a, bot) !== forgot) throw new Refused("Not saved: something was forgotten in the meantime.")
-          return { text: "Not done yet: something from outside Fenir is in what you read, so the person decides. They see a card for it now, and it counts once they agree.", did: await asks.ask(a, now.id, w, signal) }
+          return { text: "Not done yet: it isn't in the person's own words, and what you read from outside Fenir can't decide it. They see a card for it now, and it counts once they agree.", did: await asks.ask(a, now.id, w, signal) }
         } : undefined)
         if (gone !== undefined) {
-          const old = (gone as string[]).filter((x) => idOf("p", x) !== undefined), ids = named((gone as string[]).filter((x) => !old.includes(x))), messages = old.map((x) => passageOf(db, bot, x).id), known = (await Promise.all(ids.map(async (id) => (await memory.one(a, bot, id).catch(() => undefined))?.text ?? []))).flat(), about = [...known, ...(fact === undefined ? [] : [fact])]
+          const old = (gone as string[]).filter((x) => idOf("p", x) !== undefined), ids = named((gone as string[]).filter((x) => !old.includes(x))), messages = old.map((x) => passageOf(db, bot, x).id), goes = (await Promise.all(ids.map((id) => memory.one(a, bot, id).catch(() => [])))).flat(), known = goes.map((m) => m.text), about = [...known, ...(fact === undefined ? [] : [fact])]
           signal.throwIfAborted()
-          const text = db.prepare("SELECT text FROM messages WHERE id = ?"), card = asking([...about, ...messages.map((id) => text.get(id)!.text as string)], 0)
+          const text = db.prepare("SELECT text FROM messages WHERE id = ?"), card = asking([...about, ...messages.map((id) => text.get(id)!.text as string)], 0, Math.max(latest(goes), ...messages.map((id) => saidAt(db, id)!)) + 1)
           if (card && fact !== undefined && looksSecret(fact)) throw new Refused("Not done: that holds a password, key or number that must stay secret. Say what it is about without it.")
           if (card && fact !== undefined && fact.length > limits.memory) throw new Refused(`Not done: say what it is about in at most ${limits.memory} characters.`)
           if (card) return card({ what: "forget", ...(fact === undefined ? {} : { text: fact }), memories: [...new Set(ids)], messages: [...new Set(messages)] })
@@ -187,8 +200,9 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         if (change !== undefined && !(names as string[]).length) throw new Refused('Not saved: "change" only goes with "replaces". Name the memories that aren\'t true any more, or leave it out.')
-        if (!notices(db, bot) && saidIn(db, chat, given(input, "asked"), copied) === undefined) throw new Refused('Not saved: this person has you keep only what they ask you to. If they asked, save it again with "asked", their exact words for that. If they didn\'t, leave it, or ask whether to keep it.')
-        const card = asking([`${fact!} ${applies ?? ""}`], 0.5)
+        if (!notices(db, bot) && (!now || !isNow(saidIn(db, chat, given(input, "asked"), copied)))) throw new Refused('Not saved: this person has you keep only what they ask you to. If they asked, save it again with "asked", their exact words for that. If they didn\'t, leave it, or ask whether to keep it.')
+        const card = asking([`${fact!} ${applies ?? ""}`], 0.5, (names as string[]).length && mark ? latest((await Promise.all(named(names as string[]).map((id) => memory.one(a, bot, id).catch(() => [])))).flat()) : undefined)
+        signal.throwIfAborted()
         if (card) {
           const text = memory.check(a, bot, { text: fact!, ...(applies === undefined ? {} : { applies }), basis: "said" }), old = named(names as string[])
           return card({ what: old.length ? "correct" : "remember", text, ...(applies === undefined ? {} : { applies }), ...(old.length ? { memories: [...new Set(old)] } : {}) })
