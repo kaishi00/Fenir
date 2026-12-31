@@ -9,6 +9,8 @@ import { openServer } from "../src/storage.ts"
 import { services } from "./search-services.ts"
 import { standin } from "./standin.ts"
 
+const atHome = (port: number) => ({ openAt: { address: "127.0.0.1", port } })
+
 test("each kind is asked, and what an order did is seen", async (t) => {
   const s = await services(t), dir = folder(t), server = openServer(dir), owner = server.addPerson("Ana", "owner"), ai = standin({}), ask = ai.ask
   server.close()
@@ -25,7 +27,7 @@ test("each kind is asked, and what an order did is seen", async (t) => {
     if (last.text.startsWith("Make me an Excel")) return uses("make_file", { name: "budget.xlsx", content: "## Budget\nRent,950\nTotal,=SUM(B1:B1)" })
     return says(f === facts[0] ? "Behind the blue lantern" : f ? "I can't find that" : "Hello")
   }
-  const r = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, most: 1e9, each: 2 })
+  const r = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, atHome, most: 1e9, each: 2 })
   assert.deepEqual([r.failed, r.stopped], [[], false])
   const of = (kind: string) => r.results.filter((x) => x.kind === kind).map((x) => [x.id, x.ok, x.why])
   assert.deepEqual(of("pdf"), [["page 148", true, undefined], ["page 163", false, "not looked for"], ["page 131", false, "not looked for"], ["page 152", false, "not looked for"]])
@@ -36,9 +38,12 @@ test("each kind is asked, and what an order did is seen", async (t) => {
   assert.ok(r.results.every((x) => x.requests >= 1 && x.input > 0))
   assert.match(report(r, "A stand-in"), /\| needs \| 2 \| 0 \| 1 \| 1 \| 1 \|/)
   // What an earlier run has isn't asked again.
-  const saved: number[] = [], asked = tools.length, more = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, most: 1e9, each: 3, only: ["needs", "pdf"], had: r, save: (x) => saved.push(x.results.length) })
+  const saved: number[] = [], asked = tools.length, more = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, atHome, most: 1e9, each: 3, only: ["needs", "pdf"], had: r, save: (x) => saved.push(x.results.length) })
   assert.deepEqual([more.results.length, saved.length, new Set(more.results.map((x) => `${x.kind}.${x.id}`)).size], [r.results.length + 3, 3, r.results.length + 3])
   assert.ok(tools.length - asked <= 8 && more.tokens > r.tokens)
-  const made = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, most: 1e9, only: ["orders"] })
+  // The script by itself opens nothing at home.
+  const files = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, most: 1e9, only: ["orders"], each: 1 })
+  assert.deepEqual(files.results.map((x) => x.id), ["file.remember"])
+  const made = await tryWeb({ dir, owner, model: { account: "stand-in", model: "stand-in" }, standin: ai, parallelAt: s.parallelAt, atHome, most: 1e9, only: ["orders"] })
   assert.match(made.results.find((x) => x.id === "page.file")!.why ?? "", /^files: 0 became 1/)
 })

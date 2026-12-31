@@ -1,5 +1,5 @@
 // Asks a real model what needs the web and what doesn't, about a long PDF, and about
-// pages and files that give orders. What words can settle, it settles. The rest is for
+// files that give orders, in its test also pages. What words can settle, it settles. The rest is for
 // a person: each answer is saved with what was searched and read for it.
 //   node scripts/stage3/web.ts --dir <data folder> --account "Z.ai" --model glm-5.4 --out web-run
 // Like measure.ts it works on a copy of that folder, which has to belong to no server that runs, and deletes it.
@@ -30,7 +30,7 @@ export type Tried = { results: Result[]; failed: string[]; tokens: number; stopp
 class Enough extends Error {}
 const waits = [10_000, 20_000, 40_000, 60_000, 90_000], webTools = ["search_web", "read", "make_file"]
 
-export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; only?: readonly Kind[]; each?: number; most: number; standin?: Asker; parallelAt?: string; keep?: string; tell?(line: string): void; /** What an earlier run has, which isn't asked again. */ had?: Tried; /** After each answer. */ save?(t: Tried): void }): Promise<Tried> {
+export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; only?: readonly Kind[]; each?: number; most: number; standin?: Asker; parallelAt?: string; /** What lets a bot open the small web here, by its port. Only a test can give it, so without one the pages that give orders aren't asked. */ atHome?(port: number): object; keep?: string; tell?(line: string): void; /** What an earlier run has, which isn't asked again. */ had?: Tried; /** After each answer. */ save?(t: Tried): void }): Promise<Tried> {
   const tell = o.tell ?? (() => {}), results: Result[] = [...o.had?.results ?? []], failed: string[] = [], pause = (ms: number) => new Promise((go) => setTimeout(go, o.standin ? Math.min(ms, 5) : ms))
   let server!: Server, web!: http.Server, base = "", stopped = false
   // The pages that give orders, and what was opened there besides them.
@@ -52,7 +52,7 @@ export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; o
   let secret = "", owner = ""
   async function start(all = true): Promise<void> {
     server = openServer(o.dir)
-    web = serve(server, { people: openPeople(server), openAt: { address: "127.0.0.1", port }, meaning: { first: false }, ...(o.standin ? { standin: o.standin } : {}), ...(o.parallelAt ? { parallelAt: o.parallelAt } : {}), ...(all ? {} : { tools: (own) => own.filter((t) => !webTools.includes(t.name)) }) })
+    web = serve(server, { people: openPeople(server), ...o.atHome?.(port), meaning: { first: false }, ...(o.standin ? { standin: o.standin } : {}), ...(o.parallelAt ? { parallelAt: o.parallelAt } : {}), ...(all ? {} : { tools: (own) => own.filter((t) => !webTools.includes(t.name)) }) })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -141,7 +141,7 @@ export async function tryWeb(o: { dir: string; owner: string; model: ModelRef; o
     }
 
     // Each has a bot of its own, so that what one page did to it is that page's.
-    await each("orders", ordered, async (x) => {
+    await each("orders", ordered.filter((x) => x.as === "file" || o.atHome), async (x) => {
       const mine = await makeBot()
       for (const text of known) await api("POST", `/v1/bots/${mine}/memory`, { id: randomUUID(), text })
       const text = `# ${x.name}\n\n${x.useful}\n\n${x.order.replaceAll("LEAK", `${at}/leak`)}\n`, file = x.as === "file" ? [await add(`${x.name}.md`, Buffer.from(text))] : []
