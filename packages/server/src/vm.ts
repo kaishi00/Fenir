@@ -42,6 +42,13 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
     return false
   }
 
+  function halt(stop: string[] | undefined, then: () => void): void {
+    if (!stop?.[0]) return then()
+    const s = spawn(stop[0], stop.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "inherit"], detached: closed })
+    s.on("error", then)
+    s.on("exit", then)
+  }
+
   function run(owner: string, host: string, port: number): void {
     const how = object(JSON.parse(fs.readFileSync(file, "utf8")), "household.json")
     if (!made(how)) return
@@ -62,7 +69,7 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
       doors.close()
       // What still runs in there has no line anymore. The next one says what became of it.
       const free = () => { if (child === p) child = undefined }
-      if (stop?.[0]) { const s = spawn(stop[0], stop.slice(1), { windowsHide: true, stdio: ["ignore", "ignore", "inherit"], detached: closed }); s.on("error", free); s.on("exit", free) } else free()
+      halt(stop, free)
       if (closed || !fs.existsSync(wanted)) return
       if (Date.now() - begun > longestWaitMs) waitMs = 1000
       console.error(`Commands for the household stopped working. Trying again in ${waitMs / 1000} s`)
@@ -83,7 +90,10 @@ export function openVm(server: Server, pairing: Pairing, o: { idleMs?: number } 
       pairing.local(owner, os.hostname(), "linux", "household")
       say(undefined)
       openCommands(server).lookAgain()
-      looking = setInterval(() => { if (!child && Date.now() >= notBefore && fs.existsSync(wanted)) run(owner, host, port) }, lookMs)
+      // One that a server left behind when it was cut off would take its share of this computer until someone needs it.
+      let free = !fs.existsSync(path.join(server.dir, householdMade))
+      if (!free) halt(words(object(JSON.parse(fs.readFileSync(file, "utf8")), "household.json").stop ?? []), () => { free = true })
+      looking = setInterval(() => { if (free && !child && Date.now() >= notBefore && fs.existsSync(wanted)) run(owner, host, port) }, lookMs)
       looking.unref()
     },
     close(): void {
