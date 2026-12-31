@@ -3,7 +3,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { parseAccount, parseAccounts, parseAsked, parseBots, parseChat, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef } from "@fenir/protocol"
+import { parseAccount, parseAccounts, parseAsked, parseBots, parseChat, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef, type Offered } from "@fenir/protocol"
 import { look, type Db } from "../../packages/server/src/storage.ts"
 import { Answered, must, needs, pause, until, type Api } from "../checks.ts"
 
@@ -54,12 +54,43 @@ const refusal = (e: Error): string => { if (e instanceof Answered && e.status < 
 async function every<T>(all: Promise<T>[]): Promise<T[]> { await Promise.allSettled(all); return Promise.all(all) }
 /** Someone's own ChatGPT plan, which isn't among their accounts. It has no key or address to try a wrong one of. */
 export const chatgpt = { kind: "plan", id: "chatgpt", name: "ChatGPT" } as const
-/** One account's model answers, is counted, is counted as an estimate when it is cut off, and a key or address that doesn't work changes nothing. */
-export async function account(l: Live, a: Account | typeof chatgpt): Promise<string> {
-  const s = l.owner, { models } = parseModels(await s.api("GET", "/v1/models")), all = models.filter((m) => m.ref.account === a.id)
+async function modelOf(l: Live, a: Account | typeof chatgpt): Promise<Offered> {
+  const { models } = parseModels(await l.owner.api("GET", "/v1/models")), all = models.filter((m) => m.ref.account === a.id)
   const model = all.find((m) => wanted(l, m))
   needs(model, `${a.name} has no model${l.model ? ` called ${l.model}` : ""}. It has: ${all.map((m) => m.name).join(", ") || "none"}`)
   l.tell(`Asking ${model.name} at ${a.name}.`)
+  return model
+}
+
+/** The least share of what a chat goes on with that a provider should have read before. It is nearly all of it when each request finds the one before, and at most two thirds when one of three doesn't, which can happen at the best of them. Before Fenir said which chat a request is of, ChatGPT gave a third. */
+export const leastReused = 0.6
+/** How much of a chat an account's provider reads again at its lower price, over three more messages. It takes about 27,000 tokens. */
+export async function reuse(l: Live, a: Account | typeof chatgpt): Promise<string> {
+  const s = l.owner, model = await modelOf(l, a), things = "river stone lamp garden window bread paper wheel cloud table spoon ladder pencil basket candle bridge harbor meadow button kettle".split(" ")
+  return session(s, model.ref, async (chat) => {
+    // Long enough for every provider to keep it, and new each time, so that nothing is left of it from the last check.
+    const list = Array.from({ length: 1300 }, (_, i) => `${i + 1} ${things[(i * 7 + (i >> 3)) % things.length]}`).join(", ")
+    for (const [i, text] of [`List ${randomUUID()}: ${list}\n\nThis is a made-up list. Answer only: OK`, ...[12, 40, 77].map((n) => `Which word is number ${n}? One word.`)].entries()) {
+      if (i) await pause(3000) // nobody writes faster
+      await say(s, chat, text)
+      whole(await reply(l, s, chat), a.name)
+    }
+    const next = parseAsked(await s.api("GET", `/v1/chats/${chat}/requests`)).filter((r) => r.purpose === "chat").reverse().slice(1)
+    const google = a.kind === "key" && a.provider === "google" // it leaves the number out when it is none
+    const all = next.map((r) => { needs(r.count?.kind === "final" && (google || r.count.tokens.cached !== null), `${a.name} doesn't say how much it had read before`); return r.count.tokens })
+    const input = all.reduce((n, x) => n + x.input, 0), cached = all.reduce((n, x) => n + (x.cached ?? 0), 0)
+    const saw = `${model.ref.model}: ${cached} of ${input} tokens (${Math.floor(cached / input * 100)}%) reused over ${all.length} more messages`
+    // At an address of someone's own there may be nothing that keeps it.
+    const enough = all.length === 3 && cached >= leastReused * input, less = `${saw}, which is less than ${leastReused * 100}%`
+    if (a.kind === "address") needs(enough, less)
+    else must(enough, less)
+    return saw
+  })
+}
+
+/** One account's model answers, is counted, is counted as an estimate when it is cut off, and a key or address that doesn't work changes nothing. */
+export async function account(l: Live, a: Account | typeof chatgpt): Promise<string> {
+  const s = l.owner, model = await modelOf(l, a)
   return session(s, model.ref, async (chat) => {
     const requests = async () => parseAsked(await s.api("GET", `/v1/chats/${chat}/requests`))
     const mark = word()

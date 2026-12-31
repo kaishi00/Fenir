@@ -9,8 +9,9 @@ import { openClaude } from "../packages/server/src/claude.ts"
 import { open, openServer, type Server } from "../packages/server/src/storage.ts"
 import { folder, until } from "../packages/runner/test/helpers.ts"
 import { Answered, Broken, type Api } from "../scripts/checks.ts"
-import { account, accounts, chatgpt, claudePlans, mobile, notified, reconnect, search, together, type Live } from "../scripts/stage2/live.ts"
+import { account, accounts, chatgpt, claudePlans, mobile, notified, reconnect, reuse, search, together, type Live } from "../scripts/stage2/live.ts"
 import { house, type Client } from "./house.ts"
+import { keeps } from "./keeps.ts"
 import { provider } from "./provider.ts"
 
 const side = (name: string, c: Client) => ({ name, api: (async (method, at, body) => { const r = await c.call(method, at, body); if (r.status !== 200) throw new Answered(r.status, r.body.error); return r.body }) as Api })
@@ -52,6 +53,25 @@ test("the checks of keys, addresses and two people at once pass when all is well
   p.down = true
   await assert.rejects(account(l, key!), (e) => !(e instanceof Broken))
   assert.deepEqual(await accounts(l.owner).then((all) => all.map((a) => a.id)), [key!.id, home]) // no wrong one stays, taken or not
+})
+
+test("the check of what is read again passes when a provider finds the chat, fails when it doesn't, and shows nothing where nobody keeps anything", async (t) => {
+  const finds = await provider(), forgets = await provider()
+  t.after(() => Promise.all([finds.close(), forgets.close()]))
+  finds.reads = keeps({ chat: true })
+  forgets.reads = keeps({ chat: true, marks: true }) // it is sent no marks, so it never finds anything
+  finds.models = [{ id: "gpt-5.4" }]
+  forgets.models = [{ id: "openai/gpt-6.3-astra", context_length: 200_000 }]
+  const h = await house(t, "--provider-at", `openai=${finds.providers.openai}`, "--provider-at", `openrouter=${forgets.providers.openrouter}`), ana = await h.owner("Ana"), l = live(ana, ana)
+  for (const provider of ["openai", "openrouter"]) await ana.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "key", provider, key: "sk-of-ana-0001" })
+  await ana.ok("POST", "/v1/accounts", { id: randomUUID(), kind: "address", name: "Home server", address: forgets.address })
+  const all = await accounts(l.owner), of = (name: string) => reuse(l, all.find((a) => a.name === name)!)
+  await Promise.all([
+    of("OpenAI").then((saw) => assert.match(saw, /^gpt-5\.4: \d+ of \d+ tokens \([89]\d%\) reused over 3 more messages$/)),
+    assert.rejects(of("OpenRouter"), (e) => e instanceof Broken && /: 0 of \d+ tokens \(0%\)/.test(e.message)),
+    assert.rejects(of("Home server"), (e) => !(e instanceof Broken) && /less than 60%/.test((e as Error).message)),
+  ])
+  assert.equal((await ana.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
 })
 
 test("the search finds words outside of their own space, and says when it found nothing at all", (t) => {
