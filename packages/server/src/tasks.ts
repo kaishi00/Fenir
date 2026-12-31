@@ -240,6 +240,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     ended(db: Db, chat: string, message: string, end: End): boolean {
       const t = rowOf(db, chat)
       if (!t) return false
+      // The person interrupted what waited for their yes, which is gone with it. What they wrote gets its turn.
+      if (end.pause === "steer" && t.why === "approval") { put(db, chat, "queued"); return true }
       if (t.state !== "running") return true // it was stopped before
       if (end.state === "stopped" && end.pause !== "steer") { put(db, chat, "stopped"); return true }
       if (waitsForFiles(db, chat, true)) { put(db, chat, "queued"); return true }

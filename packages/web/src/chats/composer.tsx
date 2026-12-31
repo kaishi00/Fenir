@@ -113,15 +113,16 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
       setPicked(undefined)
       go({ id: "chat", chat })
     } else {
-      const to = chatId ?? bot!.chat, id = send(to, said, where, wayIn(to, how)), sent = app.get().unsent.find((u) => u.id === id)
+      const to = chatId ?? bot!.chat, id = send(to, said, where, wayIn(to, how ?? (!chatId && usual === "interrupt" ? "steer" : undefined))), sent = app.get().unsent.find((u) => u.id === id)
       if (!sent || !staysOut(app.get(), sent)) flights.set(id, from)
       if (place.id === "home") go({ id: "chat", chat: to })
     }
   }
+  const letOff = () => { clearTimeout(holding.current.timer); holding.current.held = false } // no click comes after that
   // Holding Send opens the same as the arrow beside it.
   const hold = {
     onPointerDown: () => { holding.current = { held: false, timer: setTimeout(() => { holding.current.held = true; more.current?.querySelector<HTMLElement>("[aria-expanded=false]")?.click() }, 450) } },
-    onPointerUp: () => clearTimeout(holding.current.timer), onPointerLeave: () => clearTimeout(holding.current.timer), onPointerCancel: () => clearTimeout(holding.current.timer),
+    onPointerUp: () => clearTimeout(holding.current.timer), onPointerLeave: letOff, onPointerCancel: letOff,
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
     onClick: (e: React.MouseEvent) => { if (holding.current.held) e.preventDefault(); holding.current.held = false },
   }

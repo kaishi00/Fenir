@@ -13,8 +13,9 @@ function gate() {
   return { go: () => new Promise<void>((r) => waiting.push(r)), next: async () => { await until("the next step", () => waiting.length > 0); waiting.shift()!() } }
 }
 /** A chat whose bot has a tool that waits for the test. `hears`: it ends early when the person wrote something. */
-async function setup(t: TestContext, { hears = false } = {}) {
+async function setup(t: TestContext, { hears = false, small = 8000 } = {}) {
   const g = gate(), calls: string[] = []
+  let reads: Tool | undefined
   const tool: Tool = {
     name: "note", description: "Writes something down.", work: "too", input: { type: "object", properties: { text: { type: "string" } } },
     async run(_, __, { text }, ___, news) {
@@ -22,10 +23,12 @@ async function setup(t: TestContext, { hears = false } = {}) {
       return { text: await Promise.race([g.go().then(() => `noted ${text}`), ...(hears ? [new Promise<string>((r) => { if (news!.aborted) r("heard you"); news!.addEventListener("abort", () => r("heard you")) })] : [])]) }
     },
   }
-  const a = await app(t, { tools: [tool], tasks: true }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
+  const a = await app(t, { tools: (long) => { reads = long.tool; return [tool] }, tasks: true, small }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
   const get = async (c = chat): Promise<Chat> => parseChat((await a.ok(ana, "GET", `/v1/chats/${c}`)).chat)
   return {
     a, ana, chat, calls, get, next: g.next,
+    /** What the bot gets when it reads this. */
+    read: async (what: string) => (await reads!.run(a.server.access(ana.person, ana.space), chat, { what }, new AbortController().signal)).text,
     send: (text: string, more: object = {}, id: string = randomUUID(), c = chat) => a.ok(ana, "POST", `/v1/chats/${c}/messages`, { id, text, ...more }),
     change: (id: string, body: object) => a.ok(ana, "PATCH", `/v1/chats/${chat}/waiting/${id}`, body),
     /** The chat in short. */
@@ -263,7 +266,7 @@ describe("a task that waits", () => {
     await s.send("say With a file", { files: [file] }, randomUUID(), task)
     await s.send("say Later", { how: "queue" }, randomUUID(), task)
     let over = false
-    const steps = (async () => { while (!over) { await s.next().catch(() => {}); await new Promise((r) => setTimeout(r, 5)) } })()
+    const steps = (async () => { let gone = 0; while (!over) { if (s.calls.length > gone) { gone++; await s.next() } await new Promise((r) => setTimeout(r, 5)) } })()
     await why(s, task, "limit")
     assert.deepEqual(await s.waits(task), ["say With a file", "say Later"])
     assert.equal((await fetch(`${s.a.base}/v1/files/${file}/bytes?at=0`, { method: "PUT", headers: { connection: "close", authorization: `Bearer ${s.ana.secret}` }, body: bytes })).status, 200)
@@ -272,7 +275,7 @@ describe("a task that waits", () => {
     await s.a.ok(s.ana, "PATCH", `/v1/tasks/${task}`, { most: 1_000_000 })
     await until("both", async () => (await s.all(task)).at(-1) === "done: Later")
     over = true
-    void steps
+    await steps
   })
   test("an interrupt that names the part before reaches the one that is being written", { tags: ["chat.interrupt"] }, async (t) => {
     const s = await setup(t), task = await begin(s, "use note 60 step %n // say Done", { most: 1000 })
@@ -285,6 +288,21 @@ describe("a task that waits", () => {
     await until("the answer", async () => (await s.all(task)).includes("done: Leave it"))
     assert.equal((await s.a.messages(s.ana, task)).find((m) => m.id === now)!.from === "model" && ((await s.a.messages(s.ana, task)).find((m) => m.id === now) as { state: string }).state, "stopped")
   })
+})
+
+test("one that can't be sent at its turn stays and says why when the person sends it", { tags: ["chat.queue"] }, async (t) => {
+  const s = await setup(t), id = randomUUID()
+  await s.a.ok(s.ana, "PATCH", `/v1/chats/${s.chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+  await s.send("use note 1 x")
+  await until("the step", () => s.calls.length === 1)
+  await s.send(`say ${"far too long ".repeat(40_000)}`, { how: "queue" }, id)
+  await s.next()
+  await s.quiet()
+  await until("it to be held", async () => (await s.get()).waiting![0]!.held)
+  assert.equal((await s.all()).length, 2)
+  const r = await s.a.call(s.ana, "PATCH", `/v1/chats/${s.chat}/waiting/${id}`, { how: "queue" })
+  assert.deepEqual([r.status, /too long/.test(r.body.error)], [409, true])
+  assert.equal((await s.get()).waiting!.length, 1)
 })
 
 describe("with files", () => {
@@ -303,6 +321,47 @@ describe("with files", () => {
   }
   const names = (m: Message | undefined) => (m?.from === "person" ? (m.files ?? []).map((f) => f.name) : undefined)
 
+  test("the bot can't read a file that only waits, also after it was taken back, and Remove deletes it", { tags: ["chat.queue"] }, async (t) => {
+    const s = await withFiles(t), f = await s.file("milk.txt", "Two liters of milk"), g = await s.file("eggs.txt", "Six eggs"), id = randomUUID(), other = randomUUID(), db = s.a.db(s.ana), { read } = s
+    for (const x of [f, g]) await x.put()
+    await s.begin()
+    await s.send("say Read it", { how: "queue", files: [f.id] }, id)
+    await s.send("say And this", { how: "queue", files: [g.id] }, other)
+    await until("both to be read", () => db.prepare("SELECT count(*) AS n FROM long WHERE whole = 1").get()!.n === 2)
+    await assert.rejects(read("milk.txt"), /nothing here/)
+    await s.a.ok(s.ana, "DELETE", `/v1/chats/${s.chat}/waiting/${id}`)
+    await assert.rejects(read("milk.txt"), /nothing here/)
+    assert.equal((await s.a.call(s.ana, "GET", `/v1/files/${f.id}`)).status, 200, "it can be in a message box")
+    await s.a.ok(s.ana, "DELETE", `/v1/chats/${s.chat}/waiting/${other}?files=drop`)
+    assert.equal((await s.a.call(s.ana, "GET", `/v1/files/${g.id}`)).status, 404)
+    // Thrown away late, from another tab: the file is in a new message by then.
+    await s.send("say Again", { files: [f.id] })
+    assert.match(await read("milk.txt"), /Two liters of milk/)
+    await s.a.ok(s.ana, "DELETE", `/v1/chats/${s.chat}/waiting/${id}?files=drop`)
+    assert.equal((await s.a.call(s.ana, "GET", `/v1/files/${f.id}`)).status, 200)
+  })
+  test("deleting a chat leaves a file that waits in another", { tags: ["chat.queue"] }, async (t) => {
+    const s = await withFiles(t), f = await s.file("milk.txt", "Two liters of milk"), other = await s.a.chat(s.ana)
+    await f.put(); await f.over()
+    await s.send("say Here", { files: [f.id] }, randomUUID(), other)
+    await s.begin()
+    await s.send("say There", { how: "queue", files: [f.id] })
+    await until("the answer", async () => (await s.all(other)).at(-1) === "done: Here")
+    await s.a.ok(s.ana, "DELETE", `/v1/chats/${other}`)
+    assert.deepEqual((await s.get()).waiting![0]!.files!.map((x) => x.state), ["ready"])
+  })
+  test("an interrupt for an answer that is over holds up nothing with its file", { tags: ["chat.interrupt"] }, async (t) => {
+    const s = await withFiles(t), f = await s.file("milk.txt", "Two liters of milk")
+    await s.send("say Before")
+    await s.quiet()
+    const old = (await s.a.messages(s.ana, s.chat)).at(-1)!.id
+    await s.begin()
+    await s.send("say Late", { how: "interrupt", answer: old, files: [f.id] })
+    assert.deepEqual(await s.waits(), ["say Late"])
+    await s.send("say Meanwhile")
+    await s.next()
+    await until("the answer", async () => (await s.all()).includes("done: Meanwhile"))
+  })
   test("a queued one keeps them, and goes in with them", { tags: ["chat.queue"] }, async (t) => {
     const s = await withFiles(t), f = await s.file("milk.txt", "Two liters of milk"), id = randomUUID()
     await f.put(); await f.over()
@@ -369,5 +428,7 @@ describe("with files", () => {
     await s.change(id, { how: "steer" })
     await until("the first one", async () => (await s.all()).at(-1) === "done: First")
     assert.deepEqual(names(await s.there("say First")), ["eggs.txt"])
+    await s.send("say First", { how: "queue", files: [f.id, g.id] }, id) // a device that never heard that it had arrived
+    assert.equal((await s.a.messages(s.ana, s.chat)).filter((m) => m.text === "say First").length, 1)
   })
 })

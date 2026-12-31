@@ -2,7 +2,7 @@
 import type { How, Waiting } from "@fenir/protocol"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Beside } from "../files/files.tsx"
-import { backInto, takeOut } from "../files/uploads.ts"
+import { backInto } from "../files/uploads.ts"
 import { Icon } from "../icon.tsx"
 import { rise } from "../motion.ts"
 import { pathOf } from "../places.ts"
@@ -27,17 +27,16 @@ export function Waits({ chat, name, onProblem }: { chat: string; name: string; o
     setActs((a) => ({ ...a, [id]: what }))
     onProblem("")
     try {
-      if (what === "edit" || what === "remove") await dropWaiting(chat, id)
+      if (what === "edit" || what === "remove") await dropWaiting(chat, id, what === "remove")
       else await changeWaiting(chat, id, what === "interrupt" ? (writing === undefined ? { how: "steer" } : { how: what, answer: writing }) : { how: what })
       if (what === "edit") backInto(pathOf({ id: "chat", chat }), files)
-      if (what === "remove") for (const f of files) if (f.id !== null) takeOut(f.id)
       if (what === "edit") intoBox(chat, text)
       else if (typesHere()) document.querySelector<HTMLElement>("#message")?.focus()
     } catch (e) { onProblem((e as Error).message) } finally { setActs(({ [id]: _, ...rest }) => rest) }
   }
   if (!all.length) return <p className="unseen" role="status" />
   const held = all.some((w) => w.held), shown = whole ? all : all.slice(0, most)
-  return <div className="waits">
+  return <div className="waits" data-whole={whole ? "" : undefined}>
     <p className="small muted" role="status">{held ? `${name[0]!.toUpperCase()}${name.slice(1)} didn’t get to ${all.length === 1 ? "this one. It goes" : "these. They go"} when you send ${all.length === 1 ? "it" : "them"}.` : all.every((w) => w.how === "steer") ? `Waiting for ${all.length === 1 && all[0]!.files?.length === 1 ? "its file" : "their files"}, while ${name} goes on` : `Waiting until ${name} is done`}</p>
     <ul aria-label="Messages that wait">{shown.map((w) => {
       const does = acts[w.id], words = (w.text.trim() || w.files?.[0]?.name || "").slice(0, 40), empty = !w.text.trim() && !!w.files?.every((f) => "state" in f && (f.state === "gone" || f.state === "failed")), steers = w.how === "steer" && !w.held, choices: [Act, string, string?][] = empty ? [["remove", "Remove"]] : [...(works ? [steers ? ["queue", ways.queue.name, ways.queue.does] : ["steer", ways.steer.name, ways.steer.does], ...(writing === undefined ? [] : [["interrupt", ways.interrupt.name, ways.interrupt.does]])] as [Act, string, string][] : []), ["edit", "Edit", "Goes back into the message box"], ["remove", "Remove"]]

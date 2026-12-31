@@ -191,6 +191,7 @@
 .waits > p { padding: 0 4px; }
 .waits > ul { display: grid; gap: 4px; }
 .waits > ul > li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 6px 4px 14px; border-radius: calc(12px * var(--k)); background: var(--raised); }
+.waits[data-whole] > ul > li { position: relative; } /* so that its menu opens beside it, wherever the list stands */
 .waits > ul > li > div { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-block: 4px; }
 .waits > ul > li > div > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
 .waits > ul > li > span:not(.menu-from) { flex: none; display: flex; align-items: center; gap: 10px; }

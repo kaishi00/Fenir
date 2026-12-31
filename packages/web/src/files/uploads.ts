@@ -44,6 +44,7 @@ function took(f: KeptFile): void {
   const copy = f.has < f.size && upload(f.id)?.copy
   if (copy && copy.has) { begun.delete(copy.id); set(f.id, { copy: { ...copy, has: 0 } }) }
   if (f.state === "failed") set(f.id, { state: "refused", why: f.problem ?? "It couldn’t be read." })
+  else if (upload(f.id)?.elsewhere) set(f.id, { state: f.state === "ready" ? "read" : "there" })
   else set(f.id, { has: f.has, state: f.state === "ready" ? "read" : copyLeft(upload(f.id)) || f.has < f.size ? "going" : "there" })
 }
 
@@ -118,7 +119,7 @@ export function backInto(where: string, files: AddedFile[]): void {
   for (const f of files) {
     if (f.state === "gone" || f.state === "failed") continue
     if (upload(f.id)) { set(f.id, { where }); continue }
-    const u: Upload = { id: f.id, name: f.name, size: f.size, where, created: Date.now(), has: f.size, copy: null, state: f.state === "ready" ? "read" : "there", ...("wide" in f && f.wide ? { picture: true } : {}) }
+    const u: Upload = { id: f.id, name: f.name, size: f.size, where, created: Date.now(), has: f.size, copy: null, state: f.state === "ready" ? "read" : "there", elsewhere: true, ...("wide" in f && f.wide ? { picture: true } : {}) }
     change((a) => ({ ...a, uploads: [...a.uploads, u] }))
     void saves.writeFile(app.get().person, u).catch(() => {})
   }

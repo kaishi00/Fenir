@@ -20,9 +20,10 @@ export type Attached = { id: string; name: string; size: number }
  * by the path of its page, and null once it was sent. `has`: how many of its bytes the server has.
  * `copy`: of a picture, the small one that goes along as a file of its own. Null: it is no picture. Undefined: nobody looked yet.
  * `picture`: it is one, which is known before the copy is made.
+ * `elsewhere`: its bytes aren't here, and another device may still be sending them.
  * "there": the server has all of it. "read": and it can be read too.
  */
-export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; state: "going" | "there" | "read" | "refused"; why?: string }
+export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; elsewhere?: true; state: "going" | "there" | "read" | "refused"; why?: string }
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */

@@ -168,6 +168,27 @@ describe("a bot that asks before each command", () => {
     assert.equal(h.count(), 3)
   })
 
+  test("in a task, an interrupt takes the question back and what was written is answered, and a command that waits for its turn after a yes is stopped", { tags: ["chat.interrupt", "commands.ask"] }, async (t) => {
+    const h = await home(t, "ask", { real: false }), text = async (of: string) => (await h.a.messages(h.ana, of)).map((m) => m.text)
+    const task = async (goal: string) => (await h.a.ok(h.ana, "POST", "/v1/tasks", { id: randomUUID(), from: h.chat, goal })).chat.id as string, is = async (of: string) => (await h.a.ok(h.ana, "GET", `/v1/chats/${of}`)).chat.task
+    const interrupt = async (of: string, words: string) => h.a.ok(h.ana, "POST", `/v1/chats/${of}/messages`, { id: randomUUID(), text: words, how: "interrupt", answer: (await h.a.messages(h.ana, of)).findLast((m) => m.from === "model")!.id })
+    const first = await task('use run 1 {"command":"make"}')
+    await h.open(first)
+    await interrupt(first, "say Leave it")
+    await until("what was written", async () => (await text(first)).includes("Leave it"))
+    assert.deepEqual([(await h.cards("approval", first))[0]!.answer, (await h.cards("command", first)).length], ["withdrawn", 0])
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${first}/stop`)
+
+    const second = await task('use run 1 {"command":"make"}'), q = await h.open(second)
+    h.a.db(h.ana).prepare("INSERT INTO tasks_at_once VALUES (1)").run()
+    const other = await task("hang")
+    await until("the other one", async () => (await is(other)).state === "running")
+    await h.say(q, "once")
+    await until("the command", async () => (await h.cards("command", second)).length === 1)
+    await interrupt(second, "say Leave that too")
+    await until("the command to be stopped", async () => (await h.cards("command", second))[0]!.state === "stopped")
+  })
+
   test("words are no yes, and one for what the person took from the bot meanwhile does nothing", { tags: ["commands.ask", "commands.choose"] }, async (t) => {
     const h = await home(t, "ask"), command = tally(h.tally)
     await h.use({ command })

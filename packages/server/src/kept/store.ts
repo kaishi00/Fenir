@@ -36,7 +36,8 @@ const withTasks = "SELECT ?1 UNION SELECT id FROM chats WHERE parent = ?1"
 /** Which messages a file is in: those that it was added to, and the one that made it. Versions count as one file, by the first. */
 const uses = "WITH uses AS (SELECT coalesce(f.first, f.id) AS file, x.message FROM message_files x JOIN files f ON f.id = x.file UNION SELECT first, made FROM files WHERE made IS NOT NULL)"
 /** Those that are in this chat or its tasks, `?1`, and nowhere else. */
-const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN messages m ON m.id = u.message WHERE m.chat IN (${withTasks}) AND NOT EXISTS (SELECT 1 FROM uses v JOIN messages o ON o.id = v.message WHERE v.file = u.file AND o.chat NOT IN (${withTasks}))`
+const onlyThere = `${uses} SELECT DISTINCT u.file AS id FROM uses u JOIN messages m ON m.id = u.message WHERE m.chat IN (${withTasks}) AND NOT EXISTS (SELECT 1 FROM uses v JOIN messages o ON o.id = v.message WHERE v.file = u.file AND o.chat NOT IN (${withTasks}))
+  AND NOT EXISTS (SELECT 1 FROM waiting_files x JOIN waiting w ON w.nr = x.waiting JOIN files f ON f.id = x.file WHERE coalesce(f.first, f.id) = u.file AND w.text IS NOT NULL AND w.chat NOT IN (${withTasks}))`
 /** Where paper has another size than in the rest of the world, by the time zone. */
 const letters = /^(?:US\/|Canada\/|Pacific\/Honolulu$|America\/(?!Argentina|Araguaina|Asuncion|Bahia|Belem|Boa_Vista|Buenos_Aires|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Guayaquil|La_Paz|Lima|Maceio|Manaus|Montevideo|Noronha|Porto_|Recife|Rio_Branco|Santarem|Sao_Paulo))/
 
@@ -124,7 +125,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   chats.showsDid("made", (a, id) => madeNow(chats.open(a), id))
   // Before the messages of a chat or a bot go, since they say which files it had. `keep`: the person keeps the files.
   // What only waited to go in is nobody's file after that, and goes with the others that were never sent, unless it is kept.
-  chats.onRemove((db, a, { chat, bot }, keep) => { if (keep) db.prepare("UPDATE files SET sent = 1 WHERE id IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting JOIN chats c ON c.id = w.chat WHERE w.text IS NOT NULL AND (c.id = ?1 OR c.bot = ?2))").run({ 1: chat ?? null, 2: bot ?? null }); return remove(db, a, keep ? [] : (chat !== undefined
+  chats.onRemove((db, a, { chat, bot }, keep) => { if (keep) db.prepare("UPDATE files SET sent = 1 WHERE id IN (SELECT x.file FROM waiting_files x JOIN waiting w ON w.nr = x.waiting JOIN chats c ON c.id = w.chat WHERE w.text IS NOT NULL AND (c.id = ?1 OR c.parent = ?1 OR c.bot = ?2))").run({ 1: chat ?? null, 2: bot ?? null }); return remove(db, a, keep ? [] : (chat !== undefined
     ? db.prepare(onlyThere).all({ 1: chat })
     // A file goes with all its versions, so it stays if another bot has any of them.
     : db.prepare("SELECT x.file AS id FROM file_bots x JOIN files f ON f.id = x.file WHERE x.bot = ?1 AND NOT EXISTS (SELECT 1 FROM file_bots o JOIN files v ON v.id = o.file WHERE o.bot <> ?1 AND (v.id = f.id OR v.first = f.first))").all({ 1: bot! })).map((r) => r.id as string)) })
@@ -405,6 +406,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         if (!waits) db.prepare("UPDATE files SET sent = 1 WHERE id = ?").run(id)
       }
       return () => { for (const id of ids) if (find(db, id)?.state === "ready") read(a, id); if (ids.length) tell(a.person) }
+    },
+    /** Those of a message that was taken back and thrown away. One that is in another message by now, or waits with one, stays. */
+    dropUnsent(a: Access, ids: string[]): void {
+      const db = chats.open(a), gone = ids.filter((id) => find(db, id)?.sent === 0 && !db.prepare("SELECT 1 FROM waiting_files x JOIN waiting w ON w.nr = x.waiting WHERE x.file = ? AND w.text IS NOT NULL").get(id))
+      if (gone.length) transaction(db, () => remove(db, a, gone))()
     },
     /** How much everyone's files take, for the owner. Anyone else sees their own. */
     space(a: Access): Space[] {

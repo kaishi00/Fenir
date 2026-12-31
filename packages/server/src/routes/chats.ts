@@ -82,4 +82,5 @@ route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
 })
 /** One that waits for the bot to be done. With "queue" it goes on waiting, or goes now if the bot is done. */
 route("waiting-change", "PATCH", "/v1/chats/:chat/waiting/:message", (c) => ({ chat: c.answers.changeWaiting(account(c), c.params.chat!, c.params.message!, ...wayIn(object(c.body, "body"))) }))
-route("waiting-remove", "DELETE", "/v1/chats/:chat/waiting/:message", (c) => ({ chat: c.answers.takeBack(account(c), c.params.chat!, c.params.message!) }))
+/** `files=drop`: its files go with it. */
+route("waiting-remove", "DELETE", "/v1/chats/:chat/waiting/:message", (c) => ({ chat: c.answers.takeBack(account(c), c.params.chat!, c.params.message!, c.query.get("files") === "drop") }))

@@ -65,7 +65,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: 
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: models.sees(a, ref) === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat) }; return { name, description, input } }) : [] }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach">) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent">) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -182,6 +182,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Whether there is something to answer now, and all that came with it is there. */
   const waiting = (db: Db, chat: string) => owed(db, chat) && !waitsForFiles(db, chat, tasks.is(db, chat)) && tasks.may(db, chat)
 
+  /** Refuses if what is in the chat now can't be sent. What is still being written isn't in it yet, or a file isn't. A summary that leaves no room for it won't be sent. */
+  function fits(db: Db, a: Access, chat: string): void {
+    const ref = chats.modelOf(a, chat)
+    if (!ref) throw new Refused("Choose a model first.")
+    fitting(a, ref, contextOf(db, chat, by(a, chat, ref)))
+  }
   /** What a person says is in the chat from here on. In a transaction. Gives what to do once that is saved. */
   function say(db: Db, a: Access, chat: string, { id, text, zone, files = [] }: { id: string; text: string; zone: string; files?: string[] }): () => void {
     const ended = ends.late(a, chat), { kind, bot } = chats.get(a, chat), created = nextTime(db, chat)
@@ -192,9 +198,20 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     if (kind === "task") tasks.said(db, chat, created)
     return () => { attached?.(); ended() }
   }
-  /** Lets those in that `take` gives. */
+  /** Lets those in that `take` gives. If they can't be sent now, all of this chat stays and is held, so the person hears why when they send it themselves. */
   function goIn(db: Db, a: Access, chat: string, take: (db: Db, chat: string) => Waits[]): void {
-    const all = transaction(db, () => take(db, chat).map((w) => say(db, a, chat, w)))
+    let all: (() => void)[]
+    try {
+      all = transaction(db, () => {
+        const said = take(db, chat).map((w) => say(db, a, chat, w))
+        if (said.length) fits(db, a, chat)
+        return said
+      })
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e
+      transaction(db, () => hold(db, chat))
+      return
+    }
     for (const then of all) then()
     if (all.length) ends.now(a, chat)
   }
@@ -469,21 +486,23 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (!text.trim() && !files.length) throw new Refused("There is no text in this message.")
       const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
       let first: Begun | undefined, attached: (() => void) | undefined, said = false
+      if (how === "interrupt" && !(answer && means(db, a, chat, answer))) how = "steer" // that answer is over
       transaction(db, () => {
         const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined, waits = knownWaiting(db, id)
+        // It can have fewer files than it was sent with: some never came, and the person let it go without.
+        const same = (had: unknown[]) => had.length <= files.length && had.every((f) => f === null || files.includes(f as string)) && (had.length === files.length || files.every((f) => had.includes(f) || !db.prepare("SELECT 1 FROM files WHERE id = ? AND state <> 'failed'").get(f)))
         if (known) {
           const had = db.prepare("SELECT file FROM message_files WHERE message = ? ORDER BY nr").all(id) // one that was deleted since has no ID any more
-          if (known.chat !== chat || known.text !== text || known.sender !== "person" || had.length !== files.length || had.some((f, i) => f.file !== null && f.file !== files[i])) throw new Refused("Another message already has this ID.")
+          if (known.chat !== chat || known.text !== text || known.sender !== "person" || !same(had.map((f) => f.file))) throw new Refused("Another message already has this ID.")
           return
         }
         if (waits) {
           if (waits.text === null && waits.chat === chat) throw new Refused("This message was taken back.")
           const had = filesIn(db, id)
-          if (waits.chat !== chat || waits.text !== text || had.length !== files.length || had.some((f, i) => f !== null && f !== files[i])) throw new Refused("Another message already has this ID.")
+          if (waits.chat !== chat || waits.text !== text || !same(had)) throw new Refused("Another message already has this ID.")
           return
         }
-        const ref = chats.modelOf(a, chat)
-        if (!ref) throw new Refused("Choose a model first.")
+        if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
         // One that steers doesn't hold up what is under way for a file that is still coming.
         if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, files))) {
           add(db, chat, { id, text, zone, how, now: now() })
@@ -494,7 +513,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         attached = say(db, a, chat, { id, text, zone, files })
         readTo(db, chat) // whoever goes on has read what was there
         if (!running.has(at) && kind !== "task" && waiting(db, chat)) first = begin(db, a, chat)
-        else fitting(a, ref, contextOf(db, chat, by(a, chat, ref))) // what is still being written isn't in it yet, or a file isn't. A summary that leaves no room for it won't be sent
+        else fits(db, a, chat)
       })
       attached?.()
       if (said) heardNow(db, a, chat, how === "interrupt" ? answer : undefined)
@@ -508,21 +527,22 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     changeWaiting(a: Access, chat: string, id: string, how: Way, answer?: string): Chat {
       const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
       let first: Begun | undefined, attached: (() => void) | undefined, said = false
+      if (how === "interrupt" && !(answer && means(db, a, chat, answer))) how = "steer"
       transaction(db, () => {
         const w = knownWaiting(db, id)
         if (w?.chat !== chat || w.text === null) {
           if (!db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ?").get(id, chat)) throw new NotFound()
           return
         }
+        if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
         const left = goodFilesIn(db, id)
         if (!w.text.trim() && !left.length) throw new Refused("None of its files came. Add them again.")
         if ((how === "queue" && busy(db, a, chat)) || (how === "steer" && running.has(at) && arrives(db, chat, left))) return letGo(db, chat, id, how)
         said = true
         attached = say(db, a, chat, take(db, chat, id)!)
         readTo(db, chat)
-        const ref = chats.modelOf(a, chat)!
         if (!running.has(at) && kind !== "task" && waiting(db, chat)) first = begin(db, a, chat)
-        else fitting(a, ref, contextOf(db, chat, by(a, chat, ref)))
+        else fits(db, a, chat)
       })
       attached?.()
       if (said) heardNow(db, a, chat, how === "interrupt" ? answer : undefined)
@@ -531,12 +551,15 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (kind === "task") tasks.next(a)
       return chats.get(a, chat)
     },
-    /** Takes one back that isn't in the chat yet. Twice does no harm, and one that went in by now is refused. */
-    takeBack(a: Access, chat: string, id: string): Chat {
+    /** Takes one back that isn't in the chat yet. Twice does no harm, and one that went in by now is refused. `drop`: its files go too. */
+    takeBack(a: Access, chat: string, id: string, drop = false): Chat {
       const db = chats.open(a)
       chats.get(a, chat)
       if (db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ?").get(id, chat)) throw new Refused("This message is in the chat already.")
-      if (transaction(db, () => takeBack(db, chat, id, now()))) chats.saved(a.space)
+      if (transaction(db, () => takeBack(db, chat, id, now()))) {
+        if (drop) kept?.dropUnsent(a, filesIn(db, id).filter((f) => f !== null))
+        chats.saved(a.space)
+      }
       else if (knownWaiting(db, id)?.chat !== chat) throw new NotFound()
       return chats.get(a, chat)
     },

@@ -112,8 +112,14 @@ export function firstWord(chat: string): void {
 export async function changeWaiting(chat: string, id: string, way: Way | { how: "steer" }): Promise<void> {
   putChat(parseChat((await askMine("PATCH", `/v1/chats/${chat}/waiting/${id}`, way) as { chat: unknown }).chat))
 }
-export async function dropWaiting(chat: string, id: string): Promise<void> {
-  putChat(parseChat((await askMine("DELETE", `/v1/chats/${chat}/waiting/${id}`) as { chat: unknown }).chat))
+/** Out of what waits. Asked until there is an answer: the server may have taken it out, and then its words are only here. `files`: they go too. */
+export async function dropWaiting(chat: string, id: string, files: boolean): Promise<void> {
+  for (let tries = 0; ; tries++) try {
+    return putChat(parseChat((await askMine("DELETE", `/v1/chats/${chat}/waiting/${id}${files ? "?files=drop" : ""}`) as { chat: unknown }).chat))
+  } catch (e) {
+    if (!(e instanceof NoAnswer)) throw e
+    await pause(waits[Math.min(tries, waits.length - 1)]!)
+  }
 }
 /** Ends an answer. What was written of it stays. */
 export async function stop(chat: string, message: string): Promise<void> {

@@ -121,3 +121,49 @@ test("a message that waits shows its files, and what won’t come of them", { ta
   await expect(page.getByRole("list", { name: "Files that go with it" })).toContainText("milk.txt")
   await expect(list).toHaveCount(0)
 })
+
+test("a long list of what waits leaves the message box in reach on a small screen", { tag: "@chat.queue" }, async ({ page, open }) => {
+  await page.setViewportSize({ width: 390, height: 480 })
+  const server = await open("while-working", there)
+  server.tell({ kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: 900, title: "Milk", model: null, created: 1767603900000, active: 1767704620000, doing: "writing", ended: null, read: 0, answered: null, waiting: Array.from({ length: 14 }, (_, i) => ({ id: `w${i}`, text: `say Number ${i}`, how: "queue", held: false, created: 1767700000000 + i })) } } as never)
+  await button(page, "Show 10 more").click()
+  await expect(waits(page)).toHaveCount(14)
+  for (const it of [button(page, "Show fewer"), box(page)]) { await it.scrollIntoViewIfNeeded(); await expect(it).toBeInViewport({ ratio: 1 }) }
+  await button(page, "Change “say Number 13”").click()
+  await expect(page.getByRole("menuitem", { name: "Remove" })).toBeInViewport()
+})
+
+test("Edit brings the words back also when its answer got lost", { tag: "@chat.queue" }, async ({ page, open }) => {
+  const server = await open("while-working", there), chatWith = (n: number, waiting: object[]) => ({ id: "chat-2", bot: "bot-1", kind: "session", n, title: "Milk", model: null, created: 1767603900000, active: 1767704620000, doing: "writing", ended: null, read: 0, answered: null, ...(waiting.length ? { waiting } : {}) })
+  server.tell({ kind: "chat", chat: chatWith(900, [{ id: "w1", text: "say Read it", how: "queue", held: false, created: 1767700000000 }]) } as never)
+  let asked = 0
+  await page.route("**/waiting/*", async (r) => {
+    if (asked++) return r.fulfill({ json: { chat: chatWith(901, []) } })
+    server.tell({ kind: "chat", chat: chatWith(901, []) } as never) // the server did it, and says so before its answer is lost
+    await expect(waits(page)).toHaveCount(0)
+    await r.abort()
+  })
+  await button(page, "Change “say Read it”").click()
+  await page.getByRole("menuitem", { name: "Edit" }).click()
+  await expect(box(page)).toHaveValue("say Read it")
+  expect(asked).toBe(2)
+})
+
+test("on Home, Send stops no answer, and a choice from another tab counts here", { tag: ["@chat.interrupt", "@chat.steer"] }, async ({ page, open, context }, info) => {
+  const onPhone = info.project.name === "phone", server = await open("while-working", there), bodies: Record<string, unknown>[] = []
+  const settings = await context.newPage()
+  await settings.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: "" }))
+  await settings.goto(page.url())
+  await settings.evaluate(() => localStorage.setItem("fenir.ways", JSON.stringify({ "person-1": "interrupt" })))
+  const base = { from: "model" as const, model: { account: "stand-in", model: "stand-in" }, state: "writing" as const, created: 1767700000000, text: "Let me look." }
+  server.tell({ kind: "chat", chat: { id: "chat-1", bot: "bot-1", kind: "bot-chat", n: 899, title: "", model: base.model, created: 1767603720000, active: 1767603720000, doing: "writing", ended: null, read: 0, answered: null } }, { kind: "message", message: { id: "a", chat: "chat-2", n: 900, ...base } }, { kind: "message", message: { id: "b", chat: "chat-1", n: 901, ...base } })
+  await box(page).fill("say Hi")
+  await expect(button(page, "Send: Interrupt")).toBeVisible()
+  await box(page).fill("")
+  await page.route("**/v1/chats/*/messages", (r) => { if (r.request().method() !== "POST") return r.fallback(); bodies.push(r.request().postDataJSON()); return r.abort() })
+  if (onPhone) return // Home has no message box there
+  await page.getByRole("link", { name: "Home" }).first().click()
+  await write(page, "say Hello")
+  await expect.poll(() => bodies.length).toBeGreaterThan(0)
+  expect(bodies[0]).not.toHaveProperty("how")
+})
