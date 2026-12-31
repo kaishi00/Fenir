@@ -110,8 +110,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Saves the request that is sent next. */
   function enter(db: Db, chat: string, message: string, ref: ModelRef, fit: ReturnType<typeof nextOf>): string {
     const id = randomUUID()
-    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, raw) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?, ?, ?, ?)")
-      .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw)
+    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, raw, parts, task) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw, JSON.stringify(fit.parts), Number(tasks.is(db, chat)))
     markFor(db, message, fit)
     return id
   }

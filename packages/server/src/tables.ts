@@ -738,6 +738,14 @@ ALTER TABLE together RENAME COLUMN repairs TO idle;
 UPDATE together SET idle = 0;
 ALTER TABLE together ADD COLUMN counted INTEGER;
 ` },
+  // What a request was made of, as JSON: our estimate of the tokens of each part (`Part` in the protocol). Null for those from before this.
+  // `thought`: how much of the output was thinking, if the provider said so. `task`: it was a task's, which says so also when that is deleted.
+  { name: "request-parts", sql: `
+ALTER TABLE requests ADD COLUMN parts TEXT;
+ALTER TABLE requests ADD COLUMN thought INTEGER;
+ALTER TABLE requests ADD COLUMN task INTEGER NOT NULL DEFAULT 0;
+UPDATE requests SET task = 1 WHERE chat IN (SELECT chat FROM tasks);
+` },
   // What a bot means to come back to. `message`, `start` and `length`: the words that it is about, which stay in their message only. `made`: the answer or the
   // reading that saved it. `earliest`: from when on a look makes sense, `exact` if that was a time and not only a day. `latest`: until when it helps. `next`: when
   // it is looked at. `follow_sources`: messages that its notes came from later. Without one of them, all that came later is gone too, and `began`, as JSON, comes back:

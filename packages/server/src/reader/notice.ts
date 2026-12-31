@@ -108,7 +108,7 @@ ${lines || "Nothing about this."}
 How the assistant talks already:
 ${talks || "Nothing is set."}`
 /** What a request asks about this, which can also be beside something else. `from`: how the first message begins that wasn't read for it, if others come before. */
-export const besideWith = (lines: string, talks: string, from: string | undefined): Beside => ({ shape, rules: `${from === undefined ? "" : `For "remember" and "talk", take only what the person said from their message on that begins with ${JSON.stringify(from)}. What came before was read for that already.\n`}${rules(lines, talks)}` })
+export const besideWith = (lines: string, talks: string, from: string | undefined): Beside => ({ shape, parts: { memory: estimate(lines), bot: estimate(talks) }, rules: `${from === undefined ? "" : `For "remember" and "talk", take only what the person said from their message on that begins with ${JSON.stringify(from)}. What came before was read for that already.\n`}${rules(lines, talks)}` })
 
 export const noticeSystem = "You read what a person said to their assistant, and pick out what is worth remembering for their other chats."
 export const noticeText = (messages: Heard[], lines: string, talks: string): string => `${written(messages)}
