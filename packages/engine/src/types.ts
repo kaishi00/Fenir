@@ -25,8 +25,8 @@ export type Message =
   | { from: "model"; text: string }
   | { from: "tool"; call: string; name: string; text: string; failed?: boolean }
 
-/** `cached`: how much of the input the provider had seen before. */
-export type Tokens = { input: number; output: number; cached: number | null }
+/** `cached`: how much of the input the provider had seen before. `thought`: how much of the output nobody sees, if it said so. */
+export type Tokens = { input: number; output: number; cached: number | null; thought?: number }
 /** How much a model thinks before it answers, from nothing to all it can. */
 export const efforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 export type Effort = (typeof efforts)[number]

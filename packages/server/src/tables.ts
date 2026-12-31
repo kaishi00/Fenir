@@ -738,4 +738,12 @@ ALTER TABLE together RENAME COLUMN repairs TO idle;
 UPDATE together SET idle = 0;
 ALTER TABLE together ADD COLUMN counted INTEGER;
 ` },
+  // What a request was made of, as JSON: our estimate of the tokens of each part (`Part` in the protocol). Null for those from before this.
+  // `thought`: how much of the output was thinking, if the provider said so. `task`: it was a task's, which says so also when that is deleted.
+  { name: "request-parts", sql: `
+ALTER TABLE requests ADD COLUMN parts TEXT;
+ALTER TABLE requests ADD COLUMN thought INTEGER;
+ALTER TABLE requests ADD COLUMN task INTEGER NOT NULL DEFAULT 0;
+UPDATE requests SET task = 1 WHERE chat IN (SELECT chat FROM tasks);
+` },
 ]

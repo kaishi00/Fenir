@@ -82,6 +82,36 @@
 .days span:first-child small { justify-content: start; justify-self: start; }
 .days span:nth-last-child(1 of span) small { justify-content: end; justify-self: end; }
 .day-tip { position: absolute; top: 14px; z-index: 5; display: grid; max-width: 50%; padding: 8px 12px; border-radius: calc(10px * var(--k)); background: var(--menu); box-shadow: var(--shadow); font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; pointer-events: none; }
+.whole { --old: color-mix(in oklab, var(--series-1) 42%, var(--bg)); display: grid; gap: 10px; }
+.whole-bar { display: flex; gap: 2px; height: 16px; }
+.whole i { border-radius: 3px; min-width: 3px; }
+.whole-bar i { flex: 0 1 0; transition: flex-grow 0.3s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.whole .old { background: var(--old); }
+.whole .new { background: var(--series-1); }
+.whole .unsaid { border: 1.5px dashed var(--muted); }
+.whole .out { background: var(--series-3); }
+.whole dl { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; }
+.whole dt { display: flex; align-items: baseline; gap: 8px; }
+.whole dt i { flex: none; width: 10px; height: 10px; }
+.whole dd { margin: 0; font-variant-numeric: tabular-nums; }
+.sent, .sent ul { display: grid; gap: 14px; font-variant-numeric: tabular-nums; }
+.sent ul { margin-top: 14px; padding-left: 20px; }
+.sent .line { display: grid; grid-template-columns: 1fr auto minmax(7.2em, auto); align-items: baseline; gap: 0 12px; }
+.sent .line > :last-child { text-align: right; }
+.sent small { margin-left: 6px; font-size: 0.8125rem; }
+.sent .bar { display: block; height: 8px; min-width: 3px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--series-1); transition: width 0.3s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.sent .bar[data-within] { background: color-mix(in oklab, var(--series-1) 60%, var(--bg)); }
+.work { display: grid; gap: 10px; font-variant-numeric: tabular-nums; }
+.work li { display: grid; grid-template-columns: 1fr auto minmax(8.5em, auto); gap: 0 16px; }
+.work b, .work li > :last-child { text-align: right; }
+.work .none { grid-column: 2 / -1; }
+.reuse { display: block; }
+.part:has(.sent, .work) { container-type: inline-size; }
+@container (max-width: 32em) {
+  .sent small { display: block; margin-left: 0; }
+  .work li { grid-template-columns: 1fr auto; }
+  .work li > :last-child:not(.none) { grid-column: 2; }
+}
 .spent { display: grid; gap: 14px; }
 .spent li { display: grid; gap: 4px; }
 .spent dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10em, 100%), 1fr)); gap: 4px 16px; margin: 0; }
@@ -90,4 +120,4 @@
 .wide table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .wide th { text-align: left; font-weight: 600; }
 .wide td, .wide th { padding: 7px 18px 7px 0; white-space: nowrap; }
-@media (forced-colors: active) { .days i:not(.part) { background: ButtonText; } .days [data-on] i:not(.part) { background: Highlight; } }
+@media (forced-colors: active) { .days i:not(.part) { background: ButtonText; } .days [data-on] i:not(.part) { background: Highlight; } .whole .old { background: GrayText; } .whole .new, .sent .bar { background: ButtonText; } .whole .out { background: Highlight; } .whole i, .sent .bar { forced-color-adjust: none; } }
