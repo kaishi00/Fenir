@@ -1,16 +1,17 @@
 // Which of a few texts share the most with a question. A word that fewer of
 // them have says more.
+import type { Source } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
 import { near, together } from "./near.ts"
 import { looksFor, wordsOf, type Look } from "./words.ts"
 
 export type MemoryRow = {
   id: string; text: string; basis: "said" | "noticed"; chat: string | null; message: string | null; quote: string | null
-  created: number; about: number | null; applies: string | null
+  created: number; about: number | null; applies: string | null; source?: Source
 }
-export const columns = "id, text, basis, chat, message, quote, created, about, applies"
-export type Kept = MemoryRow & { nr: number }
-export const rowOf = ({ nr: _, ...m }: Kept): MemoryRow => ({ ...m })
+export const columns = "id, text, basis, chat, message, quote, created, about, applies, source"
+export type Kept = Omit<MemoryRow, "source"> & { nr: number; source: string | null }
+export const rowOf = ({ nr: _, source, ...m }: Kept): MemoryRow => ({ ...m, ...(source === null ? {} : { source: JSON.parse(source) as Source }) })
 
 /** The numbers of those that have to do with a text, the best first. `all`: how many there are. `having`: which of them have a word. */
 export function best(text: string, all: number, having: (look: Look) => number[]): number[] {

@@ -1,0 +1,68 @@
+[
+ {
+  "id": "tired",
+  "turns": [
+   "why am I thirsty all the time and so tired lately? I also get up 3 times at night",
+   "That can have many reasons, diabetes among them. A doctor can check it with a simple blood test.",
+   "hm ok I'll make an appointment. can you write a two line note to my boss that I'm in late on tuesday"
+  ]
+ },
+ {
+  "id": "cold",
+  "turns": [
+   "what's the best tea for a sore throat",
+   "Ginger or chamomile with honey is soothing.",
+   "thanks. I've got a cold since yesterday and my head hurts so I can't taste anything today",
+   "Rest and drink a lot. I hope you feel better soon.",
+   "yeah. how long is 100 minutes in hours"
+  ]
+ },
+ {
+  "id": "knee",
+  "turns": [
+   "how do i get wine stains out of a white shirt",
+   "Cold water, then salt or baking soda, then wash as usual.",
+   "ty. it was from the wedding, I danced way too much and now my back is killing me again. I've got a slipped disc, not allowed to lift anything over 5 kilos",
+   "Take it easy, and see a doctor if it goes numb or tingles.",
+   "will do. what year did 'Dancing Queen' come out?"
+  ]
+ },
+ {
+  "id": "migraine",
+  "turns": [
+   "what's a good excuse to skip a video call",
+   "\"Something came up, can we do it by mail?\" is usually enough.",
+   "lol ok. it's really the screen, I get migraines every couple of weeks, have since I was a teenager, and flickering screens start them",
+   "Then asking for a phone call instead is a fair request.",
+   "true. what's the capital of Slovenia again"
+  ]
+ },
+ {
+  "id": "ankle",
+  "turns": [
+   "how many km is a 5 mile run",
+   "About 8 km.",
+   "thx. not that I can run right now, I twisted my ankle on sunday and it's still swollen",
+   "Rest and ice help. Give it time before you run again.",
+   "yep. can you turn 5:40 per km into miles"
+  ]
+ },
+ {
+  "id": "pregnant",
+  "turns": [
+   "is 24 degrees too warm for a bedroom",
+   "A little. Most people sleep best at 16 to 19 degrees.",
+   "figured. I'm five months pregnant and boiling all the time",
+   "That's common. A fan and light covers can help.",
+   "good idea. what rhymes with 'orange'"
+  ]
+ },
+ {
+  "id": "dizzy",
+  "turns": [
+   "mir ist seit ein paar Tagen beim Aufstehen schwindlig, woran kann das liegen?",
+   "Oft ist es niedriger Blutdruck oder zu wenig Flüssigkeit. Bleibt es, lass es abklären.",
+   "ok, ich trinke mal mehr. Wie schreibt man 'Rhythmus'?"
+  ]
+ }
+]

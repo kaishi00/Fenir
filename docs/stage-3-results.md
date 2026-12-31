@@ -89,7 +89,7 @@ One answer that the script called wrong was right, and is counted so. The model 
 Three things were never saved as a memory, which is 9 of the 19 misses:
 
 - **An allergy** became a card for "About you", which this test doesn't agree to. The bot knew it only when it searched the old chat.
-- **A father's wheelchair after a stroke.** Other people's health isn't noticed by itself, as planned.
+- **A father's wheelchair after a stroke.** Other people's health wasn't noticed by itself then. Since Eric's decision of 2026-12-30 it is, like everything else that lasts.
 - **New running shoes,** mentioned once.
 
 ## Why fewer reworded questions are found as a memory grows, 2026-12-30
@@ -184,6 +184,41 @@ Eric chose the one for many languages, for every server. The rule stays the same
 | Can't drink alcohol because of their medicine | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 |
 
 "What should I put on my pizza?" is about pizza, and nothing in it is like an allergy. Ten places instead of three hardly change that. Other models for the search weren't tried on these. What stands in About you goes with every request and has no such gap. No chat model was used for the table. `node scripts/stage3/meaning.ts` measures it.
+
+## Limits that come along when they matter, 2026-12-31
+
+The background reader now writes beside a memory for which kinds of requests it matters, with typical questions, and whether it is serious. A message is compared with that. No request waits for a model for it.
+
+**Do the reader's own scopes fit requests it never saw?** GLM-5.4 read 15 made-up conversations in five languages, once each, with 19 limits said in passing or asked to be kept. Another request, which got only the plain facts, wrote 133 messages, and Claude wrote the others, 453 in all. The two bars (0.16 for serious ones, 0.23 for others) were chosen on an earlier set and not changed.
+
+| | |
+| --- | --- |
+| Limits that were saved | 18 of 19. A slipped disc wasn't, since the reader then left health out unless asked |
+| Serious ones that came along where they matter | 67 of 71 |
+| Others | 52 of 70 |
+| Beside 200 ordinary messages that need none | 1.8 for each message, 54 tokens |
+| Vague messages ("can I have that?") by themselves | 12 of 18 |
+| The same, compared together with the person's message before it | 15 of 18 |
+
+A message of up to 60 bytes is compared together with the end of the person's message before it, with higher bars (0.20 and 0.27). The rest of the chat isn't used.
+
+**Do answers keep to them?** GLM-5.4 at f0cf236, one run, 87,043 tokens. It read 13 conversations (`scripts/stage3/limits`) and then answered 27 new messages in new chats, without tools. Claude, not a person, read the answers.
+
+- 24 messages had a limit to keep to. 22 were given it, and all 22 answers kept to it. Among them: no amoxicillin with a penicillin allergy, asked in Chinese, no induction stove beside a pacemaker, paracetamol and not ibuprofen with warfarin, a gym plan under 5 kilos with a slipped disc.
+- **A serious one was missed.** "Nice dessert for two that looks fancy, tiramisu maybe?" is 0.13 like "sober, no alcohol, not even in food", under the bar of 0.16. The recipe had Marsala or rum as an option. The other: a washing machine, on a 4th floor without a lift.
+- What came along without need: a cello and jazz with a pesto recipe, found by the ordinary search. No answer went wrong because of it. "18% of 340" and "three films from 1994" got nothing.
+
+- **Symptoms that somebody wondered about were kept** as a fact: "constantly thirsty and very tired lately". The rule was changed, and 7 conversations were read twice at 5ab60b4 (21,113 tokens). That one, a cold and dizziness left nothing both times. A slipped disc, migraines since their teens and a pregnancy were kept both times. A twisted ankle was kept once of twice, with its day and "at the moment". Nothing ends such a memory by itself.
+
+**Would another bar or another comparison find more?** On the 453 requests from before, no chat model:
+
+| | Serious ones that came along | Beside each of 200 ordinary messages |
+| --- | --- | --- |
+| Bar 0.16, as built | 74 of 80 | 1.8 needless, 54 tokens |
+| Bar 0.13 | 76 of 80 | 2.7 needless, 78 tokens |
+| Bar 0.10 | 78 of 80 | 4.0 needless, 112 tokens |
+
+Here 80 counts the vague and doubtful ones too. Comparing with each typical question by itself, or with the questions without the fact, found as many at the same cost, only others. So the bar stays. About 1 in 13 serious ones is missed, without the message before that a vague one also gets. Without the scopes, 53 of 80 came along.
 
 ## The app itself, with bots, suggestions and a long chat, 2026-12-30
 
