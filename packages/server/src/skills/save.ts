@@ -13,7 +13,7 @@ import { NotFound, transaction, type Access, type Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { sameWork } from "./find.ts"
 import { rewritten } from "./header.ts"
-import { learnsNow } from "./learn.ts"
+import { learns } from "./learn.ts"
 import { lineOf, onePart, type SkillRef } from "./shown.ts"
 import { filesIn, filesOf, sameName, slug, textOf, type Row, type Skills } from "./store.ts"
 import { writing, type SkillUse } from "./use.ts"
@@ -33,6 +33,9 @@ const tool = {
     different: { type: "string", description: "If you have one for much the same work: how this is other work" },
   }, required: ["name", "text"] },
 }
+
+/** Whether the last thing that the person said in a chat asks for it. */
+const learnsNow = (db: Db, chat: string): boolean => learns((db.prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1").get(chat)?.text as string | undefined) ?? "")
 
 /** Saves of a bot, by the ID that its answer shows. What a card holds goes once it is answered. */
 export const savesOf = (db: Db, bot: string): Save[] => db.prepare("SELECT s.* FROM skill_saves s JOIN messages m ON m.id = s.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?").all(bot) as Save[]
