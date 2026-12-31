@@ -236,6 +236,15 @@ describe("Queue", { tags: ["chat.queue"] }, () => {
     await s.a.ok(s.ana, "POST", `/v1/tasks/${task}/stop`)
     assert.deepEqual([await s.waits(task), (await s.get(task)).task!.state], [["held say Not now"], "stopped"])
   })
+  test("one that had ended keeps its result when its answer is stopped, and what waits stays for the person", async (t) => {
+    const s = await setup(t), task = (await s.a.ok(s.ana, "POST", "/v1/tasks", { id: randomUUID(), from: s.chat, goal: "say Done" })).chat.id
+    await until("its end", async () => (await s.get(task)).task!.state === "done")
+    await s.send("hang", {}, randomUUID(), task)
+    await s.writing(task)
+    await s.send("say Not now", { how: "queue" }, randomUUID(), task)
+    await s.a.ok(s.ana, "POST", `/v1/tasks/${task}/stop`)
+    assert.deepEqual([await s.waits(task), (await s.get(task)).task!.state], [["held say Not now"], "done"])
+  })
 })
 
 describe("a task that waits", () => {
