@@ -206,6 +206,17 @@ describe("a bot looks back and suggests a skill", { tags: ["skill.save"] }, () =
 })
 
 describe("forgetting", { tags: ["memory.forget"] }, () => {
+  test("what was forgotten asks for no skill any more, and does again once that is taken back", async (t) => {
+    const h = await home(t), asked = () => learnsNow(h.a.db(h.ana), h.chat), ask = "I am allergic to walnuts so save baking without them as a skill", id = randomUUID()
+    await h.a.ok(h.ana, "POST", `/v1/bots/${h.fern.id}/memory`, { id, text: "Allergic to walnuts" })
+    await h.say(ask)
+    assert.equal(asked(), true)
+    const { forget } = await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.fern.id}/memory/${id}`)
+    assert.equal(asked(), false)
+    await h.a.ok(h.ana, "POST", `/v1/bots/${h.fern.id}/forgets/${forget}/undo`)
+    assert.equal(asked(), true)
+  })
+
   const text = "1. Collect the numbers.\n2. Ask about the walnut allergy of Tom.\n3. Write one page."
   test("takes it out of all versions that the bot saved, of cards and of every request, and puts it back when taken back", async (t) => {
     const h = await home(t)
