@@ -115,6 +115,13 @@ test("a page's own question is answered, and a connection that breaks comes back
   await asks.getByLabel("Your answer").fill("Bea")
   await page.keyboard.press("Enter")
   await expect.poll(() => s.acts.at(-1)).toEqual({ do: "answer", yes: true, text: "Bea" })
+  // One that didn't arrive is still open, so nothing else goes to the page.
+  s.show({ picture: { ...s.picture, n: 4, turn: "person", asks: "Leave this page?" } })
+  await page.route("**/browser/input", (r) => r.abort(), { times: 1 })
+  await asks.getByRole("button", { name: "Cancel" }).click()
+  await expect(s.panel.getByRole("alert")).toContainText("It isn’t known whether that arrived.")
+  await button(page, "Back").click()
+  await expect(s.panel.getByRole("alert")).toHaveText("Answer the page’s question first.")
   s.down = true
   await expect(s.panel.getByText("Connecting again")).toBeVisible()
   s.down = false
@@ -158,7 +165,7 @@ test("a chat says when its bot goes on because it got its browser back", { tag: 
 })
 
 test("what a bot may do is asked for again when it didn't come", async ({ page, open }) => {
-  await switched(page, open, ["ls"])
+  const s = await switched(page, open, ["ls"])
   let lost = true
   await page.route("**/v1/bots/*/allowed", (r) => (lost ? r.abort() : r.fallback()))
   await button(page, "Profile").click()
@@ -169,6 +176,13 @@ test("what a bot may do is asked for again when it didn't come", async ({ page, 
   await button(page, "Try again").click()
   await expect(page.getByRole("switch", { name: "Its own browser" })).toBeVisible()
   await expect(button(page, "Ask again before ls")).toBeVisible()
+  await expect(problem).toHaveCount(0)
+  // What stands there can be old once it doesn't come again.
+  lost = true
+  s.tell({ kind: "bot", bot: { ...s.kiki, n: s.kiki.n + 2000, browser: true, commands: "contained" } })
+  await expect(problem).toContainText("can be old")
+  lost = false
+  await button(page, "Try again").click()
   await expect(problem).toHaveCount(0)
 })
 

@@ -78,6 +78,7 @@ export function alterBot(db: Db, bot: string, o: About, now: number, was: Was = 
   }
   db.prepare(`UPDATE bots SET n = ?, name = ?, personality = ?, instructions = ?, shape = ?, color = ?, notices = ?, web = ?, browser = ?, commands = ?, ${chosen} WHERE id = ?`)
     .run(nextN(db), o.name === undefined ? row.name : nameOf(o.name), text("personality"), text("instructions"), face?.shape ?? null, face?.color ?? null, Number(o.notices ?? row.notices === 1), Number(o.web ?? row.web === 1), o.browser === undefined ? row.browser : Number(o.browser), o.commands ?? row.commands, ...cells(o.model ?? choiceOf(row)), bot)
+  if (o.browser === false) db.prepare("UPDATE chats SET waits = 0 WHERE bot = ?").run(bot) // turned on again, it doesn't go on with what was before
 }
 /** Throws if this one can't be deleted, or not by this name. */
 export function mayDelete(db: Db, bot: string, name: string): void {

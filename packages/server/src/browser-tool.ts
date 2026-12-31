@@ -80,7 +80,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, comma
       const act = actOf(input)
       try {
         const done = await browser.act(a, chat, act, signal)
-        if (done.waits) db.prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(chat)
+        if (!signal.aborted) db.prepare("UPDATE chats SET waits = ?1 WHERE id = ?2 AND waits <> ?1").run(Number(done.waits === true), chat)
         return { ...said(done), did: { kind: "browsed" } }
       } catch (e) {
         if (!(e instanceof OutcomeUnknown)) throw e

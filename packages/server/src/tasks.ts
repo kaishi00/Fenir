@@ -301,13 +301,14 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       chats.saved(a.space)
       next(a)
     },
-    /** The person gave a chat's browser back. Its bot goes on if it had stopped for that, unless they stopped it since or it may not use one any more. */
+    /** The person gave a chat's browser back. Its bot goes on if it had stopped for that, unless its task has ended or it may not use one any more. Stopping an answer or turning the browser off ends the waiting. Once, however often this is said. */
     gaveBack(a: Access, chat: string): void {
       const db = chats.open(a)
+      if (!db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat)) return
       const goes = transaction(db, () => {
         if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
-        const t = rowOf(db, chat), last = db.prepare("SELECT state FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)
-        if (t?.state === "stopped" || last?.state === "stopped" || !mayBrowse(db, chat)) return false
+        const t = rowOf(db, chat)
+        if ((t && !isOpen(t)) || !mayBrowse(db, chat)) return false
         const { created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
         if (t) takeUp(db, t, created)
         return true

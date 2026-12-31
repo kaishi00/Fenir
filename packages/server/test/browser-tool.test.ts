@@ -149,10 +149,12 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     const a = await app(t, { memory: true, tasks: true }), ana = a.person("Ana", "owner"), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), chat = await a.chat(ana), did: string[] = []
     a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
     let turn = "person"
-    const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any) => {
+    const line = { lost: false }
+    const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part }) => {
       if (what.do === "kept") return []
+      if (what.do === "watch") return void await part({ width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn })
       did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
-      if (what.do === "takeOver" || what.do === "handBack") { turn = what.do === "handBack" ? "bot" : "person"; return true }
+      if (what.do === "takeOver" || what.do === "handBack") { turn = what.do === "handBack" ? "bot" : "person"; if (line.lost) throw new Error("Its answer is lost"); return true }
       return turn === "bot" ? { done: "yes", page } : { done: "no", why: "This was not done. They still have it.", waits: true }
     } } })
     t.after(() => asks.close())
@@ -160,7 +162,7 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     const give = (to: "bot" | "person" = "bot", of = chat) => a.ok(ana, "PUT", `/v1/chats/${of}/browser/turn`, { turn: to })
     const said = async (of = chat) => (await a.messages(ana, of)).map((m) => (m.from === "fenir" ? `fenir ${m.card?.kind}` : m.from === "model" ? `model ${m.state}` : "person"))
     const click = `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`
-    return { a, ana, chat, did, give, said, click }
+    return { a, ana, chat, did, line, give, said, click }
   }
 
   test("goes on once it is given back, from a fresh look, and what waited is never done", async (t) => {
@@ -175,6 +177,7 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     assert.deepEqual(did, ["click person", "handBack", "read bot"])
     const heard = a.ai.asked.at(-2)!.messages.at(-1)! as { text: string }
     assert.match(heard.text, /^<from-fenir>\n[^]*given the browser back[^]*Read the page/)
+    assert.match(heard.text, /just before that may have been[^]*check before you repeat/, "it may have been done before the person had the browser")
     // It is no word of the person's.
     assert.equal(askedByPerson(a.db(ana), chat, Number.MAX_SAFE_INTEGER), false)
     // Once.
@@ -211,6 +214,61 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     await give()
     await new Promise((r) => setTimeout(r, 100))
     assert.ok(!(await said()).includes("fenir back"))
+  })
+
+  test("what was stopped or turned off once stays so, whatever came after it", async (t) => {
+    const { a, ana, chat, give, said, click } = await taken(t), bot = (await a.bots(ana))[0]!.id
+    await a.send(ana, chat, `${click} // slow ${"word ".repeat(200)}`)
+    await until("its words", async () => ((await a.messages(ana, chat)).at(-1) as { text: string }).text.includes("word"))
+    await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: (await a.messages(ana, chat)).at(-1)!.id })
+    await until("the stop", async () => (await said()).at(-1) === "model stopped")
+    await a.send(ana, chat, "say Something else")
+    await a.answered(ana, chat)
+    await give()
+    await give("person")
+    await a.send(ana, chat, click)
+    await a.answered(ana, chat)
+    for (const browser of [false, true]) await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { browser })
+    await give()
+    await new Promise((r) => setTimeout(r, 100))
+    assert.ok(!(await said()).includes("fenir back"))
+  })
+
+  test("goes on also when nobody heard that it was given back, once a picture says so", async (t) => {
+    const { a, ana, chat, line, said, click } = await taken(t)
+    await a.send(ana, chat, click)
+    await a.answered(ana, chat)
+    line.lost = true
+    assert.notEqual((await a.call(ana, "PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot" })).status, 200)
+    assert.ok(!(await said()).includes("fenir back"))
+    await (await fetch(`${a.base}/v1/chats/${chat}/browser`, { headers: { authorization: `Bearer ${ana.secret}` } })).text()
+    await until("it to go on", async () => (await said()).slice(-2).join() === "fenir back,model done")
+  })
+
+  test("what it did with the browser since then ends the waiting", async (t) => {
+    const { a, ana, chat, line, give, said, click } = await taken(t)
+    await a.send(ana, chat, click)
+    await a.answered(ana, chat)
+    line.lost = true
+    await a.call(ana, "PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot" })
+    line.lost = false
+    await a.send(ana, chat, `use browser 1 ${JSON.stringify({ do: "read" })}`)
+    await a.answered(ana, chat)
+    await give("person")
+    await give()
+    await new Promise((r) => setTimeout(r, 100))
+    assert.ok(!(await said()).includes("fenir back"))
+  })
+
+  test("a task that has ended meanwhile isn't opened again", async (t) => {
+    const { a, ana, chat, give, said, click } = await taken(t)
+    const task = (await a.ok(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal: `${click} // ask Give it back, please` })).chat.id as string, state = async () => (await a.ok(ana, "GET", `/v1/chats/${task}`)).chat.task.state as string
+    await until("it to wait", async () => await state() === "waiting")
+    await a.send(ana, task, "say I found another way")
+    await until("its end", async () => await state() === "done")
+    await give("bot", task)
+    await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual([await state(), (await said(task)).includes("fenir back")], ["done", false])
   })
 
   test("a task goes on too, and one that was stopped doesn't", async (t) => {

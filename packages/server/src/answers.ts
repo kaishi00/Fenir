@@ -220,7 +220,10 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       forgetMade(db, b.message)
       memory?.ended(a, b.message) // first, since a task's report repeats what it says
       if (!tasks.ended(db, chat, b.message, { ...end, said: clean || !said ? said : { ...said, left: null }, canSay: b.request.tools.length > 0 })) note(db, b.message, end.state, now())
-      if (how.state === "stopped") readTo(db, chat)
+      if (how.state === "stopped") {
+        readTo(db, chat)
+        db.prepare("UPDATE chats SET waits = 0 WHERE id = ?").run(chat) // whoever stops it doesn't want it to go on with the browser either
+      }
     }) // the finished answer is the last an app hears
     chats.live.delete(b.message)
     chats.saved(a.space)

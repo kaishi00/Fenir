@@ -58,7 +58,7 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
 - An answer waits at most 30 minutes for the browser. Then the bot says that it waits, and its chat remembers that
   (`chats.waits`). Giving the browser back lets it go on by itself, in a chat and in a task: Fenir tells it to read the
   page first and to decide again. What it had asked for before is never done, and it counts as no word of the person's.
-  It doesn't go on if the person stopped it, or turned its browser off.
+  It doesn't go on if the person stopped it or turned its browser off meanwhile, or if its task has ended.
 
 ## Still to come
 
