@@ -11,7 +11,7 @@ const { space } = await ask("GET", "/v1/me")
 async function run(command: string) {
   const s = Date.now(), { id } = await ask("POST", `/v1/spaces/${space}/commands`, { job: "check", command, shell: "bash", level: "contained", hosts: [], timeoutMs: 150_000 })
   let said = ""
-  for (;;) { const v = await ask("GET", `/v1/spaces/${space}/commands/${id}`); if (v.waiting !== said) console.log((Date.now() - s) / 1000, said = v.waiting); if (v.state === "settled") { console.log((Date.now() - s) / 1000, command, JSON.stringify(v.outcome), v.output?.head); return } if (Date.now() - s > 240_000) throw new Error("late"); await new Promise((r) => setTimeout(r, 300)) }
+  for (;;) { const v = await ask("GET", `/v1/spaces/${space}/commands/${id}`); if (v.waiting !== said) console.log((Date.now() - s) / 1000, said = v.waiting); if (v.state === "settled") { console.log((Date.now() - s) / 1000, command, JSON.stringify(v.outcome), v.output?.head); return } if (Date.now() - s > 580_000) throw new Error("late"); await new Promise((r) => setTimeout(r, 300)) }
 }
 console.log("#####", phase)
 await run("cat mine; id; free -m; nproc; df -h . | tail -1; ls /mnt; cat /sys/class/net/*/operstate; node --version; git --version; python3 --version")
