@@ -55,8 +55,20 @@ export type Count =
 export type Asked = { id: string; message: string | null; model: ModelRef; purpose: string; count: Count | null; started: number; ended: number | null }
 /** Three kinds of amounts, which are never added up into one. `cached`: null if nobody ever said. `unknown.input`: our estimate of what was sent. */
 export type Totals = { final: Tokens; estimated: Tokens; unknown: { requests: number; input: number } }
-/** `day`: as 2026-12-29, where the person is. */
-export type Spent = { day: string; account: string; purpose: string; totals: Totals }
+/**
+ * What the input of requests is made of. `rules`: Fenir's own instructions, and what it adds, such as the date. `bot`: who a bot is and what it is for.
+ * `about`: what the person wrote about themselves. `summary`: the older part of a chat in short. `tools`: what each tool is. `results`: what was asked of them and what they gave.
+ * `memory`: memories and passages from other chats. `files`: pictures too. `chat`: what the person and the model said.
+ */
+export const inputParts = ["rules", "bot", "about", "summary", "tools", "results", "memory", "files", "chat"] as const
+export type Part = (typeof inputParts)[number]
+/**
+ * More about what the providers counted. `parts`: how the input splits up by our estimate, scaled to the provider's count, and `split`: the input that this is known for.
+ * `told`: the input of the requests whose provider said how much was cached. `thought`: at least this much of the output was thinking.
+ */
+export type Makeup = { parts: Partial<Record<Part, number>>; split: number; told: number; thought: number }
+/** `day`: as 2026-12-29, where the person is. `purpose`: "chat" for answers, "task" for those of tasks, "summary", "notice", "scope", or one that an app doesn't know yet. */
+export type Spent = { day: string; account: string; purpose: string; totals: Totals; made: Makeup }
 /**
  * A profile that a person talks to. `model` is what its conversations use, unless one has a model of its own.
  * `chat` is its Bot Chat, the one that keeps going. `n` rises with every change in the person's account, so
@@ -189,7 +201,7 @@ export type Did =
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
   | { kind: "web"; searches: { words: string | null }[]; pages: { title: string; address: string }[]; now?: { site: string | null } }
   /** It made a file. `name`: null once that is deleted. `newer`: there is a version after this one. */
-  | { kind: "made"; file: string; name: string | null; size: number; source: Writing; newer?: true }
+  | { kind: "made"; file: string; name: string | null; size: number; source: Writing | null; newer?: true }
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
   /** How many restrictions that could do harm, such as an allergy, had no room beside this message. */
   | { kind: "left-out"; count: number }
@@ -275,8 +287,14 @@ const parseTotals = (x: unknown): Totals => {
 }
 export const parseSpent = (x: unknown): Spent[] => list(object(x, "answer").days, "days", (y) => {
   const d = object(y, "day")
-  return { day: text(d.day, "day"), account: id(d.account, "account"), purpose: text(d.purpose, "purpose"), totals: parseTotals(d.totals) }
+  return { day: text(d.day, "day"), account: id(d.account, "account"), purpose: text(d.purpose, "purpose"), totals: parseTotals(d.totals), made: parseMakeup(d.made, parseTotals(d.totals)) }
 })
+/** Parts that this app doesn't know are left out, and so is all of it in a copy from before there was any. */
+function parseMakeup(x: unknown, { final }: Totals): Makeup {
+  if (x === undefined) return { parts: {}, split: 0, told: final.cached ?? 0, thought: 0 } // what was reused is known, and of the rest nothing
+  const m = object(x, "made"), p = object(m.parts, "parts")
+  return { parts: Object.fromEntries(inputParts.flatMap((k) => (p[k] === undefined ? [] : [[k, integer(p[k], k)]]))), split: integer(m.split, "split"), told: integer(m.told, "told"), thought: integer(m.thought, "thought") }
+}
 
 export function parseBot(x: unknown): Bot {
   const b = object(x, "bot")
@@ -350,7 +368,7 @@ export function parseDid(x: unknown): Did | undefined {
       pages: list(d.pages, "pages", (x) => { const p = object(x, "page"); return { title: text(p.title, "title"), address: text(p.address, "address") } }),
       ...(d.now === undefined ? {} : { now: { site: object(d.now, "now").site === null ? null : text(object(d.now, "now").site, "site") } }),
     }
-    case "made": return { kind: d.kind, file: id(d.file, "file"), name: d.name === null ? null : text(d.name, "name"), size: integer(d.size, "size"), source: sourceOf(d.source), ...(d.newer === true ? { newer: true } : {}) }
+    case "made": return { kind: d.kind, file: id(d.file, "file"), name: d.name === null ? null : text(d.name, "name"), size: integer(d.size, "size"), source: d.source === null ? null : sourceOf(d.source), ...(d.newer === true ? { newer: true } : {}) }
     case "suggested": return { kind: d.kind, id: id(d.id), to: oneOf(d.to, "to", suggestedTo), line: text(d.line, "line"), replaces: d.replaces === null ? null : text(d.replaces, "replaces"), answer: oneOf(d.answer, "answer", suggestionAnswers) }
     case "asks": return { kind: d.kind, id: id(d.id), what: oneOf(d.what, "what", wants), text: d.text === null ? null : text(d.text, "text"), replaces: list(d.replaces, "replaces", (x) => text(x, "replaces")), answer: oneOf(d.answer, "answer", askAnswers) }
   }

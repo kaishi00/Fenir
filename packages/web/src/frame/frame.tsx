@@ -72,7 +72,7 @@ export function Frame({ me }: { me: Me }) {
       </div></div>
       <div className="dock"><div className={now.id === "home" ? "in wide-in home" : "in"}><div className="home-main"><Told /><Left />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
-    <Side open={about ? open : ""} browser={`${bot?.name}’s browser`} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} width={aboutWidth} browser={`${bot?.name}’s browser`} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
   </div>
 }
@@ -134,9 +134,9 @@ function Left() {
 }
 
 /** The panel at the right. It slides in from the edge while the page makes room, and slides out the same way. */
-function Side({ open: view, browser, edge, children }: { open: Panels["open"]; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
-  const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view)
-  if (view) last.current = view // it still shows that while it slides out
+function Side({ open: view, width, browser, edge, children }: { open: Panels["open"]; width: number; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
+  const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view), full = useRef(width)
+  if (view) { last.current = view; full.current = width } // it still shows that while it slides out
   const shows = last.current, name = shows === "tasks" ? "Tasks" : shows === "browser" ? browser : "Profile", showed = useRef({ shows, wide: 0 })
   useLayoutEffect(() => {
     if (open === was.current) return
@@ -158,7 +158,7 @@ function Side({ open: view, browser, edge, children }: { open: Panels["open"]; b
   if (!open && !there) return null
   return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "tasks" ? "Its tasks" : shows === "browser" ? name : "About this chat"} data-shows={shows} inert={!open}>
     <div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title="Close" onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">Close {shows === "browser" ? name : `the ${name.toLowerCase()}`}</span></button></div>
-    <div className="side-in" key={shows}>{children(shows)}</div></aside></>
+    <div className="side-in" key={shows} style={{ "--wide": `${full.current}px` }}>{children(shows)}</div></aside></>
 }
 
 /** How much is new there, beside the name or at the corner of the icon. */

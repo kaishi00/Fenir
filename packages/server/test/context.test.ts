@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import type { Bot } from "@fenir/protocol"
+import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { contextOf } from "../src/context.ts"
 import { openPairing } from "../src/pairing.ts"
@@ -25,7 +26,7 @@ test("a request holds the bot and its own chat, and nothing else", { tags: ["bot
   assert.ok(!JSON.stringify(first.messages).includes("tomatoes"))
 })
 
-test("the next request starts with all of the one before, byte for byte, also after a restart", async (t) => {
+test("the next request starts with all of the one before, byte for byte, also after a restart", { tags: ["tokens.reuse"] }, async (t) => {
   const ai = openai(t, { model: (_, n) => (n === 2 ? streams(["Half an"], "error") : says([thought, { ...words(`Answer ${n}`), id: `m${n}` }])) })
   const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.planChat(ana)
   for (const n of [1, 2, 3, 4]) {
@@ -43,6 +44,32 @@ test("the next request starts with all of the one before, byte for byte, also af
   }
   const text = JSON.stringify(sent[3].input)
   assert.deepEqual([...text.matchAll(/Question \d|Answer \d|Half an|sealed-thought/g)].map(String), ["Question 1", "sealed-thought", "Answer 1", "Question 2", "Half an", "Question 3", "sealed-thought", "Answer 3", "Question 4"])
+})
+
+test("a provider can tell the requests of one chat from all others, and not whose they are", { tags: ["tokens.reuse"] }, async (t) => {
+  const ai = openai(t), a = await app(t), ana = a.person("Ana", "owner"), one = await a.planChat(ana), two = await a.chat(ana)
+  await a.ok(ana, "PATCH", `/v1/chats/${two}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
+  for (const chat of [one, two, one]) { await a.send(ana, chat, "Hi"); await a.answered(ana, chat) }
+  const [first, other, next] = ai.asks()
+  assert.ok(first!.session && first!.session === first!.body.prompt_cache_key)
+  assert.equal(next!.session, first!.session)
+  assert.notEqual(other!.session, first!.session)
+  for (const id of [one, ana.space, ana.person]) assert.ok(!JSON.stringify(first).includes(id))
+})
+
+test("two people whose chats have the same ID are two to a provider, also with a shared account", { tags: ["household.isolation"] }, async (t) => {
+  const p = await provider(), a = await app(t, { providers: p.providers }), ana = a.person("Ana", "owner"), ben = a.person("Ben"), account = randomUUID(), id = randomUUID()
+  t.after(() => p.close())
+  p.models = [{ id: "gpt-5.4" }]
+  await a.ok(ana, "POST", "/v1/accounts", { id: account, kind: "key", provider: "openai", key: "k" })
+  await a.ok(ana, "PUT", `/v1/accounts/${account}/share`, { on: true, limits: [] })
+  for (const d of [ana, ben]) {
+    await a.ok(d, "POST", "/v1/chats", { id, bot: (await a.bots(d))[0]!.id, model: { account, model: "gpt-5.4" } })
+    await a.send(d, id, "say Hi")
+    await a.answered(d, id)
+  }
+  const [hers, his] = p.asked.map((r) => r.body.prompt_cache_key)
+  assert.ok(hers && his && hers !== his)
 })
 
 test("an answer that broke off goes into the next request as far as the person sees it", async (t) => {
@@ -127,6 +154,35 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
   assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "run"])
   assert.ok(more < 2350, `${more} tokens`) // about 80 of them say that tasks can wait for each other, and 90 what a scheduled task is
+})
+
+test("what a request is made of adds up to our estimate, and each part is what it says", { tags: ["tokens.where-they-went"] }, async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), db = a.db(ana), chat = await a.chat(ana), ref = { account: "stand-in", model: "stand-in" }, long = (n: number) => "word ".repeat(n)
+  const put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, kept, day) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)")
+  put.run("m1", chat, 1, long(40), "person", null, null, null, null, "2026-12-30")
+  db.prepare("INSERT INTO given (message, nr, text) VALUES ('m1', 1, ?)").run(long(80))
+  put.run("m2", chat, 2, long(20), "model", "stand-in", "stand-in", "done", "{}", null)
+  db.prepare("INSERT INTO parts (message, nr, kept, text) VALUES ('m2', 1, '{}', '')").run()
+  db.prepare("INSERT INTO parts (message, nr, text, call, name, input, result) VALUES ('m2', 2, '', 'c1', 'search', '{}', ?)").run(long(400))
+  put.run("m3", chat, 3, "And today?", "person", null, null, null, null, "2026-12-31")
+  const tools = [{ name: "search", description: long(120), input: {} }], bot = { name: "Fenir", personality: long(100), instructions: long(60), profile: long(200) }
+  const { parts, raw } = contextOf(db, chat, { bot, ref, tools, context: 100_000 }), near = (n: number, words: number) => assert.ok(Math.abs(n - words * 5 / 4) < 40, `${n} instead of ${words * 5 / 4}: ${JSON.stringify(parts)}`)
+  assert.equal(Object.values(parts).reduce((x, y) => x + y, 0), raw)
+  near(parts.bot!, 160); near(parts.about!, 200); near(parts.tools!, 120); near(parts.results!, 400); near(parts.memory!, 80); near(parts.chat!, 60)
+  assert.deepEqual([parts.summary, parts.files], [undefined, undefined])
+  // A task has none of what the bot is like.
+  const task = contextOf(db, chat, { bot, task: { goal: long(300), asked: [] }, ref, context: 100_000 }).parts
+  assert.deepEqual([task.bot, task.about, task.tools, task.results], [undefined, undefined, undefined, undefined])
+  assert.ok(task.chat! > 375)
+})
+
+test("how much of an answer was thinking is counted when the provider says so", { tags: ["tokens.where-they-went"] }, async (t) => {
+  openai(t, { model: () => says([words("Hello")], { input_tokens: 30, output_tokens: 9, total_tokens: 39, input_tokens_details: { cached_tokens: 20 }, output_tokens_details: { reasoning_tokens: 6 } } as never) })
+  const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.planChat(ana)
+  await a.send(ana, chat, "Hi")
+  await a.answered(ana, chat)
+  const [day] = (await a.ok(ana, "GET", "/v1/tokens?since=0")).days
+  assert.deepEqual([day.made.thought, day.made.told, day.made.split, day.totals.final], [6, 30, 30, { input: 30, output: 9, cached: 20 }])
 })
 
 test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {

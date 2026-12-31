@@ -19,6 +19,7 @@ import { once } from "node:events"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { setTimeout as pause } from "node:timers/promises"
+import type { Read } from "./keeps.ts"
 
 /** What the person wrote of a message, without what Fenir added for the model. */
 export const written = (text: string) => text.replace(/(?:^|\n\n)<from-(?:fenir|file)>\n[^]*\n<\/from-(?:fenir|file)>$/, "")
@@ -26,7 +27,7 @@ export const written = (text: string) => text.replace(/(?:^|\n\n)<from-(?:fenir|
 /** A request without what Fenir added to its messages, such as what the person said to the same bot elsewhere. */
 export const conversation = (body: unknown) => JSON.stringify(body).replace(/<from-fenir>\\n.*?<\/from-fenir>/g, "")
 
-export type Asked = { style: "openai" | "responses" | "anthropic" | "google"; key: string | undefined; text: string; body: any }
+export type Asked = { style: "openai" | "responses" | "anthropic" | "google"; key: string | undefined; text: string; body: any; session?: string | undefined }
 
 export async function provider(o: { key?: string; slowMs?: number; paced?: boolean } = {}) {
   const p = {
@@ -39,6 +40,8 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     models: [{ id: "small", display_name: "Small", max_input_tokens: 32_000 }, { id: "large", display_name: "Large", max_input_tokens: 200_000 }] as object[],
     /** How long it takes to say which. */
     listMs: 0,
+    /** What a request takes, and how much of that it had read before. Without it, every answer says 20 and 5, and every call 20. */
+    reads: undefined as ((r: Asked) => Read) | undefined,
     /** How long it thinks before it calls a tool. */
     callMs: 0,
     /** Answers every request with an error 503. */
@@ -77,10 +80,12 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
 
     const body = JSON.parse(raw), turns = body.messages ?? body.input ?? body.contents, said = (m: any): string => { const c = m.content ?? m.parts ?? ""; return typeof c === "string" ? c : c.map((c: any) => c.text ?? "").join("") }
     const at = turns.findLastIndex((m: any) => m.role === "user" && said(m)), asks = written(said(turns[at])), sums = asks.includes("Answer with one JSON object and nothing else")
-    ;(sums ? p.read : p.asked).push({ style, key, text: asks, body })
+    const it: Asked = { style, key, text: asks, body, session: (req.headers["session-id"] ?? req.headers["x-session-id"]) as string | undefined }
+    ;(sums ? p.read : p.asked).push(it)
     const text = sums ? `say ${await p.sums(asks)}` : p.means[asks] ?? asks
     if (p.down) return no(503, "Down for repairs")
     if (wrongKey) return no(401, `Incorrect API key provided: ${key}`)
+    const read = p.reads?.(it), { input, cached } = read ?? { input: 20, cached: 5 }
     const uses = /^use (\S+) ([^]*)$/.exec(text)
     if (uses && p.callMs) await pause(p.callMs)
     if (uses) return tool(uses[1]!, uses[2]!, turns.slice(at))
@@ -97,28 +102,28 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     if (how === "hang") return
 
     const early = how.endsWith("early"), letters = [...(given || "This breaks off")], id = `answer-${p.asked.length}`
-    const input = 20, output = Math.ceil(letters.length / 4), counts = how !== "no count"
+    const output = Math.ceil(letters.length / 4), counts = how !== "no count"
     const send = (event: any) => res.write(`${style === "anthropic" ? `event: ${event.type}\n` : ""}data: ${JSON.stringify(event)}\n\n`)
     const chunk = (delta: object, finish: string | null = null) => ({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })
     /** One whole answer at once: the call, or what the tool gave. */
-    function tool(name: string, input: string, turns: any[]): void {
-      const results = turns.flatMap((m: any): string[] => (m.role === "tool" ? [said(m)] : m.type === "function_call_output" ? [m.output]
+    function tool(name: string, args: string, turns: any[]): void {
+      const results = turns.flatMap((m: any): string[] => (m.role === "tool" ? [said(m)] : m.type === "function_call_output" ? [typeof m.output === "string" ? m.output : said({ content: m.output })]
         : (Array.isArray(m.content) ? m.content : m.parts ?? []).flatMap((c: any) => (c.type === "tool_result" ? [typeof c.content === "string" ? c.content : said(c)] : c.functionResponse ? [c.functionResponse.response.output ?? c.functionResponse.response.error] : []))))
-      const id = `answer-${p.asked.length}`, given = input.startsWith("{") ? JSON.parse(input) : { text: input }, args = JSON.stringify(given), found = results.length ? `It gave: ${results.join(", ")}` : undefined
+      const id = `answer-${p.asked.length}`, given = args.startsWith("{") ? JSON.parse(args) : { text: args }, json = JSON.stringify(given), found = results.length ? `It gave: ${results.join(", ")}` : undefined
       const lines = (...events: any[]) => { res.writeHead(200, { "content-type": "text/event-stream" }); for (const e of events) res.write(`${style === "anthropic" ? `event: ${e.type}\n` : ""}data: ${JSON.stringify(e)}\n\n`) }
       if (style === "openai") {
         const chunk = (delta: object, finish_reason: string | null = null) => ({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason }] })
-        lines(chunk({ role: "assistant", ...(found ? { content: found } : { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name, arguments: args } }] }) }), chunk({}, found ? "stop" : "tool_calls"), { ...chunk({}), choices: [], usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } })
+        lines(chunk({ role: "assistant", ...(found ? { content: found } : { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name, arguments: json } }] }) }), chunk({}, found ? "stop" : "tool_calls"), { ...chunk({}), choices: [], usage: { prompt_tokens: input, completion_tokens: 5, total_tokens: input + 5, ...(read ? { prompt_tokens_details: { cached_tokens: cached } } : {}) } })
         return void res.end("data: [DONE]\n\n")
       }
       if (style === "responses") {
-        const item = found ? { type: "message", id: "said", role: "assistant", status: "completed", content: [{ type: "output_text", text: found, annotations: [] }] } : { type: "function_call", id: "fc_1", call_id: "call_1", name, arguments: args, status: "completed" }
-        lines({ type: "response.created", response: { id, status: "in_progress" } }, { type: "response.output_item.added", output_index: 0, item }, { type: "response.output_item.done", output_index: 0, item }, { type: "response.completed", response: { id, status: "completed", output: [item], usage: { input_tokens: 20, output_tokens: 5, total_tokens: 25 } } })
-      } else if (style === "google") lines({ responseId: id, candidates: [{ index: 0, content: { role: "model", parts: [found ? { text: found } : { functionCall: { name, args: given } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5, totalTokenCount: 25 } })
+        const item = found ? { type: "message", id: "said", role: "assistant", status: "completed", content: [{ type: "output_text", text: found, annotations: [] }] } : { type: "function_call", id: "fc_1", call_id: "call_1", name, arguments: json, status: "completed" }
+        lines({ type: "response.created", response: { id, status: "in_progress" } }, { type: "response.output_item.added", output_index: 0, item }, { type: "response.output_item.done", output_index: 0, item }, { type: "response.completed", response: { id, status: "completed", output: [item], usage: { input_tokens: input, output_tokens: 5, total_tokens: input + 5, ...(read ? { input_tokens_details: { cached_tokens: cached } } : {}) } } })
+      } else if (style === "google") lines({ responseId: id, candidates: [{ index: 0, content: { role: "model", parts: [found ? { text: found } : { functionCall: { name, args: given } }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: input, candidatesTokenCount: 5, totalTokenCount: input + 5, ...(read ? { cachedContentTokenCount: cached } : {}) } })
       else lines(
-        { type: "message_start", message: { id, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 1 } } },
+        { type: "message_start", message: { id, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: { input_tokens: read ? input - cached : input, output_tokens: 1, ...(read ? { cache_read_input_tokens: cached } : {}) } } },
         { type: "content_block_start", index: 0, content_block: found ? { type: "text", text: "" } : { type: "tool_use", id: "toolu_1", name, input: {} } },
-        { type: "content_block_delta", index: 0, delta: found ? { type: "text_delta", text: found } : { type: "input_json_delta", partial_json: args } },
+        { type: "content_block_delta", index: 0, delta: found ? { type: "text_delta", text: found } : { type: "input_json_delta", partial_json: json } },
         { type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: found ? "end_turn" : "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } }, { type: "message_stop" })
       res.end()
     }
@@ -131,7 +136,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
       send({ type: "response.created", response: { id, status: "in_progress" } })
       send({ type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", content: [] } })
     } else if (style === "anthropic") {
-      send({ type: "message_start", message: { id, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: counts ? { input_tokens: input - 5, cache_read_input_tokens: 5, output_tokens: 1 } : { input_tokens: 0, output_tokens: 0 } } })
+      send({ type: "message_start", message: { id, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: counts ? { input_tokens: input - cached, cache_read_input_tokens: cached, output_tokens: 1 } : { input_tokens: 0, output_tokens: 0 } } })
       send({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })
     }
     for (let i = 0; i < letters.length; i += 5) {
@@ -146,16 +151,16 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     if (early) return void setTimeout(() => res.destroy(), 20) // what was written gets there first
     if (style === "openai") {
       send(chunk({}, "stop"))
-      if (counts && body.stream_options?.include_usage) send({ id, object: "chat.completion.chunk", model: body.model, choices: [], usage: { prompt_tokens: input, completion_tokens: output, total_tokens: input + output, prompt_tokens_details: { cached_tokens: 5 } } })
+      if (counts && body.stream_options?.include_usage) send({ id, object: "chat.completion.chunk", model: body.model, choices: [], usage: { prompt_tokens: input, completion_tokens: output, total_tokens: input + output, prompt_tokens_details: { cached_tokens: cached } } })
       return void res.end("data: [DONE]\n\n")
     }
     if (style === "responses") {
       send({ type: "response.output_item.done", output_index: 0, item })
-      send({ type: "response.completed", response: { id, status: "completed", output: [item], ...(counts ? { usage: { input_tokens: input, output_tokens: output, total_tokens: input + output, input_tokens_details: { cached_tokens: 5 } } } : {}) } })
+      send({ type: "response.completed", response: { id, status: "completed", output: [item], ...(counts ? { usage: { input_tokens: input, output_tokens: output, total_tokens: input + output, input_tokens_details: { cached_tokens: cached } } } : {}) } })
       return void res.end()
     }
     if (style === "google") {
-      send({ responseId: id, candidates: [{ index: 0, content: { role: "model", parts: [{ text: "" }] }, finishReason: "STOP" }], ...(counts ? { usageMetadata: { promptTokenCount: input, candidatesTokenCount: output, totalTokenCount: input + output, cachedContentTokenCount: 5 } } : {}) })
+      send({ responseId: id, candidates: [{ index: 0, content: { role: "model", parts: [{ text: "" }] }, finishReason: "STOP" }], ...(counts ? { usageMetadata: { promptTokenCount: input, candidatesTokenCount: output, totalTokenCount: input + output, cachedContentTokenCount: cached } } : {}) })
       return void res.end()
     }
     send({ type: "content_block_stop", index: 0 })
