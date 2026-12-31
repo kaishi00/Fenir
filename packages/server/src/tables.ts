@@ -665,6 +665,8 @@ INSERT INTO approvals SELECT *, NULL, NULL, 0 FROM approvals_before;
 DROP TABLE approvals_before;
 CREATE INDEX approvals_message ON approvals (message);
 ` },
+  // How many tasks run at once, one row, if the person said so.
+  { name: "tasks-at-once", sql: "CREATE TABLE tasks_at_once (n INTEGER NOT NULL) STRICT;" },
   // `waits`: who waits for whom. A row stays when the wait is over. `chat`: the one that waits. `of`: null once that is deleted. `anyway`: it goes on
   // also if the other isn't done. `message`: the question. `came`: how the other had come out then, or "deleted". Null if it stopped waiting.
   // `task_states`: every state a task was in, and whose doing that was. `hurry`: its bot wants to know at once if it fails.

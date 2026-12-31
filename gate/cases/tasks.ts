@@ -58,6 +58,13 @@ export const cases: Cases = {
     await until("Ben's", async () => (await h.ok(ben.key, "GET", `/v1/chats/${chat.id}`)).chat.task.state === "done")
     await ended(h, all)
   },
+  "tasks-at-once": async (h) => {
+    const n = async () => await Promise.all(own(h).map(async (p) => (await h.ok(p.key, "GET", "/v1/tasks")).atOnce)), before = await n(), [me] = own(h)
+    await h.ok(me!.key, "PUT", "/v1/tasks/at-once", { n: 7 })
+    assert.deepEqual(await n(), [7, ...before.slice(1)]) // each has their own
+    await h.ok(me!.key, "PUT", "/v1/tasks/at-once", { n: before[0] })
+    for (const none of [undefined, h.people.ana.secret]) assert.equal((await h.call(none, "PUT", "/v1/tasks/at-once", { n: 1 })).status, 401)
+  },
   "task-change": (h) => closed(h, "PATCH", "", { most: 1000 }),
   "task-stop": (h) => closed(h, "POST", "/stop"),
   "task-without": (h) => closed(h, "POST", "/without"),

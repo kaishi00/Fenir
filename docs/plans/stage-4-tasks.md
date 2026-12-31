@@ -11,7 +11,7 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | 1. Tasks on the server | First | Built, see below |
 | 2. Commands with approvals | After the isolation work has its own account for commands and its box on Linux | Built, see below |
 | 3. Coding in a repository | After 2 | |
-| 4. Screens | After 1 | |
+| 4. Screens | After 1 | Built, see below. Commands have theirs, and changes to code get theirs with that part |
 | 5. SSH | After 2 | |
 | 6. Mac and Windows as extra computers, optional | After 3 | |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
@@ -50,24 +50,23 @@ A task is a chat of the kind `task` that belongs to another one, its `parent`, a
 
 | What | Value |
 | --- | --- |
-| Running at once, of one person | 4 |
+| Running at once, of one person | 4, and the person can change it, up to 16 |
 | Open at once, of one person | 40 |
 | Tokens of one task | 2,000,000, and the person can change it. What a provider reused counts a tenth |
 | Steps in one answer | 8,000 tokens, or a quarter of the model's room if that is less |
 | The goal | 8,000 characters |
 
-How many run at once becomes a setting with part 4.
-
 ### Routes
 
 | | |
 | --- | --- |
-| `GET /v1/tasks` | `before`, `bot`, `from`, `words`, `open` |
+| `GET /v1/tasks` | `before`, `bot`, `from`, `words`, `open`. Says `atOnce` too |
+| `PUT /v1/tasks/at-once` | `n` |
 | `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`. The same ID never starts two |
 | `PATCH /v1/tasks/:task` | `most` |
 | `POST /v1/tasks/:task/stop` | |
 
-Reading a task, writing to it, its model and deleting it go through the routes of chats.
+Reading a task, writing to it, its model and deleting it go through the routes of chats. The first page of `GET /v1/chats` has all open tasks, so an app knows them without asking for more.
 
 ### For the parts that come after
 
@@ -133,3 +132,14 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] Long ones, a restart while one runs and while a question waits, and an end that nobody knows.
 - [x] In its box a real command changes nothing outside its folder.
 - [ ] With real models: whether they read on when it is needed. That is part 7.
+
+## 4. Screens
+
+`packages/web/src/chats/tasks.tsx` has all of it.
+
+- **Beside a chat,** where the profile opens too: all tasks of its bot, whichever chat they came from. Those that need the person first, then the other open ones, then the finished ones. Each has its sign and what it wrote last (`last` in `Task`). A search looks at what is here at once and then asks the server, which also looks in what was said in them.
+- **In a task,** one line above the message box says what it is doing or needs, with "Stop the task", and "Allow 2 million more" when its tokens are used up. The message box has no button to stop only the answer there.
+- **On Home,** the open ones of all bots.
+- **`status.tsx` alone picks a sign,** also for tasks (`taskSays`).
+- **Saved on the device:** the tasks that were loaded stay, as chats do. After everything had to be loaded again, a page of the list says which of them are gone (`putTasks`).
+- **New things that a task shows,** such as changes to code, go into the task's own chat or its profile (`AboutTask`), not into the list.

@@ -140,7 +140,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const browser = openBrowser(chats, commands, runnerAsks, onWeb.home), approvals = openApprovals(chats, o.now), views = openViews(browser, o)
-  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now)
+  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person))
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const schedules = openSchedules(server, chats, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const forTasks = taskTools(chats, tasks, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't

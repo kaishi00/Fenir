@@ -5,7 +5,7 @@ import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as 
 import type { Choice, Message, ModelRef, State } from "@fenir/protocol"
 import { addDid, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
-import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
+import { contextOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
 import { ended as forgetEnded } from "./memory/forget.ts"
 import { forgotIn, readable } from "./memory/readable.ts"
@@ -26,6 +26,7 @@ import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 import { cameSince, type End, type Tasks } from "./tasks.ts"
 import { estimate, settle, sumOf, type How } from "./tokens.ts"
 import type { Updates } from "./updates.ts"
+import { addedTo, joined, turnsOf } from "./turns.ts"
 
 const saveEveryMs = 1000
 /** How often the model can ask for tools in one answer, unless it uses one that allows more. Then it has to answer without. */
@@ -269,6 +270,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     transaction(db, () => {
       settled(db, b.id, said.text, { state: "done", ended: now(), tokens: said.tokens })
       db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(text, b.message)
+      if (tasks.is(db, chat)) touch(db, chat) // the list of tasks says what each said last
       if (forgotIn(db, chat) !== b.forgot) return // none of them runs, and the model is asked anew
       let nr = Number(db.prepare("SELECT coalesce(max(nr), 0) AS nr FROM parts WHERE message = ?").get(b.message)!.nr)
       db.prepare("INSERT INTO parts (message, nr, kept, text) VALUES (?, ?, ?, ?)").run(b.message, ++nr, said.kept, said.text)
@@ -333,7 +335,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       async save(said) {
         if (closed || signal.aborted) return "done" // it is saved already, or the next start finds it as it was
         const b = r.writing!, calls = callsOf(b.request, said)
-        if (calls.length) { called(db, chat, b, said, calls); return "more" }
+        if (calls.length) { called(db, chat, b, said, calls); if (tasks.is(db, chat)) chats.saved(a.space); return "more" }
         // A provider refuses a chat with a call that nobody answered. So a call that doesn't run isn't kept, only what was said beside it.
         const stray = said.calls.length > 0, how: How = { state: "done", ended: now(), tokens: said.tokens }, text = joined([b.before, said.text])
         if (stray && !said.text && !said.cut) finish(db, a, chat, b, { ...how, state: "failed" }, { text, state: text ? "interrupted" : "failed", problem: b.request.tools.length ? "The model went on using tools instead of answering." : "The model tried to use a tool instead of answering, and there are none here." })

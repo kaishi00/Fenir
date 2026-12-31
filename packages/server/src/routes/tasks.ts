@@ -1,15 +1,22 @@
 // Tasks. What is said in one, reading it, its model and deleting it go through the addresses of chats.
 import { bad, id, integer, object, text } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
+import { mostAtOnce } from "../tasks.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 const most = (x: unknown): number => { const n = integer(x, "most"); return n >= 1000 && n <= 1_000_000_000 ? n : bad("most") }
 
-/** `open`: only those that aren't finished. `words`: that are in it. */
+/** `open`: only those that aren't finished. `words`: that are in it. `atOnce`: how many of theirs run at once. */
 route("tasks", "GET", "/v1/tasks", (c) => {
   const q = (name: string) => c.query.get(name) ?? undefined
   return c.tasks.list(account(c), { before: q("before"), bot: q("bot"), from: q("from"), words: q("words"), open: q("open") === "true" })
+})
+route("tasks-at-once", "PUT", "/v1/tasks/at-once", (c) => {
+  const a = account(c), n = integer(object(c.body, "body").n, "n")
+  if (n < 1 || n > mostAtOnce) return bad("n")
+  c.tasks.allow(a, n)
+  return { n }
 })
 /** The app makes its ID. Asked again, there is still one. `from`: the chat it belongs to. */
 route("task-start", "POST", "/v1/tasks", (c) => {

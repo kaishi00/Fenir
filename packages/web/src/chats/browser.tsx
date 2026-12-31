@@ -7,7 +7,7 @@ import { move, onPhone, rise } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { taken, turn, useWatching } from "./watching.ts"
 
-export const openBrowser = (): void => resize({ open: true, shows: "browser" }, false)
+export const openBrowser = (): void => resize({ open: "browser" }, false)
 
 export function BotBrowser({ chat, bot }: { chat: string; bot: Bot }) {
   const { now, act, take, seen, again } = useWatching(chat), { picture: p, asked, problem, trouble, lost } = now, mine = p?.turn === "person", yours = asked ? asked === "person" : mine
@@ -179,7 +179,7 @@ function Page({ of: p, mine, act, seen, input, name }: { of: BrowserPicture; min
 
 /** Above the message box, for whoever closed the panel and still has the browser: the bot waits for it. */
 export function Taken({ chat, bot }: { chat: string; bot: Bot }) {
-  const has = useStore(taken, (t) => t.includes(chat)), shows = useStore(panels, (p) => p.open && p.shows === "browser") && bot.browser, [saying, setSaying] = useState(false), [problem, setProblem] = useState("")
+  const has = useStore(taken, (t) => t.includes(chat)), shows = useStore(panels, (p) => p.open === "browser") && bot.browser, [saying, setSaying] = useState(false), [problem, setProblem] = useState("")
   if (!has || shows) return null
   async function back() {
     if (saying) return

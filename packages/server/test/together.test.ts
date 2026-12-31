@@ -363,11 +363,12 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     for (const x of all.keys()) await go(x)
     for (const x of all.values()) await until("its wait", async () => (await get(x)).task.why === "limit")
     const limits = async () => (await messages()).filter((m) => m.from === "fenir").map((m) => m.from === "fenir" && m.card)
-    assert.deepEqual(await limits(), [{ kind: "limit", group }])
+    assert.deepEqual(await limits(), [{ kind: "limit", group, most: 10 }])
     await until("the notice", () => c.sent.length > 0)
     const asked = a.ai.asked.length
     const { group: g } = await a.ok(ana, "PATCH", `/v1/groups/${group}`, { most: 1_000_000 })
     assert.deepEqual([g.id, g.from, g.tasks, g.most, g.used > 10], [group, chat, [...all.values()].toSorted((x, y) => g.tasks.indexOf(x) - g.tasks.indexOf(y)), 1_000_000, true])
+    assert.deepEqual((await limits())[0], { kind: "limit", group })
     await rest(2)
     assert.equal(a.ai.asked.length, asked + 3 + 1) // each its last words, and the bot once
   })
