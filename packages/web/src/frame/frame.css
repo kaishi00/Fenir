@@ -63,7 +63,8 @@
 .home > .lead { grid-column: 1 / -1; }
 .home-main { display: grid; gap: 28px; align-content: start; }
 .dock .home-main { gap: 0; }
-.aside { display: grid; align-content: start; }
+.aside { display: grid; gap: 28px; align-content: start; }
+.narrow { display: none; }
 .aside ul { display: grid; gap: 14px; padding-top: 10px; }
 .aside b, .aside span { display: block; }
 
@@ -83,6 +84,7 @@
 @container page (max-width: 700px) {
   .home { grid-template-columns: minmax(0, 1fr); }
   .home > .aside { display: none; }
+  .narrow:has(section) { display: block; }
 }
 @media (max-width: 760px) {
   .app, .app.collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }

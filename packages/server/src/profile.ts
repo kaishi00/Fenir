@@ -7,7 +7,9 @@ import type { Tool } from "./answers.ts"
 import { alterBot, findBot, keep, textOf, unchanged, versionsOf, withoutSecret } from "./bots.ts"
 import { showAgain, type Chats, type DidId } from "./chats.ts"
 import { Refused } from "./commands.ts"
+import { isAbout, leavesOpen } from "./memory/quotes.ts"
 import { looksSecret } from "./memory/secrets.ts"
+import { answersOne, notAsked } from "./memory/tools.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 
 type Suggested = Extract<Did, { kind: "suggested" }>
@@ -28,6 +30,10 @@ export function withLine(text: string, line: string, replaces: string | null): s
   else if (there < 0) lines.push(like(lines.findLast((l) => l.trim()) ?? "") + bare(line))
   return lines.join("\n")
 }
+
+const names = /\b(to|in|into|from|on) (my |your |the )?["“']?(about you|profile|personality)\b/i
+/** Whether a message can be why a bot suggests this line. What only a page wants isn't put before the person, see outside.ts. */
+const calls = (message: string, line: string) => isAbout(message, line) || leavesOpen(message, "remember") || names.test(message)
 
 /** `tell`: says to a person's apps that the profile changed. */
 export function openProfile(chats: Chats, tell: (person: string) => void, now: () => number = Date.now) {
@@ -107,13 +113,14 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
 
     tool: {
       name: "suggest_change",
-      description: "Suggests one line. It counts once they agree. personality is yours: for lasting wishes about how you talk. profile is for all of their bots: what each should know, such as an allergy.",
+      description: "Suggests one line. It counts once they agree. personality is yours: for lasting wishes about how you talk. profile is for what all of their bots should know. What only you keep goes into remember.",
       input: {
         type: "object", required: ["to", "line"],
         properties: { to: { type: "string", enum: ["personality", "profile"] }, line: { type: "string", description: "One short sentence" }, replaces: { type: "string", description: "The line it replaces, word for word" } },
       },
       async run(a, chat, { to, line, replaces }) {
         if ((to !== "personality" && to !== "profile") || typeof line !== "string" || (replaces !== undefined && typeof replaces !== "string")) throw new Refused("`to` is personality or profile, and `line` is a text.")
+        if (!answersOne(chats.open(a), chat, (m) => calls(m, line))) throw new Refused(notAsked)
         return { text: "The person sees this as a card now. Nothing is changed or added yet, and it counts only once they agree. So don't say that it's done.", did: suggest(a, chat, { to, line, ...(replaces === undefined ? {} : { replaces }) }) }
       },
     } satisfies Tool as Tool,

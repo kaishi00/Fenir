@@ -35,6 +35,8 @@ function book(parts: number, fact: (i: number) => string): string {
   return all.join("\n\n")
 }
 const nothing = "There is nothing here with this code. An address is only opened if the person wrote it here, or a search or a page here gave it."
+/** Without the names of the files that this bot does have. */
+const first = (said: string) => said.split(" Files that they gave you:")[0]
 
 describe("cutting", () => {
   test("the pieces are the whole text, and none is too long", () => {
@@ -59,10 +61,11 @@ describe("reading", () => {
     const names = "Anselm Bertil Cosima Dorian Elvira Fabian Gesine Hjalmar Ilaria Jorinde".split(" "), text = book(1050, (i) => (i % 105 === 52 ? `${names[(i - 52) / 105]} keeps the key number ${i} under a tile.` : "Nothing."))
     assert.ok(estimate(text) > 1_000_000)
     const h = await home(t), chat = await h.open()
-    let longest = 0, at = performance.now()
-    const beat = setInterval(() => { longest = Math.max(longest, performance.now() - at); at = performance.now() }, 1), saved = await h.save({ kind: "page", chat, name: "A book", text })
+    const own = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000 } // its own work, however busy the computer is
+    let longest = 0, at = own()
+    const beat = setInterval(() => { longest = Math.max(longest, own() - at); at = own() }, 1), saved = await h.save({ kind: "page", chat, name: "A book", text })
     clearInterval(beat)
-    assert.ok(longest < 500, `it held up everything else for ${longest} ms`)
+    assert.ok(longest < 500, `it worked at one piece for ${longest} ms`)
     await h.restart()
     for (const [i, name] of names.entries()) assert.match(await h.read(chat, { what: saved.code, words: `Who is ${name}?` }), new RegExp(`${name} keeps the key number ${52 + 105 * i} `))
     assert.match(await h.read(chat, { what: saved.code, words: "keeping keys" }), /keeps the key/) // other forms of the words
@@ -137,12 +140,12 @@ describe("whose it is", () => {
     const page = await h.save({ kind: "page", chat, name: "P", address: "https://example.org/p", text: "The page." }), file = await h.save({ kind: "file", name: "F", text: "The file." })
     for (const what of [page.code, "https://example.org/p"]) {
       assert.match(await h.read(chat, { what }), /The page\./)
-      for (const [c, d] of [[other, h.ana], [theirs, h.ana], [his, ben]] as const) for (const more of [{}, { piece: 1 }, { words: "page" }]) assert.equal(await h.read(c, { what, ...more }, d), nothing)
+      for (const [c, d] of [[other, h.ana], [theirs, h.ana], [his, ben]] as const) for (const more of [{}, { piece: 1 }, { words: "page" }]) assert.equal(first(await h.read(c, { what, ...more }, d)), nothing)
     }
     for (const c of [chat, other]) assert.match(await h.read(c, { what: file.code }), /The file\./)
-    for (const [c, d] of [[theirs, h.ana], [his, ben]] as const) assert.equal(await h.read(c, { what: file.code }, d), nothing)
-    assert.equal(await h.read(chat, { what: "f-00000000" }), nothing)
-    assert.equal(await h.read(chat, { what: "f-%" }), nothing)
+    for (const [c, d] of [[theirs, h.ana], [his, ben]] as const) assert.equal(first(await h.read(c, { what: file.code }, d)), nothing)
+    assert.equal(first(await h.read(chat, { what: "f-00000000" })), nothing)
+    assert.equal(first(await h.read(chat, { what: "f-%" })), nothing)
     // Nor can one be saved into a chat of another bot.
     await assert.rejects(h.save({ kind: "page", chat: theirs, name: "P", text: "x" }))
   })
@@ -150,7 +153,7 @@ describe("whose it is", () => {
   test("one that isn't there whole is read by nobody, and gone after a restart", async (t) => {
     const h = await home(t), chat = await h.open(), { code } = await h.save({ kind: "page", chat, name: "P", text: "The page." }), db = () => h.a.db(h.ana)
     db().prepare("UPDATE long SET whole = 0").run()
-    assert.equal(await h.read(chat, { what: code }), nothing)
+    assert.equal(first(await h.read(chat, { what: code })), nothing)
     await h.restart()
     await h.a.messages(h.ana, chat)
     assert.deepEqual([db().prepare("SELECT count(*) AS n FROM long").get()!.n, db().prepare("SELECT count(*) AS n FROM pieces").get()!.n], [0, 0])
@@ -166,7 +169,7 @@ describe("what goes", { tags: ["memory.forget"] }, () => {
     const { memory } = await h.a.ok(h.ana, "POST", at, { id: randomUUID(), text: "Allergic to walnuts" })
     await h.a.ok(h.ana, "DELETE", `${at}/${memory.id}`)
     const from = h.a.ai.asked.length
-    for (const what of [page.code, "https://example.org/health", named.code, by.code]) assert.equal(await h.read(chat, { what }), nothing)
+    for (const what of [page.code, "https://example.org/health", named.code, by.code]) assert.equal(first(await h.read(chat, { what })), nothing)
     assert.doesNotMatch(JSON.stringify([h.a.ai.asked.slice(from), h.a.ai.notes.slice(from)]), /walnut|doctor/i)
     assert.match(await h.read(chat, { what: rest.code }), /grow slowly/)
     assert.match(await h.read(chat, { what: file.code }), /walnuts cause/)
@@ -178,7 +181,7 @@ describe("what goes", { tags: ["memory.forget"] }, () => {
     assert.ok(!h.a.db(h.ana).prepare("SELECT text FROM pieces").all().some((p) => (p.text as string).includes(fact)))
     const { memory } = await h.a.ok(h.ana, "POST", at, { id: randomUUID(), text: "Allergic to walnuts" })
     await h.a.ok(h.ana, "DELETE", `${at}/${memory.id}`)
-    assert.equal(await h.read(chat, { what: page.code }), nothing)
+    assert.equal(first(await h.read(chat, { what: page.code })), nothing)
   })
 
   test("something forgotten while a page is being saved", async (t) => {

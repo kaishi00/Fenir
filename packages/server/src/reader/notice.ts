@@ -26,12 +26,12 @@ const mostFound = 30, mostWishes = 3
 /** Whether a bot remembers what nobody asked it to. */
 export const notices = (db: Db, bot: string): boolean => db.prepare("SELECT 1 FROM bots WHERE id = ? AND notices = 1").get(bot) !== undefined
 
-/** A bot's chats with something from the person that wasn't read yet, and from when on each can be. */
+/** A bot's chats, but not its tasks, with something from the person that wasn't read yet, and from when on each can be. */
 export function unreadChats(db: Db, bot: string): { chat: string; at: number }[] {
   const rows = db.prepare(`
     SELECT c.id AS chat, max(m.created) AS said, max(max(m.created), coalesce((SELECT max(ended) FROM requests WHERE chat = c.id AND purpose = 'chat'), 0)) AS last
-    FROM chats c JOIN messages m ON m.chat = c.id AND m.created > c.noticed AND m.sender = 'person' WHERE c.bot = ? GROUP BY c.id`).all(bot) as { chat: string; said: number; last: number }[]
-  const newest = db.prepare("SELECT id, created FROM chats WHERE bot = ? ORDER BY created DESC LIMIT 1").get(bot)
+    FROM chats c JOIN messages m ON m.chat = c.id AND m.created > c.noticed AND m.sender = 'person' WHERE c.bot = ? AND c.kind <> 'task' GROUP BY c.id`).all(bot) as { chat: string; said: number; last: number }[]
+  const newest = db.prepare("SELECT id, created FROM chats WHERE bot = ? AND kind <> 'task' ORDER BY created DESC LIMIT 1").get(bot)
   // They went on in another chat, which should know of it soon, perhaps while they were still being answered in this one.
   return rows.map(({ chat, said, last }) => ({ chat, at: newest!.id !== chat && (newest!.created as number) >= said ? 0 : last + quietMs }))
 }
@@ -88,14 +88,18 @@ export function known(memory: Memory, a: Access, bot: string, texts: string[], r
 }
 
 /** The fields of the answer, and what goes into them. */
-const shape = '"remember": [{"text": "...", "quote": "...", "stated": true, "applies": "...", "about": "2026-01-31", "replaces": ["m-1a2b3c4d"], "change": "..."}], "talk": [{"line": "...", "quote": "...", "replaces": "..."}]'
+const shape = '"remember": [{"text": "...", "quote": "...", "stated": true, "applies": "...", "matters": "...", "serious": true, "about": "2026-01-31", "replaces": ["m-1a2b3c4d"], "change": "..."}], "talk": [{"line": "...", "quote": "...", "replaces": "..."}]'
+/** When a fact matters though a request doesn't mention it. */
+export const mattersRule = `- "matters": only for a fact that limits what the assistant may suggest or do, so that an answer which ignores it would be wrong for them. It says when, for requests that don't mention it: two to four kinds of requests, then three to five short questions as the person would ask them, in their language. For "Rents, so can't drill into walls": "Decorating, furniture, home repairs. How do I hang this mirror? Where can I put more books? Which lamp should I buy?" Most facts limit nothing, such as a hobby, an appointment, or who somebody is. Leave it out for those.
+- "serious": true only with "matters", and only if ignoring the fact could hurt someone or do damage that can't be undone.`
 /** `lines`: of memories. `talks`: how the bot talks. */
-const rules = (lines: string, talks: string) => `- "remember": what the person said that will still matter in other chats: lasting facts about them, what they like, plans, decisions, and wishes for later. Often there is nothing. Then leave the list empty. At most 20.
+const rules = (lines: string, talks: string) => `- "remember": what the person said that will still matter in other chats: lasting facts about them, what they like, plans, decisions, and wishes for later, whatever it is about, health included: an allergy, an ongoing condition, something they can't do. Often there is nothing. Then leave the list empty. At most 20.
 - "text": one short fact, clear without the chat, in the person's language, with its condition: "Prefers tea in the evening". Write a day out instead of "tomorrow". "quote": the person's words that say it, copied word for word from one of their own messages.
 - "stated": true if they said it as a fact about themselves or as a wish, false if you conclude it.
 - Only if needed: "applies" is the situation it holds for, and "about" the day it is about, if that is another one.
+${mattersRule}
 - "replaces": codes of memories below that can't be true any more because of it, with "change", the person's words in the same message that say it changed. Not for what holds in another situation, or for something done once. If that isn't clear, leave both out.
-- Never remember small talk, one-time questions and tasks, what the assistant or a tool said, how the assistant should talk, passwords, keys or codes, or what is remembered already. Health, beliefs and other people's private matters only if they asked to remember it.
+- Never remember small talk, one-time questions and tasks, what the assistant or a tool said, how the assistant should talk, passwords, keys or codes, or what is remembered already. Nor what will have passed by then: a cold, a bad night, symptoms they wonder about. Keep an illness only as they put it, never a diagnosis of yours.
 - "talk": how the person wants their assistant to talk from now on, if they said so for good and not for one answer. "line" is one short sentence, such as "Keep answers short", and "quote" their words. If it changes a line of how the assistant talks already, "replaces" is that line, word for word. At most 3, and mostly none.
 
 What is remembered already:
@@ -136,10 +140,10 @@ export function noticedIn(answer: string): Given | undefined {
     return line && quote ? [{ line, quote, ...(replaces ? { replaces } : {}) }] : []
   })
   const facts = items(all, mostFound).flatMap((x): Fact[] => {
-    const { text: t, quote: q, stated, applies, about, replaces, change } = x, text = words(t), quote = words(q)
+    const { text: t, quote: q, stated, applies, matters, serious, about, replaces, change } = x, text = words(t), quote = words(q)
     if (!text || !quote) return []
     const old = Array.isArray(replaces) ? replaces.filter((r) => typeof r === "string" && r) as string[] : [], when = words(applies), at = timeOf(about), says = words(change)
-    return [{ text, quote, basis: stated === true ? "said" : "noticed", ...(when ? { applies: when } : {}), ...(at === undefined ? {} : { about: at }), ...(old.length ? { replaces: old, ...(says ? { change: says } : {}) } : {}) }]
+    return [{ text, quote, basis: stated === true ? "said" : "noticed", ...(when ? { applies: when } : {}), matters: words(matters) ?? "", ...(typeof serious === "boolean" ? { serious } : {}), ...(at === undefined ? {} : { about: at }), ...(old.length ? { replaces: old, ...(says ? { change: says } : {}) } : {}) }]
   })
   return { facts, wishes }
 }

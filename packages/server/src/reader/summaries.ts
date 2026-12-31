@@ -2,6 +2,7 @@
 // to take over. A summary never changes a message: it only says from where on the
 // model gets them word for word.
 import { isHidden } from "../memory/readable.ts"
+import { untagged } from "../outside.ts"
 import type { Db } from "../storage.ts"
 
 /** Where the person said something, in one of their messages. So their words stay in one place only. */
@@ -21,9 +22,11 @@ export function said(db: Db, chat: string, { message, start, length }: Place): s
   return text === undefined || isHidden(db, { message, start, length }) ? "" : text.slice(start, start + length)
 }
 export const quoted = (text: string) => `- "${text.replace(/\s+/g, " ").trim()}"`
+/** A model wrote these, perhaps from what a page said. So they can't begin a heading, such as the one above what the person told it, or hold a tag. */
+const under = (words: string) => untagged(words).replace(/^[ \t]*(?:=+|-{2,})[ \t]*(?:\n|$)/gm, "").replace(/^(\s*)#+[ \t]+/gm, "$1")
 /** As people and models read it. */
 export function written(quotes: string[], words: Words): string {
-  const all = [...(quotes.length ? [["What the person told you to do, in their own words", quotes.map(quoted).join("\n")]] : []), ...parts.map((p) => [headings[p], words[p]])]
+  const all = [...(quotes.length ? [["What the person told you to do, in their own words", quotes.map(quoted).join("\n")]] : []), ...parts.map((p) => [headings[p], under(words[p])])]
   return all.filter(([, text]) => text).map(([heading, text]) => `## ${heading}\n\n${text}`).join("\n\n")
 }
 
@@ -57,19 +60,20 @@ export function add(db: Db, chat: string, s: Omit<Summary, "text" | "used">, fro
   return true
 }
 
-/** The size of each exchange after `after`, the newest first: what the person said, what was remembered about it, and all that came of it. */
+/** The size of each exchange after `after`, the newest first: what the person or Fenir asked, what was remembered about it, and all that came of it. What Fenir only tells, such as what came of a task, goes with the one before it. */
 export type Exchange = { from: number; upto: number; size: number }
 export function exchanges(db: Db, chat: string, after: number): Exchange[] {
-  const rows = db.prepare(`SELECT created, sender, octet_length(text) + (SELECT total(octet_length(input) + coalesce(octet_length(result), 0)) FROM parts WHERE message = m.id)
-      + (SELECT total(octet_length(text)) FROM given WHERE message = m.id) AS bytes
-    FROM messages m WHERE chat = ? AND created > ? ORDER BY created DESC`).all(chat, after) as { created: number; sender: string; bytes: number }[]
+  const rows = db.prepare(`SELECT created, sender = 'person' OR wakes AS asks, octet_length(text) + (SELECT total(octet_length(input) + coalesce(octet_length(result), 0)) FROM parts WHERE message = m.id)
+      + (SELECT total(octet_length(text)) FROM given WHERE message = m.id)
+      + (SELECT total(octet_length(told)) FROM message_files WHERE message = m.id) AS bytes
+    FROM messages m WHERE chat = ? AND created > ? ORDER BY created DESC`).all(chat, after) as { created: number; asks: number; bytes: number }[]
   const all: Exchange[] = []
   let open: Exchange | undefined
   for (const r of rows) {
     open ??= { from: r.created, upto: r.created, size: 0 }
     open.from = r.created
     open.size += Math.ceil(r.bytes / 4)
-    if (r.sender === "person") { all.push(open); open = undefined }
+    if (r.asks) { all.push(open); open = undefined }
   }
   if (open) all.push(open)
   return all

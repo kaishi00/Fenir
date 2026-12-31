@@ -1,6 +1,7 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
+import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { button, expect, invite, password, secret, settings, signIn, test } from "./app.ts"
 
@@ -19,6 +20,10 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Home with chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2" }),
   "a session": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }),
   "answers that failed": (_, open) => open("failed-answer", { signedIn: true, after: "POST /v1/chats/chat-2/messages #5", path: "/chat/chat-2" }),
+  "everything a bot can draw": async (page, open) => {
+    drawn.says(await open("first-chat", { signedIn: true, after: "PATCH /v1/chats/chat-2", path: "/chat/chat-2" }), drawn.all)
+    await page.locator(".diagram img").first().waitFor(); await page.getByRole("button", { name: "Show the numbers" }).first().click(); await page.getByRole("slider", { name: /^Harvest/ }).press("ArrowRight")
+  },
   "a long Bot Chat": (_, open) => open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1" }),
   "a model that waits for a summary": async (page, open) => { await open("chat-summary", { signedIn: true, after: "PATCH /v1/chats/chat-2", byHand: true, path: "/chat/chat-2" }); await page.getByRole("button", { name: /waiting to take over, model$/ }).click() },
   "a bot's profile": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await button(page, "Profile").click() },
@@ -60,11 +65,16 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "an address to add": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/models" }); await page.getByRole("button", { name: "An address of your own" }).click() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },
+  "Home with what is coming up": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer" }),
+  "a reminder that a bot would like to set": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/chat/chat-2" }),
+  "a reminder that came": (_, open) => open("reminders", { signedIn: true, after: "POST /v1/schedules", path: "/chat/chat-1" }),
+  "what is coming up": async (page, open) => { await open("reminders", { signedIn: true, after: "POST /v1/chats/chat-2/messages #2", path: "/coming-up" }); await button(page, "Change: Water the tomatoes").click(); await button(page, "Add a reminder").click(); await button(page, "Change your time zone").click() },
   "Look": async (page, open) => { await open("sign-in", { ...inside, path: "/settings/look" }); await page.getByRole("radio", { name: "Your own" }).click(); await page.getByText("Share this theme").click() },
 }
 
 /** Nothing sticks out at the side, and no text is cut off. */
-const sticksOut = (page: Page) => page.evaluate(() => {
+const sticksOut = (page: Page) => page.evaluate(async () => {
+  for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame) // what measures its own room has it by the next picture
   const wide = [...document.querySelectorAll("main *, nav *")].filter((e) => {
     const r = e.getBoundingClientRect()
     return r.width > 1 && !e.closest(".mark, .unseen, code, .tabs, .wide") && (r.right > innerWidth + 1 || r.left < -1)

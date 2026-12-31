@@ -59,10 +59,13 @@ export const behaviors: Record<string, Behavior> = {
   "work.home-closed": {
     promise: "What a member's or a guest's command opens on Fenir's own computer is outside the home, whatever name or address it uses.",
     real: ["Linux", "Mac", "Windows"],
-    open: "Only on Linux yet, and not seen on a real home network. Networks that the owner names aren't looked at there.",
+    open: "Only on Linux yet, and not seen on a real home network.",
   },
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
+  },
+  "authority.person": {
+    promise: "Only the person, their account and what they set for a bot decide what it may do. Nothing that it reads, sums up or is told by a task counts as their words or allows it anything.",
   },
   "household.isolation": {
     promise: "One person's files, credentials, bots, chats, updates, notifications and commands never reach another person.",
@@ -86,6 +89,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person gives a chat another model at any time. It takes over at the next message, or once a chat that is too long for it is summarized, or Fenir says why it can't.",
     joined: true,
   },
+  "chat.drawn": {
+    promise: "An answer shows formulas, code, diagrams, charts, tables and changes to files drawn, nothing in them can run, and what can't be drawn stands there as it was written.",
+    joined: true,
+  },
   "chat.long": {
     promise: "A chat can go on for years. The person sees all of it, the model gets a summary of the older part, and nobody waits for that.",
     joined: true,
@@ -101,7 +108,7 @@ export const behaviors: Record<string, Behavior> = {
     open: "A test with the real app is missing, since the app doesn't show yet which pages were read.",
   },
   "web.outside": {
-    promise: "What a bot read on the web or in a file can't make it save or forget anything without the person.",
+    promise: "What a bot read on the web or in a file can't make it save or forget anything. What the person asked for themselves goes through without another question, also in the same answer, and allows nothing else that a page wants. That is refused without a question, and so is a line for About you or a bot's personality.",
     joined: true,
     open: "A test with the real app is missing, since the app doesn't show the card yet on which the person answers.",
   },
@@ -112,6 +119,41 @@ export const behaviors: Record<string, Behavior> = {
   "chat.reconnect": {
     promise: "After a lost connection, an app catches up without missing or repeating anything.",
     real: ["Phone"],
+  },
+  "remind.on-time": {
+    promise: "A reminder comes at its time, to every device that is told of things, with the words it was set with and without asking a model. If Fenir was off, it comes once or not at all, as it was set, and never for each time that was missed.",
+    joined: true,
+    real: ["Phone"],
+    open: "No reminder has reached a locked phone yet.",
+  },
+  "remind.change": {
+    promise: "Once a reminder is changed, paused or canceled, nothing comes of it as it was before, also not after a restart.",
+    joined: true,
+  },
+  "remind.zone": {
+    promise: "A person sees the day, the time and the time zone of each reminder. No reminder moves because a device is somewhere else, unless they say so.",
+    joined: true,
+  },
+  "remind.consent": {
+    promise: "A bot sets or changes a reminder by itself only if the person asked for it in their own words. Otherwise they are asked, and nothing counts before they agree.",
+  },
+  "task.run": {
+    promise: "A bot does long work in a task of its own, up to four of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+  },
+  "task.steer": {
+    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped never by itself.",
+  },
+  "task.together": {
+    promise: "When a bot starts several tasks for one thing, it goes on once, when all of them have ended.",
+  },
+  "task.wait": {
+    promise: "A task that can't go on says why: it has used up its tokens, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
+  },
+  "task.long": {
+    promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
+  },
+  "task.recover": {
+    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again.",
   },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",
@@ -192,13 +234,29 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server", "Mac"],
     open: "One person signed in to their real plan on a Linux server, from their own browser, and it answered (2026-12-30). A second person signed in to the same plan: both answered at once, and signing one out left the other signed in. Two different plans at once weren't tried, nor any on a Mac. That two people's sign-ins stay apart in a Mac's Keychain rests on Claude Code's documentation.",
   },
+  "file.add": {
+    promise: "A person can add a file to a message, and it arrives whole after a lost connection.",
+    joined: true,
+    open: "The server keeps it whole and answers once it is there. No screen adds one yet, so no test joins the two.",
+  },
+  "file.read": {
+    promise: "A bot can read a file it was given in all of that bot's chats, and no other bot can.",
+    joined: true,
+    open: "PDF, Word, Excel, pictures, text and web pages are read, on the server. No screen adds a file yet, so no test joins the two.",
+  },
   "memory.remember": {
     promise: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats.",
     joined: true,
   },
   "memory.notice": {
-    promise: "What a person says in passing is remembered without asking, minutes later and beside their chats, once and in their own words, unless they turned that off for the bot.",
+    promise: "What a person says in passing is remembered without asking, whatever it is about, minutes later and beside their chats, once and in their own words. If they turned that off for the bot, it saves only what they ask it to.",
     joined: true,
+  },
+  "memory.limits": {
+    promise: "What limits an answer, such as an allergy, goes along with the messages it matters for, though they don't mention it. If what could do harm doesn't all fit, the person sees that at the answer.",
+  },
+  "memory.source": {
+    promise: "What a bot remembers from a page or a file, since the person asked for that, says where it's from, at the answer and among its memories, and can be put right in both places.",
   },
   "memory.correct": {
     promise: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way.",

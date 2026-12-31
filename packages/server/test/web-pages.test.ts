@@ -1,10 +1,14 @@
 // A bot reads pages: from a website that the test makes, through the real server.
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import { test, type TestContext } from "node:test"
 import type { Did, Message } from "@fenir/protocol"
+import { until } from "../../runner/test/helpers.ts"
+import { known } from "../src/web/addresses.ts"
 import { app, type Device } from "./app.ts"
+import { page, pdf } from "./made.ts"
 
 type Page = string | http.RequestListener
 async function home(t: TestContext, pages: Record<string, Page> = {}, o: Parameters<typeof app>[1] = {}) {
@@ -59,15 +63,25 @@ test("text, data and pages without a type are read, and anything else is refused
   const as = (type: string | undefined, body: string | Buffer): http.RequestListener => (_, r) => { if (type) r.setHeader("content-type", type); r.end(body) }
   const h = await home(t, {
     "/a.txt": as("text/plain; charset=iso-8859-1", Buffer.from("caf\xe9", "latin1")), "/b.json": as("application/json", '{"beans": 3}'), "/feed": as("application/rss+xml", "<rss>Beans</rss>"), "/none": as(undefined, " <p>Bare <b>page"), "/words": as(undefined, "1 < 2"),
-    "/x.pdf": as("application/pdf", "%PDF"), "/zeros": as("text/plain", "a\0b"), "/empty": "<script>show()</script>",
+    "/x.zip": as("application/zip", "PK"), "/broken.pdf": as("application/pdf", "%PDF-1.4"), "/zeros": as("text/plain", "a\0b"), "/empty": "<script>show()</script>",
   }), chat = await h.open(), all = Object.keys(h.pages).map((x) => h.base + x)
   await h.say(chat, all.join(" "))
   const got: Record<string, string> = {}
   for (const what of all) got[what.slice(h.base.length)] = (await h.read(chat, "Go on", { what })).text.replace(/^<outside>\n[^]*?\n\n|\n<\/outside>$/g, "")
   assert.deepEqual(got, {
-    "/a.txt": "café", "/b.json": '{"beans": 3}', "/feed": "<rss>Beans</rss>", "/none": "Bare page", "/words": "1 < 2", "/x.pdf": "What is at this address can't be read. It is of the type application/pdf.",
+    "/a.txt": "café", "/b.json": '{"beans": 3}', "/feed": "<rss>Beans</rss>", "/none": "Bare page", "/words": "1 < 2", "/x.zip": "What is at this address can't be read. It is of the type application/zip.", "/broken.pdf": "This PDF is damaged and can't be read.",
     "/zeros": "What is at this address isn't text.", "/empty": "There is no text on this page. Some pages show theirs only in a browser.",
   })
+})
+
+test("a PDF is read with its pages, also a large one and one that nobody says is a PDF", { tags: ["web.read", "file.read"] }, async (t) => {
+  const pages = Array.from({ length: 40 }, (_, i) => page(`Chapter ${i + 1}`, "The lantern stood near the river.", ...(i === 29 ? ["The key is under the blue tile."] : []), ...Array<string>(6).fill("A window, a copper pot and a basket.")))
+  const h = await home(t, { "/book.pdf": (_, r) => r.setHeader("content-type", "application/pdf").end(pdf(pages, { fill: 6 * 2 ** 20 })), "/book": (_, r) => r.end(pdf(pages, { fill: 6 * 2 ** 20 })) }), chat = await h.open()
+  for (const what of ["/book.pdf", "/book"].map((x) => h.base + x)) {
+    const said = await h.read(chat, `Where is the key in ${what} ?`, { what, words: "blue tile" })
+    assert.match(said.text, /page 30\]\nChapter 30\n[^]*under the blue tile/)
+    assert.deepEqual(h.web(said)!.pages.map((p) => p.address), [what])
+  }
 })
 
 test("one answer opens at most ten addresses, also if they fail", { tags: ["web.read"] }, async (t) => {
@@ -126,4 +140,25 @@ test("a forget takes the pages about it from what the person sees, and from ever
   assert.ok(now.n > m.n)
   assert.match((await h.read(chat, "Go on", { what: `${h.base}/walnut-allergy` })).text, /only opened if the person wrote it/)
   assert.equal(h.asked.length, 2)
+})
+
+test("a task reads what the person linked to in the chat it came from, as much as it needs, and nothing that nobody gave it", { tags: ["web.read", "task.run"] }, async (t) => {
+  const h = await home(t, Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`/${i + 1}`, `<p>Page ${i + 1} is here.`]))), chat = await h.open(), elsewhere = await h.open()
+  const start = async (from: string, goal: string) => {
+    const { id } = (await h.a.ok(h.ana, "POST", "/v1/tasks", { id: randomUUID(), from, goal })).chat as { id: string }
+    await until("its end", async () => (await h.a.ok(h.ana, "GET", `/v1/chats/${id}`)).chat.task.ended !== null)
+    return { id, answers: (await h.a.messages(h.ana, id)).filter((m) => m.from === "model") }
+  }
+  /** For the stand-in, whose own signs are slashes. */
+  const what = (path: string) => `{"what":"${(h.base + path).replaceAll("/", "\\u002f")}"}`
+  await h.say(chat, Array.from({ length: 12 }, (_, i) => `${h.base}/${i + 1}`).join(" "))
+  const all = await start(chat, `use read 12 ${what("/%n")} // say Read them`)
+  assert.deepEqual(h.asked, Array.from({ length: 12 }, (_, i) => `/${i + 1}`))
+  assert.deepEqual(all.answers.flatMap((m) => h.web(m)?.pages.length ?? []), [10, 2]) // the most of one answer, and it goes on in another
+  assert.match((await start(elsewhere, `use read 1 ${what("/1")}`)).answers.at(-1)!.text, /only opened if the person wrote it/)
+  assert.equal(h.asked.length, 12)
+  // What the person gives it to do is as much their word as what they write in a chat.
+  const own = await start(elsewhere, `say I know ${h.base}/2`)
+  assert.equal(known(h.a.db(h.ana), own.id, `${h.base}/2`), `${h.base}/2`)
+  assert.equal(known(h.a.db(h.ana), elsewhere, `${h.base}/2`), undefined)
 })

@@ -39,9 +39,9 @@ async function house(dir: string, can: string[]) {
   const pieces: (() => void)[] = []
   /** Whoever asks for a summary, until `summarize`. */
   const summaries: ((text: string) => void)[] = []
-  const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
+  const ai = standin({ small: 4140, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -56,7 +56,7 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
@@ -122,7 +122,7 @@ async function house(dir: string, can: string[]) {
         let state = emptyState
         if (!people.check(cookie.split("=")[1] ?? "")) return state
         for (const bot of parseBots(tidy(await get("/v1/bots"), ""))) state = apply(state, { kind: "bot", bot })
-        const chats = await get("/v1/chats")
+        const chats = { chats: [...(await get("/v1/chats")).chats, ...(await get("/v1/tasks")).tasks] }
         for (const chat of parseChats(tidy(chats, ""))) state = apply(state, { kind: "chat", chat })
         for (const { id } of parseChats(chats)) state = loaded(state, name(id, "chat"), parseMessages(tidy(await get(`/v1/chats/${id}/messages`), "")))
         return state
@@ -133,6 +133,8 @@ async function house(dir: string, can: string[]) {
     server, people, browser, clock,
     /** A model service of their own. */
     home,
+    /** Lets so many minutes go by. */
+    pass(minutes: number): void { clock.now += minutes * 60_000 },
     /** Another bot of a person's. Apps can't make one yet. */
     addBot: (person: string, name: string) => { openChats(server, now).makeBot(server.access(person, server.personalSpace(person)), randomUUID(), { name }) },
     /** Lets the slow answer go on by so many pieces. */
@@ -426,6 +428,44 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     }
     await ana.ask("GET", `${one}/requests`)
     await ana.ask("GET", `${one}/messages`)
+  },
+  // A task that a chat has, from its start to what came of it.
+  "task": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), id = randomUUID()
+    await say(ana, one, "say I can look into that")
+    await ana.updates(done)
+    await ana.ask("POST", "/v1/tasks", { id, from: one.split("/").at(-1), title: "Compare boilers", goal: "slow The first one is cheaper to run." })
+    await ana.updates(kind("chat"))
+    await h.more(6)
+    await ana.updates((u) => u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task")
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("GET", `/v1/chats/${id}/messages`)
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("PUT", `${one}/read`, { message: (await ana.ask("GET", `${one}/messages`)).messages.at(-1).id })
+    await ana.updates(kind("chat"))
+  },
+  // One that the bot sets, one that waits for the person's yes, one that they cancel, and one that comes and is done.
+  "reminders": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), told = async () => { await ana.updates(changed("schedules")); return (await ana.ask("GET", "/v1/schedules")).schedules }
+    const does = async (text: string) => { await say(ana, one, text); await ana.updates(done); await ana.ask("GET", `${one}/messages`); return (await ana.ask("GET", "/v1/schedules")).schedules }
+    await ana.ask("PUT", "/v1/zone", { zone: "America/New_York" })
+    await told()
+    await does(`use reminder 1 ${JSON.stringify({ do: "set", text: "Water the tomatoes", at: "2026-01-06T09:00", repeat: { unit: "day" }, quote: "Remind me every day at 9" })} / Remind me every day at 9 to water the tomatoes. // say It’s set.`)
+    const all = await does(`use reminder 1 ${JSON.stringify({ do: "set", text: "Call the dentist", at: "2026-01-07T15:00" })} / My tooth hurts again. // say I can remind you to call the dentist.`)
+    const asks = all.find((s: { state: string }) => s.state === "proposed")
+    await ana.ask("POST", `/v1/schedules/${asks.id}/answer`, { answer: "done", version: asks.version })
+    const [, dentist] = await told()
+    await ana.ask("POST", `/v1/schedules/${dentist.id}/turn`, { what: "cancel", version: dentist.version })
+    await told()
+    const id = randomUUID()
+    await ana.ask("POST", "/v1/schedules", { id, bot: fenir.id, words: "Take the bread out", at: "2026-01-05T09:30", zone: "UTC", repeat: null, missed: "once" })
+    await told()
+    h.pass(30)
+    await ana.updates((u) => u.kind === "changed" && u.what === "schedules")
+    await ana.ask("GET", "/v1/schedules")
+    const { messages } = await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
+    await ana.ask("POST", `/v1/schedules/${id}/done`, { due: messages.at(-1).card.due })
+    await told()
   },
   // One that the bot saves, one that is taken back, one from a message, and one that is typed in, corrected and put back.
   "memory": async (h, ana) => {
@@ -737,7 +777,7 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
   },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], reminders: ["reminder"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

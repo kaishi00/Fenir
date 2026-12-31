@@ -11,6 +11,7 @@ import { openClaude, type Claude } from "./claude.ts"
 import { openCommands, Refused, type Commands } from "./commands.ts"
 import { smaller } from "./compress.ts"
 import { files } from "./files.ts"
+import { Gap, openKept, type Kept } from "./kept/store.ts"
 import { openLong, type Long } from "./long/store.ts"
 import { openAsks, type AsksOpen } from "./memory/asks.ts"
 import { openBoundary, type Boundary, type OtherMemory } from "./memory/boundary.ts"
@@ -26,8 +27,12 @@ import { type Access, NotFound, type Server } from "./storage.ts"
 import { openPins, type Pins } from "./pins.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
+import { openSchedules, type Schedules } from "./schedules/store.ts"
+import { reminderTool } from "./schedules/tool.ts"
 import { openShares, type Shares } from "./shares.ts"
 import { openSkills, type Skills } from "./skills/store.ts"
+import { openTasks, type Tasks } from "./tasks.ts"
+import { endTask, taskTools } from "./tasktools.ts"
 import { openLookUps } from "./tokens.ts"
 import { openUpdates, type Updates } from "./updates.ts"
 import { openHome } from "@fenir/home"
@@ -44,14 +49,16 @@ export class NotSignedIn extends Error {}
 /** An answer that stays open. */
 export class Stream {
   readonly start: (res: http.ServerResponse) => void
-  constructor(start: Stream["start"]) { this.start = start }
+  readonly drop: () => void
+  /** `drop`: lets go of what it holds, if whoever asked has left before it began. */
+  constructor(start: Stream["start"], drop = () => {}) { this.start = start; this.drop = drop }
 }
 /** The browser says that this didn't come from Fenir's own pages. */
 class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; reader: Reader; memory: Boundary; asks: AsksOpen; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; schedules: Schedules; reader: Reader; memory: Boundary; asks: AsksOpen; kept: Kept; skills: Skills; meaning: Meaning; notices: Notices; push: WebPush; web: WebSettings
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -67,12 +74,12 @@ export type Context = {
   /** Throws unless the browser says that one of Fenir's own pages sent this. */
   ownSite(): void
 }
-export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number }
+export type Route = { name: string; method: string; path: string; handler: (c: Context) => unknown; largest: number; as: "json" | "bytes" }
 export const routes: Route[] = []
 
-/** `largest`: how many bytes a request may bring. */
-export function route(name: string, method: string, path: string, handler: Route["handler"], largest = 1 << 20): void {
-  routes.push({ name, method, path, handler, largest })
+/** `largest`: how many bytes a request may bring. `as`: what its body is. Bytes come as a Buffer. */
+export function route(name: string, method: string, path: string, handler: Route["handler"], largest = 1 << 20, as: Route["as"] = "json"): void {
+  routes.push({ name, method, path, handler, largest, as })
 }
 
 function match(pattern: string, path: string): Record<string, string> | undefined {
@@ -90,7 +97,7 @@ function none(): never {
   throw new NotSignedIn("not signed in")
 }
 
-async function read(req: http.IncomingMessage, largest: number): Promise<unknown> {
+async function read(req: http.IncomingMessage, { largest, as }: Route): Promise<unknown> {
   const all = await new Promise<Buffer>((resolve, reject) => {
     const parts: Buffer[] = []
     let size = 0
@@ -102,12 +109,13 @@ async function read(req: http.IncomingMessage, largest: number): Promise<unknown
     req.on("end", () => (size <= largest ? resolve(Buffer.concat(parts)) : reject(new BadRequest("too large"))))
     req.on("error", reject)
   })
+  if (as === "bytes") return all
   if (all.length === 0) return undefined
   try { return JSON.parse(all.toString("utf8")) } catch { throw new BadRequest("not JSON") }
 }
 
 /** `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `parallelAt`: where Parallel is, if not at its own address. */
-export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; readEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number } = {}): http.Server {
+export function serve(server: Server, o: { goneAfterMs?: number; web?: string; people?: People; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long) => Tool[]; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number } = {}): http.Server {
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, home: () => onWeb.home() }), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
@@ -118,18 +126,22 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   })
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
   const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
-  const remembers = (person: string) => updates.tell("memory", person), meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
+  const remembers = (person: string) => { updates.tell("memory", person); reader.remembered(server.access(person, server.personalSpace(person))) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => updates.tell("web") })
   const long = openLong(server, chats, (a, chat) => models.known(a, chats.modelOf(a, chat)!).context ?? Infinity, o.now, (a, chat, address, signal) => pages.open(a, chat, address, signal))
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: onWeb.home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
-  const asks = openAsks(memory, chats, o.now), own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, long.tool, searchTool(chats, long, onWeb, o.now)], tools: Tool[] = o.tools?.(own, long) ?? own
+  const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now)
+  const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
+  const schedules = openSchedules(server, chats, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
+  const forTasks = taskTools(chats, tasks, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now)], tools: Tool[] = [...(o.tools?.(own, long) ?? own), endTask(chats)]
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools), o)
-  const answers = openAnswers(chats, models, updates, reader, o.now, tools, memory)
+  const kept = openKept(server, chats, long, { now: o.now, look: (a, chat) => answers.look(a, chat), changed: (person) => updates.tell("files", person), sweepEveryMs: o.sweepEveryMs })
+  const answers: Answers = openAnswers(chats, models, updates, reader, tasks, o.now, tools, memory, kept)
   const pins = openPins(server, updates.say)
-  const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const app = o.web === undefined ? undefined : files(o.web)
 
   /** By what a request gives up on: the session it came from. */
@@ -159,7 +171,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
           return s
         }
         const c: Omit<Context, "body"> = {
-          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, reader, memory, asks, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
+          server, people, commands, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, schedules, reader, memory, asks, kept, skills, meaning, notices, push, web: onWeb, params, query, gone, now: o.now ?? Date.now, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
@@ -168,7 +180,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
             headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${https ? "; Secure" : ""}`
           },
         }
-        return [200, (await r.handler({ ...c, body: await read(req, r.largest) })) ?? {}, headers]
+        return [200, (await r.handler({ ...c, body: await read(req, r) })) ?? {}, headers]
       }
       return [404, { error: "not found" }]
     } catch (e) {
@@ -176,8 +188,8 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
       const status = e instanceof NotFound ? 404 : e instanceof NotSignedIn ? 401 : e instanceof WrongCode || e instanceof WrongPassword || e instanceof OtherSite ? 403 : e instanceof TooSoon ? 429
         : e instanceof Refused || e instanceof EngineError ? 409 : e instanceof BadRequest || e instanceof Unsuitable || (e as Error).message.startsWith("Not a valid message") ? 400 : 500
       // The log names what went wrong, never what was sent.
-      if (status === 500) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
-      return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
+      if (status === 500 && !req.errored) console.error(`${req.method} failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`)
+      return [status, { error: status === 500 ? "Something went wrong on the server" : (e as Error).message, ...(e instanceof Gap ? { has: e.has } : {}) }, e instanceof TooSoon ? { "retry-after": String(e.seconds) } : {}]
     } finally { working.delete(gone) }
   }
 
@@ -186,15 +198,15 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
     const gone = new AbortController()
     res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back
     const [status, body, headers] = await answer(req, gone)
-    if (res.destroyed) return
+    if (res.destroyed) return body instanceof Stream ? body.drop() : undefined
     if (body instanceof Stream) return body.start(res)
     const said = await smaller(req, Buffer.from(JSON.stringify(body)))
     if (res.destroyed) return
     res.writeHead(status, { ...headers, ...said.headers, "content-type": "application/json", "cache-control": "no-store" })
     res.end(said.data)
   })
-  const lookUps = openLookUps(server, chats, models, o)
-  web.on("listening", () => { void notices.start(); void reader.start() })
-  web.on("close", () => { notices.close(); lookUps.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
+  web.on("listening", () => { void notices.start(); void schedules.start(); void tasks.resume(); void reader.start(); void kept.start() })
+  web.on("close", () => { schedules.close(); notices.close(); lookUps.close(); tasks.close(); kept.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }

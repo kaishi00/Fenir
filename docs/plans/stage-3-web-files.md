@@ -102,10 +102,12 @@ CREATE TABLE asks (
 
 | What is marked | `remember`, a correction, a forget, later saving a skill |
 | --- | --- |
-| This answer has 2, or the message it answers does | Only as a card |
-| This answer has 1 | Saved if `quote` is in one of the person's own messages in this chat, and for a correction or a forget `change` or the words that ask for it are. They also have to be about it: half of the words of what is saved are in them, and at least one of each thing that is forgotten. Otherwise a card |
+| Something | Saved if `quote` is in one of the person's own messages in this chat and says it: half of the words of what is saved are in it, and nothing that was read adds a word beside those. Also if the message being answered asks to remember just that ("Read it and remember when the festival is" is for the day of the festival, and for nothing else on the page). A correction or a forget needs words about it (at least one of each thing that is forgotten) that were said after what it changes, and with 2 in the message being answered. Otherwise it is refused, without a card or a word about it (Eric, 2026-12-30: information is not authority, and nobody is interrupted for what was never asked for). A card comes only if the message being answered asks to remember or forget and doesn't say what ("read this page and remember it"), or if it speaks of what would be forgotten without asking for that. If they did ask and the words don't show it, the bot says that it isn't done and asks them to say what exactly |
 | Nothing | As today |
 
+- `suggest_change` after something was read: a card only if the message being answered has a telling word in common with the line, asks to remember without saying what, or names About you or the personality. Otherwise it is refused in the same way. A page about what the person asks can still share a word. Then there is a card, and nothing counts before they agree.
+- What isn't in the person's own words is saved with its `source`: the page or file, of all that the chat has read, that has the most of its words. It stands at the answer, with Correct and Undo, and on the memory page. A bot reads only the host with it, never the title, and an answer that got such a memory has a mark too. What the person puts right is theirs and has none.
+- What the words can't tell: a page that is about the festival can still give a wrong day for it. That is what the source is for.
 - `Did` gets `{ kind: "asks"; id: string; what: "remember" | "correct" | "forget"; text: string | null; replaces: string[]; answer: "open" | "done" | "declined" }`. Its texts are looked up when it is read, as for the others.
 - `POST /v1/asks/:ask` `{ answer }`. "done" saves, corrects or forgets what the row says, through the boundary and not through the tool: the person's tap stands in place of the mark and the quote, and no answer is being written then. The check for secrets stays, and each memory it names has to be there still. If `bots.forgot` has changed since, it is refused and the person reads why. Asking twice does it once.
 - **A forget deletes the asks that hold what it is about**, since `input` has the text. The test that searches every column covers it.
@@ -115,9 +117,9 @@ CREATE TABLE asks (
 
 - [x] Every row of the table, with a made-up tool, also after a restart, after a forget has emptied `parts`, and when a summary covers the marked message.
 - [x] A page's text is planted in chat 1, and chat 2 finds the answer about it: chat 2 can't save by itself either.
-- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: a card.
+- [x] An answer says a page's words differently, the page drops out of the chat, and another chat finds that answer: refused.
 - [x] "done" long after the answer ended, and after a restart: it is saved once, and no second card comes.
-- [x] Words from the page given as `quote`: a card, not a save.
+- [x] Words from the page given as `quote`: refused.
 - [x] The card of another person is neither listed nor answered. A gate case.
 
 ## A4: Long text, kept whole and read in pieces
@@ -162,7 +164,7 @@ CREATE TABLE pieces (
 - **Node's own permissions do this**, network included. `long-apart.test.ts` tries 17 ways out on Linux, Mac and Windows in every CI run, and the same tries work out in a process without them.
 - **What they don't do:** they hold against a reader that is led astray, not against someone who gets to run machine code in the process through a fault in Node itself. Node says that these permissions aren't meant for that. So readers stay plain JavaScript: no native modules and no WebAssembly.
 - The process looks at its own memory 50 times a second. So it can go over 512 MB for a moment before it ends.
-- **For B and C:** `readApart(reader, bytes, about, signal)`. A reader is one file that exports `read`. One that needs a package, as C2's PDFs do, also needs the folder of that package allowed. Sites say `charset` in their `Content-Type`, and it goes in `about`.
+- **For B and C:** `readApart(reader, bytes, about, signal)`. A reader is one file that exports `read`. One that needs a package or another file of ours gives `{ file, library, with }`, as in `kept/types.ts`, and can read those too. Sites say `charset` in their `Content-Type`, and it goes in `about`.
 
 `long/html.ts` is our own reader for web pages, without a package: headings, paragraphs, lists, tables, code and links. Without scripts, styles, menus and what is hidden. A link is written with its whole address, and `links` lists each once. What only a style sheet hides isn't known to be hidden. Tried on five real pages on 2026-12-30: all gave their main text, but Wikipedia's list of languages came along, since its page doesn't say that it is a menu. B2's 50 sites are the place to tune that.
 
@@ -205,7 +207,7 @@ CREATE TABLE pieces (
 
 A page goes through `long/html.ts` in A5's separate process.
 
-- A PDF at an address goes through C2's reader once that is there. Until then it is refused with the reason.
+- A PDF at an address goes through C2's reader, and can have up to 25 MB, as a file. Any other page can have 5 MB.
 - Pages belong to the chat. A page is opened once in an answer. In a later answer it is opened anew if the bot asks for the address, and not if it asks for its code.
 - What an address gives is read by its type: HTML by A5, text, JSON and XML as they are. Anything else is refused with its type.
 - What an answer asked of the web is saved before it is asked, in the table `web`. `Did` in B4 is made from that.
@@ -292,25 +294,27 @@ C adds `file` to `long`, which goes with its file. `long.bot` holds one bot. A f
 | `GET /v1/files?words=&before=` | A page of the person's files, the newest first, or what matches |
 | `GET /v1/files/:file/content` | The file. Always as a download, with `nosniff` and a policy that lets it run nothing |
 | `DELETE /v1/files/:file` | Deletes it with its text. Chats show that it is gone |
+| `GET /v1/space` | How much a person's files take, and their limit. The owner gets everyone's, and nothing else of them |
+| `PUT /v1/space` `{ person, limit }` | Only for the owner. `limit` in bytes, or null for none |
 
 - `POST /v1/chats/:chat/messages` takes `files`, at most 10. With one, the text may be empty. The same message ID with other files is refused, as one with another text is. `routes.ts` reads only JSON today, so a route can say that it takes bytes.
 - On disk a file has a random name from the server, in the person's own folder. The app's ID and the person's name for it are only in the database. The kind is told by its bytes, not its name.
-- 25 MB each. A limit on space for each person can be set, and there is none at first.
+- 25 MB each. The rows, the reading and every way of deleting are in `packages/server/src/kept/`. A limit on space for each person can be set, and there is none at first.
 - A message can be sent while its files still arrive. It shows at once and waits for them, and the chat says so.
-- **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it.
+- **When such a message is answered** goes by what is saved: `waiting` counts it only once each of its files is ready. That is looked at when a file becomes ready and at a start, so a restart changes nothing. If a file fails or is deleted before that, nothing is sent by itself: the person adds it again or sends without it, with `POST /v1/chats/:chat/again`. What they say after such a message waits with it while a file is on its way, and goes on without one that failed.
 - After 10 minutes without a byte the chat says that the file is still on the device it comes from. After a day it has failed.
 - Files that were never sent (`sent`) are deleted after a day. One that was kept when its chat was deleted stays. Bytes without a row are deleted at a start.
 - `DELETE /v1/chats/:chat` deletes its files too, but not one that another chat has, and none with `files=keep`. `GET /v1/chats/:chat` says which there are.
 - **Every way of deleting goes through one function** that finds the files before the messages go: the route, with and without `forget=true`, a bot, and a person. A deleted bot takes the files that no other bot has.
 - Forgetting changes no file. `places` (B3 in stage-3.md) lists the files that say the same, and the dialog links to them.
 
-- [ ] The connection breaks at every piece, the server stops at every piece, and two devices send the same one: the file is whole, and there once.
-- [ ] Names and IDs such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
-- [ ] A message that waits for a file, with the server stopped before, during and after the last byte: answered once. The same with a file that fails, is deleted, or never goes on.
-- [ ] A chat is deleted with `files=keep`, and a day passes: the files are there.
-- [ ] An HTML and an SVG file with a script: opening the download runs nothing in Fenir.
-- [ ] Another person's file by its ID, in every route and in a message: not found. A gate case for each.
-- [ ] A bot, a chat and a person are deleted: no bytes of their files are left on disk.
+- [x] The connection breaks at every piece, the server stops at every piece, and two devices send the same one: the file is whole, and there once.
+- [x] Names and IDs such as `../../x`, `CON`, one of 5,000 letters and one with a line break are only ever text.
+- [x] A message that waits for a file, with the server stopped before, during and after the last byte: answered once. The same with a file that fails, is deleted, or never goes on.
+- [x] A chat is deleted with `files=keep`, and a day passes: the files are there.
+- [x] An HTML and an SVG file with a script: opening the download runs nothing in Fenir.
+- [x] Another person's file by its ID, in every route and in a message: not found. A gate case for each.
+- [x] A bot and a chat are deleted: no bytes of their files are left on disk. (No route deletes a person yet. Their files are in the folder of their space, so they go with that.)
 
 ## C2: From a file to text
 
@@ -326,22 +330,24 @@ Each is read in A5's separate process.
 
 - One file is read at a time for each person, and two in the whole household. Another person's chat doesn't notice.
 - With a message goes the name and code of every file, always, and then up to 2,000 tokens of each: all of a short one, or the first piece of a longer one. All files of a message together get 12,000, or a quarter of the model's room if that is less. If that isn't enough for all, each gets the same share, and what a short one leaves goes to the others.
+- A bot finds a file in another of its chats by its code or by its name: `read` takes both, and names the newest files when there is none like it.
 - **For a model without tools** the text goes along up to a quarter of its room, and the chat says how much fit.
 - The text goes in the message's `notes`, not in its `text`, and between `<from-file>` tags of its own, never inside `<from-fenir>`, which is for what Fenir says. The core instructions explain the difference. Both tags are taken out of the text first. So the reader and `quote` never take it for something that the person said.
 
-- [ ] A PDF of 300 pages with one fact in the middle, a password, a broken one, one with a script, and one that takes forever.
-- [ ] A `.docx` that unpacks to 10 GB, and one that points to a file on the server or to an address: nothing is opened.
-- [ ] While 25 MB are read, another person's message is answered as fast as without it. Measured, with the number in the pull request.
+- [x] A PDF of 300 pages with one fact in the middle, a password, a broken one, one with a script, and one that takes forever.
+- [x] A `.docx` that unpacks to 10 GB, and one that points to a file on the server or to an address: nothing is opened.
+- [x] While 25 MB are read, another person's message is answered as fast as without it. Measured, with the number in the pull request.
 
 ## C3: Pictures
 
 - `Message` from the person in `packages/engine` gets `pictures?: { type: string; data: string }[]`. Only `pi.ts` knows how a provider wants them.
 - The app makes a copy for the model, a JPEG of at most 1,600 pixels a side, and sends it as a file of its own that names the original (`small_of`). The picture is ready when both are there whole. The copy isn't in a message's `files`, the Files page or a dialog, counts for no limit, and goes with its original. Making it anew also leaves out where the photo was taken. The original stays as it is, and no model gets it.
-- `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
-- Whether Claude Code takes pictures through its input is tried with A1. If it doesn't, `sees` is false there.
+- The server takes out whatever else is written in the copy, such as where it was taken. `Offered` gets `sees: boolean | null`, from the model library and null where nobody says. A model that can't see gets the picture's name and is told that it can't. The person reads that before sending.
+- Claude Code passes on pictures from its input: tried on 2026-12-30 with version 2.1.358 against a stand-in for Anthropic's service. What a real plan answers to one isn't tried yet.
+- Where nobody says whether a model can see, as at an address of someone's own, it gets the picture. If it refuses, the person is told, and it gets none from then on, as with tools.
 - A picture's tokens are in the estimate, and what the provider counts corrects it.
 
-- [ ] A chat with a picture goes on with a model that can't see, and back.
+- [x] A chat with a picture goes on with a model that can't see, and back.
 - [ ] A HEIC photo from an iPhone. If the browser can't read it, the person is told, and nothing is sent.
 
 **Behaviors:** `file.add`: "A person can add a file to a message, and it arrives whole after a lost connection." `file.read`: "A bot can read a file it was given in all of that bot's chats, and no other bot can." Both joined.

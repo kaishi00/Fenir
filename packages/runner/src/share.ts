@@ -9,7 +9,7 @@ const mostProcesses = 1024
 
 /** `lines`: /proc/self/cgroup. The part that belongs to the runner, or undefined if it has none of its own. */
 export function ownPart(lines: string, root = "/sys/fs/cgroup"): string | undefined {
-  const at = /^0::(\/.+)$/m.exec(lines)?.[1]
+  const at = /^0::(\/.+\/.+)$/m.exec(lines)?.[1]
   return at && /^(runner|person-[\w-]+)$/.test(path.posix.basename(at)) ? path.posix.join(root, path.posix.dirname(at)) : undefined
 }
 

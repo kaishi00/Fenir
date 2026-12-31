@@ -8,8 +8,10 @@ import { isId, most, type Memory as Remembered } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { NotFound, type Access } from "../storage.ts"
-import type { Added, Found, Memory, NewMemory, Replaced } from "./store.ts"
+import type { Limits } from "./given.ts"
+import type { Added, Found, Looked, Memory, NewMemory, Replaced } from "./store.ts"
 import type { MemoryRow } from "./rank.ts"
+import { isSource } from "./source.ts"
 import { looksSecret } from "./secrets.ts"
 
 /** How long an answer waits for what is remembered about it. Then it begins without that. */
@@ -54,7 +56,7 @@ function checked(of: string, m: Theirs | undefined): MemoryRow | undefined {
   if (applies !== null && (!text(applies, most.memory) || secret(applies))) return undefined // without it, it would hold always
   return {
     id: m.id, text: m.text, basis: m.basis === "said" ? "said" : "noticed", chat: named(m.chat), message: named(m.message), quote: text(m.quote, longestQuote) ? m.quote : null,
-    created: time(m.created) ? m.created : 0, about: time(m.about) ? m.about : null, applies,
+    created: time(m.created) ? m.created : 0, about: time(m.about) ? m.about : null, applies, ...(isSource(m.source) ? { source: m.source } : {}),
   }
 }
 
@@ -104,7 +106,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
       return { memory: there, known: true }
     }
     if (own.forgot(of.a, of.bot) !== forgot) throw new Refused("Not saved: something was forgotten in the meantime.") // it may be about that
-    const memory: MemoryRow = { id: m.id ?? randomUUID(), text: clean, basis: m.basis, chat: m.chat ?? null, message: m.message ?? null, quote: m.quote ?? null, created: now(), about: m.about ?? null, applies: m.applies ?? null }
+    const memory: MemoryRow = { id: m.id ?? randomUUID(), text: clean, basis: m.basis, chat: m.chat ?? null, message: m.message ?? null, quote: m.quote ?? null, created: now(), about: m.about ?? null, applies: m.applies ?? null, ...(m.source === undefined ? {} : { source: m.source }) }
     await ask(answersMs, (signal) => o.save(nameOf(of), memory, signal), "The memory didn't answer. It isn't known whether this was saved.")
     changed(of.a.person)
     return { memory, known: false }
@@ -115,12 +117,15 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
      * Looks for what is remembered about a text, for `give`, once this is called. It never takes longer than an answer may wait, and never fails.
      * Undefined if there is nothing to wait for, since `give` finds it by itself.
      */
-    before(a: Access, chat: string, text: string): (() => Promise<MemoryRow[]>) | undefined {
+    before(a: Access, chat: string, text: string, before?: string): (() => Promise<Looked>) | undefined {
       const o = other(a), of = { a, bot: chats.get(a, chat).bot }
-      return o ? () => ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => some(of, all)).catch(() => []) : own.before(a, chat, text)
+      return o ? () => ask(patienceMs, (signal) => o.find(nameOf(of), text, signal)).then((all) => ({ memories: some(of, all) })).catch(() => ({ memories: [] })) : own.before(a, chat, text, before)
     },
-    /** Saves with a message what is remembered about it. `found`: from `before`. In the caller's transaction. */
-    give: (a: Access, chat: string, message: string, text: string, start: number, found?: MemoryRow[]): void => own.give(a, chat, message, text, start, { found, elsewhere: other(a) !== undefined }),
+    /** Saves with a message what is remembered about it. `looked`: from `before`. In the caller's transaction. */
+    give: (a: Access, chat: string, message: string, text: string, start: number, looked?: Looked): Limits => own.give(a, chat, message, text, start, { looked, elsewhere: other(a) !== undefined }),
+    /** Those of Fenir's own of which nobody has said yet when they matter. Another memory finds by its own rules what matters. */
+    unscoped: (a: Access, bot: string, most: number): MemoryRow[] => (other(a) ? [] : own.unscoped(a, bot, most)),
+    scoped: own.scoped,
 
     async list(a: Access, bot: string, how: { words?: string | undefined; before?: string | undefined } = {}): Promise<{ memories: Remembered[]; next: string | null }> {
       const o = other(a), of = { a, bot }
@@ -216,9 +221,9 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
     },
 
     /** Deletes a chat with what is remembered from it. `gone`: called once the chat is, before anything else is waited for. Once the chat is gone it never fails: it gives what to tell the person if another memory may still have something. */
-    async removeWith(a: Access, chat: string, gone: () => void): Promise<string | undefined> {
+    async removeWith(a: Access, chat: string, gone: () => void, keep = false): Promise<string | undefined> {
       const o = other(a), of = { a, bot: chats.get(a, chat).bot }
-      if (!o) { own.removeWith(a, chat); gone(); return undefined }
+      if (!o) { own.removeWith(a, chat, [], keep); gone(); return undefined }
       return inTurn(nameOf(of), async () => {
         const from: MemoryRow[] = []
         for (let before: string | undefined; ;) {
@@ -227,7 +232,7 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
           if (next === null || next === before) break
           before = next
         }
-        own.removeWith(a, chat, from)
+        own.removeWith(a, chat, from, keep)
         gone()
         try { await deleted(o, of, from.map((m) => m.id)) } catch (e) { return (e as Error).message }
         return undefined
@@ -245,4 +250,4 @@ export function openBoundary(own: Memory, chats: Chats, changed: (person: string
   }
 }
 export type Boundary = ReturnType<typeof openBoundary>
-export type { Noticed } from "./store.ts"
+export type { Looked, Noticed } from "./store.ts"

@@ -68,11 +68,11 @@ if (args[0] === "auth") {
     if (fs.existsSync(`${log}.no-list`)) process.exit(1)
     say({ type: "control_response", response: { subtype: "success", request_id: given.request_id, response: { models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5-6", displayName: "Sonnet", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] }, { value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsFastMode: true }] } } })
   } else {
-    const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { text: string }) => b.text) as string[]
+    const file = args[args.indexOf("--system-prompt-file") + 1]!, blocks = given.message.content.map((b: { type: string; text: string }) => (b.type === "text" ? b.text : JSON.stringify(b))) as string[]
     note({ asked: blocks, system: fs.readFileSync(file, "utf8"), env: process.env, cwd: process.cwd() })
     const ask = /^<person>\n([^]*)\n<\/person>/.exec(blocks.findLast((b) => b.startsWith("<person>"))!)![1]!
     /** "call note the milk" asks for one, "calls" for two in one turn. Then it says what they gave. */
-    const calls = blocks.at(-1)!.startsWith("<result") ? undefined : /^(calls?|half a call) (\S+) ([^]*)$/.exec(ask), gave = [...blocks.at(-1)!.matchAll(/^<result [^>]*>\n([^]*?)\n<\/result>$/gm)].map((m) => m[1])
+    const calls = blocks.at(-1)!.startsWith("<result") ? undefined : /^(calls?|half a call|broken call) (\S+) ([^]*)$/.exec(ask), gave = [...blocks.at(-1)!.matchAll(/^<result [^>]*>\n([^]*?)\n<\/result>$/gm)].map((m) => m[1])
     const failed = (status: number | null, result: string, error?: string) => {
       say({ type: "assistant", message: { model: "<synthetic>" }, ...(error ? { error } : {}) })
       say({ type: "result", subtype: "success", is_error: true, api_error_status: status, result })
@@ -87,6 +87,9 @@ if (args[0] === "auth") {
     else {
       begin()
       if (ask === "break off") process.exit(1)
+      /** The connection broke: the answer ends without a reason, and it asks for the rest by itself. */
+      const broke = async () => { event({ type: "message_stop" }); await after(1000); note({ again: true }); begin() }
+      if (ask === "break halfway") { write("Half"); await broke() }
       if (ask === "wait") { write("So far"); await after(60_000) }
       if (ask === "too long") { write("Cut"); stop("max_tokens"); await after(2000); note({ again: true }) }
       if (calls) {
@@ -96,6 +99,7 @@ if (args[0] === "auth") {
           event({ type: "content_block_start", index: i, content_block: { type: "tool_use", id: `toolu_${randomUUID()}`, name: known ? `mcp__fenir__${calls[2]}` : calls[2], input: {} } })
           event({ type: "content_block_delta", index: i, delta: { type: "input_json_delta", partial_json: json.slice(0, 5) } })
           if (calls[1] === "half a call") process.exit(1)
+          if (calls[1] === "broken call") { await broke(); await after(60_000) }
           event({ type: "content_block_delta", index: i, delta: { type: "input_json_delta", partial_json: json.slice(5) } })
           event({ type: "content_block_stop", index: i })
           say({ type: "control_request", request_id: `call${i}`, request: { subtype: "mcp_message", server_name: "fenir", message: { jsonrpc: "2.0", id: 1 + i, method: "tools/call", params: { name: calls[2] } } } })

@@ -20,7 +20,7 @@ test("a request holds the bot and its own chat, and nothing else", { tags: ["bot
   // All of the system prompt, so that nobody adds to what every request costs without seeing it here.
   assert.match(first.system, /^You are a personal assistant in Fenir, [^]*\n\nYour name is Fenir\.\n\n# Who you are\n\nYou are calm, [^]* are theirs\.$/)
   const core = estimate(first.system.slice(0, first.system.indexOf("# Who you are"))), own = estimate(first.system) - core
-  assert.ok(core <= 510 && own <= 300, `${core} and ${own} tokens`)
+  assert.ok(core <= 660 && own <= 300, `${core} and ${own} tokens`)
   assert.ok(!JSON.stringify(first.messages).includes("tomatoes"))
 })
 
@@ -116,7 +116,7 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.send(ana, chat, "say Hello")
   await a.answered(ana, chat)
   const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
-  assert.equal(sent.length, 4)
+  assert.equal(sent.length, 5)
   assert.ok(all < 1700, `${all} tokens`)
 })
 

@@ -35,7 +35,7 @@ test("only the browser that it is for can open a push, and the service learns no
   await until("the push", () => service.got.length === 1)
   const { to, headers, body } = service.got[0]!, told = JSON.parse(browser.open(body))
   assert.equal(to, browser.subscription.endpoint)
-  assert.deepEqual({ ...told, id: "", at: 0 }, { device: id, id: "", chat, at: 0, bot: "Fenir", why: "answered", preview: "Tea is ready" })
+  assert.deepEqual({ ...told, id: "", at: 0 }, { device: id, id: "", chat, slot: null, at: 0, bot: "Fenir", why: "answered", preview: "Tea is ready" })
   assert.equal(told.at, (await a.ok(d, "GET", "/v1/chats")).chats.find((c: { id: string }) => c.id === chat).answered) // what reading it is compared with
   assert.throws(() => other.open(body))
   assert.ok(!JSON.stringify([headers, body.toString("latin1")]).includes("Tea is ready"))
@@ -68,7 +68,7 @@ test("what each answer of a service means", async (t) => {
   let closed = false
   t.after(() => closed || service.close())
   const push = openWebPush(server, { pushAt: [`${service.origin}/`] }), address = push.check(service.subscriber().subscription)
-  const told: Told = { id: "n", chat: "c", at: 1, bot: "Fenir", why: "answered", preview: "Tea" }
+  const told: Told = { id: "n", slot: null, chat: "c", at: 1, bot: "Fenir", why: "answered", preview: "Tea" }
   const send = (how: typeof service.how, signal = AbortSignal.timeout(5000)): Promise<Result> => { service.how = how; return push.send({ id: "d", address }, told, Date.now() + 1e6, signal) }
   for (const status of [200, 201, 202]) assert.equal(await send({ status }), "handed-over")
   for (const status of [404, 410]) assert.equal(await send({ status }), "gone")

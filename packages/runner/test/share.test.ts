@@ -8,7 +8,7 @@ import { folder } from "./helpers.ts"
 test("a runner has a part of its own only where the system gave it one", () => {
   assert.equal(ownPart("0::/system.slice/fenir-household.service/runner\n"), "/sys/fs/cgroup/system.slice/fenir-household.service")
   assert.equal(ownPart("0::/system.slice/fenir-household.service/person-a1-b2\n"), "/sys/fs/cgroup/system.slice/fenir-household.service")
-  for (const lines of ["", "0::/\n", "0::/user.slice/session-1.scope\n", "4:memory:/runner\n"]) assert.equal(ownPart(lines), undefined, lines)
+  for (const lines of ["", "0::/\n", "0::/runner\n", "0::/user.slice/session-1.scope\n", "4:memory:/runner\n"]) assert.equal(ownPart(lines), undefined, lines)
 })
 
 // The files are ordinary ones here. That the system obeys them is checked where it is installed (scripts/stage4/own-account.ts).

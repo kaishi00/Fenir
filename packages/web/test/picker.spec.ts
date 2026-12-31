@@ -7,7 +7,7 @@ const inChat = { signedIn: true, after: "GET /v1/models", path: "/chat/chat-1" }
 /** What it says on the button, and to a screen reader. */
 const says = (page: Page, name: string) => expect(page.getByRole("button", { name: /model$/ })).toHaveAccessibleName(name)
 const one = (account: string, name: string, o: { from?: string; efforts?: Effort[]; guessed?: boolean; effort?: Effort; fast?: Fast } = {}): Offered => ({
-  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], guessed: o.guessed ?? false, effort: o.effort ?? null, fast: o.fast ?? null, tools: true,
+  ref: { account, model: name.toLowerCase().replaceAll(" ", "-") }, name, accountName: o.from ?? "OpenRouter", from: null, context: null, efforts: o.efforts ?? [], guessed: o.guessed ?? false, effort: o.effort ?? null, fast: o.fast ?? null, tools: true, sees: null,
 })
 /** These instead of the recording's. Gives what the app sent to the pins. */
 async function have(page: Page, all: Offered[], pins: unknown[] = []) {
@@ -303,6 +303,18 @@ test("the picker works by keyboard alone", async ({ page, open }) => {
   await expect(find).toHaveCount(1)
   await page.keyboard.press("Shift+Tab")
   await expect(page.getByRole("dialog", { name: "Model" })).toHaveCount(0)
+})
+
+test("the picker stays open when the bots come after it", async ({ page, open }) => {
+  let come = () => {}
+  const held = new Promise<void>((go) => { come = go })
+  await page.route("**/v1/bots", async (r) => { await held; await r.fallback() })
+  await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/new" })
+  await page.getByRole("button", { name: "Models are loading, model" }).click()
+  const picker = page.getByRole("dialog", { name: "Model" })
+  await expect(picker).toHaveText("Loading the models")
+  come()
+  await expect(picker.getByRole("textbox", { name: "Find a model" })).toBeVisible()
 })
 
 test("the keyboard stays in the picker when another device takes a pin away", { tag: "@models.pins" }, async ({ page, open, isMobile }) => {
