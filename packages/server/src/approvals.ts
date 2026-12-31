@@ -50,12 +50,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now) {
   /** What it may do is part of what the apps show of a bot. */
   const news = (db: Db, bot: string) => { db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) }
   /** The first answer counts, whoever gives it. In the caller's transaction. Gives what to do once that is saved, or nothing if it was answered already. */
-  function settling(a: Access, db: Db, id: string, said: Said): (() => void) | undefined {
+  function settling(a: Access, db: Db, id: string, answered: Said): (() => void) | undefined {
     const w = waiting.get(key(a, id)), r = find(db, id)
     if (r?.answer !== null || !isOpen(a, r)) return undefined
+    // Something in it was forgotten meanwhile, so the yes counts this once and nothing is kept.
+    const said: Said = r.goes && (answered === "chat" || answered === "always") ? "once" : answered
     db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
-    // Something in it was forgotten meanwhile, so the yes counts this once and it isn't kept.
-    if ((said === "chat" || said === "always") && !r.goes) {
+    if (said === "chat" || said === "always") {
       for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, title, at) VALUES (?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.title, now())
       news(db, r.bot)
     }

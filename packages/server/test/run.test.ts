@@ -213,6 +213,7 @@ describe("a bot that asks before each command", () => {
     await h.say(q, "always") // which counts this once
     await h.a.answered(h.ana, h.chat)
     assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed, [])
+    assert.equal((await h.cards("approval")).at(-1)!.answer, "once")
     const next = (await h.sync([])).run[0]!
     assert.equal(next.command, "echo Tavira again")
     await h.sync([{ id: next.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
