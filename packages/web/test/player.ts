@@ -232,7 +232,8 @@ export async function play(from: string | Recording, o: { after?: string; signed
   const server = http.createServer(async (req, res) => {
     if (p.gone) return res.destroy()
     if (p.slowFilesMs && !req.url!.startsWith("/v1/")) await new Promise((go) => setTimeout(go, p.slowFilesMs))
-    if (p.newer && req.url === "/keep.js") return void res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-cache" }).end(fs.readFileSync(path.join(import.meta.dirname, "..", "dist", "keep.js"), "utf8").replace(/"fenir-/, '"fenir-newer-'))
+    if (p.newer && req.url === "/assets/index-newer.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end()
+    if (p.newer && req.url === "/keep.js") return void res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-cache" }).end(fs.readFileSync(path.join(import.meta.dirname, "..", "dist", "keep.js"), "utf8").replace(/"fenir-/, '"fenir-newer-').replace(/\/assets\/index-[\w-]{8}\.js/, "/assets/index-newer.js"))
     if (await app(req, res)) return
     if (p.down) return res.destroy()
     let text = ""

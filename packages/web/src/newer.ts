@@ -9,6 +9,14 @@ const awayMs = 600_000
 let is = false, touched = false, left = 0
 const load = () => { if (is && !unkept.get() && !app.get().unsent.some((u) => u.how === "sending")) location.reload() }
 
+/** Fetches the newest version now, and opens it. After 20 seconds the page loads again either way, with what there is. */
+export async function getNew(): Promise<void> {
+  const all = navigator.serviceWorker, came = new Promise((go) => { all?.addEventListener("controllerchange", go, { once: true }); setTimeout(go, 20_000) })
+  const r = await all?.getRegistration().catch(() => undefined)
+  if (r && await r.update().then(() => true, () => false)) await came
+  location.reload()
+}
+
 export function keepNew(): void {
   const all = navigator.serviceWorker
   if (!all) return

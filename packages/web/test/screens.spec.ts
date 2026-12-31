@@ -50,7 +50,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a picture for a model that can’t see": async (page, open) => { await open("pictures", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" }); await blind(page); await taken(page); await page.locator("input[type=file]").setInputFiles({ name: "bean.png", mimeType: "", buffer: painted(900, 600) }); await page.getByText(/can’t see pictures/).waitFor() },
   "Files": async (page, open) => { await open("files", { signedIn: true, after: "PUT /v1/space", path: "/files" }); await button(page, "Delete garden.txt").click(); await page.getByText("Delete this file?").waitFor() },
   "a download on an iPhone's home screen": async (page, open) => {
-    await page.addInitScript(() => { Object.defineProperty(navigator, "standalone", { value: true }); Object.defineProperty(navigator, "canShare", { value: () => true }); Object.defineProperty(navigator, "share", { value: async () => { throw new DOMException("No", "NotAllowedError") } }) })
+    await page.addInitScript(() => { Object.defineProperty(navigator, "userAgent", { value: "iPhone" }); Object.defineProperty(navigator, "canShare", { value: () => true }); Object.defineProperty(navigator, "share", { value: async () => { throw new DOMException("No", "NotAllowedError") } }) })
     await page.route("**/v1/files/*/content", (r) => r.fulfill({ body: "Sow the beans" }))
     await open("files", { signedIn: true, after: "PUT /v1/space", path: "/files" })
     await page.getByRole("link", { name: "Download garden.txt" }).click()

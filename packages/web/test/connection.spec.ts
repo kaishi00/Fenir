@@ -262,4 +262,17 @@ test.describe("with the app kept on the device", () => {
     await expect(answers(page)).toContainText("Hello Ana")
     if (busy) await expect(box(page)).toHaveValue("half a thought")
   })
+  test("the settings say which version this is, and get a newer one at once", async ({ page, open }) => {
+    const server = await open("first-chat", { ...inChat, path: "/settings/account" })
+    await expect(page.getByText("This is the newest version.")).toBeVisible()
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    const script = (await page.evaluate(() => document.querySelector<HTMLScriptElement>("script[type=module]")!.src)).split("/").at(-1)!
+    await expect(page.getByText(`Version ${/-([\w-]{8})\.js$/.exec(script)![1]}`)).toBeVisible()
+    server.newer = true
+    await page.reload()
+    await expect(page.getByText("There’s a newer version.")).toBeVisible()
+    await page.evaluate(() => { (window as any).old = true })
+    await button(page, "Use the new version").click()
+    await expect.poll(() => page.evaluate(() => (window as any).old === true).catch(() => true)).toBe(false)
+  })
 })
