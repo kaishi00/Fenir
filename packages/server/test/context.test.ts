@@ -133,6 +133,8 @@ describe("the time", { tags: ["chat.time"] }, () => {
     assert.deepEqual(await again(), [told(0, first)], "at once, that says nothing new")
     clock += 6 * 3600_000
     assert.deepEqual(await again(), [told(0, first, "You are asked again, and it is now Wednesday, December 30, 2026 at 3:00 PM (Europe/Berlin).")])
+    clock -= 3 * 3600_000 // it was set back
+    assert.match((await again())!.at(-1)!, /3:00 PM \(Europe\/Berlin\)\.\nYou are asked again, and it is now Wednesday, December 30, 2026 at 12:00 PM/)
   })
 })
 
