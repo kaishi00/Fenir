@@ -103,18 +103,22 @@ function useFound(bot: string, words: string): Found & { more: () => Promise<voi
   return has ? { ...found, more: () => page(found.next!) } : undefined
 }
 
-const steps = [1, 2, 4, 6, 8, 12, 16, 24, 32, 64], budgets = [1, 2, 4, 8, 16, 32, 64].map((n) => n * 1e6)
+const steps = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64], budgets = [1, 2, 4, 8, 16, 32, 64].map((n) => n * 1e6)
+/** `all`, and what holds now if that is another one. */
+const also = (all: number[], now: number | null) => (now === null || all.includes(now) ? all : [...all, now].sort((x, y) => x - y))
+/** How many tokens something may use. `whose`: said after the number, for who doesn't see where this stands. */
+function Budget({ now, whose, side = "right", onChoose }: { now: number | null; whose: string; side?: "left" | "right"; onChoose: (most: number | null) => void }) {
+  const shown = now === null ? "No limit" : `${many(now)} tokens`
+  return <Menu side={side} label={`${shown}, change for ${whose}`} button={<><b>{shown}</b><Icon name="down" size={15} /></>} items={[...also(budgets, now).map((x) => ({ id: String(x), name: `${many(x)} tokens` })), { id: "none", name: "No limit" }]} chosen={now === null ? "none" : String(now)} onChoose={(x) => onChoose(x === "none" ? null : Number(x))} />
+}
 /** What holds for all of the person's tasks, whichever bot does them. */
 function LimitsOfAll({ now }: { now: Limits }) {
   const { problem, ask } = useAsk()
   const change = (to: Partial<Limits>, f: () => Promise<unknown>) => void ask("saving", async () => { await f(); limitAll(to) })
-  const budget = (which: "one" | "together", says: string) => {
-    const n = now[which], shown = n === null ? "No limit" : `${many(n)} tokens`
-    return <><div className="small muted">{says}</div>
-      <Menu side="right" label={`${shown}, change for ${which === "one" ? "a task on its own" : "tasks that belong together"}`} button={<><b>{shown}</b><Icon name="down" size={15} /></>} items={[...budgets.map((x) => ({ id: String(x), name: `${many(x)} tokens` })), { id: "none", name: "No limit" }]} chosen={n === null ? "none" : String(n)} onChoose={(x) => { const to = { [which]: x === "none" ? null : Number(x) }; change(to, () => askMine("PATCH", "/v1/tasks/budget", to)) }} /></>
-  }
+  const budget = (which: "one" | "together", says: string) => <><div className="small muted">{says}</div>
+    <Budget now={now[which]} whose={which === "one" ? "a task on its own" : "tasks that belong together"} onChoose={(most) => change({ [which]: most }, () => askMine("PATCH", "/v1/tasks/budget", { [which]: most }))} /></>
   return <section className="at-once"><div className="small muted">How many of all your tasks run. The others wait for their turn.</div>
-    <Menu side="right" label={`${now.atOnce} at once, change`} button={<><b>{now.atOnce} at once</b><Icon name="down" size={15} /></>} items={steps.map((x) => ({ id: String(x), name: String(x) }))} chosen={String(now.atOnce)} onChoose={(x) => change({ atOnce: Number(x) }, () => askMine("PUT", "/v1/tasks/at-once", { n: Number(x) }))} />
+    <Menu side="right" label={`${now.atOnce} at once, change`} button={<><b>{now.atOnce} at once</b><Icon name="down" size={15} /></>} items={also(steps, now.atOnce).map((x) => ({ id: String(x), name: String(x) }))} chosen={String(now.atOnce)} onChoose={(x) => change({ atOnce: Number(x) }, () => askMine("PUT", "/v1/tasks/at-once", { n: Number(x) }))} />
     {budget("together", "What tasks that belong together may use")}
     {budget("one", "What a task on its own may use")}
     <p className="small muted">At its limit a task waits with all that it did, and you are asked.</p>
@@ -140,9 +144,10 @@ function Start({ from: here, bot, onClose }: { from: string; bot: Bot; onClose: 
 
 const stopIt = (chat: string) => askMine("POST", `/v1/tasks/${chat}/stop`), more = 2_000_000
 /** Under what Fenir says when the tasks for one thing have used all that they may use together. */
-export function MoreTogether({ group, most }: { group: string; most: number }) {
+export function MoreTogether({ group, most, now }: { group: string; most?: number | undefined; now?: number | null | undefined }) {
   const { problem, ask, busy } = useAsk()
   const allow = (what: string, most: number | null) => void ask(what, async () => { await askMine("PATCH", `/v1/groups/${group}`, { most }) })
+  if (most === undefined) return <><div className="budget small muted">They go on, and may use together <Budget now={now ?? null} whose="these tasks" side="left" onChoose={(n) => allow("other", n)} /></div><p className="problem small" role="alert">{problem}</p></>
   return <><div className="buttons"><button type="button" className="button first" aria-disabled={!!busy} onClick={() => allow("more", most + more)}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button><button type="button" className="button" aria-disabled={!!busy} onClick={() => allow("all", null)}>{busy === "all" ? "Allowing" : "No limit"}</button></div><p className="problem small" role="alert">{problem}</p></>
 }
 /** In a task, above the box to write in: what it is doing and what it needs. */
@@ -150,12 +155,12 @@ export function TaskLine({ chat }: { chat: Has }) {
   const { task: t } = chat, now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot]), files = useStore(app, (a) => waitsFor(messagesIn(a, chat.id)) > 0)
   const own = t.most, together = t.why === "limit" && (own === null || t.used < own), others = useStore(app, (a) => (t.waits ?? []).map((id) => a.data.chats[id]).map((c) => (c ? `“${c.title}”` : "another one")).join(", "))
   const says = t.state === "queued" ? files ? "It begins once its files are here." : `It begins when another one is finished.${page ? ` ${page.limits.atOnce} run at once.` : ""}`
-    : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "approval" ? "It asked something above, and goes on when you answer." : t.why === "others" ? `It begins once these have ended: ${others}.` : together ? "The tasks for this have used all that they may use together. You can allow more in the chat it belongs to." : t.why === "limit" ? `It has used the ${many(own ?? t.used)} tokens that it may use.` : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
+    : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "approval" ? "It asked something above, and goes on when you answer." : t.why === "others" ? `It begins once these have ended: ${others}.` : together ? "The tasks for this have used all that they may use together. You can allow more in the chat it belongs to." : t.why === "limit" ? `It has used ${many(t.used)} tokens, and may use ${many(own ?? t.used)}.` : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
       : t.state === "stopped" ? "It goes on only if you write to it." : t.state === "partly" && t.why === "unsaid" ? "It ended without saying whether all of it is done." : t.why === "before" ? "It never began, because one that it needed isn’t done." : ""
   return <div className="task-line"><p role="status"><span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>{says && <span className="small muted">{says}</span>}</p>
     <div className="buttons">
       {t.why === "others" && <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("begin", () => askMine("POST", `/v1/tasks/${chat.id}/begin`))}>{busy === "begin" ? "Beginning" : "Begin now"}</button>}
-      {t.why === "limit" && own !== null && !together && <><button type="button" className="button first" aria-disabled={!!busy} onClick={() => void ask("more", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: own + more }))}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button>
+      {t.why === "limit" && own !== null && !together && <><button type="button" className="button first" aria-disabled={!!busy} onClick={() => void ask("more", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: Math.max(own, t.used) + more }))}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button>
         <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("all", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: null }))}>{busy === "all" ? "Allowing" : "No limit"}</button></>}
       {t.ended === null && <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("stop", () => stopIt(chat.id))}>{busy === "stop" ? "Stopping" : "Stop the task"}</button>}
     </div>
@@ -163,10 +168,11 @@ export function TaskLine({ chat }: { chat: Has }) {
 }
 /** In the profile beside a task. */
 export function AboutTask({ chat }: { chat: Has }) {
-  const { task: t } = chat, { busy, problem, ask } = useAsk(), own = t.most, allow = (what: string, most: number | null) => void ask(what, () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))
+  const { task: t } = chat, { problem, ask } = useAsk(), own = t.most
   return <section><h2 className="label">What it was asked to do</h2><p className="goal">{t.goal}</p>
-    <p className="small muted">It has used {many(t.used)}{own === null ? "" : ` of ${many(own)}`} tokens. What a provider had saved counts a tenth.</p>
-    {own !== null && <div className="buttons"><button type="button" className="button" aria-disabled={!!busy} onClick={() => allow("more", own + more)}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button><button type="button" className="button" aria-disabled={!!busy} onClick={() => allow("all", null)}>{busy === "all" ? "Allowing" : "No limit"}</button></div>}
+    <p className="small muted">It has used {many(t.used)} tokens. What a provider had saved counts a tenth.</p>
+    {own === null && t.group ? <p className="small muted">It counts with the others that its bot started for the same thing.</p>
+      : <div className="budget small muted">It may use <Budget now={own} whose="this task" side="left" onChoose={(most) => void ask("budget", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))} /></div>}
     <p className="problem small" role="alert">{problem}</p></section>
 }
 export { isOne as isTask, isOpen }

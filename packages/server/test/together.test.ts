@@ -394,7 +394,13 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     for (const x of all.keys()) await go(x)
     for (const x of all.values()) await until("its wait", async () => (await get(x)).task.why === "limit")
     const limits = async () => (await messages()).filter((m) => m.from === "fenir").map((m) => m.from === "fenir" && m.card)
-    assert.deepEqual(await limits(), [{ kind: "limit", group, most: 10 }])
+    const card = async () => { const all = (await limits()).filter((c) => c && c.kind === "limit"); assert.equal(all.length, 1, "they are asked once"); return all[0] as { most?: number; now?: number | null } }
+    assert.deepEqual([(await card()).now, (await card()).most! > 10], [10, true])
+    // More that is still too little asks nothing new, and says how much it would take.
+    a.db(ana).exec("UPDATE together SET gone = 100000")
+    await a.ok(ana, "PATCH", `/v1/groups/${group}`, { most: 5000 })
+    await a.ok(ana, "PATCH", "/v1/tasks/budget", { together: 6000 })
+    assert.deepEqual([(await card()).now, (await card()).most! > 100_000], [5000, true])
     const [changed, ...others] = [...all.values()], held = async () => Promise.all(others.map(async (x) => (await get(x)).n)), before = await held()
     await a.ok(ana, "PATCH", `/v1/tasks/${changed}`, { most: 3_000_000 }) // after which it looks who may go on
     assert.deepEqual(await held(), before, "those that go on waiting aren't sent again")
@@ -402,22 +408,25 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     const asked = a.ai.asked.length
     const { group: g } = await a.ok(ana, "PATCH", `/v1/groups/${group}`, { most: 1_000_000 })
     assert.deepEqual([g.id, g.from, g.tasks, g.most, g.used > 10], [group, chat, [...all.values()].toSorted((x, y) => g.tasks.indexOf(x) - g.tasks.indexOf(y)), 1_000_000, true])
-    assert.deepEqual((await limits())[0], { kind: "limit", group })
+    assert.equal((await card()).most, undefined)
     await rest(2)
+    assert.deepEqual(await card(), { kind: "limit", group })
+    a.db(ana).exec("UPDATE together SET most = 10")
+    assert.deepEqual(await card(), { kind: "limit", group }, "nothing waits for it any more")
     assert.equal(a.ai.asked.length, asked + 3 + 1) // each its last words, and the bot once
   })
 
   test("without a limit they go on where they were, and what the person sets for all counts for the next ones and for those that have it still", { tags: ["task.wait", "task.start"] }, async (t) => {
     const { a, ana, starts, go, get, messages, rest, all: every } = await setup(t), budget = async () => (await a.ok(ana, "GET", "/v1/tasks")).budget, set = (to: object) => a.ok(ana, "PATCH", "/v1/tasks/budget", to), then = "Tell them"
     assert.deepEqual(await budget(), { one: 2_000_000, together: 4_000_000 })
-    const names = ["One", "Two"], all = await starts(...names.map((title) => ({ title, goal: `use note 2 ${title}%n // say ${title}`, then }))), group = (await get(all.get("One")!)).task.group!, most = async (g = group) => a.db(ana).prepare("SELECT most FROM together WHERE id = ?").get(g)!.most
+    const db = () => a.db(ana), names = ["One", "Two"], all = await starts(...names.map((title) => ({ title, goal: `use note 2 ${title}%n // say ${title}`, then }))), group = (await get(all.get("One")!)).task.group!, most = async (g = group) => a.db(ana).prepare("SELECT most FROM together WHERE id = ?").get(g)!.most
     assert.deepEqual([await most(), (await get(all.get("One")!)).task.most], [4_000_000, null], "only what they use together counts")
     a.db(ana).exec("UPDATE together SET most = 10; INSERT INTO tasks_at_once (n, one, together) VALUES (5, 2000000, 10)")
     for (const x of names) await go(`${x}1`)
     for (const x of all.values()) await until("its wait", async () => (await get(x)).task.why === "limit")
     const said = (await messages()).filter((m) => m.from === "fenir")
-    assert.deepEqual(said.map((m) => m.from === "fenir" && m.card), [{ kind: "limit", group, most: 10 }])
-    assert.match(said[0]!.text, /have used the 10 tokens that they may use together\. What they did is kept/)
+    assert.deepEqual(said.map((m) => m.from === "fenir" && m.card), [{ kind: "limit", group, now: 10, most: db().prepare("SELECT total(input + output - 0.9 * cached) AS n FROM requests WHERE chat IN (SELECT chat FROM tasks)").get()!.n }])
+    assert.match(said[0]!.text, /Together they have used [\d,]+ tokens, and may use 10\. What they did is kept/)
     // It stays like that over a restart, and nothing is done twice.
     await a.stop()
     await a.start()
@@ -435,6 +444,10 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     assert.deepEqual([await most(), await budget()], [9000, { one: 5000, together: 8_000_000 }])
     await starts({ title: "Three", goal: "say Three", then })
     assert.equal(await most((await get((await every()).get("Three")!)).task.group!), 8_000_000)
+    // Also where it is the same as what holds for all.
+    await a.ok(ana, "PATCH", `/v1/groups/${group}`, { most: 8_000_000 })
+    await set({ together: 16_000_000 })
+    assert.deepEqual([await most(), await most((await get((await every()).get("Three")!)).task.group!)], [8_000_000, 16_000_000])
     for (const bad of [{ one: 5 }, { together: 0 }, { one: "9000" }]) assert.equal((await a.call(ana, "PATCH", "/v1/tasks/budget", bad)).status, 400)
   })
 

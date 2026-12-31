@@ -712,7 +712,7 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     a.db(ana).prepare("UPDATE tasks SET most = ? WHERE chat = ?").run(used, task)
     await a.send(ana, task, "say The blue one")
     assert.equal((await get(a, ana, task)).task.why, "limit")
-    assert.match((await reports()).at(-1)![2] as string, /used all the tokens/)
+    assert.match((await reports()).at(-1)![2] as string, /^It has used [\d,]+ tokens, and may use [\d,]+\. What it did is kept/)
   })
 
   test("a failure ends it, with what it had", async (t) => {
