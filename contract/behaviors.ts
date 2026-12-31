@@ -263,8 +263,4 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
     joined: true,
   },
-  "browser.ask": {
-    promise: "On a site where a bot's browser is signed in, it clicks and types only after the person said yes, for that chat or always. The person can take that back at any time.",
-    joined: true,
-  },
 }

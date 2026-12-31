@@ -44,10 +44,11 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
 - Each bot has a switch, "Its own browser", off at first. The tool is there only for people whose runner on Fenir's own
   computer is there and can keep a browser apart. Today that is Linux. Everywhere else it is refused, not only hidden.
   Whether Chromium is installed and the box works is tried at every start. If not, nothing starts, and the first use says why.
-- Where a person typed or signed in, or the bot filled in a password, that site and where it led count as signed in, and the bot's clicks and typing there wait for a yes:
-  for this chat, or always. The runner holds that, not the model. A message instead of an answer, a stop or a restart
-  withdraws the question, and words in a chat are never a yes. Both are taken back in the bot's profile.
-  These approvals (`approvals.ts`) are made for commands too.
+- A bot clicks and types on every site without asking, also where its browser is signed in as the person (Eric,
+  2026-12-31). The person can watch, take over or stop it at any moment, and turn its browser off.
+- `approvals.ts` is for what does ask first, which tasks bring with commands. The tool waits for the answer, for this
+  chat or always. A message instead of an answer, a stop or a restart withdraws the question, and words in a chat are
+  never a yes. Both kinds of yes are taken back in the bot's profile.
 - The live view stands beside the chat, or covers it on a phone. At most two pictures are on their way, and the next one
   comes once the app has drawn one, so a slow line gets fewer pictures and not later ones. None is ever saved.
 - Taking over is one press. What the person does goes to the page in order. If a request is lost, what was still waiting

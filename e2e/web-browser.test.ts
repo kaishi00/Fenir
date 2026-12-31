@@ -58,7 +58,7 @@ async function press(page: Page, at: { x: number; y: number }): Promise<void> {
   else await page.mouse.click(x, y)
 }
 
-for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watches a bot's browser, signs in there herself, gives it back and says what it may do`, { ...linux, tags: ["browser.use", "browser.box", "browser.takeover", "browser.secrets", "browser.ask"] }, async (t) => {
+for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watches a bot's browser, signs in there herself and gives it back`, { ...linux, tags: ["browser.use", "browser.box", "browser.takeover", "browser.secrets"] }, async (t) => {
   const { client, bot, seen, p, enter } = await start(t, shop), ana = await enter(kind), its = `${bot.name}’s browser`
   const use = async (input: object) => { await write(ana, `use browser ${JSON.stringify(input)}`) }
 
@@ -90,23 +90,13 @@ for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watch
   await ana.getByRole("main").getByRole("button", { name: "Give it back" }).click()
   await expect(ana.getByText(`You still have ${its}.`)).toHaveCount(0)
 
-  // What it does where Ana is signed in waits for her.
+  // It goes on there as Ana, without asking.
   await use({ do: "read" })
   await expect(answers(ana)).toHaveCount(2)
   let read = ""
   await expect.poll(async () => read = parseMessages(await client.ok("GET", `/v1/chats/${bot.chat}/messages`)).at(-1)!.text).toMatch(/Buy coffee/)
   const page = Number(/page (\d+)/i.exec(read)![1]), link = /Buy coffee" \[(\w+)\]/.exec(read)!
   await use({ do: "click", ref: link[1], page })
-  const card = ana.getByRole("group", { name: `${bot.name} asks first` })
-  await expect(card).toBeVisible()
-  assert.ok(!seen.includes("GET /bought"))
-  await card.getByRole("button", { name: "Always allow" }).click()
   await expect.poll(() => seen).toContain("GET /bought")
-  await expect(ana.getByText("You allowed it for good.")).toBeVisible()
-
-  // And she takes that back where she turned the browser on.
-  await ana.getByRole("button", { name: "Profile" }).click()
-  await ana.getByRole("button", { name: /^Ask again on / }).click()
-  await expect(ana.getByRole("button", { name: /^Ask again on / })).toHaveCount(0)
   assert.ok(!JSON.stringify(p.asked).includes("walnut"), "no model ever heard the password")
 })

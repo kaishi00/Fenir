@@ -17,7 +17,7 @@ const startMs = 30_000
 function parseDone(x: unknown): Done {
   const d = object(x, "done"), page = d.page === undefined ? undefined : object(d.page, "page")
   return {
-    done: oneOf(d.done, "done", ["yes", "no", "unknown"]), ...(d.why === undefined ? {} : { why: text(d.why, "why") }), ...(d.waits === true ? { waits: true } : {}), ...(d.site === undefined ? {} : { site: text(d.site, "site") }),
+    done: oneOf(d.done, "done", ["yes", "no", "unknown"]), ...(d.why === undefined ? {} : { why: text(d.why, "why") }), ...(d.waits === true ? { waits: true } : {}),
     ...(page ? { page: { number: integer(page.number, "number"), text: text(page.text, "text") } } : {}),
   }
 }

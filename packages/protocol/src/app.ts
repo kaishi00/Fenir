@@ -136,14 +136,14 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
-const approvable = ["site"] as const, yeses = ["once", "chat", "always"] as const
+const approvable = ["command"] as const, yeses = ["once", "chat", "always"] as const
 export type Did =
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean }
   | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
   /** It used its browser. */
   | { kind: "browsed" }
-  /** It asks before it does something. `title`: exactly what. `value`: the site, or whatever `of` names. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. */
+  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. */
   | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It started one. As it is now. */
   | { kind: "task"; task: string; title: string; state: Task["state"] }

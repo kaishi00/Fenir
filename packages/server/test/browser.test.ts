@@ -71,16 +71,14 @@ describe("a person's browser, asked for by the server", real, () => {
     assert.equal(after.done, "no")
     assert.ok(!JSON.stringify(after).includes("walnut"))
     assert.ok(!out.seen.includes("/bought"))
-    // The person typed there, so it may be signed in now, and acting takes their yes.
-    const click = { do: "click", ref: ref(after.page!.text, /Buy/), page: after.page!.number } as const, asks = await b.act(a, chat, click)
-    assert.deepEqual([asks.done, asks.site, out.seen.includes("/bought")], ["no", "shop.test", false])
-    assert.equal((await b.act(a, chat, { ...click, page: asks.page?.number ?? click.page, may: ["shop.test"] })).done, "yes")
+    const click = { do: "click", ref: ref(after.page!.text, /Buy/), page: after.page!.number } as const
+    assert.deepEqual([(await b.act(a, chat, click)).done, out.seen.includes("/bought")], ["yes", true])
     stop.abort()
     await watching
   })
 
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
-    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" }, { ask: async () => "withdrawn", allowed: () => undefined })
+    const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, { platform: () => "linux" })
     const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal)
     await assert.rejects(use({ do: "read" }), Refused)
     chats.changeBot(a, bot, { browser: true })

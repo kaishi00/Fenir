@@ -41,11 +41,11 @@ export const cases: Cases = {
   },
   "bot-allowed": async (h) => {
     await others(h, (me, them) => h.same(me.key, "GET", `/v1/bots/${them.bot}/allowed`, `/v1/bots/${h.madeUp}/allowed`))
-    for (const p of Object.values(h.people)) assert.deepEqual((await h.ok(p.key, "GET", `/v1/bots/${p.bot}/allowed`)).allowed.map((x: any) => x.value), ["shop.test"])
+    for (const p of Object.values(h.people)) assert.deepEqual((await h.ok(p.key, "GET", `/v1/bots/${p.bot}/allowed`)).allowed.map((x: any) => x.value), ["ls"])
     await closed(h, "GET", `/v1/bots/${h.people.ana.bot}/allowed`)
   },
   "bot-allowed-remove": async (h) => {
-    const body = { of: "site", value: "shop.test" }
+    const body = { of: "command", value: "ls" }
     await others(h, (me, them) => h.same(me.key, "DELETE", `/v1/bots/${them.bot}/allowed`, `/v1/bots/${h.madeUp}/allowed`, body))
     await closed(h, "DELETE", `/v1/bots/${h.people.ana.bot}/allowed`, body)
     for (const p of Object.values(h.people)) assert.equal((await h.ok(p.key, "GET", `/v1/bots/${p.bot}/allowed`)).allowed.length, 1)

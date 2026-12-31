@@ -2,12 +2,10 @@
 // what it read by references, and each time gets what changed.
 import type { Act, BrowserOf, Done } from "./browser.ts"
 import type { Tool } from "./answers.ts"
-import type { Approvals } from "./approvals.ts"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
 import type { Access, Db } from "./storage.ts"
-import { writingIn } from "./web/pages.ts"
 
 const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll", "back", "tab", "close"] as const
 const longest = 10_000
@@ -55,30 +53,11 @@ function said(d: Done): { text: string; failed?: true } {
 }
 
 /** `there`: whether this person's bots can have a browser at all. */
-export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, commands: Pick<Commands, "platform">, approvals: Pick<Approvals, "ask" | "allowed">, waitMs = 30 * 60_000): Tool {
-  /** Asks the person before it acts on a site where the browser is signed in. A page asks for one or two at most: its own and that of a frame. */
-  async function acts(a: Access, chat: string, act: Act, signal: AbortSignal): Promise<Done> {
-    const db = chats.open(a), once = new Set<string>(), asked = new Set<string>()
-    for (;;) {
-      // Looked up each time, since the person can take any of it back while another question waits.
-      if (!mayBrowse(db, chat)) throw new Refused("This bot may not use a browser anymore. Nothing was done.")
-      const may = [...asked].filter((site) => once.has(site) || approvals.allowed(a, chat, "site", site))
-      const done = await browser.act(a, chat, { ...act, may }, signal), { site } = done
-      if (site === undefined || may.includes(site)) return done
-      if (!approvals.allowed(a, chat, "site", site)) {
-        const { name } = chats.bot(a, chats.get(a, chat).bot)
-        const said = await approvals.ask(a, chat, writingIn(db, chat), { of: "site", value: site, title: `${name} wants to click and type on ${site}, where its browser is signed in.`, may: ["chat", "always"] }, signal, { mostMs: waitMs })
-        if (said === "declined") return { done: "no", why: `The person said no to acting on ${site}. Nothing was done. Don't try it there in another way.` }
-        if (said === "withdrawn") return { done: "no", why: `The person didn't answer whether you may act on ${site}, so nothing was done. Stop here, and say what you would do there.` }
-        if (said === "once") once.add(site)
-      }
-      asked.add(site)
-    }
-  }
+export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, commands: Pick<Commands, "platform">): Tool {
   const can = (a: Access) => commands.platform(a) === "linux"
   return {
     name: "browser", outside: true, rounds: 30, work: true,
-    description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or a payment.",
+    description: "A web browser of your own, for pages that need clicks or typing. It keeps sign-ins. To only read a page, use `read` or `search_web` if you have them. Pages come as numbered lines with references like [e12]. Give the page number that you read last with everything that changes something. The person can take over: ask them to when a page wants a password, a code or card details that you don't have.",
     input: {
       type: "object", required: ["do"],
       properties: {
@@ -99,7 +78,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act">, comma
       if (!mayBrowse(db, chat)) throw new Refused("This bot may not use a browser. The person can change that in the bot's settings.")
       if (!can(a)) throw new Refused("There is no browser for this person here.")
       const act = actOf(input)
-      try { return { ...said(await acts(a, chat, act, signal)), did: { kind: "browsed" } } } catch (e) {
+      try { return { ...said(await browser.act(a, chat, act, signal)), did: { kind: "browsed" } } } catch (e) {
         if (!(e instanceof OutcomeUnknown)) throw e
         return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, did: { kind: "browsed" } }
       }

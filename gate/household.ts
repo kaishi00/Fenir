@@ -61,7 +61,7 @@ export type Person = {
   suggestion: string
   /** A card about something to remember, which they haven't answered either. */
   ask: string
-  /** What it asked before it did it, which they haven't answered. It may always act on shop.test. */
+  /** What it asked before it did it, which they haven't answered. It may always run `ls`. */
   approval: string
   /** Something that bot remembers. */
   memory: string
@@ -233,8 +233,8 @@ export async function household(t: TestContext) {
     mine.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state) VALUES (?, ?, 0, 1, '', 'model', 'stand-in', 'stand-in', 'done')").run(answer, bot.chat)
     p.ask = (await card.ask(a, answer, { what: "remember", text: mark(p.name, "card") }, new AbortController().signal)).id!
     mine.open(a).prepare("UPDATE messages SET did = ? WHERE id = ?").run(JSON.stringify([{ kind: "asks", id: p.ask }, { kind: "approval", id: p.approval = randomUUID() }, { kind: "web", id: answer }]), answer)
-    mine.open(a).prepare("INSERT INTO approvals (id, message, of, value, title, may) VALUES (?, ?, 'site', ?, ?, '[\"chat\",\"always\"]')").run(p.approval, answer, `${p.name}.test`, mark(p.name, "question"))
-    mine.open(a).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'site', 'shop.test', ?, 1)").run(p.bot, mark(p.name, "permission"))
+    mine.open(a).prepare("INSERT INTO approvals (id, message, of, value, title, may) VALUES (?, ?, 'command', ?, ?, '[\"chat\",\"always\"]')").run(p.approval, answer, `${p.name}.test`, mark(p.name, "question"))
+    mine.open(a).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'command', 'ls', ?, 1)").run(p.bot, mark(p.name, "permission"))
     // It also searched and read a page.
     for (const kind of ["search", "page"]) mine.open(a).prepare("INSERT INTO web (message, kind, text, address, done, at) VALUES (?, ?, ?, ?, 1, 1)").run(answer, kind, mark(p.name, `words of a ${kind}`), kind === "page" ? `https://example.org/${mark(p.name, "address of a page")}` : null)
     await ok(p.key, "PATCH", `/v1/bots/${p.bot}`, { model: p.name === "gia" ? standinModel : { account: "chatgpt", model: "gpt-5.4" } })

@@ -22,7 +22,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a long Bot Chat": (_, open) => open("chat-full", { signedIn: true, after: "POST /v1/chats/chat-1/messages #4", path: "/chat/chat-1" }),
   "a model that waits for a summary": async (page, open) => { await open("chat-summary", { signedIn: true, after: "PATCH /v1/chats/chat-2", byHand: true, path: "/chat/chat-2" }); await page.getByRole("button", { name: /waiting to take over, model$/ }).click() },
   "a bot's profile": async (page, open) => { await open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chat/chat-4" }); await button(page, "Profile").click() },
-  "a bot's own browser, and where it may act": async (page, open) => { await switched(page, open, ["shop.test"]); await button(page, "Profile").click(); await button(page, "Ask again on shop.test").waitFor() },
+  "a bot's own browser, and what it may do without asking": async (page, open) => { await switched(page, open, ["ls"]); await button(page, "Profile").click(); await button(page, "Ask again before ls").waitFor() },
   "a bot's browser": async (page, open) => { await watched(page, open) },
   "a bot's browser that one took over, with a question of the page": async (page, open) => { const s = await watched(page, open); s.show({ picture: { ...s.picture, n: 2, turn: "person", tabs: 3, asks: "Leave this page?" } }); await page.getByRole("group", { name: "The page asks" }).waitFor() },
   "what a bot asks first": async (page, open) => { const s = await switched(page, open); s.asks(); await page.getByRole("group", { name: /asks first$/ }).waitFor() },

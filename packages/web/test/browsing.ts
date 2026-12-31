@@ -5,11 +5,11 @@ import { button, expect, type test } from "./app.ts"
 
 export type Open = Parameters<Parameters<typeof test>[2]>[0]["open"]
 type Question = Extract<NonNullable<Extract<Message, { from: "model" }>["did"]>[number], { kind: "approval" }>
-export const question: Question = { kind: "approval", id: "approval-1", of: "site", value: "shop.test", title: "Kiki wants to click and type on shop.test, where its browser is signed in.", may: ["chat", "always"], answer: "open" }
+export const question: Question = { kind: "approval", id: "approval-1", of: "command", value: "ls", title: "Kiki wants to run ls.", may: ["chat", "always"], answer: "open" }
 
 /** Kiki's Bot Chat, with the browser turned on. `asks`: it waits for a yes in there, or got this answer. */
 export async function switched(page: Page, open: Open, allowed: string[] = []) {
-  await page.route("**/v1/bots/*/allowed", (r) => (r.request().method() === "GET" ? r.fulfill({ json: { browser: true, allowed: allowed.map((value) => ({ of: "site", value, title: value })) } }) : r.fulfill({ json: {} })))
+  await page.route("**/v1/bots/*/allowed", (r) => (r.request().method() === "GET" ? r.fulfill({ json: { browser: true, allowed: allowed.map((value) => ({ of: "command", value, title: value })) } }) : r.fulfill({ json: {} })))
   const s = await open("own-bots", { signedIn: true, after: "PATCH /v1/bots/bot-2 #2", path: "/chat/chat-2" }), has = async <T,>(path: string): Promise<T> => page.evaluate(async (path) => (await fetch(path)).json(), path)
   const kiki = (await has<{ bots: { id: string; name: string }[] }>("/v1/bots")).bots.find((b) => b.name === "Kiki")! as never as Parameters<typeof s.tell>[0] extends { bot: infer B } ? B : any
   const last = (await has<{ messages: Message[] }>("/v1/chats/chat-2/messages")).messages.at(-1)! as Extract<Message, { from: "model" }>

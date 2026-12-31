@@ -90,13 +90,13 @@ test("a page's own question is answered, and a connection that breaks comes back
   await expect(s.panel.getByRole("alert").first()).toContainText("The browser on this computer ended.")
 })
 
-test("what a bot asks first waits for a press, and says afterwards what was answered", { tag: "@browser.ask" }, async ({ page, open }) => {
+test("what a bot asks first waits for a press, and says afterwards what was answered", async ({ page, open }) => {
   const s = await switched(page, open), sent: unknown[] = []
   let lost = true
   await page.route("**/v1/approvals/approval-1", (r) => { sent.push(r.request().postDataJSON()); return lost ? r.abort() : r.fulfill({ json: { approval: { ...question, answer: "chat" } } }) })
   s.asks()
   const card = page.getByRole("group", { name: "Kiki asks first" })
-  await expect(card.getByRole("button")).toHaveText(["Allow in this chat", "Always allow", "No", "See the page"])
+  await expect(card.getByRole("button")).toHaveText(["Allow in this chat", "Always allow", "No"])
   await expect(answers(page).last()).toContainText("is waiting for your answer")
   // Without an answer from Fenir, nothing is said to be allowed.
   await button(page, "Allow in this chat").click()
@@ -108,12 +108,12 @@ test("what a bot asks first waits for a press, and says afterwards what was answ
   expect(sent).toEqual([{ answer: "chat" }, { answer: "chat" }])
 })
 
-test("a site where a bot may always act is asked about again once that is taken back", { tag: "@browser.ask" }, async ({ page, open }) => {
-  await switched(page, open, ["shop.test", "mail.test"])
+test("what a bot may always do is asked about again once that is taken back", async ({ page, open }) => {
+  await switched(page, open, ["ls", "git status"])
   await button(page, "Profile").click()
   const taken = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/allowed"))
-  await button(page, "Ask again on shop.test").click()
-  expect((await taken).postDataJSON()).toEqual({ of: "site", value: "shop.test" })
-  await expect(button(page, "Ask again on shop.test")).toHaveCount(0)
-  await expect(button(page, "Ask again on mail.test")).toBeVisible()
+  await button(page, "Ask again before ls").click()
+  expect((await taken).postDataJSON()).toEqual({ of: "command", value: "ls" })
+  await expect(button(page, "Ask again before ls")).toHaveCount(0)
+  await expect(button(page, "Ask again before git status")).toBeVisible()
 })

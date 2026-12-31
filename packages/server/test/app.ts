@@ -11,6 +11,7 @@ import type { Transport } from "../src/notices/send.ts"
 import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Message, type Update } from "@fenir/protocol"
 import { folder, until } from "../../runner/test/helpers.ts"
 import { openChats } from "../src/chats.ts"
+import type { Approvals } from "../src/approvals.ts"
 import type { Long } from "../src/long/store.ts"
 import type { Options as MeaningOptions } from "../src/memory/meaning.ts"
 import type { OtherMemory } from "../src/memory/boundary.ts"
@@ -24,13 +25,13 @@ export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
 /** `memory`: its bots have all of the server's own tools, and `tasks`: only those for tasks. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. */
-export async function app(t: TestContext, o: { small?: number; uncounted?: boolean; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number } = {}) {
+export async function app(t: TestContext, o: { small?: number; uncounted?: boolean; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long, approvals: Approvals) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
   async function start(): Promise<void> {
     server = openServer(dir)
     people = openPeople(server)
-    web = serve(server, { people, standin: ai, ...o, tools: (own, long) => [...(o.memory ? own : []), ...(typeof o.tools === "function" ? o.tools(long) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
+    web = serve(server, { people, standin: ai, ...o, tools: (own, long, approvals) => [...(o.memory ? own : []), ...(typeof o.tools === "function" ? o.tools(long, approvals) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`

@@ -3,7 +3,6 @@ import { object, text, type Bot, type Did } from "@fenir/protocol"
 import { useLayoutEffect, useRef, useState } from "react"
 import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
-import { openBrowser } from "./browser.tsx"
 import { askMine, Over } from "./state.ts"
 
 type Question = Extract<Did, { kind: "approval" }>
@@ -30,10 +29,9 @@ export function Approval({ of: given, bot }: { of: Question; bot: Bot | undefine
   if (answer !== "open") return <p className="small muted asked" ref={end} tabIndex={-1}>{given.title} <b>{ended[answer]}</b></p>
   return <div className="suggested" ref={card} role="group" aria-label={`${bot?.name ?? "Fenir"} asks first`}>
     <p role="alert"><b>{given.title}</b></p>
-    <p className="small muted">{given.of === "site" ? "What it does there counts as done by you. " : ""}A message instead of an answer means no.</p>
+    <p className="small muted">A message instead of an answer means no.</p>
     <div className="buttons">{given.may.map((m, i) => <button key={m} type="button" className={i ? "button" : "button first"} aria-disabled={!!saying} onClick={() => void say(m)}>{saying === m ? "Allowing" : yes[m]}</button>)}
       <button type="button" className="button" aria-disabled={!!saying} onClick={() => void say("declined")}>{saying === "declined" ? "Saying no" : "No"}</button></div>
-    {given.of === "site" && <div><button type="button" className="text-button" onClick={openBrowser}>See the page</button></div>}
     <p className="problem small" role="alert">{problem}</p>
   </div>
 }
