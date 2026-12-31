@@ -71,7 +71,7 @@ jobs:
         shell: bash
         env:
           PART: ${{ matrix.part }}
-        run: eval "$(node -p 'require("./package.json").scripts.test.replace("--test ", `--test --test-shard=${process.env.PART} `)')"
+        run: eval "$(node -p 'require("./package.json").scripts.test.replace("--test ", "--test --test-shard=" + process.env.PART + " ")')"
       # Installed as on a real computer, twice as for an update.
       - name: The server under its own account (Linux and Mac)
         if: runner.os != 'Windows'
