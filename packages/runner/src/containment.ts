@@ -13,6 +13,7 @@ import { promisify } from "node:util"
 import { setTimeout as pause } from "node:timers/promises"
 import { checkWindowsDependenciesAsync, getWindowsSandboxUserStatusAsync, resolveSrtWin, SandboxManager, VENDORED_SRT_WIN_EXE } from "@anthropic-ai/sandbox-runtime"
 import type { Command } from "@fenir/protocol"
+import { hasPublicName, openHome, openWayOut } from "@fenir/home"
 import { writeDurable } from "./records.ts"
 
 const windows = process.platform === "win32", mac = process.platform === "darwin"
@@ -22,7 +23,7 @@ const windows = process.platform === "win32", mac = process.platform === "darwin
  * folder for temporary files. The runner's folder is closed, apart from those
  * three. So is each of `closed`. `space` holds all jobs of one space. `output` is the file it prints to.
  */
-export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[] }
+export type Limits = { work: string; home: string; temporary: string; space: string; runner: string; output: string; readable: string[]; closed: string[]; hosts: string[]; homeClosed: boolean; networks: string[] }
 export type Contained = {
   file: string; args: string[]; cwd: string; env: Record<string, string>
   /** What it tried and was refused. */
@@ -166,6 +167,7 @@ async function linkAppleFolders(name: string, temporary: string, links: string[]
 const literal = (p: string) => ({ path: p, literal: true as const })
 
 export async function contain(command: string, shell: Command["shell"], l: Limits): Promise<Contained> {
+  if (l.homeClosed && !l.hosts.every(hasPublicName)) throw new Error("Here, a command can only reach sites with a public name")
   for (const dir of [l.work, l.home, l.temporary]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   // Links in the way would name a place twice, once closed and once open.
   const [work, home, temporary, runner] = [l.work, l.home, l.temporary, l.runner].map((p) => fs.realpathSync.native(p)) as [string, string, string, string]
@@ -193,15 +195,21 @@ export async function contain(command: string, shell: Command["shell"], l: Limit
     process.env.CLAUDE_CODE_TMPDIR = temporary // otherwise all commands share one
   }
   const links: string[] = [], name = `fenir-${id}`
+  // The sandbox hands every connection that it allows on to this, which looks for itself where that goes. Only this computer's own names it would open directly.
+  const filter = l.homeClosed ? openWayOut(openHome({ networks: () => l.networks })) : undefined
   const close = async () => {
+    filter?.close()
+    filter?.closeAllConnections()
     for (const link of links) fs.rmSync(link, { force: true })
     await SandboxManager.reset()
     if (sockets) fs.rmSync(sockets, { recursive: true, force: true })
   }
   try {
     const apple = mac ? await linkAppleFolders(name, temporary, links) : []
+    if (filter) { filter.listen(0, "127.0.0.1"); await once(filter, "listening") }
+    const via = filter && `http://127.0.0.1:${(filter.address() as net.AddressInfo).port}`
     await SandboxManager.initialize({
-      network: { allowedDomains: l.hosts, deniedDomains: [], deniedResolvedAddresses: localNetworks, strictAllowlist: true },
+      network: { ...(via ? { parentProxy: { http: via, https: via, noProxy: "" } } : {}), allowedDomains: l.hosts, deniedDomains: [], deniedResolvedAddresses: localNetworks, strictAllowlist: true },
       filesystem: {
         denyRead: closed.map(literal),
         // PowerShell can only start in a folder that it can find in the one above, which holds these three alone.
