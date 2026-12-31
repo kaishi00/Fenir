@@ -1,6 +1,7 @@
 // How the server is reached without an address: iroh, which finds a way from
 // one key to another, straight or through a relay that can't read along. Each
 // request comes on a stream of its own and is HTTP, as everywhere else.
+import { createRequire } from "node:module"
 import { Duplex } from "node:stream"
 import type { BiStream, Connection, Endpoint } from "@number0/iroh"
 
@@ -44,9 +45,17 @@ export type End = {
 /** `relay`: null for none. `port`: the one it had before, which it gets again if that is free. `router`: whether it may ask the router for a port. `near`: who may connect, by their address, if not everyone. `on`: whoever connects. `changed`: something it says is another now. */
 export type Bind = (o: { secret: Uint8Array; relay: string | null; port: number | null; router: boolean; near: ((ip: string) => boolean) | null; on: (c: Connection) => void; changed: () => void }) => Promise<End>
 
+/** With the program built for Fenir, where there is one for this computer. Iroh's own can't leave the router alone. */
+let loaded: Promise<typeof import("@number0/iroh")> | undefined
+const iroh = () => (loaded ??= (async () => {
+  const name = `@number0/iroh-${process.platform}-${process.arch}${{ linux: "-gnu", win32: "-msvc" }[process.platform as string] ?? ""}`, its = "NAPI_RS_NATIVE_LIBRARY_PATH"
+  try { process.env[its] ??= createRequire(import.meta.url).resolve(name) } catch {} // none was made for this computer
+  try { return await import("@number0/iroh") } finally { delete process.env[its] } // not for what Fenir starts
+})())
+
 export const binds: Bind = async (o) => {
   // Only here, so that a computer it isn't made for runs everything else.
-  const { Endpoint, RelayMode, presetMinimal } = await import("@number0/iroh")
+  const { Endpoint, RelayMode, presetMinimal } = await iroh()
   const open = (port: number | null) => {
     const b = Endpoint.builder()
     presetMinimal(b) // no directory: a phone learns the key and the relay from Fenir itself

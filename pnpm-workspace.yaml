@@ -10,3 +10,10 @@ overrides:
   zod: 4.6.7
   # A large program for drawing pages, built for each system. Fenir only takes the text out of a PDF, which works without it.
   "pdfjs-dist>@napi-rs/canvas": "-"
+  # Iroh's own programs ask the home's router to open a port, and can't be told not to. The server has its own instead,
+  # built from the same source with that switch (packages/iroh/router.patch, .github/workflows/iroh.yml).
+  "@number0/iroh>@number0/iroh-darwin-arm64": "-"
+  "@number0/iroh>@number0/iroh-darwin-x64": "-"
+  "@number0/iroh>@number0/iroh-linux-arm64-gnu": "-"
+  "@number0/iroh>@number0/iroh-linux-x64-gnu": "-"
+  "@number0/iroh>@number0/iroh-win32-x64-msvc": "-"

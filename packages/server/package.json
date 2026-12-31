@@ -2,6 +2,24 @@
   "name": "@fenir/server",
   "private": true,
   "type": "module",
-  "dependencies": { "@fenir/browser": "workspace:*", "@fenir/engine": "workspace:*", "@fenir/home": "workspace:*", "@fenir/protocol": "workspace:*", "@number0/iroh": "2.0.0", "bonjour-service": "1.4.4", "pdfjs-dist": "6.5.438", "pdfkit": "0.21.0" },
-  "devDependencies": { "@types/pdfkit": "0.17.7" }
+  "dependencies": {
+    "@fenir/browser": "workspace:*",
+    "@fenir/engine": "workspace:*",
+    "@fenir/home": "workspace:*",
+    "@fenir/protocol": "workspace:*",
+    "@number0/iroh": "2.0.0",
+    "bonjour-service": "1.4.4",
+    "pdfjs-dist": "6.5.438",
+    "pdfkit": "0.21.0"
+  },
+  "optionalDependencies": {
+    "@number0/iroh-darwin-arm64": "https://github.com/kaishi00/Fenir/releases/download/iroh-2.0.0-1/iroh-darwin-arm64.tgz",
+    "@number0/iroh-darwin-x64": "https://github.com/kaishi00/Fenir/releases/download/iroh-2.0.0-1/iroh-darwin-x64.tgz",
+    "@number0/iroh-linux-arm64-gnu": "https://github.com/kaishi00/Fenir/releases/download/iroh-2.0.0-1/iroh-linux-arm64-gnu.tgz",
+    "@number0/iroh-linux-x64-gnu": "https://github.com/kaishi00/Fenir/releases/download/iroh-2.0.0-1/iroh-linux-x64-gnu.tgz",
+    "@number0/iroh-win32-x64-msvc": "https://github.com/kaishi00/Fenir/releases/download/iroh-2.0.0-1/iroh-win32-x64-msvc.tgz"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "0.17.7"
+  }
 }
