@@ -67,7 +67,7 @@ test("a person stops one, and the next begins", { tag: "@task.steer" }, async ({
 })
 
 test("one that has used up its tokens says so, and gets more at a press", { tag: "@task.wait" }, async ({ page, open }) => {
-  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "limit" } : x)) as ReturnType<typeof recording>
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "limit", ...(x.most ? { used: x.most } : {}) } : x)) as ReturnType<typeof recording>
   let most: unknown
   await open(said, { ...beside, path: "/chat/chat-5" })
   await page.route("**/v1/tasks/chat-5", (r) => { most = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { error: "Not now." } }) })
@@ -75,6 +75,33 @@ test("one that has used up its tokens says so, and gets more at a press", { tag:
   await button(page, "Allow 2 million more").click()
   await expect(problem(page)).toHaveText("Not now.")
   expect(most).toEqual({ most: 4_000_000 })
+})
+
+test("one that waits for others says for which, needs nobody, and begins at a press", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "others", waits: ["chat-7"] } : x)) as ReturnType<typeof recording>
+  await open(said, { ...beside, path: "/chat/chat-5" })
+  let begun = 0
+  await page.route("**/v1/tasks/chat-5/begin", (r) => { begun++; return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await expect(page.getByRole("status").filter({ hasText: "Waits for other tasks" })).toContainText("It begins once these have ended: “Plan a week in Portugal”.")
+  await button(page, "Begin now").click()
+  await expect(problem(page)).toHaveText("Not now.")
+  expect(begun).toBe(1)
+  await page.getByRole("link", { name: "Back to the chat it belongs to" }).click()
+  await expect(theTasks(page)).toHaveAccessibleName("Tasks 3 open")
+})
+
+test("tasks that used up what they may use together get more in the chat they belong to", { tag: "@task.wait" }, async ({ page, open }) => {
+  const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" && x.goal ? { ...x, why: "limit", group: "group-1" }
+    : x?.from === "fenir" && x.card?.kind === "task" && x.card.why === "person" ? { ...x, card: { kind: "limit", group: "group-1", most: 6_000_000 }, text: "The tasks for this have used all the tokens that they may use together." } : x)) as ReturnType<typeof recording>
+  await open(said, { ...beside, path: "/chat/chat-5" })
+  await expect(page.getByText("You can allow more in the chat it belongs to.")).toBeVisible()
+  await expect(button(page, "Allow 2 million more")).toHaveCount(0)
+  let most: unknown
+  await page.route("**/v1/groups/group-1", (r) => { most = r.request().postDataJSON(); return r.fulfill({ status: 409, json: { error: "Not now." } }) })
+  await page.getByRole("link", { name: "Back to the chat it belongs to" }).click()
+  await button(page, "Allow 2 million more").click()
+  await expect(problem(page)).toHaveText("Not now.")
+  expect(most).toEqual({ most: 8_000_000 })
 })
 
 test("a person starts one themselves, and asking again after no answer can't start a second", { tag: "@task.start" }, async ({ page, open }) => {
