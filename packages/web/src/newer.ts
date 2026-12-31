@@ -22,7 +22,8 @@ export function keepNew(): void {
   const all = navigator.serviceWorker
   if (!all) return
   for (const e of ["pointerdown", "keydown", "wheel"]) addEventListener(e, () => { touched = true }, { passive: true, capture: true, once: true })
-  if (all.controller) all.addEventListener("controllerchange", () => { is = true; if (!touched) load() }) // the first one ever is no newer than this page
+  let had = !!all.controller // the first one ever is no newer than this page
+  all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (!touched) load() })
   // Someone who goes elsewhere is done with what was here, and what they were writing in a chat is kept.
   place.on(() => { if (is) setTimeout(load) }) // once a message that goes with it is on its way
   document.addEventListener("visibilitychange", () => {

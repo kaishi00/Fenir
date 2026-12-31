@@ -291,6 +291,17 @@ test.describe("with the app kept on the device", () => {
     await button(page, "Use the new version").click()
     await expect.poll(() => page.evaluate(() => (window as any).old === true).catch(() => true)).toBe(false)
   })
+  test("a page of someone's first visit moves to a new version too", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("first-chat", inChat), old = () => page.evaluate(() => (window as any).old === true).catch(() => true)
+    await expect(answers(page)).toContainText("Hello Ana")
+    await page.evaluate(() => { (window as any).old = true })
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.waitForTimeout(500)
+    expect(await old()).toBe(true) // the first one is no newer than the page
+    server.newer = true
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+    await expect.poll(old).toBe(false)
+  })
   test("a newer version that already came opens without waiting for another", async ({ page, open }) => {
     const server = await open("first-chat", { ...inChat, path: "/settings/account" })
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
