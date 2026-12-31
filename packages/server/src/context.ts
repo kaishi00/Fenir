@@ -97,6 +97,7 @@ type Item = { id: string; said: Said; size: number; pictures?: Shown[]; row?: Ro
 /** Our estimate of the tokens of each part of a request. Together they are its `raw`. */
 export type Parts = Partial<Record<Part, number>>
 function put(to: Parts, part: Part, n: number): void { if (n) to[part] = (to[part] ?? 0) + n }
+export function added(...all: Parts[]): Parts { const sum: Parts = {}; for (const of of all) for (const [part, n] of Object.entries(of)) put(sum, part as Part, n); return sum }
 
 const roomIn = (context: number | null) => (context === null ? Infinity : context - forAnswer(context))
 /** How much of the room a chat's messages take after some were left out. The rest is for what comes, so that each request goes on from the one before for a while. */
@@ -299,7 +300,7 @@ function frontOf(size: number, { bot, task, tools = [] }: For, summary: string |
   put(of, "rules", size - total(of))
   return of
 }
-const total = (of: Parts) => Object.values(of).reduce((x, n) => x + n, 0)
+export const total = (of: Parts) => Object.values(of).reduce((x, n) => x + n, 0)
 /** The same with what was said. */
 function partsOf(front: Parts, items: Item[]): Parts {
   const all = { ...front }

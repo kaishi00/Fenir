@@ -7,7 +7,8 @@ import { EngineError, type Answer as Answered, type AskRequest } from "@fenir/en
 import type { Message, ModelRef } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
-import { draftOf, parse, placeIn, transcript } from "../src/reader/ask.ts"
+import { askAfter, askWith, draftOf, parse, placeIn, transcript } from "../src/reader/ask.ts"
+import { besideWith } from "../src/reader/notice.ts"
 import { inUse, waiting, written } from "../src/reader/summaries.ts"
 import { estimate } from "../src/tokens.ts"
 import { app, type App, type Device } from "./app.ts"
@@ -344,6 +345,17 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
       assert.ok(draft.places.length > 10 && draft.words.open === "- That.")
     }
     assert.ok(said(draft!).includes("Rule 199:"))
+  })
+
+  test("what it repeats of the summary, the memories and the bot isn't counted as Fenir's instructions", { tags: ["tokens.where-they-went"] }, async (t) => {
+    const { chat, db } = await setup(t), rule = "Never call before ten in the morning, please."
+    db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) VALUES ('m', ?, 0, 1, ?, 'person')").run(chat, rule)
+    const from = { places: [{ message: "m", start: 0, length: rule.length }], words: { asked: "- A boat.", decided: "", open: "", facts: "" } }, beside = besideWith("Has a boat. ".repeat(20), "Be kind. ".repeat(40), undefined)
+    for (const [asks, least] of [[askAfter(db, chat, from, "Next", 2000, beside), estimate(rule)], [askWith(db, chat, from, "", 2000, beside), estimate(rule, "- A boat.")]] as const) {
+      assert.deepEqual([asks.parts.memory, asks.parts.bot], [60, 90])
+      assert.ok(asks.parts.summary! >= least && asks.parts.summary! < least + 20, `${asks.parts.summary}`)
+    }
+    assert.equal(askAfter(db, chat, undefined, "Next", 2000).parts.summary, 0)
   })
 
   test("an answer that isn't what was asked for is none", () => {

@@ -6,7 +6,7 @@ import { EngineError, type Answer, type Request, type Wait } from "@fenir/engine
 import type { Choice, ModelRef } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
-import { contextOf, type For, type Parts } from "../context.ts"
+import { added, contextOf, total, type For, type Parts } from "../context.ts"
 import { forgotIn, readable } from "../memory/readable.ts"
 import { withoutSecrets } from "../memory/secrets.ts"
 import type { Boundary as Memory } from "../memory/boundary.ts"
@@ -18,7 +18,7 @@ import { askAfter, askWith, bytesOf, draftOf, parse, transcript, type Beside, ty
 import { limitsOf } from "./next.ts"
 import { besideWith, known, notices, noticedIn, noticeSystem, noticeText, read, save, unread, unreadChats, type From, type Unread as Part, type Talk } from "./notice.ts"
 import { mostScoped, scopeSystem, scopesIn, scopeText } from "./scope.ts"
-import { add, exchanges, inUse, older, sizeOf, waiting, written, type Exchange, type Summary } from "./summaries.ts"
+import { add, exchanges, inUse, older, sizeOf, waiting, type Exchange, type Summary } from "./summaries.ts"
 import { againAfter, dueAt, type Limits } from "./when.ts"
 
 const day = 24 * 3600_000
@@ -197,9 +197,9 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     if (sender === "fenir" || readable(db)(id, stays) !== stays) return undefined // the model doesn't know how that begins
     // It is told where to end by how that message begins. If an older one begins the same, it could end too soon.
     if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'person' AND created BETWEEN ? AND ? AND substr(text, 1, 100) = substr(?, 1, 100) LIMIT 1").get(chat, from?.upto ?? -1, cover[0]!.upto, stays)) return undefined
-    const { text, tooMany } = askAfter(db, chat, from, stays, l.most, beside)
+    const { text, tooMany, parts } = askAfter(db, chat, from, stays, l.most, beside)
     if (fit.estimate + estimate(text) > own.room) return undefined
-    return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text, fenir: true }], began: fit.began, summary: from?.id ?? null, parts: { ...fit.parts, rules: (fit.parts.rules ?? 0) + estimate(text) } } }
+    return { from, tooMany, request: { system: fit.system, tools: fit.tools, messages: [...fit.messages, { from: "person", text, fenir: true }], began: fit.began, summary: from?.id ?? null, parts: added(added(fit.parts, parts), { rules: Math.max(0, estimate(text) - total(parts)) }) } }
   }
 
   /** How the bot talks, as much of it as a small model has room for. */
@@ -248,8 +248,8 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
     let saved = job.base, draft: Draft | undefined = saved, mark: Mark | undefined = { created: (saved?.upto ?? -1) + 1, at: 0 }
     while (mark) {
       const beside = whole ? besideOf(a, db, chat, mark.created, end, own.room) : undefined, bare = askWith(db, chat, draft, "", l.most, beside?.beside), part = transcript(db, chat, mark, end, Math.max(100, Math.floor(0.6 * own.room) - estimate(bare.system, bare.text)))
-      const { system, text, tooMany } = askWith(db, chat, draft, part.text, l.most, beside?.beside)
-      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text, fenir: true }], parts: { chat: estimate(part.text) - part.tools, results: part.tools, ...(draft ? { summary: estimate(written([], draft.words)) } : {}) } }, signal)
+      const { system, text, tooMany, parts } = askWith(db, chat, draft, part.text, l.most, beside?.beside)
+      const got = await ask(a, { chat }, reads, { system, tools: [], messages: [{ from: "person", text, fenir: true }], parts: { ...parts, chat: estimate(part.text) - part.tools, results: part.tools } }, signal)
       draft = got && keep(got, beside, saved, tooMany, draft, { from: mark.created, to: part.last }, part.upto, part.next ? part.next.created - 1 : end)
       if (!draft) return false
       if (part.upto !== undefined) saved = waiting(db, chat)

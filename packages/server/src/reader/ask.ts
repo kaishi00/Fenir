@@ -1,6 +1,7 @@
 // What the reader asks a model for, and what it takes from the answer. The model
 // only says which words of the person still hold. The server looks them up in
 // their messages, and one that isn't there word for word is dropped.
+import type { Parts } from "../context.ts"
 import { letter } from "../memory/quotes.ts"
 import { isHidden, readable } from "../memory/readable.ts"
 import { withoutSecrets } from "../memory/secrets.ts"
@@ -24,8 +25,8 @@ function carried(db: Db, chat: string, places: Place[], most: number): { list: s
   return { list: texts.map((t, i) => `${i + 1}. "${t.replace(/\s+/g, " ").trim()}"${tooMany.includes(places[i]!) ? " (say this in short in \"asked\", since it won't be quoted any more)" : ""}`).join("\n"), tooMany }
 }
 
-/** What the same request asks beside the summary: another field of the answer, and its rules. */
-export type Beside = { shape: string; rules: string }
+/** What the same request asks beside the summary: another field of the answer, and its rules. `parts`: our estimate of what in those isn't from Fenir. */
+export type Beside = { shape: string; rules: string; parts: Parts }
 const rules = (most: number, list: string, beside?: Beside) => `Answer with one JSON object and nothing else:
 {"instructions": ["..."], "gone": [1], "asked": "...", "decided": "...", "open": "...", "facts": "..."${beside ? `, ${beside.shape}` : ""}}
 
@@ -41,19 +42,19 @@ ${list || "None."}${beside ? `\n\nBeside the summary:\n\n${beside.rules}` : ""}`
 const shorten = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text)
 
 /** Goes after a chat's last request, so that its provider has read all but this. `next`: the first message that stays word for word. */
-export function askAfter(db: Db, chat: string, from: Draft | undefined, next: string, most: number, beside?: Beside): { text: string; tooMany: Place[] } {
+export function askAfter(db: Db, chat: string, from: Draft | undefined, next: string, most: number, beside?: Beside): { text: string; tooMany: Place[]; parts: Parts } {
   const { list, tooMany } = carried(db, chat, from?.places ?? [], most)
-  return { tooMany, text: `This is from Fenir, not from the person. Don't answer the chat now, and use no tool. Write down in short what was said in it, so that it can go on without its older part.
+  return { tooMany, parts: { ...beside?.parts, summary: estimate(list) }, text: `This is from Fenir, not from the person. Don't answer the chat now, and use no tool. Write down in short what was said in it, so that it can go on without its older part.
 
 Cover everything before the person's message that begins with ${JSON.stringify(shorten(next, 120))}, also what the summary at the beginning says, if there is one. That message and all after it stay as they are.
 
 ${rules(most, list, beside)}` }
 }
 /** On its own, with what was said. */
-export function askWith(db: Db, chat: string, from: Draft | undefined, transcript: string, most: number, beside?: Beside): { system: string; text: string; tooMany: Place[] } {
+export function askWith(db: Db, chat: string, from: Draft | undefined, transcript: string, most: number, beside?: Beside): { system: string; text: string; tooMany: Place[]; parts: Parts } {
   const { list, tooMany } = carried(db, chat, from?.places ?? [], most), before = from && written([], from.words)
   return {
-    tooMany, system: "You write down in short what was said in a chat between a person and their assistant, so that the assistant can go on without that part.",
+    tooMany, parts: { ...beside?.parts, summary: estimate(before || "", list) }, system: "You write down in short what was said in a chat between a person and their assistant, so that the assistant can go on without that part.",
     text: `${before ? `What was written down so far. Put it together with what follows:\n\n<summary>\n${before}\n</summary>\n\n` : ""}<chat>\n${transcript}\n</chat>\n\n${rules(most, list, beside)}`,
   }
 }
