@@ -33,8 +33,8 @@ export function settle(db: Db, id: string, text: string, { state, ended, tokens,
   return count
 }
 
-/** What a chat's requests took, for a limit. What a provider had kept counts a tenth, which is about what it costs. What nobody knows counts as we estimated it. */
-export const usedIn = (db: Db, chat: string): number => Math.round(Number(db.prepare("SELECT total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END) AS n FROM requests WHERE chat = ?").get(chat)!.n))
+/** What a chat's requests took, for a limit. What a provider had kept counts a tenth, which is about what it costs. What nobody knows counts as we estimated it. `until`: only what began by then. */
+export const usedIn = (db: Db, chat: string, until: number | null = null): number => Math.round(Number(db.prepare("SELECT total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END) AS n FROM requests WHERE chat = ?1 AND started <= coalesce(?2, started)").get({ 1: chat, 2: until })!.n))
 
 /** What all of an answer's requests took. The least certain of them says how sure the sum is, and one that nobody knows doesn't make it smaller. What was cached is known only if all of them said so. */
 export function sumOf(db: Db, message: string): Count | undefined {

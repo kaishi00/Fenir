@@ -295,6 +295,25 @@ describe("setting a scheduled task", { tags: ["schedule.run", "remind.consent"] 
     assert.equal((await a.call(ana, "PATCH", `/v1/schedules/${s!.id}`, { job: null })).status, 409, "it can't become a reminder")
   })
 
+  test("what a run took doesn't grow when someone goes on with it", async (t) => {
+    const { a, ana, clock, set, run } = await setup(t), id = await set("say Done"), took = async () => { const x = await a.ok(ana, "GET", `/v1/schedules/${id}`); return [x.used, x.comings[0].run.used] as number[] }
+    clock.now = first
+    const task = await run(id), before = await took()
+    assert.ok(before[0]! > 0 && before[0] === before[1])
+    clock.now += minute
+    await a.send(ana, task, "say And something else")
+    await a.answered(ana, task)
+    assert.deepEqual(await took(), before)
+  })
+
+  test("a scheduled task is hidden from models if only its name, or what is done with its result, says what was forgotten", async (t) => {
+    const { a, ana, set, one } = await setup(t), named = await set("say Done", { title: "Colonoscopy" }), acts = await set("say Done", { act: "say Prepare the colonoscopy" }), other = await set("say Done"), { bot } = (await one(named)).schedule
+    const { memory } = await a.ok(ana, "POST", `/v1/bots/${bot}/memory`, { id: randomUUID(), text: "Colonoscopy" })
+    await a.ok(ana, "DELETE", `/v1/bots/${bot}/memory/${memory.id}`)
+    assert.deepEqual(a.db(ana).prepare("SELECT schedule FROM schedule_forgets").all().map((s) => s.schedule).sort(), [named, acts].sort())
+    assert.ok(!JSON.stringify((await one(other)).schedule).includes("olonoscopy"))
+  })
+
   test("what was forgotten starts no task any more", async (t) => {
     const { a, ana, clock, set, one } = await setup(t), id = await set("say The boiler is at Rua Nova")
     a.db(ana).prepare("INSERT INTO forgets (id, bot, at) SELECT 'f', bot, 0 FROM schedules").run()

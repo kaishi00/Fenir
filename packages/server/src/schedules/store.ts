@@ -39,7 +39,7 @@ function runId(person: string, schedule: string, due: number): string {
 }
 const comingCells = "due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried"
 type ComingRow = Omit<Coming, "run"> & { task: string | null; reaches: Run["to"] | null; inbox: number; delivered: number | null; acted: string | null; how: Run["how"]; old: number; tried: number }
-const comingOf = (db: Db, { due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried }: ComingRow): Coming => ({ due, state, more, done, run: reaches === null ? null : { task, to: reaches, inbox: inbox === 1, delivered, acted, how, used: task === null ? 0 : usedIn(db, task), old: old === 1, tried: tried === 1 } })
+const comingOf = (db: Db, { due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried }: ComingRow): Coming => ({ due, state, more, done, run: reaches === null ? null : { task, to: reaches, inbox: inbox === 1, delivered, acted, how, used: task === null ? 0 : usedIn(db, task, delivered), old: old === 1, tried: tried === 1 } })
 /** By which one's clock goes now. */
 const zoneOf = (db: Db, r: { zone: string | null }): string => r.zone ?? ownZone(db) ?? "UTC"
 /** Each time that the person had something forgotten which this says. */
@@ -300,8 +300,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       tasks.next(a)
       return s
     },
-    /** What its runs of the last 30 days took, as far as they are still there. */
-    used: (a: Access, id: string): number => { const db = chats.open(a); return db.prepare("SELECT task FROM comings WHERE schedule = ? AND task IS NOT NULL AND at > ?").all(id, now() - 30 * 86_400_000).reduce((n, c) => n + usedIn(db, c.task as string), 0) },
+    /** What its runs of the last 30 days took, as far as they are still there, without what was said there afterwards. */
+    used: (a: Access, id: string): number => { const db = chats.open(a); return db.prepare("SELECT task, delivered FROM comings WHERE schedule = ? AND task IS NOT NULL AND at > ?").all(id, now() - 30 * 86_400_000).reduce((n, c) => n + usedIn(db, c.task as string, c.delivered as number | null), 0) },
     /** What a bot would like to do with it, for the person to answer. */
     propose(a: Access, id: string, what: Wants["what"], c: Change = {}): Schedule {
       return edit(a, id, (db, r) => {
