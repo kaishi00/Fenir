@@ -360,9 +360,9 @@ Eric's design rules and "Nobody waits for what they don't need" in CONTRIBUTING.
 
 **D2, files:** adding by button, dropping and pasting. Uploading while the person writes, with progress. Pictures and files in a message. The Files page with search, download and delete. The files in the dialogs for deleting a chat and for forgetting. What didn't fit, for a model without tools.
 
-- [ ] A message with a photo on a slow connection shows at once and is saved once. The same after the app was closed in between.
-- [ ] Addresses from pages open in a new tab without a referrer, and only `http` and `https` can be tapped.
-- [ ] The web app loads nothing from a page that a bot read, no picture and no icon.
+- [x] A message with a photo on a slow connection shows at once and is saved once. The same after the app was closed in between.
+- [x] Addresses from pages open in a new tab without a referrer, and only `http` and `https` can be tapped.
+- [x] The web app loads nothing from a page that a bot read, no picture and no icon.
 
 ---
 

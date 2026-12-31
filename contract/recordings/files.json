@@ -615,7 +615,7 @@
    },
    "status": 409,
    "answer": {
-    "error": "Fenir can't read this kind of file. Text, Markdown, tables as CSV, code and web pages work."
+    "error": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work."
    }
   },
   {
@@ -643,7 +643,7 @@
      "has": 0,
      "created": 1767604260000,
      "state": "failed",
-     "problem": "Fenir can't read this kind of file. Text, Markdown, tables as CSV, code and web pages work.",
+     "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work.",
      "chats": []
     }
    }
@@ -1050,7 +1050,7 @@
       "has": 0,
       "created": 1767604260000,
       "state": "failed",
-      "problem": "Fenir can't read this kind of file. Text, Markdown, tables as CSV, code and web pages work.",
+      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work.",
       "chats": []
      },
      {
@@ -1209,7 +1209,7 @@
       "has": 0,
       "created": 1767604260000,
       "state": "failed",
-      "problem": "Fenir can't read this kind of file. Text, Markdown, tables as CSV, code and web pages work.",
+      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work.",
       "chats": []
      },
      {
@@ -1306,7 +1306,7 @@
       "has": 0,
       "created": 1767604260000,
       "state": "failed",
-      "problem": "Fenir can't read this kind of file. Text, Markdown, tables as CSV, code and web pages work.",
+      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work.",
       "chats": []
      },
      {
@@ -1401,7 +1401,7 @@
       "has": 0,
       "created": 1767604260000,
       "state": "failed",
-      "problem": "Fenir can't read this kind of file. Text, Markdown, tables as CSV, code and web pages work.",
+      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), text, Markdown, tables as CSV, code and web pages work.",
       "chats": []
      },
      {
