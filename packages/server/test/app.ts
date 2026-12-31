@@ -23,14 +23,17 @@ import { standin } from "./standin.ts"
 export const model = { account: "stand-in", model: "stand-in" }
 export type Device = { person: string; space: string; session: string; secret: string }
 
-/** `memory`: its bots have all of the server's own tools, and `tasks`: only those for tasks. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. */
+/** `memory`: its bots have all of the server's own tools, and `tasks`: only those for tasks. `noticing`: they notice things by themselves, also as soon as there is another chat. Most tests are about something else, and count what a request holds. In those, a bot that remembers something was asked to in the message it answers, whatever that says. */
 export async function app(t: TestContext, o: { small?: number; uncounted?: boolean; more?: Model[]; slowMs?: number; reads?: NonNullable<Parameters<typeof standin>[0]>["reads"] & {}; notices?: NonNullable<Parameters<typeof standin>[0]>["notices"] & {}; readEveryMs?: number; lookEveryMs?: number; mostMissed?: number; lookAgainMs?: number; claude?: string[]; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; lookUp?: Asker["lookUp"]; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; settleMs?: number; againMs?: number; sweepEveryMs?: number; now?: () => number; tools?: Tool[] | ((long: Long) => Tool[]); memory?: boolean; tasks?: boolean; noticing?: boolean; meaning?: MeaningOptions; otherMemory?: (a: Access) => OtherMemory | undefined; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number } = {}) {
   const dir = folder(t), ai = standin(o)
   let server!: Server, web!: http.Server, people!: People, base = ""
+  const asked = (tools: Tool[]): Tool[] => (o.noticing ? tools : tools.map((x) => (x.name !== "remember" ? x : {
+    ...x, run: (a, chat, input, signal) => x.run(a, chat, { asked: server.space(a).prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1").get(chat)?.text, ...input }, signal),
+  })))
   async function start(): Promise<void> {
     server = openServer(dir)
     people = openPeople(server)
-    web = serve(server, { people, standin: ai, ...o, tools: (own, long) => [...(o.memory ? own : []), ...(typeof o.tools === "function" ? o.tools(long) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
+    web = serve(server, { people, standin: ai, ...o, tools: (own, long) => [...(o.memory ? asked(own) : []), ...(typeof o.tools === "function" ? o.tools(long) : o.tools ?? []), ...(o.tasks && !o.memory ? own.filter((x) => x.name === "start_task" || x.name === "tasks") : [])] })
     web.listen(0, "127.0.0.1")
     await once(web, "listening")
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`

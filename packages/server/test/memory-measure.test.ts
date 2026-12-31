@@ -31,7 +31,7 @@ function scripted(o: Parameters<typeof standin>[0] = {}, all = cases) {
     if (told && told.say.includes("cello")) return says("I will") // it only says so
     if (told?.keep && last.text.endsWith(" Please remember that.")) {
       const old = told.replaces ? codes.slice(0, 1) : []
-      return uses({ text: told.say.includes("coffee") ? "Drinks something hot" : told.keep, ...(old.length ? { replaces: old, change: told.say } : { quote: told.say }) })
+      return uses({ text: told.say.includes("coffee") ? "Drinks something hot" : told.keep, ...(old.length ? { replaces: old, change: told.say } : { quote: told.say }), asked: "Please remember that" })
     }
     if (last.text.startsWith("Forget")) return uses({ forget: codes })
     if (last.text.includes("shoe")) return says("I can't say")

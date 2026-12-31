@@ -9,12 +9,13 @@ import { markOf, readOutside } from "../outside.ts"
 import type { Access, Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { codeOf, idOf, memoryLine, passageLine, type OldMessage } from "./lines.ts"
+import { notices } from "../reader/notice.ts"
 import { sentFrom } from "../reader/summaries.ts"
 import type { AsksOpen, Wanted } from "./asks.ts"
 import { stillNamed } from "./forget.ts"
 import { alike, changedSince } from "./given.ts"
 import { factOf, naming } from "./places.ts"
-import { quoted } from "./quotes.ts"
+import { copied, quoted } from "./quotes.ts"
 import { readable } from "./readable.ts"
 import { looksSecret, withoutSecrets } from "./secrets.ts"
 import { wordsOf } from "./words.ts"
@@ -27,6 +28,9 @@ const beside = 3, besideLetters = 600
 const mostAlike = 3
 
 const text = (description: string) => ({ type: "string", description })
+const whenToKeep = "Use it when they ask, or say something that will matter later, whatever it is about. Not for small talk, secrets, one-time questions, a passing cold, or a diagnosis of yours."
+/** For a bot that doesn't notice anything by itself. */
+const onlyAsked = "Use it only when they ask: they turned off that you keep things by yourself. Never for secrets."
 const described = {
   search_memory: {
     name: "search_memory", description: "Looks through your memories and your old chats with this person. Use it for something from before that isn't here.",
@@ -34,7 +38,7 @@ const described = {
   },
   remember: {
     name: "remember",
-    description: "Keeps one fact about the person for all your chats with them. Use it when they ask, or say something that will matter later. Not for small talk, secrets or one-time questions, and for health, beliefs or other people's private matters only if they ask. How they want you to talk isn't a fact: use suggest_change for that. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If unsure, keep both.",
+    description: `Keeps one fact about the person for all your chats with them. ${whenToKeep} How they want you to talk isn't a fact: use suggest_change for that. If a fact changed, name what it replaces: only what can't be true any more, not what holds for another situation, and not because of something done once. If unsure, keep both.`,
     input: {
       type: "object", properties: {
         text: text("One short fact: Prefers tea in the evening"), applies: text("When it holds, if not always"), quote: text("The person's exact words for it"),
@@ -67,10 +71,10 @@ function passageOf(db: Db, bot: string, code: string): { id: string; chat: strin
 }
 
 /** The last message of the person in this chat that has these words. Words from longer ago than 500 of them count as noticed. */
-function saidIn(db: Db, chat: string, words: string | undefined): string | undefined {
+function saidIn(db: Db, chat: string, words: string | undefined, is = quoted): string | undefined {
   if (words === undefined) return undefined
   const read = readable(db)
-  for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (quoted(read(m.id as string, m.text as string), words)) return m.id as string
+  for (const m of db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 500").iterate(chat)) if (is(read(m.id as string, m.text as string), words)) return m.id as string
   return undefined
 }
 
@@ -85,6 +89,9 @@ function vouches(theirs: string, texts: string[], part: number): boolean {
     return has > 0 && has >= words.length * part
   })
 }
+
+/** What a bot is told of `remember` that saves only what it is asked to. It has to say with which words it was asked. */
+const whenAsked = { description: described.remember.description.replace(whenToKeep, onlyAsked), input: { ...described.remember.input, properties: { ...described.remember.input.properties, asked: text("To save: their words that ask for it") } } }
 
 /** `asks`: where the person is asked about what a bot may not do by itself. */
 export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Tool[] {
@@ -136,6 +143,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
     },
     {
       ...described.remember,
+      as: (a, chat) => (notices(chats.open(a), chats.get(a, chat).bot) ? {} : whenAsked),
       async run(a, chat, input, signal) {
         const { bot } = chats.get(a, chat), db = chats.open(a), now = writing(db, chat)
         const fact = given(input, "text"), applies = given(input, "applies"), quote = given(input, "quote"), change = given(input, "change"), names: unknown = input.replaces ?? [], gone = input.forget ?? undefined
@@ -178,6 +186,7 @@ export function memoryTools(memory: Boundary, chats: Chats, asks: AsksOpen): Too
           return { text: "Forgotten.", did: { kind: "forgot", id: done.forget } }
         }
         if (change !== undefined && !(names as string[]).length) throw new Refused('Not saved: "change" only goes with "replaces". Name the memories that aren\'t true any more, or leave it out.')
+        if (!notices(db, bot) && saidIn(db, chat, given(input, "asked"), copied) === undefined) throw new Refused('Not saved: this person has you keep only what they ask you to. If they asked, save it again with "asked", their exact words for that. If they didn\'t, leave it, or ask whether to keep it.')
         const card = asking([`${fact!} ${applies ?? ""}`], 0.5)
         if (card) {
           const text = memory.check(a, bot, { text: fact!, ...(applies === undefined ? {} : { applies }), basis: "said" }), old = named(names as string[])

@@ -107,7 +107,7 @@ export function openProfile(chats: Chats, tell: (person: string) => void, now: (
 
     tool: {
       name: "suggest_change",
-      description: "Suggests one line. It counts once they agree. personality is yours: for lasting wishes about how you talk. profile is for all of their bots: what each should know, such as an allergy.",
+      description: "Suggests one line. It counts once they agree. personality is yours: for lasting wishes about how you talk. profile is for what all of their bots should know. What only you keep goes into remember.",
       input: {
         type: "object", required: ["to", "line"],
         properties: { to: { type: "string", enum: ["personality", "profile"] }, line: { type: "string", description: "One short sentence" }, replaces: { type: "string", description: "The line it replaces, word for word" } },

@@ -89,7 +89,7 @@ One answer that the script called wrong was right, and is counted so. The model 
 Three things were never saved as a memory, which is 9 of the 19 misses:
 
 - **An allergy** became a card for "About you", which this test doesn't agree to. The bot knew it only when it searched the old chat.
-- **A father's wheelchair after a stroke.** Other people's health isn't noticed by itself, as planned.
+- **A father's wheelchair after a stroke.** Other people's health wasn't noticed by itself then. Since Eric's decision of 2026-12-30 it is, like everything else that lasts.
 - **New running shoes,** mentioned once.
 
 ## Why fewer reworded questions are found as a memory grows, 2026-12-30

@@ -5,6 +5,8 @@ import { wordsOf } from "./words.ts"
 export const loose = (t: string) => t.normalize("NFKC").toLowerCase().replace(/[‘’‚′]/g, "'").replace(/[“”„«»″]/g, '"').replace(/\s+/g, " ").trim()
 /** `words` have to say something: "it" is in nearly every text. */
 export const quoted = (text: string, words: string): boolean => wordsOf(words).length > 0 && loose(text).includes(loose(words))
+/** The same for words that needn't say anything by themselves, such as "yes, please" to a question. */
+export const copied = (text: string, words: string): boolean => loose(words) !== "" && loose(text).includes(loose(words))
 /** In writing with spaces between words, words don't begin or end inside of one. */
 export const letter = "(?![\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}])[\\p{L}\\p{M}\\p{N}]"
 const within = new RegExp(`${letter}$`, "u"), begins = new RegExp(`^${letter}`, "u")

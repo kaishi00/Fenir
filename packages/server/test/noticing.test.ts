@@ -62,6 +62,19 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
     assert.deepEqual(asked(a, ana)[0], { state: "done", counted: "final", chat })
   })
 
+  test("health counts like anything else, but not what will have passed or what nobody said", async (t) => {
+    const { a, ana, bot, chat, clock } = await setup(t, { notices: () => noticing({ text: "Allergic to walnuts", quote: "I'm allergic to walnuts", stated: true }) })
+    await say(a, ana, chat, "say I'm allergic to walnuts, so I skipped the cake")
+    clock.ahead = 11 * minute
+    await until("it", async () => (await remembered(a, ana, bot)).length)
+    assert.deepEqual((await remembered(a, ana, bot)).map((m) => [m.text, m.basis]), [["Allergic to walnuts", "said"]])
+    const asked = text(a.ai.noticed[0])
+    assert.doesNotMatch(asked, /only if they asked/)
+    assert.match(asked, /whatever it is about, health included/)
+    assert.match(asked, /a cold/)
+    assert.match(asked, /diagnosis/)
+  })
+
   test("what was due while the server was off is done when it starts", async (t) => {
     const { a, ana, bot, chat, clock } = await setup(t, { notices: kayak })
     await say(a, ana, chat, ...five)

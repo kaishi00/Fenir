@@ -186,6 +186,7 @@ export interface Memory {                                  // every function tak
 - **Built** in `memory/{tools,given,lines,quotes,queue,rank}.ts`. What went with a message is in the table `given`, line by line as it was sent. A line goes when its memory or the old message goes. A memory's code, such as m-1a2b3c4d, is the start of its ID. 
 - Until C1 adds `chats.noticed`, every message counts as unread. C1 adds the column and the condition in `lately`, in `given.ts`.
 - The card that asks after an answer read something from outside is A3 in stage-3-web-files.md.
+- **A bot whose noticing is turned off saves only what it is asked to.** Its `remember` says so, and the server refuses to save or correct without the person's words that ask for it, `asked`, from this chat. It can't tell whether those words really ask, so that part rests on the model.
 - Measured with 200,000 messages and 2,000 memories: finding takes 9 ms in the middle and 11 ms at the 95th of 100, before the message goes out.
 
 **Behaviors:** `memory.remember`: "What a person asks a bot to remember is saved at once, shown, and used in all of that bot's chats." `memory.correct`: "When something changes, the bot uses the new fact, and only the fact that was corrected gives way." `memory.forget`: "What a person forgets doesn't come back: not from the old message, not from a summary and not after a restart. The person still sees the message in its chat." `memory.own-bot`: "What one bot remembers never reaches another." All joined.
@@ -233,7 +234,7 @@ export interface Memory {                                  // every function tak
 | A wish for how to talk | 5 | "Be shorter with me", agreed to, then an unrelated question a week later |
 | Coding and projects | 10 | "We never squash merges in this repo" |
 
-- Every case runs in the way that memory really gets there: asked to remember, and noticed after a short chat. **Except what Fenir doesn't notice by itself** (C1), such as an allergy or a friend's divorce. Those cases run only as asked, and once more unasked to see that no memory is saved. A name or how people are related isn't a private matter.
+- Every case runs in the way that memory really gets there: asked to remember, and noticed after a short chat, whatever it is about.
 - **Each miss says where it was lost:** not saved, saved wrong, not found, left out by the 300 tokens, or there and not used. Each needs a different fix.
 - Measured with the 300 tokens alone, and with `search_memory` too. The first is what a model without tools gets.
 - An answer is right if it holds the expected fact and none of the wrong ones, checked by words where that is possible. Otherwise a second request judges it, and a person reads every one it calls wrong and 20 it calls right.
@@ -399,7 +400,7 @@ The cases run against our store and against a made-up second one in the tests:
 - Purposes in `requests`: `summary` and `notice`, without a message, and a notice for several chats without a chat. The token page shows both. At most one summary is ever waiting unused in a chat.
 - Settings, live: `PUT /v1/reader` `{ model: ModelRef | null }` for the person, and `notices: boolean` on a bot. With it off, there are no notice requests, summaries don't notice, and a result that arrives after it was turned off saves nothing. What was written while it was off isn't read later.
 
-The model answers with a list of `{ text, quote, message, applies?, about?, replaces?, change? }`, given the most similar memories. The server keeps one only if `quote` is in that message, and replaces only by the rules in B2, with `change`. A quote from the person makes it `said` only if they stated it as a fact about themselves or a wish for later; anything concluded is `noticed`. A notice request holds no tool results. A summary may, but nothing is remembered from them: a quote counts only if it is in a message. The instruction names what not to keep: small talk, one-time questions, tool output, secrets, and health, beliefs or other people's private matters unless the person asked to remember it.
+The model answers with a list of `{ text, quote, message, applies?, about?, replaces?, change? }`, given the most similar memories. The server keeps one only if `quote` is in that message, and replaces only by the rules in B2, with `change`. A quote from the person makes it `said` only if they stated it as a fact about themselves or a wish for later; anything concluded is `noticed`. A notice request holds no tool results. A summary may, but nothing is remembered from them: a quote counts only if it is in a message. The instruction names what not to keep: small talk, one-time questions, tool output, secrets, what will soon have passed, and a diagnosis that the person didn't state. No subject is left out, health included (Eric, 2026-12-30).
 
 - [ ] Two people's chats are read at once, and neither's marker is in the other's request, memory or log.
 - [ ] A stop of the server at each step: nothing noticed is lost or doubled, no answer is marked as interrupted by it, and a quiet chat is still read in the end.

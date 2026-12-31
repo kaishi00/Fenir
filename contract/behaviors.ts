@@ -215,7 +215,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "memory.notice": {
-    promise: "What a person says in passing is remembered without asking, minutes later and beside their chats, once and in their own words, unless they turned that off for the bot.",
+    promise: "What a person says in passing is remembered without asking, whatever it is about, minutes later and beside their chats, once and in their own words. If they turned that off for the bot, it saves only what they ask it to.",
     joined: true,
   },
   "memory.correct": {
