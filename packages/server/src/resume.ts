@@ -5,14 +5,20 @@ import { wordsOf } from "./memory/words.ts"
 
 const word = (all: string) => `(?<!${letter})(?:${all})(?!${letter})`
 /** "Go on", in the languages that people use most. Where this misses one, the person gets a button. */
-const goOn = new RegExp(`${word("resume|continue|go on|carry on|keep going|keep working|pick up|restart|reopen|unpause|weiter|weitermachen|setze?|fortsetzen|fortfahren|ga door|ga verder|doorgaan|hervat|continúa|continúe|continua|sigue|siga|reanuda|retoma|reprends|reprenez|continuez|poursuis|poursuivez|retome|prossegue|riprendi|prosegui|kontynuuj|wznów|продолжи|продолжай|продолжите|возобнови|продовжуй|продовж|віднови|fortsätt|återuppta|fortsett|fortsæt|gjenoppta|genoptag|jatka|devam et|sürdür|lanjutkan|teruskan|tiếp tục|تابع|استمر|واصل|استأنف|जारी रखो|जारी रखें")}|继续|繼續|接着|接著|恢复|恢復|重启|重啟|(?:続けて|再開して)(?![たしるま]|い(?!ただけ(?!た|まし)))|계속해|재개해`, "u")
+const goOn = new RegExp(`${word("resume|continue|go on|carry on|keep going|keep working|pick up|restart|reopen|unpause|weiter|weitermachen|setze?(?=.* fort(?!\\p{L}))|fortsetzen|fortfahren|ga door|ga verder|doorgaan|hervat|continúa|continúe|continua|sigue|siga|reanuda|retoma|reprends|reprenez|continuez|poursuis|poursuivez|retome|prossegue|riprendi|prosegui|kontynuuj|wznów|продолжи|продолжай|продолжите|возобнови|продовжуй|продовж|віднови|fortsätt|återuppta|fortsett|fortsæt|gjenoppta|genoptag|jatka|devam et|sürdür|lanjutkan|teruskan|tiếp tục|تابع|استمر|واصل|استأنف|जारी रखो|जारी रखें")}|继续|繼續|接着|接著|恢复|恢復|重启|重啟|(?:続けて|再開して)(?![たしるま]|い(?!ただけ(?!た|まし)))|계속해(?!서)|재개해`, "u")
 /** What can stand before that and changes nothing: "ok, can you please". */
 const polite = new RegExp(`${word("please|ok|okay|yes|yeah|yep|sure|now|then|so|and|also|just|again|alright|great|thanks|hey|hi|(?:can|could|would|will) you|i want(?: you)? to|i(?:'d| would) like(?: you)? to|you (?:can|may|should)|let'?s|let|the|task|my|go ahead|bitte|ja|jetzt|dann|und|kannst du|könntest du|mach|macht|machen sie|mit|der|die|das|den|dem|aufgabe|alsjeblieft|graag|kun je|met|de|het|por favor|sí|ahora|puedes|con|la|el|tarea|s'il te plaît|s'il vous plaît|stp|oui|peux tu|peux-tu|avec|le|tâche|sim|agora|podes|você pode|com|a|o|tarefa|per favore|puoi|proszę|tak|пожалуйста|да|можешь|будь ласка|так|snälla|vær så snill|kan du|lütfen|tolong|làm ơn|hãy")}|请|請|好的?|现在|現在|可以|帮我|幫我|让|讓|把|将|將|你|吧|那|就|任务|任務|の|を|タスク|좀|을|를`, "gu")
+/** What an ask can begin with where the name comes before "go on". Without one, "X keeps going wrong" says how it is. */
+const begins = new RegExp(`${word("mach|macht|machen sie|setze?|let|(?:can|could|would|will) you|i want|i(?:'d| would) like|kannst du|könntest du|kun je|kan du|puedes|puoi|podes|peux[ -]tu")}|请|請|让|讓|把|将|將|帮我|幫我|を|[을를]`, "u")
+/** What can stand between "go on" and the name. */
+const between = new RegExp(`${word("with|on|working|work|doing|from|stopped|paused|von|an|sur|sobre|su|над|с|со|з|із|på|dengan|với|ile")}|做|跑|处理|處理|执行|執行|运行|運行|完成|进行|進行`, "gu")
 /** Asked like a question, and still meant. */
 const asksYou = new RegExp(`${word("(?:can|could|would|will) you|kannst du|könntest du|kun je|puedes|peux tu|peux-tu|podes|você pode|puoi|możesz|можешь|kan du")}|吗|嗎|可以|能`, "u")
 /** Not now, or only if something else is so. */
-const later = new RegExp(`${word("tomorrow|tonight|later|when|once|after|until|unless|if|before|next|morgen|später|wenn|sobald|nachdem|falls|mañana|luego|cuando|si|demain|quand|amanhã|depois|quando|se|domani|dopo|завтра|потом|когда|если")}|明天|以后|以後|之后|之後|如果|等|明日|あとで|後で|내일|나중`, "u")
+const later = new RegExp(`${word("tomorrow|tonight|later|when|once|after|until|unless|if|before|next|morgen|soon|(?:this|every) (?:week|month)|weekend|mornings?|afternoon|evening|night|heute abend|abends?|nachmittags?|vormittags?|nachts?|früh|wochenende|später|wenn|sobald|nachdem|falls|mañana|tarde|noche|luego|cuando|si|soir|matin|après-midi|week-end|demain|quand|amanhã|noite|manhã|depois|quando|se|domani|stasera|stamattina|sera|mattina|pomeriggio|dopo|завтра|вечером|утром|ночью|днём|днем|потом|когда|если")}|明天|今晚|晚上|早上|早晨|上午|下午|中午|周末|週末|夕方|今夜|朝|오늘 밤|저녁|아침|오후|以后|以後|之后|之後|如果|等|明日|あとで|後で|내일|나중`, "u")
 const agrees = new RegExp(`^(?:${word("yes|yeah|yep|sure|ok|okay|please|do|do it|do that|go ahead|ja|gerne|sí|si|claro|oui|d'accord|sim|sì|va bene|tak|да|давай|так|jo|kyllä|evet|ya|iya|có|vâng|ừ|نعم|हाँ")}|好的?|可以|行|是的?|对|對|嗯|はい|うん|お願い(?:します)?|네|응|그래)`, "u")
+/** How a bot begins such a question. */
+const asker = new RegExp(`${word("shall|should|do|you|want|me|to|i|may|soll|ich|darf|damit|möchtest|du|dass|quieres|que|lo|veux|je|dois|continuer|continuar")}|要|我|想|吗|嗎|它|这个|這個`, "gu")
 /** A time of day, a day, or after some time. */
 const at = new RegExp(`${word("(?:at|um|à|a las|às|alle|kl) \\d{1,2}|\\d{1,2}(?::\\d{2})?\\s?(?:am|pm|a\\.m|p\\.m|uhr|h|o'clock)|\\d{1,2}:\\d{2}|noon|midnight|(?:in|after|en|dans|em|tra|через) (?:\\d+|an?|one|two|half an|einer|una|une) \\p{L}+|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch")}|\\d+\\s?[点點时時시]|[一二三四五六七八九十]+[点點]|星期|[下这這]?[周週][一二三四五六日]|(?:小时|小時|分钟|分鐘|天)[后後]`, "u")
 /** Takes back what was just said: "never mind", "leave it stopped". */
@@ -38,6 +44,7 @@ function shares(text: string, title: string): { part: number; else: string[] } {
   const has = words.filter((w) => said.some((s) => like(w, s)))
   return { part: has.length < 2 ? 0 : has.length / words.length, else: said.filter((s) => !words.some((w) => like(w, s))) }
 }
+const letters = /[\p{L}\p{N}]/u
 /** What one message says about this task. `others`: more tasks that it could mean. `before`: what the bot had said just before. */
 export function asksToGoOn(message: string, it: Named, others: Named[] = [], before = ""): Says {
   const read = (text: string) => placed(loose(text), it, others)
@@ -62,13 +69,19 @@ export function asksToGoOn(message: string, it: Named, others: Named[] = [], bef
     if (which === "other") continue
     if (which !== "it") { if (which || alone || some) says = "maybe"; continue }
     const first = part.slice(0, verb.index), lead = [self, ...wordsOf(loose(it.title))].reduce((s, w) => s.replaceAll(w, " "), first).replace(polite, " ")
-    says = !/[\p{L}\p{N}]/u.test(lead) && !not.test(sentence) && !later.test(sentence) && !at.test(sentence) && (!/[?？]\s*$/.test(sentence) || asksYou.test(first)) ? "asks" : "maybe"
+    const at0 = part.indexOf(self), after = part.slice(verb.index + verb[0].length)
+    const clear = at0 < 0 ? !shares(part.replace(goOn, " ").replace(polite, " ").replace(between, " "), it.title).else.length
+      : at0 < verb.index ? (begins.test(first) || /^(?:weitermachen|fortsetzen)$/.test(verb[0])) && !after.includes("的") : !letters.test(after.slice(0, after.indexOf(self)).replace(polite, " ").replace(between, " "))
+    says = clear && !letters.test(lead) && !not.test(sentence) && !later.test(sentence) && !at.test(sentence) && (!/[?？]\s*$/.test(sentence) || asksYou.test(first)) ? "asks" : "maybe"
   }
   if (says === "asks" || says === "refuses" || known === "it" || not.test(own) || !own.trim()) return says
   // "Yes", or "yes, go on with it", to a question whether it should go on.
   const open = !wordsOf(own.replace(goOn, " ").replace(polite, " ").replace(agrees, " ")).length, asked = read(before).split(/(?<=[.!?。！？])/).findLast((s) => /[?？]\W*$/.test(s))
   if (!open || !(agrees.test(own.trim()) || says === "maybe") || later.test(own) || at.test(own) || /[?？]/.test(own)) return says
-  const which = asked && means(asked)
+  if (!asked) return says
+  const which = means(asked)
+  // "It was stopped. Shall I go on with it?" doesn't say for certain what "it" is.
+  if (!which && goOn.test(asked) && !letters.test(asked.replace(goOn, " ").replace(polite, " ").replace(between, " ").replace(empty, " ").replace(asker, " ")) && means(read(before)) === "it") return "maybe"
   if (!which || which === "other") return says
   return goOn.test(asked) && which === "it" && !not.test(asked) && !back.test(asked) && !later.test(asked) && !at.test(asked) && !new RegExp(word("or|oder|o|ou|или"), "u").test(asked) ? "asks" : "maybe"
 }
