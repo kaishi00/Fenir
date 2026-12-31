@@ -220,7 +220,22 @@ test("a picture of a page is loaded when someone looks at it, once, and stays wh
   h.pages["/gone.png"] = as("image/png", png)
   h.a.db(h.ana).prepare("UPDATE bots SET web = 0").run()
   assert.deepEqual([(await get(3)).status, (await get(1)).status, h.asked.filter((x) => x === "/gone.png").length], [409, 200, 1])
-  // They go with the chat.
+  // Whoever is signed out while one comes gets nothing of it.
+  h.a.db(h.ana).prepare("UPDATE bots SET web = 1").run()
+  let go = Promise.withResolvers<void>(), came = Promise.withResolvers<void>()
+  h.pages["/gone.png"] = (_, r) => { came.resolve(); void go.promise.then(() => r.writeHead(200, { "content-type": "image/png" }).end(png)) }
+  const other = h.a.device(h.ana.person), late = fetch(`${h.a.base}/v1/chats/${chat}/pictures/${code}/3`, { headers: { authorization: `Bearer ${other.secret}` } })
+  await came.promise
+  await h.a.ok(other, "DELETE", "/v1/sign-in")
+  go.resolve()
+  assert.deepEqual([(await late).status, (await (await late).text()).includes("a bean")], [401, false])
+  // They go with the chat, also one that is still coming.
+  h.a.db(h.ana).prepare("UPDATE page_pictures SET type = NULL, bytes = NULL").run()
+  go = Promise.withResolvers<void>(); came = Promise.withResolvers<void>()
+  const last = get(3)
+  await came.promise
   await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+  go.resolve()
+  assert.equal((await last).status, 404)
   assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM page_pictures").get()!.n, 0)
 })

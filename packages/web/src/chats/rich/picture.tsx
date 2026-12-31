@@ -9,7 +9,8 @@ export const InChat = createContext("")
 export const ofPage = /^f-[a-f0-9]{8}\/\d{1,3}$/
 export function Shown({ at, words }: { at: string; words: string; written: string }) {
   const chat = useContext(InChat), from = `chats/${chat}/pictures/${at}`, [near, box] = useNear(), seen = usePicture(chat ? from : null, near), [open, setOpen] = useState(false), button = useRef<HTMLButtonElement>(null), name = words || "Picture"
-  if (seen === null || !chat) return <span className="small muted">Picture: {name}. It couldn’t be loaded.{chat && <> <button type="button" className="text-button" aria-label={`Try again to load ${name}`} onClick={() => again(from)}>Try again</button></>}</span>
+  if (!chat) return <span>Picture: {name}</span> // a file or a summary, which has no pages
+  if (seen === null) return <span className="small muted">Picture: {name}. It couldn’t be loaded. <button type="button" className="text-button" aria-label={`Try again to load ${name}`} onClick={() => again(from)}>Try again</button></span>
   return <><button type="button" className="shows from-page" ref={(b) => { button.current = b; box(b) }} aria-label={`Open ${name}`} title={name} style={{ aspectRatio: seen ? `${Math.max(seen.wide / seen.high, .4)}` : "4 / 3" }} onClick={() => { if (seen) setOpen(true) }}>
     {seen ? <img src={seen.url} alt="" /> : <span className="small muted">Loading</span>}</button>
     {open && seen && <Large name={name} seen={seen} from={button.current!} save={`/v1/${from}`} onClose={() => setOpen(false)} />}</>

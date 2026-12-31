@@ -116,7 +116,7 @@ function draw(lines: string[], live: boolean, depth = 0): ReactNode[] {
 }
 
 /** Nothing but pictures of pages. */
-const pictures = /^\s*(?:!\[[^\]\n]*\]\(f-[a-f0-9]{8}\/\d{1,3}\)\s*)+$/
+const pictures = /^\s*(?:!\[[^[\]\\\n]*\]\(f-[a-f0-9]{8}\/\d{1,3}\)\s*)+$/
 const Part = memo(function Part({ text, live }: { text: string; live: boolean }) { return <>{draw(text.split("\n"), live)}</> })
 export const Markdown = memo(function Markdown({ text, live = false }: { text: string; live?: boolean }) {
   const read = useRef<ReturnType<typeof splitter>>(undefined), parts = (read.current ??= splitter())(text)

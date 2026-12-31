@@ -36,6 +36,26 @@ test("pictures that say what they show get a number, and the others are left out
   assert.equal(read(bytes(Array.from({ length: 40 }, (_, i) => `<img src=/${i}.jpg alt="Number ${i}">`).join("")), { address: "https://example.org/" }).pictures!.length, 30)
 })
 
+test("unusual pictures: their sizes, captions, links and places", { tags: ["web.picture"] }, () => {
+  const of = (page: string) => { const r = read(bytes(page), { address: "https://example.org/" }); return { text: r.texts[0]?.text ?? "", at: r.pictures?.map((p) => p.address.replace("https://example.org/", "")), links: r.links } }
+  // Sizes without a number, one that can't be shown, and a very long one, which takes no time.
+  assert.deepEqual(of('<img alt="A bean" srcset="a.jpg, b.jpg 3x">').at, ["b.jpg"])
+  assert.deepEqual(of('<img alt="A bean" srcset="a.jpg">').at, ["a.jpg"])
+  assert.deepEqual(of('<img alt="A bean" srcset="a,1.jpg 500w,b.svg 1200w" src=c.jpg>').at, ["a,1.jpg"])
+  const began = performance.now()
+  assert.deepEqual(of(`<img alt="A bean" srcset="data:image/png;base64,${"A".repeat(400_000)}" src=c.jpg>`).at, ["c.jpg"])
+  assert.ok(performance.now() - began < 2000)
+  assert.equal(of("<figure><img src=a.jpg><figcaption>Red<br>bean</figcaption></figure>").text, "[picture 1: Red bean]\n\nRed\nbean")
+  assert.match(of("<figure><figure><img src=in.jpg><figcaption>The inner one</figcaption></figure><img src=out.jpg><figcaption>The outer one</figcaption></figure>").text, /1: The inner one\][^]*2: The outer one\]/)
+  assert.match(of("<table><tr><th>Kind<th>Look<tr><td>Red<td><figure><img src=a.jpg><figcaption>A red bean</figcaption></figure></table>").text, /\[picture 1: A red bean\]/)
+  // A link that isn't in the text can't be followed either.
+  assert.deepEqual(of('<p><a href=/x><img src=a.jpg alt="A bean"></a> <a href=/y>[picture 7: words]</a>').links, ["https://example.org/y"])
+  // What is said of pictures is no text of the page, and a file's can't be shown.
+  const shots = Array.from({ length: 9 }, (_, i) => `<img src=${i}.jpg alt="A long name of a picture, number ${i}">`).join("")
+  assert.match(of(`<main>${shots}</main><div>${"What it is about. ".repeat(30)}</div>`).text, /What it is about/)
+  assert.deepEqual(read(bytes('<base href="https://example.org/"><p>Beans<img src=a.jpg alt="A bean">'), {}), { texts: [{ text: "Beans" }], links: [] })
+})
+
 test("no scripts, styles, menus or hidden parts", () => {
   const long = "<p>What the page is about, in a sentence that is long enough. ".repeat(6)
   for (const gone of ["<script>if (a<b) '</p>gone'</script>", "<style>gone{}</style>", "<nav>gone</nav>", "<div role=navigation>gone</div>", "<header>gone</header>", "<footer>gone</footer>", "<aside>gone</aside>", "<p hidden>gone</p>", "<p style='color:red; display: none'>gone</p>",

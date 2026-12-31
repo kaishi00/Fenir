@@ -5,6 +5,7 @@ import { addDid, type Chats, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { html, readApart, type Read } from "../long/apart.ts"
 import { harmless, isPicture, readers, typeOf } from "../kept/types.ts"
+import { withoutPictures } from "../long/html.ts"
 import type { NewLong, Saved } from "../long/store.ts"
 import { NotFound, transaction, type Access, type Db } from "../storage.ts"
 import type { Drawn } from "./firecrawl.ts"
@@ -55,7 +56,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     const { address: at, type, charset, bytes } = await outside.open(address, signal, (t) => t === "" || isHtml(t) || isPdf(t) || isText(t))
     if (isPdf(type) || (!type && bytes.toString("latin1", 0, 5) === "%PDF-")) return readApart(readers["application/pdf"]!, bytes, {}, signal)
     const asPage = isHtml(type) || (!type && /^\s*</.test(bytes.toString("latin1", 0, 200))), draw = draws(), read = asPage ? await readApart(html, bytes, { address: at, ...(charset ? { charset } : {}) }, signal) : plain(bytes, charset)
-    const size = (r: Read) => r.texts.reduce((n, t) => n + t.text.trim().length, 0)
+    const size = (r: Read) => r.texts.reduce((n, t) => n + (r.pictures ? withoutPictures(t.text) : t.text.trim()).length, 0)
     if (asPage && draw && size(read) < almostNone) {
       try {
         const { address: end, title, text, links } = await draw(at, signal), page = { ...(title ? { title } : {}), texts: [{ text }], links }
@@ -75,7 +76,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     try { type = typeOf(bytes, false) } catch { /* something else */ }
     if (!isPicture(type) || !harmless.has(type)) throw new Refused("This is no picture that can be shown.")
     const db = chats.open(a)
-    db.prepare("UPDATE page_pictures SET type = ?, bytes = ? WHERE long = ? AND nr = ?").run(type, bytes, long, nr)
+    if (!db.prepare("UPDATE page_pictures SET type = ?, bytes = ? WHERE long = ? AND nr = ?").run(type, bytes, long, nr).changes) throw new NotFound() // deleted meanwhile
     return { type, bytes }
   }
 

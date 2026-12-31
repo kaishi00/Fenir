@@ -198,7 +198,9 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
             headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${https ? "; Secure" : ""}`
           },
         }
-        return [200, (await r.handler({ ...c, body: await read(req, r) })) ?? {}, headers]
+        const said = await r.handler({ ...c, body: await read(req, r) })
+        if (ended && said instanceof Stream) { said.drop(); throw new NotSignedIn() } // they were signed out while it was fetched
+        return [200, said ?? {}, headers]
       }
       return [404, { error: "not found" }]
     } catch (e) {

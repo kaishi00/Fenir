@@ -61,6 +61,7 @@ test("Ana turns on searching, sees what her bot looks up while it does, and deci
   await expect(last().getByRole("link", { name: "Beans", exact: true })).toHaveAttribute("href", `${internet.base}/app`)
 
   // A picture of that page. Fenir gets it once, for both devices, and it is still there when the site isn't.
+  await expect(last()).toContainText(/f-[a-f0-9]{8}/)
   const code = /f-[a-f0-9]{8}/.exec(await last().innerText())![0], bean = (one: Page) => answers(one).last().getByRole("button", { name: "Open A bean" }).locator("img")
   await says(`say ![A bean](${code}/1)`)
   await expect(bean(page)).toBeVisible()
