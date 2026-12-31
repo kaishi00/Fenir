@@ -48,9 +48,10 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
     }
   })
 
-  /** Where this chat's commands ran, on computers that are still this person's to use. */
+  /** Where this chat's commands ran, on computers that are still this person's to use. One that was refused or stopped before it started has no output. */
   const where = (a: Access, chat: string): string[] => {
-    const all = server.space(a).prepare("SELECT DISTINCT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?").all(chat).map((r) => r.runner as string)
+    const all = server.space(a).prepare(`SELECT DISTINCT runner FROM commands WHERE state <> 'queued' AND command ->> 'job' = ?
+      AND (state = 'settled' AND output IS NULL AND outcome ->> 'kind' IN ('refused', 'stopped')) IS NOT TRUE`).all(chat).map((r) => r.runner as string)
     return all.filter((r) => server.runnerSpaces(r).includes(a.space))
   }
   return {
@@ -59,14 +60,20 @@ export function openJobs(server: Server, chats: Pick<Chats, "onRemove">, command
     /** Removes the files of its commands, and nothing else. Done when it answers: nothing is removed later, when the chat may have new ones. */
     async empty(a: Access, chat: string): Promise<void> {
       if (server.space(a).prepare("SELECT 1 FROM commands WHERE state <> 'settled' AND command ->> 'job' = ?").get(chat)) throw new Refused("A command of this chat still runs. Stop it first")
-      for (const runner of where(a, chat)) {
+      const all = where(a, chat)
+      let some = false
+      // All of them first, so that nothing goes if one isn't there.
+      for (const runner of all) {
         if (!runnerAsks.connected(runner) && isHousehold(runner)) {
           commands.ready(a)
           for (const end = Date.now() + startsMs; !runnerAsks.connected(runner) && Date.now() < end;) await pause(100)
         }
         if (!runnerAsks.connected(runner)) throw new Refused("The computer that has them isn't connected, so they are still there")
-        await runnerAsks.ask(a, runner, "jobs", { do: "clear", job: chat })
       }
+      for (const runner of all) try {
+        await runnerAsks.ask(a, runner, "jobs", { do: "clear", job: chat })
+        some = true
+      } catch (e) { throw some && e instanceof Refused ? new Refused(`${e.message}. What another computer had of this chat is cleared`) : e }
     },
     /** A runner is connected, and may have been away while something was deleted. */
     came(runner: string): void { for (const space of server.runnerSpaces(runner)) clear(runner, space) },

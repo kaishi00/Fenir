@@ -203,6 +203,20 @@ test("what a chat's commands left can be cleared, and a refusal is said", { tag:
     await page.getByRole("button", { name: "Clear the files" }).click()
     await expect(page.getByText(said, { exact: true })).toBeVisible()
   }
+  // It goes on while the profile is closed, and is shown when that is open again.
+  const hold = Promise.withResolvers<void>()
+  await page.route("**/v1/chats/chat-2/commands/files", async (r) => { answers++; await hold.promise; await r.fulfill({ json: {} }) })
+  const before = answers
+  await button(page, "Clear the files").click()
+  await page.getByRole("button", { name: "Clear the files" }).click()
+  await expect(button(page, "Clearing")).toBeVisible()
+  await page.getByLabel("About this chat").getByTitle("Close").click()
+  await expect(button(page, "Clearing")).toHaveCount(0)
+  await button(page, "Profile").click()
+  await button(page, "Clearing").press("Enter")
+  hold.resolve()
+  await expect(page.getByText("They are cleared.", { exact: true })).toBeVisible()
+  expect(answers - before).toBe(1)
 })
 
 test("what a bot may do with commands is chosen on its page", { tag: "@commands.choose" }, async ({ page, open }) => {

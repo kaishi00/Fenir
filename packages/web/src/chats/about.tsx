@@ -7,7 +7,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { unfolds } from "../settings/adder.tsx"
 import { useList } from "../settings/lists.ts"
 import { Choice } from "../settings/settings.tsx"
-import { useStore } from "../store.ts"
+import { store, useStore } from "../store.ts"
 import { Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, save, type, useEdit } from "./edits.ts"
 import { Rows } from "./lists.tsx"
@@ -135,29 +135,31 @@ function Browses({ bot }: { bot: Bot }) {
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
 }
+/** By chat, also while its profile is closed. `cleared`: the chat's `n` then, because what came after that can have made new ones. */
+const cleaning = store<Record<string, { now?: true; cleared?: number | undefined; problem?: string }>>({})
+async function clean(chat: string): Promise<void> {
+  const say = (x: ReturnType<typeof cleaning.get>[string]) => cleaning.set({ ...cleaning.get(), [chat]: x })
+  if (cleaning.get()[chat]?.now) return
+  say({ now: true })
+  try { await askMine("DELETE", `/v1/chats/${chat}/commands/files`); say({ cleared: app.get().data.chats[chat]?.n }) } catch (e) {
+    if (e instanceof Over) return say({})
+    const { message } = e as Error
+    say({ problem: `${message}${/[.!?]$/.test(message) ? "" : "."}${e instanceof NoAnswer ? " Whether they are cleared isn’t known. You can clear them again." : ""}` })
+  }
+}
 /** What its commands left on the computer they ran on, which can go without the chat. */
 function Left({ chat, bot }: { chat: Chat; bot: Bot }) {
-  const [has, setHas] = useState(false), [step, setStep] = useState<"" | "sure" | "clearing" | "cleared">(""), [problem, setProblem] = useState(""), opener = useRef<HTMLButtonElement>(null), here = chat.n >= 0
+  const [has, setHas] = useState(false), [asks, setSure] = useState(false), opener = useRef<HTMLButtonElement>(null), here = chat.n >= 0
+  const it = useStore(cleaning, (all) => all[chat.id]), now = it?.now === true, sure = asks || now
   useEffect(() => { if (here) askMine("GET", `/v1/chats/${chat.id}`).then((x) => setHas(object(x, "answer").ran === true)).catch(() => {}) }, [chat.id, here, chat.n])
-  const back = () => requestAnimationFrame(() => opener.current?.focus())
-  async function clear() {
-    if (step === "clearing") return
-    setStep("clearing")
-    setProblem("")
-    try { await askMine("DELETE", `/v1/chats/${chat.id}/commands/files`); setStep("cleared") } catch (e) {
-      if (e instanceof Over) return
-      setProblem(`${(e as Error).message}${/[.!?]$/.test((e as Error).message) ? "" : "."}${e instanceof NoAnswer ? " Whether they are cleared isn’t known. You can clear them again." : ""}`)
-      setStep("")
-    }
-    back()
-  }
+  const back = () => { setSure(false); requestAnimationFrame(() => opener.current?.focus()) }
   if (!has) return null
   return <section><h2 className="label">Files of commands</h2>
-    <p className="small muted" role="status">{step === "cleared" ? "They are cleared." : `What ${bot.name}’s commands made in this chat is on the computer they ran on.`}</p>
-    {step === "sure" || step === "clearing" ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clear() }} onKeyDown={(e) => { if (e.key === "Escape" && step === "sure") { e.stopPropagation(); setStep(""); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this chat’s commands goes, and can’t be brought back. The chat and what is under Files stay.</span></p>
-      <div className="buttons"><button type="button" className="button" onClick={() => { if (step === "sure") { setStep(""); back() } }}>Keep them</button><button className="button first" aria-disabled={step === "clearing"}>{step === "clearing" ? "Clearing" : "Clear the files"}</button></div></form>
-      : <div><button type="button" className="text-button" ref={opener} onClick={() => { setProblem(""); setStep("sure") }}>Clear the files</button></div>}
-    <p className="problem small" role="alert">{problem}</p>
+    <p className="small muted" role="status">{it?.cleared === chat.n ? "They are cleared." : `What ${bot.name}’s commands made in this chat is on the computer they ran on.`}</p>
+    {sure ? <form className="sure" ref={unfolds} onSubmit={(e) => { e.preventDefault(); void clean(chat.id).then(back) }} onKeyDown={(e) => { if (e.key === "Escape" && !now) { e.stopPropagation(); back() } }}><p><b>Clear them?</b> <span className="muted">All that is in the folder of this chat’s commands goes, and can’t be brought back. The chat, what is under Files and what its tasks’ commands made stay.</span></p>
+      <div className="buttons"><button type="button" className="button" onClick={() => { if (!now) back() }}>Keep them</button><button className="button first" aria-disabled={now}>{now ? "Clearing" : "Clear the files"}</button></div></form>
+      : <div><button type="button" className="text-button" ref={opener} onClick={() => { cleaning.set({ ...cleaning.get(), [chat.id]: {} }); setSure(true) }}>Clear the files</button></div>}
+    <p className="problem small" role="alert">{it?.problem}</p>
   </section>
 }
 type Allowed = { here: boolean; levels: Bot["commands"][]; boxed: string | undefined; sites: { of: string; value: string; chat: boolean }[] }

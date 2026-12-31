@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
+import type { Command } from "@fenir/protocol"
 import { openJobs } from "../src/jobs.ts"
 import { openRoom } from "../src/room.ts"
 import { computer } from "./contained.ts"
@@ -20,6 +21,16 @@ test("removing a chat's files leaves another person's alone, whatever is asked f
   assert.deepEqual(["s-ana", "s-ben"].map((s) => fs.readdirSync(path.join(c.runner, "jobs", s))), [[], ["j1"]])
   for (const job of ["../s-ben", "..", "", "../s-ben/j1"]) for (const what of ["drop", "clear"]) await assert.rejects(doing("s-ana", { do: what, job }, how))
   assert.equal(fs.readFileSync(path.join(c.work("j1", "s-ben"), "x"), "utf8"), "s-ben")
+})
+
+test("a command waits until its folder is empty, and others don't", { tags: ["work.clear"] }, async (t) => {
+  const c = computer(t), { doing, waits } = openJobs({ dir: c.runner, records: c.records }), of = (space: string, job: string) => ({ space, job }) as Command
+  fs.writeFileSync(path.join(c.work("j1", "s-ana"), "x"), "x")
+  const done = doing("s-ana", { do: "clear", job: "j1" }, how)
+  assert.deepEqual([of("s-ana", "j1"), of("s-ana", "j2"), of("s-ben", "j1")].map(waits), [true, false, false]) // at once
+  await assert.rejects(doing("s-ana", { do: "clear", job: "j1" }, how), /already/)
+  await done
+  assert.equal(waits(of("s-ana", "j1")), false)
 })
 
 test("contained commands go on after another chat's files were removed", { tags: ["work.files-go"] }, async (t) => {

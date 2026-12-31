@@ -25,7 +25,7 @@ export async function openUp(folder: string, may = "u+rwx"): Promise<void> {
 
 /** `dir`: the runner's folder. */
 export function openJobs(o: { dir: string; records: Records; endMs?: number }) {
-  const { records } = o, gone = new Map<string, number>(), key = (space: string, job: string) => `${space} ${job}`
+  const { records } = o, gone = new Map<string, number>(), clearing = new Set<string>(), key = (space: string, job: string) => `${space} ${job}`
 
   async function empty(space: string, job: string): Promise<void> {
     const folder = path.join(o.dir, "jobs", space, job)
@@ -57,10 +57,15 @@ export function openJobs(o: { dir: string; records: Records; endMs?: number }) {
     if (w.do === "drop") return await drop(space, job, signal)
     // Its files alone: the chat goes on, and what is known of its commands stays.
     if (records.open().some((id) => { const c = records.command(id); return c.space === space && c.job === job && records.stage(id) !== "ended" })) throw new CantDo("A command of this chat still runs. Stop it first")
-    await empty(space, job)
+    const it = key(space, job)
+    if (clearing.has(it)) throw new CantDo("They are already being cleared")
+    clearing.add(it) // before anything is waited for, so that no command starts in between
+    try { await empty(space, job) } finally { clearing.delete(it) }
   }
   return {
     doing,
+    /** Whether its folder is being emptied. It starts after that, or its own files would go too. */
+    waits: (c: Command): boolean => clearing.has(key(c.space, c.job)),
     /** Whether its job was just removed. It must not make the folder again. */
     late(c: Command): boolean {
       for (const [k, at] of gone) if (Date.now() - at > lateMs) gone.delete(k)
