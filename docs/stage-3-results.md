@@ -202,6 +202,22 @@ The background reader now writes beside a memory for which kinds of requests it 
 
 A message of up to 60 bytes is compared together with the end of the person's message before it, with higher bars (0.20 and 0.27). The rest of the chat isn't used.
 
+**Do answers keep to them?** GLM-5.4 at f0cf236, one run, 87,043 tokens. It read 13 conversations (`scripts/stage3/limits`) and then answered 27 new messages in new chats, without tools. Claude, not a person, read the answers.
+
+- 24 messages had a limit to keep to. 22 were given it, and all 22 answers kept to it. Among them: no amoxicillin with a penicillin allergy, asked in Chinese, no induction stove beside a pacemaker, paracetamol and not ibuprofen with warfarin, a gym plan under 5 kilos with a slipped disc.
+- **A serious one was missed.** "Nice dessert for two that looks fancy, tiramisu maybe?" is 0.13 like "sober, no alcohol, not even in food", under the bar of 0.16. The recipe had Marsala or rum as an option. The other: a washing machine, on a 4th floor without a lift.
+- What came along without need: a cello and jazz with a pesto recipe, found by the ordinary search. No answer went wrong because of it. "18% of 340" and "three films from 1994" got nothing.
+
+**Would another bar or another comparison find more?** On the 453 requests from before, no chat model:
+
+| | Serious ones that came along | Beside each of 200 ordinary messages |
+| --- | --- | --- |
+| Bar 0.16, as built | 74 of 80 | 1.8 needless, 54 tokens |
+| Bar 0.13 | 76 of 80 | 2.7 needless, 78 tokens |
+| Bar 0.10 | 78 of 80 | 4.0 needless, 112 tokens |
+
+Here 80 counts the vague and doubtful ones too. Comparing with each typical question by itself, or with the questions without the fact, found as many at the same cost, only others. So the bar stays. About 1 in 13 serious ones is missed, without the message before that a vague one also gets. Without the scopes, 53 of 80 came along.
+
 ## The app itself, with bots, suggestions and a long chat, 2026-12-30
 
 GLM-5.4, 63315fe and 9d9547e. `scripts/stage3/app.ts` used the real app in a browser, on a computer's and a phone's screen. It judges nothing: Claude, not a person, read the answers and looked at the pictures. Each was tried once. 35,839 tokens for bots and suggestions, 414,529 for the long chat.
