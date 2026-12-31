@@ -477,7 +477,7 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     const h = await stopped(t), { ask } = h.a.ai
     h.a.ai.ask = async (r) => {
       const open = await h.card()
-      if (open?.kind === "approval" && open.answer === "open") { await h.say(open.id, "declined"); h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } }) }
+      if (open?.kind === "approval" && open.answer === "open") { await h.say(open.id, "declined"); h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Three" } }) }
       return ask(r)
     }
     assert.match(await h.tells("Continue"), /has just said that it stays stopped/)
