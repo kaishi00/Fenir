@@ -198,6 +198,16 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     assert.deepEqual((await said()).slice(-2), ["fenir back", "model done"])
   })
 
+  test("goes on also after the person interrupted it, since they write on", { tags: ["chat.interrupt"] }, async (t) => {
+    const { a, ana, chat, give, said, click } = await taken(t)
+    await a.send(ana, chat, `${click} // slow ${"word ".repeat(200)}`)
+    await until("its words", async () => ((await a.messages(ana, chat)).at(-1) as { text: string }).text.includes("word"))
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say Shorter, please", zone: "UTC", how: "interrupt", answer: (await a.messages(ana, chat)).at(-1)!.id })
+    await until("the new answer", async () => (await said()).at(-1) === "model done")
+    await give()
+    await until("it to go on", async () => (await said()).slice(-2).join() === "fenir back,model done")
+  })
+
   test("stays stopped if the person stopped it, or turned its browser off", async (t) => {
     const { a, ana, chat, give, said, click } = await taken(t)
     await a.send(ana, chat, `${click} // slow ${"word ".repeat(200)}`)

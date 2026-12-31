@@ -150,7 +150,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person))
   const push = openWebPush(server, o), notices = openNotices(server, people, chats, { ...o, transports: [push, ...o.transports ?? []] })
   const schedules = openSchedules(server, chats, { ...o, tell: (person) => updates.tell("schedules", person), came: notices.now })
-  const forTasks = taskTools(chats, tasks, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
+  const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true))) // a task without tools could do nothing that an answer can't
   const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, o.now), ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, commands), commandTool(server, chats, commands, pairing, approvals, tasks, () => long, o), makeTool(() => kept)], tools: Tool[] = [...(o.tools?.(own, long, approvals) ?? own), endTask(chats)]
   const skills = openSkills(chats, () => new Set(tools.map((t) => t.name).filter((n) => n !== "search_web" || onWeb.on())), (person) => updates.tell("skills", person), o.now)
   const reader = openReader(server, chats, models, memory, {
@@ -158,6 +158,7 @@ export function serve(server: Server, o: { goneAfterMs?: number; web?: string; p
   }, asksOf(chats, models, tools), o)
   const kept: Kept = openKept(server, chats, long, { now: o.now, look: (a, chat) => answers.look(a, chat), changed: (person) => updates.tell("files", person), sweepEveryMs: o.sweepEveryMs })
   const answers: Answers = openAnswers(chats, models, updates, reader, tasks, o.now, tools, memory, kept)
+  answers.use({ late: (a, chat) => approvals.withdrawLate(a, chat), now: (a, chat) => approvals.withdraw(a, chat) })
   const pins = openPins(server, updates.say)
   const app = o.web === undefined ? undefined : files(o.web)
 

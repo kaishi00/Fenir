@@ -248,13 +248,13 @@ describe("what can go wrong with a summary", { tags: ["chat.long"] }, () => {
     assert.deepEqual([rows(a, ana, "SELECT * FROM summaries"), logs.mock.calls.map((c) => c.arguments)], [[], []])
   })
 
-  test("what is being answered stays whole, also when the person has already written more", async (t) => {
+  test("what is being answered stays whole, also when more waits already", async (t) => {
     const tool = { name: "look", description: "Looks.", input: { type: "object" }, run: async () => { await new Promise((r) => setTimeout(r, 60)); return { text: `Found: ${"thing ".repeat(800)}` } } }
     const { a, ana, chat, db } = await setup(t, { tools: [tool] }), { ask } = a.ai
     a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null })
     await talk(a, ana, chat, 1, 3, 900)
     await a.send(ana, chat, "use look 6 it / Let me see.")
-    await a.send(ana, chat, "say And then?")
+    await a.ok(ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "say And then?", how: "queue" })
     await until("both answers", async () => { const all = await a.messages(ana, chat); return all.filter((m) => m.from === "model" && m.state === "done").length === 5 })
     const during = a.ai.asked.filter((r) => r.messages.some((m) => m.from === "tool") && !r.messages.some((m) => "text" in m && m.text === "say And then?"))
     assert.equal(during.length, 6)

@@ -29,6 +29,8 @@ const mostNamed = 10
 /** How long saving holds up everything else at a time. */
 const stretchMs = 8
 
+/** Of `long l`: no file that only waits with a message for this bot, since the person can still take that back. */
+const given = "NOT EXISTS (SELECT 1 FROM file_bots WHERE file = l.file AND bot = l.bot AND given = 0)"
 type Kind = "page" | "search" | "file" | "output"
 type Row = { id: string; kind: Kind; name: string; address: string | null; tokens: number; pieces: number; gap: string | null }
 /** `texts`: all of it, in order, each from one page if it has pages. They are taken as they are saved. `chat`: none for a file, which `file` is the ID of. `links`: the addresses it leads to. `id`: if its code was already given to somebody. `gap`: what isn't there of it. */
@@ -110,10 +112,10 @@ export function openLong(server: Server, chats: Chats, roomOf: (a: Access, chat:
   function find(db: Db, bot: string, chat: string, what: string): Row {
     const start = idOf(what), [by, value] = start === undefined ? ["l.address = ?1", what.trim()] : ["l.id >= ?1 AND l.id < ?1 || '~'", start]
     const rows = db.prepare(`SELECT l.id, l.kind, l.name, l.address, l.tokens, l.gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l
-      WHERE ${by} AND l.bot = ?2 AND (l.chat = ?3 OR l.kind = 'file') AND l.whole = 1 ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: chat }) as Row[]
+      WHERE ${by} AND l.bot = ?2 AND (l.chat = ?3 OR l.kind = 'file') AND l.whole = 1 AND ${given} ORDER BY l.created DESC, l.rowid DESC LIMIT 2`).all({ 1: value!, 2: bot, 3: chat }) as Row[]
     if (rows.length === 1 || (rows.length && start === undefined)) return rows[0]!
     // A file is known by its name too, since the message that it came with can be in another chat.
-    const files = db.prepare("SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 ORDER BY created DESC, rowid DESC").all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
+    const files = db.prepare(`SELECT id, kind, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE bot = ? AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all(bot) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
     const same = files.find((f) => low(f.name) === low(what)), like = same ? [same] : files.filter((f) => low(what) && low(f.name).includes(low(what)))
     if (like.length === 1) return like[0]!
     const some = (like.length ? like : files).slice(0, mostNamed)

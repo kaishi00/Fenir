@@ -73,6 +73,14 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a task that needs an answer": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-5" }),
   "about a task": async (page, open) => { await open("tasks", { signedIn: true, after: "POST /v1/tasks #6", path: "/chat/chat-3" }); await button(page, "Profile").click(); await button(page, "Delete this task").click() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
+  "messages that wait": async (page, open) => {
+    const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
+    await expect(button(page, "Send “say When you can”")).toBeVisible()
+    server.tell({ kind: "message", message: { id: "a", chat: "chat-2", n: 900, created: 1767700000000, text: "Let me look.", from: "model", model: { account: "stand-in", model: "stand-in" }, state: "writing" } }, { kind: "chat", chat: { id: "chat-2", bot: "bot-1", kind: "session", n: 901, title: "Milk", model: null, created: 1767603900000, active: 1767704620000, doing: "writing", ended: null, read: 0, answered: null, waiting: [{ id: "w1", text: "say When you can", how: "queue", held: true, created: 1, files: [{ id: null, name: "eggs.txt", state: "gone" }] }, { id: "w2", text: "", how: "steer", held: false, created: 2, files: [{ id: "11111111-1111-4111-8111-111111111111", name: "The shopping list for the weekend and the days after it.txt", type: "text/plain", size: 38, state: "arriving" }] }] } } as never)
+    await page.getByLabel("Message", { exact: true }).fill("And one more")
+    await page.getByRole("button", { name: "Other ways to send this" }).click()
+    await expect(page.getByRole("menuitem", { name: "Interrupt" })).toBeVisible()
+  },
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },

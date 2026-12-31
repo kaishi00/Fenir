@@ -75,6 +75,8 @@ test("a bot is changed beside its chat, and each change shows on the rest of the
   if (project.name === "computer") await expect(page.getByRole("heading", { level: 1, name: "Kiki" })).toBeVisible()
   await button(page, "Older versions").click()
   await expect(profile(page).getByText("Help with the garden.", { exact: true })).toBeVisible()
+  // Pressed while it still slides open, the button can be gone from under the pointer before the release.
+  await page.locator(".slide").evaluateAll((all) => Promise.allSettled(all.flatMap((s) => s.getAnimations().map((a) => a.finished))))
   await page.getByRole("button", { name: /^Put back/ }).click()
   await expect(field(page, "What it’s for")).toHaveValue("Help with the garden.")
   await button(page, "Undo").click()

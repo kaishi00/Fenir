@@ -96,9 +96,18 @@ const doings = ["nothing", "thinking", "writing", "asks"] as const
  * read, on any of their devices. An answer after that is unread.
  * `summary`: up to the `created` of `upto`, the model gets this chat in short.
  * `next`: the model it gets once a summary makes it fit. Until then it goes on with the one it has. In there, null is its bot's.
+ * `waiting`: what the person wrote to go in once the bot is done, in that order. None if there is nothing.
  * `task`: only for a task. The list of sessions has those that are open beside it.
  */
-export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; task?: Task }
+export type Chat = { id: string; bot: string; kind: (typeof kinds)[number]; n: number; title: string; model: Choice | null; created: number; active: number; doing: (typeof doings)[number]; ended: Exclude<State, "writing"> | null; read: number; answered: number | null; summary?: { upto: number }; next?: { model: Choice | null }; waiting?: Waiting[]; task?: Task }
+/** A message that isn't in its chat yet. `how`: it waits until the bot is done, or with "steer" only until its files are there. `held`: the answer before it was stopped or failed, the server started anew, or a file of it won't come. So it goes only when the person says so, and without such a file. */
+export type Waiting = { id: string; text: string; how: "steer" | "queue"; held: boolean; created: number; files?: AddedFile[] }
+/**
+ * What a message does while the bot is working. "steer": the bot reads it at its next step, and nothing is cut off. "interrupt": the
+ * answer that it names ends where it is, and this is answered. "queue": it waits until the bot is done. Without work under way all three are the same.
+ */
+export const hows = ["steer", "interrupt", "queue"] as const
+export type How = (typeof hows)[number]
 const taskStates = ["queued", "running", "waiting", "done", "partly", "failed", "stopped"] as const, reasons = ["limit", "model", "person", "approval", "stopped-twice", "others", "unsaid", "before"] as const
 /**
  * Work that a bot does by itself, in a conversation of its own. `from`: the chat it belongs to. `goal`: what it is to do, as it was when it began.
@@ -158,7 +167,7 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
-const approvable = ["command", "site", "doubt"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
+const approvable = ["command", "site", "doubt", "resume"] as const, commandStates = ["waiting", "running", "ended", "stopped", "refused", "unknown"] as const
 /** The kinds of yes. The last two are answers about a command that nobody knows the end of: it did what it was to do, or it didn't and may run once more. */
 export const yeses = ["once", "chat", "always", "happened", "again"] as const
 export type Did =
@@ -168,7 +177,7 @@ export type Did =
   | { kind: "searched" }
   /** It used its browser. */
   | { kind: "browsed" }
-  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. "doubt": nobody knows how a command ended. `command`: the one that those two are about. */
+  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. A "site" is what a contained command wants to reach, several with a space between them. "doubt": nobody knows how a command ended. `command`: the one that those two are about. "resume": it wants a task that was stopped to go on. `value`: that task, `command`: what it passes on to it. */
   | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; command?: string; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It ran a command on Fenir's computer, or wants to. As that is now. `text`: exactly what, null once it was forgotten. `boxed`: it could only change its chat's own folder, and reach the `sites`. `code`: how it ended, once it did. `why`: why it was refused, or what it waits for. `output`: of a long one the beginning and the end, `tail`. `rest`: whether all of it can be had, or nobody can read more than that. */
   | { kind: "command"; id: string; text: string | null; boxed: boolean; sites: string[]; state: (typeof commandStates)[number]; code: number | null; why: string | null; output: { head: string; tail: string; bytes: number } | null; rest?: "saved" | "lost" }
@@ -291,8 +300,13 @@ export function parseChat(x: unknown): Chat {
     read: c.read === undefined ? 0 : integer(c.read, "read"), answered: c.answered === null || c.answered === undefined ? null : integer(c.answered, "answered"),
     ...(c.summary === undefined ? {} : { summary: { upto: integer(object(c.summary, "summary").upto, "upto") } }),
     ...(c.next === undefined ? {} : { next: { model: object(c.next, "next").model === null ? null : parseChosen(object(c.next, "next").model) } }),
+    ...(c.waiting === undefined ? {} : { waiting: list(c.waiting, "waiting", parseWaiting) }),
     ...(c.task === undefined || c.task === null ? {} : { task: parseTask(c.task) }),
   }
+}
+export function parseWaiting(x: unknown): Waiting {
+  const w = object(x, "waiting")
+  return { id: id(w.id), text: text(w.text, "text"), how: w.how === "steer" ? "steer" : "queue", held: w.held === true, created: integer(w.created, "created"), ...(w.files === undefined ? {} : { files: list(w.files, "files", parseAdded) }) }
 }
 function parseTask(x: unknown): Task {
   const t = object(x, "task"), or0 = (v: unknown, what: string) => (v === null ? null : integer(v, what))
