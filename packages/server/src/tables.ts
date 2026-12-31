@@ -665,4 +665,6 @@ INSERT INTO approvals SELECT *, NULL, NULL, 0 FROM approvals_before;
 DROP TABLE approvals_before;
 CREATE INDEX approvals_message ON approvals (message);
 ` },
+  // Deleted chats whose commands left files on a computer that hasn't removed them yet.
+  { name: "gone-jobs", sql: `CREATE TABLE gone_jobs (job TEXT NOT NULL, runner TEXT NOT NULL, PRIMARY KEY (job, runner)) STRICT, WITHOUT ROWID;` },
 ]
