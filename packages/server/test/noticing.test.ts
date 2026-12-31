@@ -417,6 +417,8 @@ describe("a summary that is due", { tags: ["memory.notice", "chat.long"] }, () =
     for (let n = 1; n <= 5; n++) await say(a, ana, chat, long(n))
     await until("the summary", () => a.ai.read.length)
     assert.ok(text(a.ai.read[0]).includes('begins with "no count Message 1: I like tea number 1.'))
+    const asks = a.ai.read[0]!.messages.at(-1)!
+    assert.ok(asks.from === "person" && asks.fenir, "it is asked behind what the person wrote, and isn't their word")
   })
 
   test("a message that is read in pieces is noticed in its first piece as well, and no piece has a secret", async (t) => {

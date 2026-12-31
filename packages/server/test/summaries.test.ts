@@ -35,6 +35,9 @@ const rows = (a: App, d: Device, sql: string) => a.db(d).prepare(sql).all().map(
 const summaries = (a: App, d: Device) => rows(a, d, "SELECT state, counted FROM requests WHERE purpose = 'summary' ORDER BY rowid").map((r) => `${r.state} ${r.counted}`)
 const hour = 3600_000
 
+/** What a model is asked to sum up is no word of the person's. */
+const fromFenir = (r: AskRequest) => { const m = r.messages.at(-1)!; return m.from === "person" && m.fenir === true }
+
 describe("a long chat", { tags: ["chat.long"] }, () => {
   test("the model gets the older part in short and the rest word for word, and the person still sees everything", async (t) => {
     const { a, ana, chat, db, ready } = await setup(t, { reads: () => summary({ facts: "- The canoe is green." }) }), f = a.follow(ana)
@@ -57,6 +60,7 @@ describe("a long chat", { tags: ["chat.long"] }, () => {
     await f.cut()
     // What it was made from is what it covers, and it is counted by itself.
     assert.ok(text(a.ai.read[0]!).includes("Message 1:") && !text(a.ai.read[0]!).includes("Message 5:"))
+    assert.ok(fromFenir(a.ai.read[0]!))
     assert.deepEqual(summaries(a, ana), ["done final"])
     assert.ok((await a.ok(ana, "GET", `/v1/tokens?since=0&zone=UTC`)).days.some((d: any) => d.purpose === "summary"))
   })
@@ -118,6 +122,7 @@ describe("a long chat", { tags: ["chat.long"] }, () => {
     const read = a.ai.read.map(text)
     assert.ok(read.length > 3)
     for (const r of a.ai.read) assert.ok(estimate(r.system, text(r)) < 12_000)
+    assert.ok(a.ai.read.every(fromFenir))
     const said = read.join("\n"), { upto } = waiting(db, chat)!
     for (let i = 0; i <= upto; i++) if (i !== 10) assert.ok(said.includes(`This is number ${i}.`), `${i}`)
     assert.deepEqual([...new Set(said.match(/\bw\d+/g))].length >= 12_000, true, "also of the one message that is too long alone")
