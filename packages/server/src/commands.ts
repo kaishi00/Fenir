@@ -10,7 +10,7 @@ import type { Command, Gap, Outcome, Output, Report, SyncRequest, SyncResponse }
 import { refusal } from "./limits.ts"
 import { codeOf, type Long } from "./long/store.ts"
 import { forgotIn } from "./memory/readable.ts"
-import { householdWanted } from "./pairing.ts"
+import { householdSays, householdWanted } from "./pairing.ts"
 import { showAgain } from "./chats.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 
@@ -88,11 +88,12 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     const role = db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role
     if (server.personalSpace(a.person) !== a.space) throw new Refused("Fenir's own computer runs commands only in a person's own space")
     const own = db.prepare("SELECT id FROM runners WHERE kind = ?").get(role === "owner" ? "local" : "household")
-    if (!own) throw new Refused(role === "owner" ? withoutLocal : "On Fenir's own computer, only its owner can run commands until Fenir is installed there under an account of its own")
+    if (!own) throw new Refused(role === "owner" ? withoutLocal : "On Fenir's own computer, only its owner can run commands until Fenir is installed there for the others too")
     return own.id as string
   }
 
   /** The household's runner only runs while someone needs it. The system starts it when this file is there (scripts/setup/server.sh). */
+  const says = () => db.prepare("SELECT value FROM settings WHERE name = ?").get(householdSays)?.value as string | undefined
   const wanted = path.join(server.dir, householdWanted)
   const want = (runner: string) => { if (kindOf(runner) === "household") fs.writeFileSync(wanted, "") }
 
@@ -110,6 +111,21 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (isOff(runner)) throw new Refused(withoutLocal)
       want(runner)
       return runner
+    },
+
+    /** Why that runner isn't there yet, if it takes longer than a moment. */
+    preparing: (runner: string): string | undefined => kindOf(runner) === "household" ? says() : undefined,
+    /** Says why the household's commands wait, or with nothing that they don't. The chats that show one get it again. */
+    sayWhy(what?: string): void {
+      if (what === undefined) db.prepare("DELETE FROM settings WHERE name = ?").run(householdSays)
+      else server.changeSetting(householdSays, what)
+      const own = db.prepare("SELECT id FROM runners WHERE kind = 'household' AND fingerprint IS NOT NULL").get()?.id as string | undefined
+      if (own) for (const space of server.runnerSpaces(own)) {
+        const s = server.space(server.runnerAccess(own, space)), ids = s.prepare("SELECT id FROM commands WHERE runner = ? AND state <> 'settled'").all(own).map((r) => r.id as string)
+        if (!ids.length) continue
+        transaction(s, () => showAgain(s, ...ids))
+        changed(space, ids)
+      }
     },
 
     /** Without a runner, on the server's own computer. `chat`: the one that asked for it. It keeps the whole output, and the command goes with it. */
@@ -154,7 +170,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
         ...(whole ? { whole } : {}), ...(row.chat === null ? {} : { code: codeOf(id) }),
         ...(row.state === "settled" || c === "connected" ? {}
-          : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? "The computer is out of reach. This may still be running." : kindOf(row.runner) === "household" ? "This starts in a moment." : "This starts when the computer is back." }),
+          : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? "The computer is out of reach. This may still be running." : kindOf(row.runner) === "household" ? says() ?? "This starts in a moment." : "This starts when the computer is back." }),
       }
     },
 

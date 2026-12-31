@@ -21,7 +21,7 @@ function note(run: Tool["run"] = async (_, __, { text }) => ({ text: `noted ${te
   const calls: { person: string; chat: string; input: unknown }[] = []
   const tool: Tool = {
     name: "note", description: "Writes something down.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-    run(a, chat, input, signal) { calls.push({ person: a.person, chat, input }); return run(a, chat, input, signal) },
+    run(a, chat, input, signal, news) { calls.push({ person: a.person, chat, input }); return run(a, chat, input, signal, news) },
   }
   return { tool, calls }
 }
@@ -69,14 +69,14 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     growing(a.ai.asked)
   })
 
-  test("what the person writes meanwhile is answered after it, and isn't in its requests", async (t) => {
+  test("what the person writes meanwhile is in its next request, after what the tool gave", async (t) => {
     const go = Promise.withResolvers<void>(), { a, ana, calls, chat } = await setup(t, async () => { await go.promise; return { text: "found" } })
     await a.send(ana, chat, "use note 1 this")
     await until("the tool", () => calls.length)
     await a.send(ana, chat, "say And that?")
     go.resolve()
-    await until("both answers", async () => (await last(a, ana, chat)).text === "And that?")
-    assert.deepEqual(a.ai.asked.map((r) => short(r.messages).length), [1, 3, 5])
+    await until("the answer", async () => (await last(a, ana, chat)).text === "And that?")
+    assert.deepEqual(a.ai.asked.map((r) => short(r.messages).length), [1, 4])
     growing(a.ai.asked)
   })
 

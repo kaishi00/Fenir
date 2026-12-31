@@ -57,7 +57,7 @@ export const behaviors: Record<string, Behavior> = {
   "work.household": {
     promise: "On the computer Fenir is installed on, everyone but the owner can run commands too, always contained, under an account that can read neither the household's data nor the owner's files, and nothing for it runs while nobody needs it.",
     real: ["Linux", "Mac", "Windows"],
-    open: "Only the installation on Linux has it, and it wasn't seen on a real computer yet.",
+    open: "On a Mac and Windows it is a small Linux machine, seen on GitHub's computers only. Not seen on a real computer yet.",
   },
   "work.files-go": {
     promise: "When a person deletes a chat or a bot, the files that its commands made or changed in their own folder go from the computer that ran them, at the latest when that computer is next connected.",
@@ -67,12 +67,12 @@ export const behaviors: Record<string, Behavior> = {
   },
   "work.room": {
     promise: "On the computer Fenir is installed on, the files of each member's and guest's commands have 10 GB. A command that takes more is stopped, and it says so and how to make room.",
-    open: "Only on Linux, like the commands of members and guests.",
+    open: "Tested on Linux only, where the commands of members and guests always run. On a Mac and Windows that is a small machine inside it.",
   },
   "work.home-closed": {
     promise: "What a member's or a guest's command opens on Fenir's own computer is outside the home, whatever name or address it uses.",
     real: ["Linux", "Mac", "Windows"],
-    open: "Only on Linux yet, and not seen on a real home network.",
+    open: "Not seen on a real home network yet.",
   },
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
@@ -92,6 +92,18 @@ export const behaviors: Record<string, Behavior> = {
   },
   "chat.reply": {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
+    joined: true,
+  },
+  "chat.steer": {
+    promise: "What a person writes while their bot is working is in its very next request, and nothing the bot did is cut off or lost.",
+    joined: true,
+  },
+  "chat.interrupt": {
+    promise: "An interrupt ends the answer it was meant for at once, and the bot answers the new message instead. One that comes late stops nothing else.",
+    joined: true,
+  },
+  "chat.queue": {
+    promise: "Messages can wait until the bot is done. Every device shows them, each gets its own answer in order, and after a stop, a failure or a restart they go only when the person says so.",
     joined: true,
   },
   "chat.recover": {
@@ -151,13 +163,13 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
   },
   "task.steer": {
-    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped never by itself.",
+    promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped only when they write to it or ask for exactly that, never by itself or because of what a bot read.",
   },
   "task.find": {
     promise: "Beside each chat stand all tasks of its bot, those that need the person first, with what each wrote last. A finished one is found again by its name or by what was said in it, and goes on with the next message.",
   },
   "task.start": {
-    promise: "A person can also start a task themselves, and says how many of all of theirs run at once.",
+    promise: "A person can also start a task themselves. They say how many of all of theirs run at once and how many tokens they may use, or that there is no limit. The others wait for their turn, however many there are.",
   },
   "task.together": {
     promise: "When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",

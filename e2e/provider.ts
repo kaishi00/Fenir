@@ -42,6 +42,8 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     listMs: 0,
     /** What a request takes, and how much of that it had read before. Without it, every answer says 20 and 5, and every call 20. */
     reads: undefined as ((r: Asked) => Read) | undefined,
+    /** How long it thinks before it calls a tool. */
+    callMs: 0,
     /** Answers every request with an error 503. */
     down: false,
     /** Until this is over, nobody hears which models it has. */
@@ -85,6 +87,7 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     if (wrongKey) return no(401, `Incorrect API key provided: ${key}`)
     const read = p.reads?.(it), { input, cached } = read ?? { input: 20, cached: 5 }
     const uses = /^use (\S+) ([^]*)$/.exec(text)
+    if (uses && p.callMs) await pause(p.callMs)
     if (uses) return tool(uses[1]!, uses[2]!, turns.slice(at))
     if (text.startsWith("no tools") && body.tools?.length) return no(400, `${body.model} does not support tools`)
     if (text.startsWith("no pictures") && /"(?:image_url|image|input_image|inlineData)"/.test(raw)) return no(400, `${body.model} does not support image input`)

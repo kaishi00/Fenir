@@ -15,6 +15,7 @@ import { app, chatIn, messagesIn, shown, waitsFor } from "./state.ts"
 import { WithIt } from "../files/files.tsx"
 import { putInto } from "../files/uploads.ts"
 import { draft } from "./drafts.ts"
+import { staysOut } from "./ways.ts"
 import { useReading } from "./read.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay } from "./when.ts"
@@ -31,7 +32,9 @@ export function Chat({ id }: { id: string }) {
   const flow = useRef<HTMLDivElement>(null)
   const chat = useStore(app, (a) => chatIn(a, id)), all = useStore(app, (a) => messagesIn(a, id)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   const unsent = useStore(app, (a) => a.unsent), models = useStore(app, (a) => a.models), next = useStore(app, (a) => a.older[id])
-  const gone = useGone(id), mine = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
+  const gone = useGone(id), left = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
+  const out = useStore(app, (a) => a.unsent.filter((u) => u.chat === id && staysOut(a, u)).map((u) => u.id).join(" "))
+  const mine = useMemo(() => left.filter((u) => !out.includes(u.id)), [left, out]) // the others stand above the message box
 
   useEffect(() => {
     shown.chat = id
@@ -59,10 +62,15 @@ export function Chat({ id }: { id: string }) {
   useEffect(() => { if (goal === undefined || found >= 0 || next === undefined) return; if (next) void older(id); else target.set(undefined) }, [goal, found, next, id])
   const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more, found >= from && found >= 0 ? goal : undefined)
 
-  if (gone) return <Gone id={id} unsent={mine} bot={chat?.bot} />
+  if (gone) return <Gone id={id} unsent={left} bot={chat?.bot} />
+  const writing = all.findLast((m) => m.from === "model" && m.state === "writing")
   const rows: Row[] = [], shownRows = all.slice(from)
   let before = from > 0 ? all[from - 1]!.created : undefined
-  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, files: u.files }))]) { rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined }); before = at.created }
+  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, files: u.files }))]) {
+    if (at.from === "model" && at.state === "steered" && !at.text && !at.did?.length) continue // it had only begun to look when the person wrote
+    rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined })
+    before = at.created
+  }
   const waits = waitsFor(all)
   const waiting = next === undefined && !mine.length
   // Where the model began to read, by the last answer that it really read something for.
@@ -83,6 +91,7 @@ export function Chat({ id }: { id: string }) {
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
         {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat && chat.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "person" && writing && at.created > writing.created && <p className="way small muted">{bot?.name ?? "Fenir"} reads this at the next step, or right after this answer</p>}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}
