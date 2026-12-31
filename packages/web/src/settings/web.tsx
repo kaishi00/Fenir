@@ -54,7 +54,7 @@ function Services({ of: w, owner: o }: { of: Web; owner: Owner }) {
       {line("searxng", "SearXNG", used(w.service === "searxng", o.searxng === null ? "A search engine that you run yourself. Not set up." : `At ${o.searxng}`), <>
         {o.searxng !== null && w.service !== "searxng" && <Do body={{ service: "searxng" }} busy="Trying one search" onDone={() => done("searxng", "Bots search with SearXNG now.")}>Search with SearXNG</Do>}
         <AddressForm label="Where it runs" now={o.searxng} body={(searxng) => ({ searxng, service: "searxng" })} onDone={() => done("searxng", "SearXNG works. Bots search with it now.")}>Try it and use it</AddressForm>
-        {w.service === "searxng" && <p className="small muted">{w.note}</p>}
+        {w.service === "searxng" && <p className="small muted">If you remove it, bots search with Parallel. {w.note}</p>}
         {o.searxng !== null && <Do quiet body={{ searxng: null, ...(w.service === "searxng" ? { service: "parallel" } : {}) }} busy="Removing it" onDone={() => done("searxng", w.service === "searxng" ? "SearXNG is removed. Bots search with Parallel now." : "SearXNG is removed.")}>{w.service === "searxng" ? "Remove it, and search with Parallel" : "Remove it"}</Do>}
       </>)}
       {line("firecrawl", "Firecrawl", o.firecrawl === null ? "Reads pages that show nothing without a browser, and gets their addresses for that. You run it yourself. Not set up." : `Reads pages that show nothing without a browser, and gets their addresses for that, at ${o.firecrawl}`, <>
@@ -110,7 +110,7 @@ function Limits({ of: w, owner: o }: { of: Web; owner: Owner }) {
   </section>
 }
 function Limit({ now, onDone, onClose }: { now: number | null; onDone: (words: string) => void; onClose: () => void }) {
-  const [n, setN] = useState(now === null ? "" : String(now)), input = useRef<HTMLInputElement>(null), limit = /^\s*\d{1,15}\s*$/.test(n) ? Number(n) : undefined
+  const [n, setN] = useState(now === null ? "" : String(now)), input = useRef<HTMLInputElement>(null), limit = /^\s*\d+\s*$/.test(n) && Number.isSafeInteger(Number(n)) ? Number(n) : undefined
   const { busy, problem, setProblem, send } = useSend(() => change({ limit }), () => onDone("The limit is saved."))
   return <form className="unfolds" ref={unfolds} onSubmit={(e) => { if (limit) return send(e); e.preventDefault(); setProblem("Type a whole number, from 1 on."); input.current?.focus() }}>
     <Field label="Searches a day for each person" ref={input} value={n} onChange={setN} inputMode="numeric" autoComplete="off" placeholder="50" />
@@ -120,8 +120,8 @@ function Limit({ now, onDone, onClose }: { now: number | null; onDone: (words: s
   </form>
 }
 
-/** The server takes the whole list, so it is made from what holds now, also if another device changed it. */
-const networks = async (f: (all: string[]) => string[]): Promise<void> => change({ home: f((await get("web")).owner?.home ?? []) })
+/** The server takes the whole list, so it is made from what holds now, and refused if another device changed that meanwhile. */
+const networks = async (f: (all: string[]) => string[]): Promise<void> => { const was = (await get("web")).owner?.home ?? []; await change({ home: f(was), was }) }
 function Home({ owner: { home } }: { owner: Owner }) {
   const [adds, setAdds] = useState(false), [said, setSaid] = useState(""), opener = useRef<HTMLButtonElement>(null), more = useId()
   const done = (words: string) => { setAdds(false); setSaid(words); requestAnimationFrame(() => opener.current?.focus()) }
