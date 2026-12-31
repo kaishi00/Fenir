@@ -11,6 +11,7 @@ import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
 import { requestsOf, usedIn } from "./tokens.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
+import { lastWords } from "./turns.ts"
 
 /** What an answer says that was cut off by a stop of the server. */
 export const cutOff = "Fenir stopped while this was being written."
@@ -133,8 +134,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
   }
   /** Its goal is what models may read of it. */
   function taskOf(db: Db, chat: string, from: string): Task {
-    const t = db.prepare("SELECT state, why, until, most, ended FROM tasks WHERE chat = ?").get(chat) as Omit<Task, "from" | "goal" | "used">
-    return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat) }
+    const t = db.prepare("SELECT state, why, until, most, ended FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last">
+    const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
+    const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
+    return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join("") }
   }
   const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {
     id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? last.state : null, read: r.read, answered: last.created,
@@ -225,7 +228,9 @@ export function openChats(server: Server, now: () => number = Date.now) {
       const rows = db.prepare("SELECT rowid AS row, * FROM chats WHERE kind = 'session' AND (active, rowid) < (?1, ?2) ORDER BY active DESC, rowid DESC LIMIT ?3")
         .all({ 1: row ? Number(active) : Number.MAX_SAFE_INTEGER, 2: Number(row ?? 0), 3: sessionsPage + 1 }) as (ChatRow & { row: number })[]
       const some = rows.slice(0, sessionsPage), last = some.at(-1)
-      const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : [], answered = answers(db), summary = summaries(db)
+      const first = before === undefined ? db.prepare("SELECT * FROM chats WHERE kind = 'bot-chat' ORDER BY active DESC, rowid DESC").all() as ChatRow[] : []
+      if (before === undefined) first.push(...db.prepare("SELECT c.* FROM chats c JOIN tasks t ON t.chat = c.id WHERE t.state IN ('queued', 'running', 'waiting') ORDER BY t.nr").all() as ChatRow[])
+      const answered = answers(db), summary = summaries(db)
       return { chats: [...first, ...some].map((r) => chatOf(a, r, answered, summary)), next: rows.length > sessionsPage ? `${last!.active}_${last!.row}` : null }
     },
     get: (a: Access, chat: string): Chat => chatOf(a, find(open(a), chat)),

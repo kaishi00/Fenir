@@ -167,7 +167,7 @@ function Written({ bot, in: at, before }: { bot: Bot; in: ForgetPlaces["texts"][
   const name = at === "personality" ? `${bot.name}’s personality` : `what ${bot.name} is for`
   if (chat === undefined) return <>{name}</>
   const link = first(linkTo({ id: "chat", chat }), before)
-  return <a className="text-button small" {...link} onClick={(e) => { link.onClick(e); if (e.defaultPrevented) requestAnimationFrame(() => resize({ open: true })) }}>{name}</a>
+  return <a className="text-button small" {...link} onClick={(e) => { link.onClick(e); if (e.defaultPrevented) requestAnimationFrame(() => resize({ open: "profile" })) }}>{name}</a>
 }
 
 /** All of it as a file, to read or for another program. */

@@ -633,6 +633,12 @@
     {
      "update": {
       "kind": "changed",
+      "what": "tasks"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "files"
      }
     },

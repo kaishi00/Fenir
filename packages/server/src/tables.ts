@@ -667,4 +667,6 @@ CREATE INDEX approvals_message ON approvals (message);
 ` },
   // Deleted chats whose commands left files on a computer that hasn't removed them yet.
   { name: "gone-jobs", sql: `CREATE TABLE gone_jobs (job TEXT NOT NULL, runner TEXT NOT NULL, PRIMARY KEY (job, runner)) STRICT, WITHOUT ROWID;` },
+  // How many tasks run at once, one row, if the person said so.
+  { name: "tasks-at-once", sql: "CREATE TABLE tasks_at_once (n INTEGER NOT NULL) STRICT;" },
 ]
