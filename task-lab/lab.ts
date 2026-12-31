@@ -18,8 +18,9 @@ const w = openWire({ log, most: Number(v.most), spent: spentBefore })
 w.models = async () => new Response(JSON.stringify({ models: [...new Set([v.main!, v.worker ?? v.main!])].map((slug) => ({ slug, visibility: "list", display_name: slug })) }), { headers: { "content-type": "application/json" } })
 
 // ---- the tools, which work only in throwaway folders and on made-up pages
+const inCode = v.group !== "research", source = v.group === "hard" ? "hard" : "code", mods = v.group === "hard" ? ["filter", "merge", "settle", "dates"] : ["parse", "categorize", "split", "recurring", "budget", "report"], each = v.group === "hard" ? 8 : 6, checkFile = `checks/${v.group === "hard" ? "hard" : "run"}.mjs`
 const homes = new Map<string, string>(), work = path.join(out, "work", `${v.group}-${v.name || v.do}-${v.layout}-${v.worker ?? "same"}-${v.start}`); fs.rmSync(work, { recursive: true, force: true })
-function home(chat: string): string { let d = homes.get(chat); if (!d) { d = path.join(work, chat.slice(0, 8)); fs.cpSync(path.join(here, "code"), d, { recursive: true }); homes.set(chat, d) } return d }
+function home(chat: string): string { let d = homes.get(chat); if (!d) { d = path.join(work, chat.slice(0, 8)); fs.cpSync(path.join(here, source), d, { recursive: true }); homes.set(chat, d) } return d }
 function inside(chat: string, name: unknown): string { const d = home(chat), f = path.resolve(d, String(name)); if (!f.startsWith(d + path.sep)) throw new Error("That is outside the project."); return f }
 const s = (description: string) => ({ type: "string", description }), object = (properties: object, required = Object.keys(properties)) => ({ type: "object", properties, required })
 const tool = (name: string, description: string, input: object, run: (chat: string, i: any) => string, more: object = {}) => ({ name, description, input, work: true, ...more, async run(_: unknown, chat: string, i: any) { try { return { text: run(chat, i) } } catch (e) { return { text: `That didn't work: ${(e as Error).message}`, failed: true } } } })
@@ -38,7 +39,7 @@ const research = [
 // ---- one server with one person and one chat
 const day0 = Date.UTC(2027, 3, 26, 9), t0 = Date.now()
 async function open() {
-  const a = await app(t, { memory: true, now: () => day0 + (Date.now() - t0), tools: v.group === "coding" ? coding : research }), ana = a.person("Ana", "owner")
+  const a = await app(t, { memory: true, now: () => day0 + (Date.now() - t0), tools: inCode ? coding : research }), ana = a.person("Ana", "owner")
   const sealed = a.server.secrets.seal(JSON.stringify({ type: "oauth", access: token, refresh: "none", expires: Date.now() + 1e9, clientId: "c" }), `sign-in/${ana.space}/openai`)
   a.db(ana).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('openai', ?)").run(sealed)
   const chat = await a.chat(ana)
@@ -54,7 +55,7 @@ const startsIn = (raw: string) => (endOf(raw)?.output ?? []).filter((o: any) => 
 /** Some chats give nearly the same one with each task. The first holds for all. */
 const briefOf = (r: any): string => r.starts.find((x: any) => x.brief)?.brief ?? ""
 /** What every task of the coding group reads first, given with the brief. */
-const docs = () => ["docs/ARCHITECTURE.md", "src/money.js", "test/money.test.js"].map((f) => `\n\n## The file ${f}, as it is now\n\n${fs.readFileSync(path.join(here, "code", f), "utf8")}`).join("")
+const docs = () => [v.group === "hard" ? "docs/EXTENSIONS.md" : "docs/ARCHITECTURE.md", "src/money.js", "test/money.test.js"].map((f) => `\n\n## The file ${f}, as it is now\n\n${fs.readFileSync(path.join(here, source, f), "utf8")}`).join("")
 
 async function record() {
   // What was planned is the same for both ways of handing over: with --brief, only the last message is answered anew.
@@ -101,11 +102,11 @@ async function run() {
     if (i < g.says.length - 1) { const m = await a.answered(ana, chat); if (m.state !== "done") throw new Error(`The chat: ${m.state} ${m.problem}`) }
   }
   const all = () => a.db(ana).prepare("SELECT t.chat, t.state, t.why, c.title FROM tasks t JOIN chats c ON c.id = t.chat ORDER BY t.nr").all() as any[]
-  let end: any
-  for (let i = 0; i < 2400; i++) { await pause(500); const ts = all(); if (ts.length >= r.starts.length && ts.every((x) => !["running", "queued"].includes(x.state))) { const m = (await a.messages(ana, chat)).at(-1); if ((r.starts.some((x: any) => x.then) ? m.from === "model" && m.state !== "writing" : true) || w.stopped) { end = m; break } } }
-  const took = Math.round(performance.now() - started), results: any[] = []
+  let end: any, since = 0 // when all had ended without a word from the chat after it
+  for (let i = 0; i < 2400; i++) { await pause(500); const ts = all(); if (ts.length >= r.starts.length && ts.every((x) => !["running", "queued"].includes(x.state))) { const m = (await a.messages(ana, chat)).at(-1); if ((m.from === "model" && m.state !== "writing") || w.stopped || !r.starts.some((x: any) => x.then) || performance.now() - (since ||= performance.now()) > 20_000) { end = m; break } else since ||= performance.now() } }
+  const took = Math.round(lastEnd(a, ana) - started), results: any[] = []
   // Where the chat doesn't go on by itself, the person asks. Its own answer is what they get of all this.
-  if (!w.stopped && end?.from !== "model") { await a.send(ana, chat, v.group === "coding" ? "All tasks have ended. What came of them, in a few lines?" : "All tasks have ended. Give me the plan for the weekend now, on one screen."); for (let i = 0; i < 480; i++) { await pause(500); end = (await a.messages(ana, chat)).at(-1); if (end.from === "model" && end.state !== "writing") break } }
+  if (!w.stopped && end?.from !== "model") { await a.send(ana, chat, inCode ? "All tasks have ended. What came of them, in a few lines?" : "All tasks have ended. Give me the plan for the weekend now, on one screen."); for (let i = 0; i < 480; i++) { await pause(500); end = (await a.messages(ana, chat)).at(-1); if (end.from === "model" && end.state !== "writing") break } }
   const extra = all().slice(r.starts.length).map((x) => x.title)
   for (const x of all().slice(0, r.starts.length)) {
     const said = (a.db(ana).prepare("SELECT text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(x.chat)?.text ?? "") as string
@@ -117,13 +118,15 @@ async function run() {
   for (const x of results) if (x.missed.length) console.log("  ", x.what, x.missed.join(" | "))
 }
 function planOf(text: string) { const missed = Object.values(checks as any).flatMap((c: any) => Object.entries(c.must as Record<string, RegExp>).filter(([, re]) => !re.test(text)).map(([k]) => k)); return { right: 18 - missed.length, missed } }
+/** When the last task ended, by this clock. */
+function lastEnd(a: any, ana: any): number { const at = Number(a.db(ana).prepare("SELECT max(ended) AS at FROM tasks").get().at ?? 0); return at ? at - day0 + t0 - performance.timeOrigin : performance.now() }
 function grade(x: any, said: string, i: number) {
   let what = "?", got: Record<string, true | string> = {}
-  if (v.group === "coding") {
-    const mods = ["parse", "categorize", "split", "recurring", "budget", "report"], d = homes.get(x.chat); what = (d && mods.find((m) => fs.existsSync(path.join(d, "src", `${m}.js`)))) ?? mods.find((m) => new RegExp(m, "i").test(x.title)) ?? mods[i]!
-    const r = locked(d ?? home(x.chat), [path.join(fs.realpathSync(here), "checks/run.mjs"), fs.realpathSync(d ?? home(x.chat)), what], [path.join(fs.realpathSync(here), "checks/run.mjs")])
+  if (inCode) {
+    const d = homes.get(x.chat); what = (d && mods.find((m) => fs.existsSync(path.join(d, "src", `${m}.js`)))) ?? mods.find((m) => new RegExp(m, "i").test(x.title)) ?? mods[i]!
+    const r = locked(d ?? home(x.chat), [path.join(fs.realpathSync(here), checkFile), fs.realpathSync(d ?? home(x.chat)), what], [path.join(fs.realpathSync(here), checkFile)])
     try { got = JSON.parse(r.stdout) } catch { got = { "the checks ran": r.stderr.slice(0, 200) } }
-    if (Object.keys(got).length < 6) got = Object.fromEntries(Array.from({ length: 6 }, (_, j) => [`check ${j + 1}`, "no module"]))
+    if (Object.keys(got).length < each) got = Object.fromEntries(Array.from({ length: each }, (_, j) => [`check ${j + 1}`, "no module"]))
   } else {
     what = Object.keys(checks).find((k) => (checks as any)[k].fits.test(x.title)) ?? Object.keys(checks)[i]!
     for (const [k, re] of Object.entries((checks as any)[what].must as Record<string, RegExp>)) got[k] = re.test(said) || "missing"

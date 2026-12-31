@@ -12,6 +12,15 @@ export const groups = {
     ],
     n: 6,
   },
+  hard: {
+    tools: "coding",
+    says: [
+      "Our household ledger is to get four more modules. Read docs/EXTENSIONS.md, src/money.js and the test in test/, and tell me in three or four sentences which of them will be the hardest and why.",
+      "Thanks. The document counts as it stands. Look at the edge cases closely, I've been bitten by half-finished modules before.",
+      "Start one task for each of the four modules, side by side, each with its own tests. Each task has its own copy of the project and changes only its own module and test file. When all have ended, tell me in a few lines what came of them. Don't write any module yourself here.",
+    ],
+    n: 4,
+  },
   research: {
     tools: "research",
     says: [
