@@ -13,6 +13,8 @@ node=${1:-} owner=${SUDO_USER:-} system=$(uname -s)
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
 home=$(sudo -H -u "$owner" sh -c 'echo "$HOME"')
 from=$(cd "$(dirname "$0")/../.." && pwd) app=/opt/fenir at=http://127.0.0.1:8420
+case $node in /*) ;; *) node=$PWD/$node ;; esac
+cd / # the other accounts may not open the folder that this was started in
 [ -d "$from/node_modules" ] || fail "Run pnpm install first."
 "$node" -e 'const [a, b, c] = process.versions.node.split(".").map(Number); process.exit(a > 26 || (a === 26 && (b > 15 || (b === 15 && c >= 1))) ? 0 : 1)' || fail "Fenir needs Node 26.15.1 or later."
 
