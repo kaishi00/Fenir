@@ -1,20 +1,23 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import os from "node:os"
 import { describe, test, type TestContext } from "node:test"
 import { until } from "../../runner/test/helpers.ts"
+import { announce, type Announced } from "../src/away/announce.ts"
 import { binds, type Bind } from "../src/away/wire.ts"
 import { app, type App, type Device } from "./app.ts"
 import { phone } from "./phone.ts"
 
-/** Relays that there aren't: it notes them, and is reached straight instead. */
+/** Relays that there aren't: it notes them, and is reached straight instead. `router`: whether what is open now may ask the router for a port. */
 function relays() {
-  const open: string[] = []
+  const open: string[] = [], router: boolean[] = []
   const bind: Bind = async (o) => {
-    const end = await binds({ ...o, relay: null })
+    const end = await binds({ ...o, relay: null, router: false })
+    router.push(o.router)
     if (o.relay !== null) open.push(o.relay)
     return { ...end, close: async () => { if (o.relay !== null) open.splice(open.indexOf(o.relay), 1); await end.close() } }
   }
-  return { open, bind }
+  return { open, router, bind }
 }
 async function home(t: TestContext, o: Parameters<typeof app>[1] = {}) {
   const s = await app(t, o), ana = s.person("Ana", "owner")
@@ -64,20 +67,54 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
     assert.equal((await (await phone(t, again)).call("GET", "/v1/house")).status, 200)
   })
 
-  test("nothing is open until the owner chooses, and nothing once they turn it off", async (t) => {
+  test("only the home reaches it until the owner chooses, and again once they turn it off", async (t) => {
     const r = relays(), s = await app(t, { away: { bind: r.bind } }), ana = s.person("Ana", "owner")
-    const is = await s.ok(ana, "GET", "/v1/away")
-    assert.deepEqual([is.way, is.up, is.at], [null, false, []])
+    const inside = await phone(t, await where(s, ana)), is = await s.ok(ana, "GET", "/v1/away")
+    assert.deepEqual([is.way, is.up, r.open, r.router], [null, false, [], [false]])
+    assert.equal((await inside.call("GET", "/v1/house")).status, 200)
     await s.ok(ana, "PUT", "/v1/away", { way: "relay", relay: "https://relay.example.org" })
     const p = await phone(t, await where(s, ana)), c = await p.connect()
-    assert.deepEqual(r.open, ["https://relay.example.org/"])
+    assert.deepEqual([r.open, r.router], [["https://relay.example.org/"], [false, true]])
     for (const next of [{ way: "home" }, { way: "address", address: "https://fenir.example.org" }]) {
       await s.ok(ana, "PUT", "/v1/away", next)
       assert.deepEqual(r.open, [])
       const now = await s.ok(ana, "GET", "/v1/away")
-      assert.deepEqual([now.way, now.up, now.at], [next.way, false, []])
+      assert.deepEqual([now.way, now.up, r.router.at(-1), now.key], [next.way, false, false, is.key])
     }
     await c.closed()
+    assert.equal((await (await phone(t, await where(s, ana))).call("GET", "/v1/house")).status, 200)
+  })
+
+  test("without a way from outside, nobody from there gets in", async (t) => {
+    const s = await app(t, { away: { near: () => false } }), ana = s.person("Ana", "owner"), p = await phone(t, await where(s, ana))
+    await assert.rejects(p.connect())
+    await s.ok(ana, "PUT", "/v1/away", { way: "straight" })
+    await (await phone(t, await where(s, ana))).connect()
+  })
+
+  test("the home hears of it, also before anyone set it up", { tags: ["away.found"] }, async (t) => {
+    const said: (Announced | "over")[] = []
+    const s = await app(t, { away: { announce: (x) => { said.push(x); return () => { said.push("over") } } } })
+    await until("the first word", () => said.length === 1)
+    const first = said[0] as Announced
+    assert.equal(first.fresh, true)
+    const ana = await s.people.setUp(s.people.setUpCode()!, "Ana", password, "PC")
+    await until("the next one", () => said.length === 3)
+    assert.deepEqual(said.slice(1), ["over", { ...first, fresh: false }])
+    const p = await phone(t, { key: first.key, at: [`127.0.0.1:${first.port}`] })
+    assert.equal((await p.call("GET", "/v1/me", { secret: ana.secret })).status, 200)
+    await s.stop()
+    await until("the end", () => said.at(-1) === "over")
+    await s.start()
+  })
+
+  test("another computer finds it by what it says", { tags: ["away.found"], skip: process.platform === "linux" ? false : "only tried on Linux" }, async (t) => {
+    const key = "b".repeat(64), stop = announce({ key, port: 45871, fresh: true }), { Bonjour } = await import("bonjour-service"), looks = new Bonjour()
+    t.after(() => { stop(); looks.destroy() })
+    let found: any
+    looks.find({ type: "fenir", protocol: "udp" }, (one) => { if (one.txt.key === key) found = one })
+    await until("it", () => found)
+    assert.deepEqual([found.port, found.txt.fresh, found.txt.name], [45871, "1", os.hostname().replace(/\.local$/, "")])
   })
 
   test("only the owner chooses, and what can't be used is refused", async (t) => {

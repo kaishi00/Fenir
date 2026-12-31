@@ -17,6 +17,6 @@ export const cases: Cases = {
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", "/v1/away", { way: "straight" })).status, 401)
     for (const p of [ben, gia]) for (const body of [{ way: "straight" }, { way: "relay", relay: "https://relay.example.org" }, { way: "address", address: "https://fenir.example.org" }, { way: "home" }]) assert.equal((await h.call(p.key, "PUT", "/v1/away", body)).status, 409)
     assert.equal(h.server.setting("away", () => ""), before)
-    assert.equal((await h.ok(ben.key, "GET", "/v1/away")).key, null)
+    assert.equal((await h.ok(ben.key, "GET", "/v1/away")).way, null)
   },
 }

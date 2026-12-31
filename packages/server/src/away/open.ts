@@ -3,10 +3,12 @@
 // signed in on gets no further than signing in.
 import { randomBytes } from "node:crypto"
 import type { Away } from "@fenir/protocol"
+import { isNear } from "@fenir/home"
 import type { Connection } from "@number0/iroh"
 import { Refused } from "../commands.ts"
 import type { People, Session } from "../people.ts"
 import type { Server } from "../storage.ts"
+import type { Announce } from "./announce.ts"
 import { binds, Wire, type Bind, type End } from "./wire.ts"
 
 export type Way = NonNullable<Away["way"]>
@@ -16,10 +18,15 @@ export type Options = {
   relay?: string
   /** How many phones that nobody signed in on may be connected at once. */
   mostUnknown?: number
+  /** Whether an address is in the home. */
+  near?: (ip: string) => boolean
+  /** Says in the home's network that it is here. */
+  announce?: Announce
 }
 /** As it is saved. `before`: relays that some phones still look for it at. */
 type Settings = { way: Way | null; relay: string | null; address: string | null; before: string[]; port: number | null }
-const about = "away/key", goodbyeMs = 500, streamsOfUnknown = 4, streams = 200
+const about = "away/key", goodbyeMs = 500, streamsOfUnknown = 4, streams = 200, inside = "home"
+const portOf = (end: End) => Number(end.at().find((x) => !x.startsWith("["))?.split(":").at(-1)) || null
 
 function addressOf(typed: string | null | undefined, what: string, schemes: RegExp): string {
   const url = URL.parse(typed?.trim() ?? "")
@@ -32,7 +39,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
   const { db } = server, bind = o.bind ?? binds
   const set = (): Settings => ({ way: null, relay: null, address: null, before: [], port: null, ...JSON.parse(server.setting("away", () => "{}")) as Partial<Settings> })
   const save = (s: Partial<Settings>) => server.changeSetting("away", JSON.stringify({ ...set(), ...s }))
-  /** By relay, "" without one. */
+  /** By relay, "" without one, and `inside` for the home alone. */
   const ends = new Map<string, End>(), connections = new Set<{ c: Connection; phone: string; known: boolean }>()
   /** Iroh says the same several times over, and every app asks again each time it is told. */
   let said = ""
@@ -41,11 +48,17 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
 
   const known = (phone: string) => db.prepare("SELECT 1 FROM sessions WHERE phone = ?").get(phone) !== undefined
   const relayOf = (s: Settings) => (s.way === "fenir" ? o.relay ?? null : s.way === "relay" ? s.relay : null)
-  /** Where it has to be open now, the one that counts first. */
-  function wanted(s: Settings): string[] {
-    if (s.way === null || s.way === "home" || s.way === "address") return []
-    const now = relayOf(s)
-    return s.way === "straight" || now ? [now ?? "", ...s.before] : []
+  /** Where it has to be open now, the one that counts first. The home always reaches it, so that an app there needs no address. */
+  const mainOf = (s: Settings) => relayOf(s) ?? (s.way === "straight" ? "" : inside)
+  const wanted = (s: Settings) => [mainOf(s), ...s.before]
+  let silent = () => {}, announced = ""
+  function announce(): void {
+    const s = running ? set() : undefined, end = s && ends.get(mainOf(s)), port = end && portOf(end)
+    const x = end && port ? { key: end.key, port, fresh: people.setUpCode() !== undefined } : undefined, now = JSON.stringify(x) ?? ""
+    if (!o.announce || now === announced) return
+    silent()
+    announced = now
+    silent = x ? o.announce(x) : () => {}
   }
   function secret(): Buffer {
     const make = () => server.secrets.seal(randomBytes(32).toString("base64"), about)
@@ -68,24 +81,28 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     const want = running ? wanted(set()) : [] // by then the database may be closed
     for (const [relay, end] of ends) if (!want.includes(relay)) { ends.delete(relay); await end.close() }
     for (const [i, relay] of want.entries()) {
+      if (!running) return
       if (ends.has(relay)) continue
       try {
-        const end = await bind({ secret: secret(), relay: relay || null, port: i ? null : set().port, on: connected, changed: moved })
+        const end = await bind({ secret: secret(), relay: relay === inside ? null : relay || null, port: i ? null : set().port, router: relay !== inside, near: relay === inside ? o.near ?? isNear : null, on: connected, changed: moved })
         ends.set(relay, end)
+        if (!running) return // whoever closed it looks next, and ends this one too
         trouble = null
         // The same one after a restart, so that a phone without a relay still finds it.
-        const port = Number(end.at()[0]?.split(":").at(-1))
+        const port = portOf(end)
         if (!i && port && port !== set().port) save({ port })
       } catch (e) {
-        trouble = "Fenir can't be reached from outside on this computer."
-        console.error(`Reaching Fenir from outside failed: ${(e as Error).message}`)
+        trouble = "On this computer, phones reach Fenir only at an address of your own."
+        console.error(`Phones can't reach Fenir without an address: ${(e as Error).message}`)
       }
     }
     moved()
+    announce()
   }
   /** One after the other. */
   const again = (): Promise<void> => (last = last.then(look))
 
+  people.onSetUp(() => { if (running) announce() })
   people.onEnd(({ phone }) => {
     if (!phone) return
     // What it was still told, such as that signing out worked, gets there first. It may do nothing more from here on.
@@ -99,12 +116,12 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     knows(phone: string): void { for (const x of connections) if (x.phone === phone && !x.known) { x.known = true; x.c.setMaxConcurrentBiStreams(BigInt(streams)) } },
     /** `app`: the session of an app, which finds Fenir by what it is told here. */
     state(app?: Session): Away {
-      const s = set(), relay = relayOf(s), end = ends.get(relay ?? "")
+      const s = set(), relay = relayOf(s), main = mainOf(s), end = ends.get(main)
       if (app) {
         db.prepare("UPDATE sessions SET told = ? WHERE id = ? AND told IS NOT ?").run(relay, app.id, relay)
         if (s.before.length && !db.prepare("SELECT 1 FROM sessions WHERE (phone IS NOT NULL OR told IS NOT NULL) AND told IS NOT ?").get(relay)) { save({ before: [] }); void again() }
       }
-      return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: end?.up() ?? false, trouble, ready: o.relay !== undefined }
+      return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined }
     },
     async change(person: string, way: Way, given: { relay?: string; address?: string }): Promise<void> {
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")

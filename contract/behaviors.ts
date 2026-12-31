@@ -98,6 +98,11 @@ export const behaviors: Record<string, Behavior> = {
   "away.keys": {
     promise: "From outside, only a phone that someone signed in on gets further than signing in, and what was copied from it opens nothing from another phone.",
   },
+  "away.found": {
+    promise: "The app finds a Fenir on the same network by itself, also one that nobody has set up yet.",
+    real: ["Phone"],
+    open: "The phone app doesn't look for it yet.",
+  },
   "away.scan": {
     promise: "A phone that scans an invitation or a set-up code knows which Fenir it is for and how to get there, wherever it is.",
     real: ["Phone"],

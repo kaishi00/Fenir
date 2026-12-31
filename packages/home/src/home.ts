@@ -46,6 +46,12 @@ function listOf(networks: string[]): net.BlockList {
 const never = listOf([...never4, ...never6]), internet = listOf([internet6])
 const isPublic = (ip: string) => !never.check(ip, kindOf(ip)) && (net.isIPv4(ip) || internet.check(ip, "ipv6"))
 
+/** Whether whoever has this address is certainly on a network of the home. Of the ones that are on the internet too, only those of this computer's own networks. */
+export function isNear(ip: string, interfaces = os.networkInterfaces()): boolean {
+  const plain = ip.replace(/%.*$/, "").replace(/^::ffff:(?=\d+\.)/i, "")
+  return net.isIP(plain) !== 0 && (!isPublic(plain) || listOf(Object.values(interfaces).flatMap((some) => some!.flatMap(({ cidr }) => cidr ?? []))).check(plain, kindOf(plain)))
+}
+
 /** Which of this computer's addresses a connection to `ip` would come from. Connecting such a socket sends nothing. */
 function ownAddressFor(ip: string): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>(), socket = dgram.createSocket(net.isIPv6(ip) ? "udp6" : "udp4")

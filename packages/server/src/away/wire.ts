@@ -41,8 +41,8 @@ export type End = {
   up(): boolean
   close(): Promise<void>
 }
-/** `relay`: null for none. `port`: the one it had before, which it gets again if that is free. `on`: whoever connects. `changed`: something it says is another now. */
-export type Bind = (o: { secret: Uint8Array; relay: string | null; port: number | null; on: (c: Connection) => void; changed: () => void }) => Promise<End>
+/** `relay`: null for none. `port`: the one it had before, which it gets again if that is free. `router`: whether it may ask the router for a port. `near`: who may connect, by their address, if not everyone. `on`: whoever connects. `changed`: something it says is another now. */
+export type Bind = (o: { secret: Uint8Array; relay: string | null; port: number | null; router: boolean; near: ((ip: string) => boolean) | null; on: (c: Connection) => void; changed: () => void }) => Promise<End>
 
 export const binds: Bind = async (o) => {
   // Only here, so that a computer it isn't made for runs everything else.
@@ -52,6 +52,12 @@ export const binds: Bind = async (o) => {
     presetMinimal(b) // no directory: a phone learns the key and the relay from Fenir itself
     b.secretKey(o.secret)
     b.alpns([alpn])
+    if (!o.router) {
+      // Only in the build of Fenir's own, see packages/iroh/router.patch.
+      const switched = b as typeof b & { portmapper?: (on: boolean) => void }
+      if (!switched.portmapper) throw new Error("this build of iroh can't leave the router alone")
+      switched.portmapper(false)
+    }
     b.relayMode(o.relay === null ? RelayMode.disabled() : RelayMode.customFromUrls([o.relay]))
     if (port !== null) b.bindAddr(`0.0.0.0:${port}`)
     return b.bind()
@@ -61,7 +67,13 @@ export const binds: Bind = async (o) => {
   void (async () => {
     for (let next; (next = await end.acceptNext()); ) {
       const coming = next
-      void (async () => { o.on(await (await coming.accept()).connect()) })().catch(() => {}) // it left again
+      void (async () => {
+        if (o.near) {
+          const { kind, addr } = await coming.remoteAddr()
+          if (kind !== "ip" || !o.near(addr!.replace(/:\d+$/, "").replace(/^\[|\]$/g, ""))) return coming.refuse()
+        }
+        o.on(await (await coming.accept()).connect())
+      })().catch(() => {}) // it left again
     }
   })().catch(() => {})
   return {
