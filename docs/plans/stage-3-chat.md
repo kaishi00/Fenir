@@ -4,7 +4,7 @@ For whoever builds a part. The [plan](https://claude.ai/artifact/5AJY4RY8s2UMoeB
 
 | Part | Starts |
 | --- | --- |
-| 1. Steer, Interrupt and Queue in every chat | When tasks have brought the core of Steer to main |
+| 1. Steer, Interrupt and Queue in every chat | After tasks brought the core of Steer to main. Below |
 | 2. Drawing | First, below |
 | 3. Pictures in answers | After pictures in files and page reading in web search |
 | 4. Sound and video | After files |
@@ -13,6 +13,31 @@ For whoever builds a part. The [plan](https://claude.ai/artifact/5AJY4RY8s2UMoeB
 | 7. Pages one can touch | Off until leak tests pass in Safari, Firefox and Chromium, WebRTC included |
 
 What a part needs is written here when it starts.
+
+# Part 1: Steer, Interrupt and Queue
+
+A message says what it does while the bot is working. All three are one rule for Bot Chats, sessions and tasks.
+
+| `how` | What happens |
+| --- | --- |
+| `steer`, also without any | It is in the chat at once and in the bot's very next request. The answer so far ends as `steered`, and a new one begins. During the last words it is answered right after |
+| `interrupt`, with `answer` | That answer ends as stopped at once, and the message is answered. If `answer` ended by itself meanwhile, it steers |
+| `queue` | It waits until the bot is done. If it is done already, the message just goes in |
+
+- **What waits is no message yet.** It is in the table `waiting` (`waiting.ts`), and an app gets it as `chat.waiting`. So nothing that reads a chat can come upon it too early. `created` and its place in the chat come when it goes in.
+- **`letIn` in `answers.ts` lets in the next one,** each time nothing is left to answer. In a task that is when the task has ended, so its goal comes first, or when it asks the person something, since it waits for what they say.
+- **Held:** after a stop, a failure or a start of the server they stay, and go only when the person says so (`PATCH /v1/chats/:chat/waiting/:message` with `queue`). The same address changes one to `steer` or `interrupt`, and `DELETE` takes it back. Its ID stays taken, so that a device that didn't hear of it can't send it again.
+- **`Tool.run` gets a signal `news`:** the person wrote something, so a tool that only waits can end early. Others leave it alone.
+- **It costs no request a token more.**
+- Which one Send does first is kept on each device, like the look.
+
+A question that the bot asked first, such as before a command, is taken back by whatever goes into the chat: a steer, an interrupt, or a queued message at its turn. One that still waits leaves the question open. Nothing written is ever a yes. A command that runs goes on when the person steers, since only the wait for it ends, and an interrupt stops it.
+
+Files come along. A queued message keeps its files, which are read meanwhile. One that steers waits beside the chat until its files are there, so a slow upload holds up neither the work nor what is written later. If the bot is done before that, it goes into the chat and is answered once they are there. An interrupt ends the answer at once, and only the new answer waits for the file. A message with a file that failed or was deleted stays until the person sends it without that file.
+
+The app shows the files of a message that waits in one line each. Edit brings them back into the message box, and Remove lets go of them.
+
+Tests: `packages/server/test/steer.test.ts`, `gate/cases/chats.ts`, `packages/web/test/ways.spec.ts`, `e2e/web-ways.test.ts` (two devices and a restart).
 
 # Part 2: Drawing
 

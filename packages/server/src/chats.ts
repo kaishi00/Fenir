@@ -10,6 +10,8 @@ import { readable } from "./memory/readable.ts"
 import { filesWith } from "./kept/rows.ts"
 import { inUse } from "./reader/summaries.ts"
 import { requestsOf, usedIn } from "./tokens.ts"
+import { settle } from "./together.ts"
+import { waitingIn } from "./waiting.ts"
 import { emptyLog, NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { lastWords } from "./turns.ts"
 
@@ -134,14 +136,15 @@ export function openChats(server: Server, now: () => number = Date.now) {
   }
   /** Its goal is what models may read of it. */
   function taskOf(db: Db, chat: string, from: string): Task {
-    const t = db.prepare("SELECT state, why, until, most, ended FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last">
+    const t = db.prepare("SELECT state, why, until, most, ended, together AS \"group\" FROM tasks WHERE chat = ?").get(chat) as unknown as Omit<Task, "from" | "goal" | "used" | "last" | "waits">
     const m = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(chat)
     const last = m ? lastWords(db, m.id as string, m.text as string).trim() : ""
-    return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join("") }
+    return { from, goal: goalOf(db, chat), ...t, used: usedIn(db, chat), last: [...last.slice(0, 400)].slice(0, 200).join(""), waits: db.prepare("SELECT of FROM waits WHERE chat = ? AND over IS NULL ORDER BY nr").all(chat).map((w) => w.of as string) }
   }
-  const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id); return {
+  const clock = now // `now` in there is what it does now
+  const chatOf = (a: Access, r: ChatRow, answered = answers(open(a)), summary = summaries(open(a))): Chat => { const now = doing(a, r.id), last = answered(r.id), waiting = waitingIn(open(a), r.id, clock); return {
     id: r.id, bot: r.bot, kind: r.kind, n: r.n, title: r.title, model: choiceOf(r), created: r.created, active: r.active, doing: now, ended: now === "nothing" ? last.state : null, read: r.read, answered: last.created,
-    ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }), ...(r.kind === "task" ? { task: taskOf(open(a), r.id, r.parent!) } : {}),
+    ...summary(r.id), ...(r.next === null ? {} : { next: JSON.parse(r.next) }), ...(waiting.length ? { waiting } : {}), ...(r.kind === "task" ? { task: taskOf(open(a), r.id, r.parent!) } : {}),
   } }
   const messageOf = (a: Access, r: MessageRow): Message => {
     const writing = live.get(r.id) // apps make IDs too, so another person can have the same one
@@ -289,6 +292,7 @@ export function openChats(server: Server, now: () => number = Date.now) {
       transaction(db, () => {
         if (find(db, chat).kind === "bot-chat") throw new Refused("A Bot Chat stays as long as its bot.")
         first?.()
+        for (const w of settle(db, chat, "deleted", now())) touch(db, w.chat) // while it is still known who waits for it
         for (const task of this.tasksOf(a, chat)) db.prepare("INSERT INTO gone (chat, n) VALUES (?, ?)").run(task, nextN(db))
         after = goers.map((f) => f(db, a, { chat }, keep))
         db.prepare("DELETE FROM chats WHERE id = ?").run(chat) // its messages go with it

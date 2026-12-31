@@ -94,6 +94,18 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
   },
+  "chat.steer": {
+    promise: "What a person writes while their bot is working is in its very next request, and nothing the bot did is cut off or lost.",
+    joined: true,
+  },
+  "chat.interrupt": {
+    promise: "An interrupt ends the answer it was meant for at once, and the bot answers the new message instead. One that comes late stops nothing else.",
+    joined: true,
+  },
+  "chat.queue": {
+    promise: "Messages can wait until the bot is done. Every device shows them, each gets its own answer in order, and after a stop, a failure or a restart they go only when the person says so.",
+    joined: true,
+  },
   "chat.recover": {
     promise: "When an answer breaks off, what arrived stays, and the model is asked again only when the person says so.",
     joined: true,
@@ -160,10 +172,13 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can also start a task themselves, and says how many of all of theirs run at once.",
   },
   "task.together": {
-    promise: "When a bot starts several tasks for one thing, it goes on once, when all of them have ended.",
+    promise: "When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",
+  },
+  "task.order": {
+    promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle.",
   },
   "task.wait": {
-    promise: "A task that can't go on says why: it has used up its tokens, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
+    promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
   },
   "task.long": {
     promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",

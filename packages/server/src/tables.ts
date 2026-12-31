@@ -671,4 +671,44 @@ CREATE INDEX approvals_message ON approvals (message);
   { name: "tasks-at-once", sql: "CREATE TABLE tasks_at_once (n INTEGER NOT NULL) STRICT;" },
   // Whether its bot stopped because the person has its browser, and goes on once it is given back.
   { name: "browser-back", sql: "ALTER TABLE chats ADD COLUMN waits INTEGER NOT NULL DEFAULT 0" },
+  // `waits`: who waits for whom. A row stays when the wait is over. `chat`: the one that waits. `of`: null once that is deleted. `anyway`: it goes on
+  // also if the other isn't done. `message`: the question. `came`: how the other had come out then, or "deleted". Null if it stopped waiting.
+  // `task_states`: every state a task was in, and whose doing that was. `hurry`: its bot wants to know at once if it fails.
+  // `together`: `most`: tokens, of all of them. `asked`: the person was told that they are used up. `repairs`: how often the bot went on without the person. `gone`: tokens of its deleted tasks.
+  { name: "together", sql: `
+CREATE TABLE waits (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, of TEXT REFERENCES chats ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('start', 'question', 'helper')), anyway INTEGER NOT NULL DEFAULT 0, message TEXT REFERENCES messages ON DELETE SET NULL,
+  since INTEGER NOT NULL, over INTEGER, came TEXT
+) STRICT;
+CREATE UNIQUE INDEX waits_open ON waits (chat, of, kind) WHERE over IS NULL;
+CREATE INDEX waits_chat ON waits (chat);
+CREATE INDEX waits_of ON waits (of);
+CREATE INDEX waits_message ON waits (message) WHERE message IS NOT NULL;
+CREATE TABLE task_states (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, at INTEGER NOT NULL,
+  state TEXT NOT NULL, why TEXT, by TEXT NOT NULL CHECK (by IN ('person', 'bot', 'fenir'))
+) STRICT;
+CREATE INDEX task_states_chat ON task_states (chat);
+ALTER TABLE tasks ADD COLUMN hurry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN most INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
+` },
+  // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
+  // `given` of `file_bots`: 0 while a file only waits with a message for that bot, which can't read it yet.
+  { name: "waiting", sql: `
+CREATE TABLE waiting (
+  nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
+  text TEXT, zone TEXT NOT NULL, how TEXT NOT NULL CHECK (how IN ('steer', 'queue')), held INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX waiting_chat ON waiting (chat);
+CREATE TABLE waiting_files (
+  waiting INTEGER NOT NULL REFERENCES waiting ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (waiting, nr)
+) STRICT;
+CREATE INDEX waiting_files_file ON waiting_files (file);
+ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
+` },
 ]

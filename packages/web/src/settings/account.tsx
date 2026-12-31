@@ -1,19 +1,21 @@
 import { useState } from "react"
 import { asText } from "../chats/log.ts"
 import { app } from "../chats/state.ts"
+import { allWays, setUsual, useUsual, ways } from "../chats/ways.ts"
 import { copy } from "../copy.ts"
 import { signOut, type Me } from "../me.ts"
 import { NoAnswer } from "../server.ts"
 import { useStore } from "../store.ts"
 import { ChangePassword, Devices } from "./devices.tsx"
 import { Notify } from "./notify.tsx"
-import { Said } from "./settings.tsx"
+import { Choice, Said } from "./settings.tsx"
 
 const roles: Record<string, string> = { owner: "You look after this Fenir", member: "Member", guest: "Guest" }
 
 export function Account({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState("")
   const unsent = useStore(app, (a) => a.unsent.length), [sure, setSure] = useState(false), [copied, setCopied] = useState("")
+  const usual = useUsual()
   async function leave() {
     if (busy) return
     if (unsent && !sure) { setSure(true); return }
@@ -24,6 +26,12 @@ export function Account({ me }: { me: Me }) {
   return <>
     <section className="part myself"><span className="person huge" data-letter={[...me.name][0]} /><div><h2>{me.name}</h2><p className="muted">{roles[me.role] ?? me.role}</p></div></section>
     <Notify me={me} />
+    <section className="part">
+      <h2>Writing while a bot works</h2>
+      <p className="muted">What Send does first on this device. The arrow beside it has the other two.</p>
+      <Choice label="Writing while a bot works" all={allWays.map((w) => [w, ways[w].name] as const)} chosen={usual} onChoose={setUsual} />
+      <p className="small muted" role="status">{ways[usual].does}.</p>
+    </section>
     <Devices me={me} />
     <ChangePassword me={me} />
     <section className="part">

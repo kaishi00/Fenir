@@ -112,14 +112,15 @@ describe("a bot that runs commands", () => {
     await h.use({ command: pause(100) })
     await until("it to run", async () => (await h.cards("command"))[0]?.state === "running")
     await h.a.send(h.ana, h.chat, "say hello")
-    await until("the second answer", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model" && m.state === "done").length === 2)
-    const all = (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").map((m) => m.text)
-    assert.match(all[0]!, /^It hasn't ended|^It still runs\..*Something new was said to you meanwhile/)
-    assert.match(all[1]!, /hello/)
+    await until("the second answer", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model" && m.state === "done").length === 1)
+    const all = (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model"), told = h.a.db(h.ana).prepare("SELECT result FROM parts WHERE call IS NOT NULL").get()!.result as string
+    assert.match(told, /^It hasn't ended|^It still runs\..*Something new was said to you meanwhile/)
+    assert.deepEqual(all.map((m) => m.state), ["steered", "done"])
+    assert.match(all[1]!.text, /hello/)
     assert.equal((await h.cards("command"))[0]!.state, "running")
     // The same while it waits for one from before.
     assert.ok(Date.now() - began < 50_000)
-    await h.use({ code: /f-[0-9a-f]{8}/.exec(all[0]!)![0] })
+    await h.use({ code: /f-[0-9a-f]{8}/.exec(told)![0] })
     await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE call IS NOT NULL AND result IS NULL").get() !== undefined)
     await h.a.send(h.ana, h.chat, "say tea")
     await until("the last answer", async () => /tea/.test((await h.a.messages(h.ana, h.chat)).findLast((m) => m.from === "model")!.text))
@@ -165,6 +166,27 @@ describe("a bot that asks before each command", () => {
     await h.say(await h.open(), "declined")
     assert.match((await h.a.answered(h.ana, h.chat)).text, /The person said no, so nothing ran/)
     assert.equal(h.count(), 3)
+  })
+
+  test("in a task, an interrupt takes the question back and what was written is answered, and a command that waits for its turn after a yes is stopped", { tags: ["chat.interrupt", "commands.ask"] }, async (t) => {
+    const h = await home(t, "ask", { real: false }), text = async (of: string) => (await h.a.messages(h.ana, of)).map((m) => m.text)
+    const task = async (goal: string) => (await h.a.ok(h.ana, "POST", "/v1/tasks", { id: randomUUID(), from: h.chat, goal })).chat.id as string, is = async (of: string) => (await h.a.ok(h.ana, "GET", `/v1/chats/${of}`)).chat.task
+    const interrupt = async (of: string, words: string) => h.a.ok(h.ana, "POST", `/v1/chats/${of}/messages`, { id: randomUUID(), text: words, how: "interrupt", answer: (await h.a.messages(h.ana, of)).findLast((m) => m.from === "model")!.id })
+    const first = await task('use run 1 {"command":"make"}')
+    await h.open(first)
+    await interrupt(first, "say Leave it")
+    await until("what was written", async () => (await text(first)).includes("Leave it"))
+    assert.deepEqual([(await h.cards("approval", first))[0]!.answer, (await h.cards("command", first)).length], ["withdrawn", 0])
+    await h.a.ok(h.ana, "POST", `/v1/tasks/${first}/stop`)
+
+    const second = await task('use run 1 {"command":"make"}'), q = await h.open(second)
+    h.a.db(h.ana).prepare("INSERT INTO tasks_at_once VALUES (1)").run()
+    const other = await task("hang")
+    await until("the other one", async () => (await is(other)).state === "running")
+    await h.say(q, "once")
+    await until("the command", async () => (await h.cards("command", second)).length === 1)
+    await interrupt(second, "say Leave that too")
+    await until("the command to be stopped", async () => (await h.cards("command", second))[0]!.state === "stopped")
   })
 
   test("words are no yes, and one for what the person took from the bot meanwhile does nothing", { tags: ["commands.ask", "commands.choose"] }, async (t) => {
