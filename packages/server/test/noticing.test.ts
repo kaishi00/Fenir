@@ -60,6 +60,8 @@ describe("what a person says in passing", { tags: ["memory.notice"] }, () => {
     await rest()
     assert.equal(a.ai.noticed.filter((r) => said(r).includes(five[2]!)).length, 1, "each message is read once")
     assert.deepEqual(asked(a, ana)[0], { state: "done", counted: "final", chat })
+    const parts = JSON.parse(a.db(ana).prepare("SELECT parts FROM requests WHERE purpose = 'notice' ORDER BY rowid").get()!.parts as string)
+    assert.ok(parts.chat > 0 && parts.rules > parts.chat && !parts.summary, "the page of tokens says what it read, and what it was asked")
   })
 
   test("health counts like anything else, but not what will have passed or what nobody said", async (t) => {

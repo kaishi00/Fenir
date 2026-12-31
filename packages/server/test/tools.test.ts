@@ -21,7 +21,7 @@ function note(run: Tool["run"] = async (_, __, { text }) => ({ text: `noted ${te
   const calls: { person: string; chat: string; input: unknown }[] = []
   const tool: Tool = {
     name: "note", description: "Writes something down.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-    run(a, chat, input, signal, news) { calls.push({ person: a.person, chat, input }); return run(a, chat, input, signal, news) },
+    run(a, chat, input, signal, news, sees) { calls.push({ person: a.person, chat, input }); return run(a, chat, input, signal, news, sees) },
   }
   return { tool, calls }
 }

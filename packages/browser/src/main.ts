@@ -32,6 +32,12 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" }>, signal
       }, signal)
       if (!signal.aborted) await new Promise((r) => signal.addEventListener("abort", r, { once: true }))
     })()
+    case "take": return browsers.take(m.bot, m.chat, m.id, async (p) => {
+      const seen = new Promise<void>((r) => { call.seen = r })
+      say({ n: m.n, piece: p.toString("base64") })
+      await seen
+      signal.throwIfAborted()
+    })
     case "running": return browsers.running()
     case "kept": return browsers.kept()
     case "dropBot": return browsers.dropBot(m.bot)
@@ -40,7 +46,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" }>, signal
 }
 
 async function follow(m: ToBrowsers): Promise<void> {
-  if (m.do === "stop") return calls.get(m.n)?.stop.abort()
+  if (m.do === "stop") { const c = calls.get(m.n); c?.stop.abort(); c?.seen?.(); return }
   if (m.do === "seen") return calls.get(m.n)?.seen?.()
   if (m.do === "checked") { checks.get(m.n)?.(m.why); checks.delete(m.n); return }
   const call = { stop: new AbortController(), seen: undefined as (() => void) | undefined }

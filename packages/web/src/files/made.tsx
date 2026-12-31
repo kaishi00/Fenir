@@ -18,12 +18,12 @@ type Shown = { id: string; name: string; source: Writing }
 
 /** What a bot made, below its answer. */
 export function MadeFiles({ of }: { of: Made[] }) {
-  return of.length ? <ul className="files made" aria-label={of.length === 1 ? "The file it made" : "The files it made"}>{of.map((f) => <One key={f.file} of={f} />)}</ul> : null
+  return of.length ? <ul className="files made" aria-label={`The ${of.length === 1 ? "file" : "files"} it ${of.every((f) => f.source === null) ? "downloaded" : of.some((f) => f.source === null) ? "made or downloaded" : "made"}`}>{of.map((f) => <One key={f.file} of={f} />)}</ul> : null
 }
 function One({ of: { file: id, name, size, source, newer } }: { of: Made }) {
   if (name === null) return <li className="file" data-state="gone"><Icon name="file" /><div><p className="muted">A file that was deleted</p></div></li>
-  return <li className="file" data-state="ready"><Icon name="file" /><div><p className="cut" title={name}>{name}</p><p className="small muted">{sizeOf(size)}{newer && ". There is a newer version"}</p></div>
-    <div className="buttons"><Opens of={{ id, name, source }} /><a className="button" href={contentOf(id)} download={name} aria-label={`Download ${name}`}>Download</a></div></li>
+  return <li className="file" data-state="ready"><Icon name="file" /><div><p className="cut" title={name}>{name}</p><p className="small muted">{sizeOf(size)}{source === null && ", from a page"}{newer && ". There is a newer version"}</p></div>
+    <div className="buttons">{source !== null && <Opens of={{ id, name, source }} />}<a className="button" href={contentOf(id)} download={name} aria-label={`Download ${name}`}>Download</a></div></li>
 }
 
 export function Opens({ of: f }: { of: Shown }) {

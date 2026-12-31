@@ -14,6 +14,7 @@ import type { Boundary, Looked } from "./memory/boundary.ts"
 import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
 import { markFor, readOutside } from "./outside.ts"
+import { openLooks } from "./looks.ts"
 import { profileOf } from "./profile.ts"
 import type { Kept } from "./kept/store.ts"
 import { forgetMade } from "./kept/forget.ts"
@@ -34,8 +35,10 @@ const saveEveryMs = 1000
 /** What an answer in a chat may take in while it is written, as a part of what its model has room for. Then it has to answer. A task goes on in another answer. */
 const partOfAnswer = 2 / 3, roomUnknown = 100_000
 
-/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. */
-export type Tool = Described & { outside?: true; as?(a: Access, chat: string): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal): Promise<Gave & { did?: DidId }> }
+/** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, and with "only" nothing else has it. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
+export type Tool = Described & { outside?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "only"; acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean): Promise<Given> }
+/** `picture`: for this answer only. */
+type Given = Gave & { did?: DidId; picture?: { jpeg: string; width: number; height: number } }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -60,10 +63,10 @@ const has = (a: Access, chat: string, kind: string, t: Tool): boolean => (kind =
 /** Who answers in a chat, and with what. */
 export const asksOf = (chats: Chats, models: Models, tools: Tool[] = []) => (a: Access, chat: string, ref: Choice): For => {
   const db = chats.open(a), { asked, kind, bot } = db.prepare("SELECT c.kind, c.bot, t.asked FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { kind: string; bot: string; asked: string | null }
-  const mine = tools.filter((t) => has(a, chat, kind, t)), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
+  const mine = tools.filter((t) => has(a, chat, kind, t)), seen = models.sees(a, ref), able = mine.length > 0 && models.takesTools(a, ref), { name, personality, instructions } = chats.bot(a, bot), read = readable(db)
   // It gets only what it is about. The messages it came from can be gone by now.
   const task = asked === null ? {} : { task: { goal: goalOf(db, chat), asked: (JSON.parse(asked) as string[]).flatMap((id) => { const m = db.prepare("SELECT text FROM messages WHERE id = ? AND sender = 'person'").get(id); return m ? [[read(id, m.text as string), ...codesOf(db, id)].filter((x) => x).join("\n")] : [] }) } }
-  return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: models.sees(a, ref) === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat) }; return { name, description, input } }) : [] }
+  return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [] }
 }
 
 export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent">) {
@@ -96,7 +99,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
 
   const nextTime = (db: Db, chat: string) => laterThan(db, chat, now())
 
-  const by = asksOf(chats, models, tools)
+  const looks = openLooks(), asks = asksOf(chats, models, tools), by = (a: Access, chat: string, ref: Choice): For => ({ ...asks(a, chat, ref), looks })
   function fitting<T extends Fit>(a: Access, ref: ModelRef, fit: T): T {
     if (fit.full) throw new Refused(`This message is too long for ${models.find(a, ref)?.name}. Make it shorter, or choose a model with more room.`)
     return fit
@@ -110,8 +113,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Saves the request that is sent next. */
   function enter(db: Db, chat: string, message: string, ref: ModelRef, fit: ReturnType<typeof nextOf>): string {
     const id = randomUUID()
-    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, raw) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?, ?, ?, ?)")
-      .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw)
+    db.prepare("INSERT INTO requests (id, chat, message, account, model, purpose, estimate, started, summary, began, raw, parts, task) VALUES (?, ?, ?, ?, ?, 'chat', ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw, JSON.stringify(fit.parts), Number(tasks.is(db, chat)))
     markFor(db, message, fit)
     return id
   }
@@ -177,6 +180,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
   /** Saves the next request of the same answer, which has what the tools gave. */
   function goOn(db: Db, a: Access, chat: string, b: Begun): void {
+    if (forgotIn(db, chat) !== b.forgot) looks.drop(b.message) // one can show it, and the numbers of what tools gave begin anew
     const { fit, request } = next(db, a, chat, b.ref, b.message)
     db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, b.message)
     Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, forgot: forgotIn(db, chat), request: { ...request, ...(isFull(db, a, chat, b) ? { answerNow: true } : {}) } })
@@ -279,6 +283,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       if (end.state !== "done" && end.state !== "too-long" && end.pause !== "steer" && !tasks.is(db, chat)) hold(db, chat)
     }) // the finished answer is the last an app hears
     chats.live.delete(b.message)
+    looks.drop(b.message)
     chats.saved(a.space)
     reader.look(a, chat)
   }
@@ -353,11 +358,11 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   /** Runs one tool. What went wrong in it is told to the model, and to the log only what kind of thing it was. */
-  async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal, news: AbortSignal): Promise<Gave & { did?: DidId }> {
+  async function runTool(a: Access, chat: string, c: ToolCall, signal: AbortSignal, news: AbortSignal, sees: boolean): Promise<Given> {
     try {
       const tool = toolOf(c)!
       if (!has(a, chat, chats.get(a, chat).kind, tool)) throw new Refused(`You can't use ${c.name} here any more.`)
-      return await tool.run(a, chat, c.input, signal, news)
+      return await tool.run(a, chat, c.input, signal, news, sees)
     } catch (e) {
       if (signal.aborted) throw e // nobody waits for it any more
       if (e instanceof Refused || e instanceof NotFound) return { text: e.message, failed: true }
@@ -425,12 +430,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         signal.addEventListener("abort", stop, { once: true })
         // What a stopped one still gives is dropped: the model hears that nobody knows how it ended.
         try {
-          const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal, r.news.signal)])
-          if (given.did?.kind === "forgot") b.forgot = forgotIn(db, chat) // it did that itself, so what else it asked for still goes
+          const given = await Promise.race([stopped.promise, runTool(a, chat, c, signal, r.news.signal, models.sees(a, b.ref) === true)])
+          if (given.did?.kind === "forgot") { b.forgot = forgotIn(db, chat); looks.drop(b.message) } // it did that itself, so what else it asked for still goes
           return given
         } finally { signal.removeEventListener("abort", stop) }
       },
-      async saveResult(c, given: Gave & { did?: DidId }) {
+      async saveResult(c, given: Given) {
         signal.throwIfAborted()
         const b = r.writing!, { message } = b
         transaction(db, () => {
@@ -440,7 +445,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           db.prepare("UPDATE step_counts SET tokens = ? WHERE message = ? AND nr = ?").run(estimate(text), message, nr)
           delete b.step
           // In order, since a model can give two calls the same ID.
-          db.prepare("UPDATE parts SET result = ?2, failed = ?3 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: message, 2: text, 3: Number(given.failed ?? false) })
+          const part = db.prepare("UPDATE parts SET result = ?2, failed = ?3 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL) RETURNING nr").get({ 1: message, 2: text, 3: Number(given.failed ?? false) })!
+          if (given.picture) looks.add(message, part.nr as number, given.picture)
           if (given.did) addDid(db, message, given.did)
         })
         if (given.did) chats.saved(a.space)

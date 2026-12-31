@@ -369,7 +369,7 @@ function counted({ usage: u }: AssistantMessage, saidCached: boolean): Partial<T
   // Pi counts cached tokens apart from the rest of the input.
   const input = u.input + u.cacheRead + u.cacheWrite
   if (!input && !u.output) return undefined
-  return { ...(input ? { input } : {}), ...(u.cacheRead || (input && saidCached) ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}) }
+  return { ...(input ? { input } : {}), ...(u.cacheRead || (input && saidCached) ? { cached: u.cacheRead } : {}), ...(u.output ? { output: u.output } : {}), ...(u.reasoning ? { thought: u.reasoning } : {}) } // it also says 0 when it wasn't told
 }
 
 /** Passes on the id and the counts whenever they change. */
@@ -401,7 +401,7 @@ async function message(m: Message, model: PiModel<Api>): Promise<Context["messag
     role: "assistant", content: [{ type: "text", text: m.text }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 0,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, // the library wants one, and sends none of it
   }
-  return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }], isError: m.failed ?? false, timestamp: 0 }
+  return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }, ...(await picturesOf(m)).map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type }))], isError: m.failed ?? false, timestamp: 0 }
 }
 
 /** Those of a message that are still there. */
@@ -415,7 +415,7 @@ function answer(m: AssistantMessage, saidCached: boolean): Answer {
   const tokens = counted(m, saidCached)
   return {
     text: textIn(m.content), calls: callsIn(m.content),
-    tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null },
+    tokens: tokens?.input === undefined || tokens.output === undefined ? null : { input: tokens.input, output: tokens.output, cached: tokens.cached ?? null, ...(tokens.thought ? { thought: tokens.thought } : {}) },
     cut: m.stopReason === "length",
     kept: JSON.stringify(m),
   }

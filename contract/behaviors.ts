@@ -239,6 +239,10 @@ export const behaviors: Record<string, Behavior> = {
     real: ["Server"],
     joined: true,
   },
+  "tokens.where-they-went": {
+    promise: "The page of tokens shows what the input was made of, such as tools, instructions, memory and the conversation, how much of it a provider reused, and what kind of work it was for. The split is marked as an estimate, and what isn't known is said to be so.",
+    joined: true,
+  },
   "tokens.reuse": {
     promise: "As a chat goes on, its provider finds what it has read of it before, and charges its lower price for that.",
     real: ["Server"],
@@ -356,6 +360,14 @@ export const behaviors: Record<string, Behavior> = {
   },
   "browser.use": {
     promise: "A bot reads a page as text and acts on what it read. If the page has become another one since, nothing happens and it reads again. Its sign-ins and open pages are there again after a stop.",
+    joined: true,
+  },
+  "browser.look": {
+    promise: "A bot whose model can see looks at a page where its text isn't enough, such as a map. What it must not read is painted over, and the picture is gone after the answer.",
+    joined: true,
+  },
+  "browser.files": {
+    promise: "What a page offers a bot for download is a file below its answer, which its person opens or saves.",
     joined: true,
   },
   "browser.takeover": {
