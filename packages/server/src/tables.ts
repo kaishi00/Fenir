@@ -67,6 +67,15 @@ CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
   { name: "file-limits", sql: `
 CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
 ` },
+  // A computer works for its own person only, and Fenir has one owner.
+  { name: "one-owner", sql: `
+DROP TABLE offers;
+CREATE UNIQUE INDEX people_owner ON people (role) WHERE role = 'owner';
+` },
+  // `kind`: household is the server's own computer again, for everyone but the owner. Its row has the owner's name on it.
+  { name: "runners-household", sql: `
+CREATE UNIQUE INDEX runners_household ON runners (kind) WHERE kind = 'household';
+` },
 ]
 
 /** Each space.db */
@@ -453,7 +462,7 @@ CREATE TRIGGER bots_skills BEFORE DELETE ON bots BEGIN
 END;
 ` },
   // What an answer asked of the web, saved before it is asked. `text`: what was sent of a search, null once that was forgotten, or the name of a
-  // page. `done`: whether there was an answer. `long`: that, as long as it is kept.
+  // page. `done`: 1 once there was an answer, 2 if there is none. `long`: that, as long as it is kept.
   { name: "web", sql: `
 CREATE TABLE web (
   nr INTEGER PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('search', 'page')),
@@ -554,10 +563,173 @@ INSERT INTO clock DEFAULT VALUES;
 ALTER TABLE notices ADD COLUMN slot TEXT;
 CREATE INDEX notices_slot ON notices (slot) WHERE slot IS NOT NULL;
 ` },
+  // `unseen`: pictures that a forget took from models, until it is taken back. `wide` and `high`: of the copy of a picture that models get, once all of it is there. `seen`: that copy goes along with the message.
+  { name: "pictures", sql: `
+ALTER TABLE files ADD COLUMN wide INTEGER;
+ALTER TABLE files ADD COLUMN high INTEGER;
+ALTER TABLE message_files ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE unseen (
+  message TEXT NOT NULL, nr INTEGER NOT NULL, forget TEXT NOT NULL REFERENCES forgets ON DELETE CASCADE,
+  PRIMARY KEY (message, nr, forget), FOREIGN KEY (message, nr) REFERENCES message_files ON DELETE CASCADE
+) STRICT;
+CREATE INDEX unseen_forget ON unseen (forget);
+` },
+  // When a memory matters though a request doesn't mention it: kinds of requests and a few questions. Empty for an ordinary fact, null until
+  // that was looked at. `serious`: leaving it out could do harm.
+  { name: "matters", sql: `ALTER TABLE memories ADD COLUMN matters TEXT; ALTER TABLE memories ADD COLUMN serious INTEGER NOT NULL DEFAULT 0` },
+  // The page or file that a fact is from, if the person asked to remember what that says. Null: from what they said themselves. In `given`: such a one.
+  { name: "source", sql: "ALTER TABLE memories ADD COLUMN source TEXT; ALTER TABLE given ADD COLUMN outside INTEGER NOT NULL DEFAULT 0;" },
+  // Whether a bot may use a browser, null as long as nobody chose. `browsed`: it has, so it can have a profile with sign-ins.
+  { name: "browser-bots", sql: `
+ALTER TABLE bots ADD COLUMN browser INTEGER;
+ALTER TABLE bots ADD COLUMN browsed INTEGER NOT NULL DEFAULT 0;
+` },
+  // What a bot asked before it did it, as the person saw it, and what they always allow it, or in one chat. `value`: exactly what it is for.
+  { name: "approvals", sql: `
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, of TEXT NOT NULL, value TEXT NOT NULL, title TEXT NOT NULL,
+  may TEXT NOT NULL, answer TEXT CHECK (answer IN ('once', 'chat', 'always', 'declined', 'withdrawn')), at INTEGER
+) STRICT;
+CREATE INDEX approvals_message ON approvals (message);
+CREATE TABLE allowed (
+  bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT REFERENCES chats ON DELETE CASCADE, of TEXT NOT NULL, value TEXT NOT NULL,
+  title TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX allowed_once ON allowed (bot, of, value, coalesce(chat, ''));
+CREATE INDEX allowed_chat ON allowed (chat);
+` },
+  // Which chat asked for a command. It goes with that. `forgot`: that of its bot at the time. `whole`: what became of all that it printed, of
+  // which `output` has the beginning and the end: 'shown', 'coming', 'saved' or 'lost'. Saved, it is a long text with the command's ID.
+  // `gap`: what of a long text isn't there, as JSON. Only for its new kind, `long` is made again, and what hangs on it with it. `web` forgets its long texts when that goes, so they wait in `asked`.
+  { name: "outputs", sql: `
+ALTER TABLE commands ADD COLUMN chat TEXT REFERENCES chats ON DELETE CASCADE;
+ALTER TABLE commands ADD COLUMN forgot INTEGER;
+ALTER TABLE commands ADD COLUMN whole TEXT;
+CREATE INDEX commands_chat ON commands (chat) WHERE chat IS NOT NULL;
+CREATE TABLE long2 (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('page', 'search', 'file', 'output')),
+  bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, chat TEXT REFERENCES chats ON DELETE CASCADE,
+  name TEXT NOT NULL, address TEXT, tokens INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, whole INTEGER NOT NULL DEFAULT 0,
+  file TEXT REFERENCES files ON DELETE CASCADE, gap TEXT,
+  CHECK ((chat IS NULL) = (kind = 'file'))
+) STRICT;
+INSERT INTO long2 (rowid, id, kind, bot, chat, name, address, tokens, created, whole, file) SELECT rowid, id, kind, bot, chat, name, address, tokens, created, whole, file FROM long;
+CREATE TABLE pieces2 (
+  nr INTEGER PRIMARY KEY, long TEXT NOT NULL REFERENCES long2 ON DELETE CASCADE, at INTEGER NOT NULL,
+  heading TEXT, page INTEGER, text TEXT NOT NULL, UNIQUE (long, at)
+) STRICT;
+INSERT INTO pieces2 SELECT nr, long, at, heading, page, text FROM pieces;
+CREATE TABLE links2 (address TEXT NOT NULL, long TEXT NOT NULL REFERENCES long2 ON DELETE CASCADE, PRIMARY KEY (address, long)) STRICT, WITHOUT ROWID;
+INSERT INTO links2 SELECT address, long FROM links;
+CREATE TABLE asked AS SELECT nr, long FROM web WHERE long IS NOT NULL;
+DROP TABLE links;
+DROP TABLE pieces;
+DROP TABLE long;
+ALTER TABLE long2 RENAME TO long;
+ALTER TABLE pieces2 RENAME TO pieces;
+ALTER TABLE links2 RENAME TO links;
+CREATE INDEX long_bot ON long (bot);
+CREATE INDEX long_chat ON long (chat);
+CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
+CREATE INDEX links_long ON links (long);
+UPDATE web SET long = asked.long FROM asked WHERE asked.nr = web.nr;
+DROP TABLE asked;
+` },
+  // Files that a bot made. `made`: the message that made it. `source`: what the bot wrote for it, null for a file that the person added. `first`: of a version, the first one, also of itself. `maker`: the bot that made it, since others can be given it.
+  { name: "made-files", sql: `
+ALTER TABLE files ADD COLUMN made TEXT REFERENCES messages ON DELETE SET NULL;
+ALTER TABLE files ADD COLUMN source TEXT;
+ALTER TABLE files ADD COLUMN first TEXT;
+ALTER TABLE files ADD COLUMN maker TEXT REFERENCES bots ON DELETE SET NULL;
+CREATE INDEX files_made ON files (made) WHERE made IS NOT NULL;
+CREATE INDEX files_first ON files (first) WHERE first IS NOT NULL;
+` },
+  // What a bot may do with commands, null as long as nobody chose: 'off', 'contained', 'ask' or 'trusted'.
+  // Where a chat's command came from: `part` is the call in the answer `message`.
+  // `later`: what is done after a yes, as JSON, and `part`: the call that asked. A question that has them can still be answered after a restart.
+  // `goes`: it has something that was forgotten, and loses its text once it has ended or was answered.
+  { name: "runs", sql: `
+ALTER TABLE bots ADD COLUMN commands TEXT CHECK (commands IN ('off', 'contained', 'ask', 'trusted'));
+ALTER TABLE commands ADD COLUMN message TEXT REFERENCES messages ON DELETE SET NULL;
+ALTER TABLE commands ADD COLUMN part INTEGER;
+ALTER TABLE commands ADD COLUMN goes INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX commands_message ON commands (message) WHERE message IS NOT NULL;
+ALTER TABLE approvals RENAME TO approvals_before;
+DROP INDEX approvals_message;
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY, message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, of TEXT NOT NULL, value TEXT NOT NULL, title TEXT NOT NULL,
+  may TEXT NOT NULL, answer TEXT CHECK (answer IN ('once', 'chat', 'always', 'happened', 'again', 'declined', 'withdrawn')), at INTEGER, part INTEGER, later TEXT,
+  goes INTEGER NOT NULL DEFAULT 0
+) STRICT;
+INSERT INTO approvals SELECT *, NULL, NULL, 0 FROM approvals_before;
+DROP TABLE approvals_before;
+CREATE INDEX approvals_message ON approvals (message);
+` },
+  // Deleted chats whose commands left files on a computer that hasn't removed them yet.
+  { name: "gone-jobs", sql: `CREATE TABLE gone_jobs (job TEXT NOT NULL, runner TEXT NOT NULL, PRIMARY KEY (job, runner)) STRICT, WITHOUT ROWID;` },
+  // How many tasks run at once, one row, if the person said so.
+  { name: "tasks-at-once", sql: "CREATE TABLE tasks_at_once (n INTEGER NOT NULL) STRICT;" },
+  // Whether its bot stopped because the person has its browser, and goes on once it is given back.
+  { name: "browser-back", sql: "ALTER TABLE chats ADD COLUMN waits INTEGER NOT NULL DEFAULT 0" },
+  // `waits`: who waits for whom. A row stays when the wait is over. `chat`: the one that waits. `of`: null once that is deleted. `anyway`: it goes on
+  // also if the other isn't done. `message`: the question. `came`: how the other had come out then, or "deleted". Null if it stopped waiting.
+  // `task_states`: every state a task was in, and whose doing that was. `hurry`: its bot wants to know at once if it fails.
+  // `together`: `most`: tokens, of all of them. `asked`: the person was told that they are used up. `repairs`: how often the bot went on without the person. `gone`: tokens of its deleted tasks.
+  { name: "together", sql: `
+CREATE TABLE waits (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, of TEXT REFERENCES chats ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('start', 'question', 'helper')), anyway INTEGER NOT NULL DEFAULT 0, message TEXT REFERENCES messages ON DELETE SET NULL,
+  since INTEGER NOT NULL, over INTEGER, came TEXT
+) STRICT;
+CREATE UNIQUE INDEX waits_open ON waits (chat, of, kind) WHERE over IS NULL;
+CREATE INDEX waits_chat ON waits (chat);
+CREATE INDEX waits_of ON waits (of);
+CREATE INDEX waits_message ON waits (message) WHERE message IS NOT NULL;
+CREATE TABLE task_states (
+  nr INTEGER PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE, at INTEGER NOT NULL,
+  state TEXT NOT NULL, why TEXT, by TEXT NOT NULL CHECK (by IN ('person', 'bot', 'fenir'))
+) STRICT;
+CREATE INDEX task_states_chat ON task_states (chat);
+ALTER TABLE tasks ADD COLUMN hurry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN most INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
+` },
+  // What the person wrote to go in once the bot is done, or with `how` steer once its files are there. `text`: null once they took it back. `held`: it goes only when they say so.
+  // `written` of `messages`: when, of one that waited. Its `created` is when it went in.
+  // `given` of `file_bots`: 0 while a file only waits with a message for that bot, which can't read it yet.
+  { name: "waiting", sql: `
+CREATE TABLE waiting (
+  nr INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
+  text TEXT, zone TEXT NOT NULL, how TEXT NOT NULL CHECK (how IN ('steer', 'queue')), held INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX waiting_chat ON waiting (chat);
+CREATE TABLE waiting_files (
+  waiting INTEGER NOT NULL REFERENCES waiting ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, PRIMARY KEY (waiting, nr)
+) STRICT;
+CREATE INDEX waiting_files_file ON waiting_files (file);
+ALTER TABLE messages ADD COLUMN written INTEGER;
+ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
+` },
+  // Whether a person stopped it, also where that left it as it was before they had it go on.
+  { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
+  // `one`: tokens that a task on its own gets, and `together` those for one thing. 0, here and in every `most`: as many as they need. In a group only the group's count.
+  // `own`: the person set `most` for this one, so what they set for all doesn't change it.
+  { name: "task-budgets", sql: `
+ALTER TABLE tasks_at_once ADD COLUMN one INTEGER NOT NULL DEFAULT 2000000;
+ALTER TABLE tasks_at_once ADD COLUMN together INTEGER NOT NULL DEFAULT 4000000;
+ALTER TABLE tasks ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE together ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET own = 1 WHERE most <> 2000000;
+UPDATE together SET own = 1 WHERE most <> 4000000;
+UPDATE tasks SET most = 0 WHERE together IS NOT NULL AND own = 0;
+` },
   // Scheduled tasks. `job`: as JSON, for a schedule that starts a task. A coming with `reaches` is a run: `task` is its chat, `reaches` and `act` are how it was
   // set when it began, `inbox` whether it is there, `delivered` when what came of it went out, and `acted` the message that asked the bot to act on it.
   // `tell`: as it was set when it began. `how`: how it came out. `old`: the schedule was changed meanwhile. `tried`: the person had it done beside its times. `fails`: how many failed in a row.
-  { name: "runs", sql: `
+  { name: "scheduled-runs", sql: `
 ALTER TABLE schedules ADD COLUMN job TEXT;
 ALTER TABLE schedules ADD COLUMN fails INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE comings ADD COLUMN task TEXT REFERENCES chats ON DELETE SET NULL;

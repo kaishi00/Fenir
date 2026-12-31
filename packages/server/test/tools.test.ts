@@ -21,7 +21,7 @@ function note(run: Tool["run"] = async (_, __, { text }) => ({ text: `noted ${te
   const calls: { person: string; chat: string; input: unknown }[] = []
   const tool: Tool = {
     name: "note", description: "Writes something down.", input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-    run(a, chat, input, signal) { calls.push({ person: a.person, chat, input }); return run(a, chat, input, signal) },
+    run(a, chat, input, signal, news) { calls.push({ person: a.person, chat, input }); return run(a, chat, input, signal, news) },
   }
   return { tool, calls }
 }
@@ -69,14 +69,14 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     growing(a.ai.asked)
   })
 
-  test("what the person writes meanwhile is answered after it, and isn't in its requests", async (t) => {
+  test("what the person writes meanwhile is in its next request, after what the tool gave", async (t) => {
     const go = Promise.withResolvers<void>(), { a, ana, calls, chat } = await setup(t, async () => { await go.promise; return { text: "found" } })
     await a.send(ana, chat, "use note 1 this")
     await until("the tool", () => calls.length)
     await a.send(ana, chat, "say And that?")
     go.resolve()
-    await until("both answers", async () => (await last(a, ana, chat)).text === "And that?")
-    assert.deepEqual(a.ai.asked.map((r) => short(r.messages).length), [1, 3, 5])
+    await until("the answer", async () => (await last(a, ana, chat)).text === "And that?")
+    assert.deepEqual(a.ai.asked.map((r) => short(r.messages).length), [1, 4])
     growing(a.ai.asked)
   })
 
@@ -362,7 +362,7 @@ describe("what an answer with tools took", { tags: ["tokens.every-request"] }, (
     })
 
   test("a Bot Chat that gets too long goes on in the middle of an answer, and says from where", async (t) => {
-    const { a, ana, chat: _ } = await setup(t, async () => ({ text: "word ".repeat(264).trim() })), [bot] = await a.bots(ana), chat = bot!.chat, { ask } = a.ai
+    const { a, ana, chat: _ } = await setup(t, async () => ({ text: "word ".repeat(264).trim() }), { small: 1500 }), [bot] = await a.bots(ana), chat = bot!.chat, { ask } = a.ai
     a.ai.ask = async (r) => ({ ...await ask({ ...r, heard() {} }) as Answered, tokens: null })
     await a.ok(ana, "PATCH", `/v1/bots/${bot!.id}`, { model: { ...model, model: "stand-in-small" } })
     await a.send(ana, chat, `no count ${"early ".repeat(60)}`)
@@ -370,6 +370,6 @@ describe("what an answer with tools took", { tags: ["tokens.every-request"] }, (
     await a.send(ana, chat, "use note 1 this")
     const m = await a.answered(ana, chat), all = await a.messages(ana, chat)
     assert.deepEqual([m.state, m.since, a.ai.asked[1]!.messages.length, a.ai.asked[2]!.messages.length], ["done", all[2]!.id, 3, 3])
-    assert.equal(contextOf(a.db(ana), chat, { bot: { name: "Fenir" }, ref: { ...model, model: "stand-in-small" }, context: 1200, tools: a.ai.asked[0]!.tools }).since, all[2]!.id)
+    assert.equal(contextOf(a.db(ana), chat, { bot: { name: "Fenir" }, ref: { ...model, model: "stand-in-small" }, context: 1300, tools: a.ai.asked[0]!.tools }).since, all[2]!.id)
   })
 })

@@ -4,7 +4,7 @@
 // messages stay as they are. No text of what was forgotten is kept, except for a
 // few minutes in the server's memory, so that it can be taken back.
 import { randomUUID } from "node:crypto"
-import { showAgain, touch } from "../chats.ts"
+import { nextN, showAgain, touch } from "../chats.ts"
 import { emptied } from "../kept/told.ts"
 import { askedBefore } from "../outside.ts"
 import type { Db } from "../storage.ts"
@@ -22,7 +22,7 @@ const whole = 2 ** 40
 /** That many facts are looked for with one question to the database. */
 const together = 50
 
-type Full = MemoryRow & { nr: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
+type Full = Omit<MemoryRow, "source"> & { nr: number; source: string | null; matters: string | null; serious: number; replaced_by: string | null; replaced: number | null; change: string | null; change_chat: string | null; joined: string | null }
 /** What is needed to take one back, and to find it in an answer that was still being written. `suggestions`: what the bot wanted in one of the texts that it always reads. `elsewhere`: what another memory than Fenir's own had. `asked`: the chat it was asked for in. */
 export type Forgotten = { id: string; facts: Fact[]; memories: Full[]; suggestions: Suggestion[]; elsewhere: MemoryRow[]; asked?: string | undefined }
 type Suggestion = Record<"id" | "bot" | "chat" | "field" | "line" | "answer", string> & { replaces: string | null }
@@ -40,7 +40,7 @@ const withHistory = (db: Db, bot: string, ids: string[]): Full[] =>
   db.prepare("WITH RECURSIVE old (id) AS (SELECT value FROM json_each(?1) UNION SELECT m.id FROM memories m JOIN old ON m.replaced_by = old.id) SELECT * FROM memories WHERE id IN old AND bot = ?2 ORDER BY nr").all({ 1: JSON.stringify(ids), 2: bot }) as Full[]
 
 /** The words that a memory was saved from, and those that replaced what it says. */
-function sourcesOf(db: Db, m: MemoryRow & Partial<Pick<Full, "change" | "change_chat">>): Place[] {
+function sourcesOf(db: Db, m: Omit<MemoryRow, "source"> & Partial<Pick<Full, "change" | "change_chat">>): Place[] {
   const found: Place[] = [], text = m.message === null ? undefined : db.prepare("SELECT text FROM messages WHERE id = ?").get(m.message)?.text as string | undefined
   if (text !== undefined) {
     const at = m.quote === null ? undefined : placeOf(m.message!, text, m.quote), near = at ? [at] : placesIn(db, [factOf(m.text)], [{ id: m.message!, text }])
@@ -165,18 +165,17 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
   const first = new Map<string, number>(), since = (m: { chat: string; created: number }) => { if (m.created < (first.get(m.chat) ?? Infinity)) first.set(m.chat, m.created) }
   const where = db.prepare("SELECT chat, created FROM messages WHERE id = ?"), hiding = once(places), hidden = JSON.stringify([...new Set(hiding.map((p) => p.message))])
   for (const m of JSON.parse(hidden) as string[]) since(where.get(m) as { chat: string; created: number })
+  db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)
+  hide(db, id, hiding)
   const given = [
     ...db.prepare("SELECT message, nr FROM given WHERE memory IN (SELECT value FROM json_each(?1)) OR passage IN (SELECT value FROM json_each(?2))").all(gone, hidden) as { message: string; nr: number }[],
     ...lines.filter((_, i) => says[i]),
   ]
   for (const [i, x] of told.entries()) if (tellsIt.has(i)) { since(where.get(x.message) as { chat: string; created: number }); db.prepare("UPDATE message_files SET told = ?, went = NULL, whole = NULL WHERE message = ? AND nr = ?").run(emptied(x.name, x.long), x.message, x.nr) }
+  for (const answer of hiding.filter((p) => p.length !== whole)) for (const m of hidePictures(db, id, answer.message, (chat, created) => given.some((g) => { const w = where.get(g.message) as { chat: string; created: number }; return w.chat === chat && w.created < created }))) since(m)
   for (const g of given) { since(where.get(g.message) as { chat: string; created: number }); db.prepare("DELETE FROM given WHERE message = ? AND nr = ?").run(g.message, g.nr) }
   for (const [i, is] of holds.entries()) if (is) since(used[i]!)
-  for (const [chat, created] of first) {
-    db.prepare("DELETE FROM parts WHERE message IN (SELECT id FROM messages WHERE chat = ? AND created >= ?)").run(chat, created)
-    db.prepare("UPDATE messages SET kept = NULL WHERE chat = ? AND created >= ? AND kept IS NOT NULL").run(chat, created)
-    dropSummaries(db, chat, created)
-  }
+  for (const [chat, created] of first) dropThoughts(db, chat, created)
 
   // What the person agreed to is in their own text, which only they change. The card that asked them goes.
   const asked = could<Suggestion>(db, "SELECT * FROM suggestions s WHERE s.bot = ?", "(s.line || char(10) || coalesce(s.replaces, ''))", facts, bot), of = about(db, facts, asked.map((x) => `${x.line}\n${x.replaces ?? ""}`))
@@ -197,14 +196,50 @@ export function forget(db: Db, named: Named, o: { at: number; asked?: string | u
 
   for (const w of webGoes) db.prepare(w.kind === "search" ? "UPDATE web SET text = NULL WHERE nr = ?" : "DELETE FROM web WHERE nr = ?").run(w.nr)
 
-  db.prepare("INSERT INTO forgets (id, bot, at) VALUES (?, ?, ?)").run(id, bot, o.at)
-  hide(db, id, hiding)
+  // The beginning and the end that are kept with a command itself go too. A whole output that is still on its way isn't taken any more.
+  const ends = "((c.output ->> 'head') || char(10) || (c.output ->> 'tail'))", printed = could<Said>(db, `SELECT c.id, ${ends} AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.output IS NOT NULL AND h.bot = ?`, ends, facts, bot), prints = about(db, facts, printed.map((p) => p.text))
+  for (const [i, p] of printed.entries()) if (prints[i]) db.prepare("UPDATE commands SET output = NULL, whole = iif(whole = 'shown', 'lost', whole) WHERE id = ?").run(p.id)
+  const lost = db.prepare("UPDATE commands SET whole = 'lost' WHERE whole = 'coming' AND chat IN (SELECT id FROM chats WHERE bot = ?) RETURNING id").all(bot).map((c) => c.id as string)
+
   db.prepare("INSERT INTO schedule_forgets (schedule, forget) SELECT value, ? FROM json_each(?)").run(id, JSON.stringify(reminded))
+  // And the command itself. One that waits to be sent, or could be sent again, loses it once it has ended.
+  const ran = could<Said>(db, "SELECT c.id, c.command ->> 'command' AS text FROM commands c JOIN chats h ON h.id = c.chat WHERE c.command ->> 'command' IS NOT NULL AND h.bot = ?", "c.command", facts, bot), names = about(db, facts, ran.map((c) => c.text)), had = ran.filter((_, i) => names[i])
+  for (const c of had) db.prepare("UPDATE commands SET goes = 1, command = iif(state = 'settled', json_set(command, '$.command', NULL), command) WHERE id = ?").run(c.id)
+  // And what was asked about it, once it is answered.
+  const questions = could<Said>(db, "SELECT x.id, coalesce(x.later ->> 'command', x.value) AS text FROM approvals x JOIN messages m ON m.id = x.message JOIN chats h ON h.id = m.chat WHERE h.bot = ?", "(x.value || coalesce(x.later, ''))", facts, bot), asks = about(db, facts, questions.map((q) => q.text)), settled = questions.filter((_, i) => asks[i])
+  for (const q of settled) db.prepare("UPDATE approvals SET goes = 1, value = iif(answer IS NULL, value, ''), later = iif(answer IS NULL, later, NULL) WHERE id = ?").run(q.id)
+  // And what it was always allowed that has it.
+  const always = could<Said>(db, "SELECT g.rowid AS id, g.value AS text FROM allowed g WHERE g.bot = ?", "g.value", facts, bot), allows = about(db, facts, always.map((g) => g.text))
+  for (const [i, g] of always.entries()) if (allows[i]) db.prepare("DELETE FROM allowed WHERE rowid = ?").run(g.id)
+  if (allows.some(Boolean)) db.prepare("UPDATE bots SET n = ? WHERE id = ?").run(nextN(db), bot) // apps show what it may do
   drop(db, id, memories)
   for (const m of elsewhere) db.prepare("INSERT INTO forgotten (id, forget) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET forget = excluded.forget, undone = 0").run(m.id, id) // so that it isn't used, even if the other memory still has it
   db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = ?").run(bot)
-  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...webGoes.map((w) => w.message)) // apps have the text of these
+  showAgain(db, ...memories.map((m) => m.id), ...suggestions.map((x) => x.id as string), ...cards, ...webGoes.map((w) => w.message), ...printed.filter((_, i) => prints[i]).map((p) => p.id), ...goes, ...lost, ...had.map((c) => c.id), ...settled.map((q) => q.id)) // apps have the text of these
   return { id, facts, memories, suggestions, elsewhere, asked: o.asked }
+}
+
+/** What models thought and what their tools gave, from there on. */
+function dropThoughts(db: Db, chat: string, created: number): void {
+  db.prepare("DELETE FROM parts WHERE message IN (SELECT id FROM messages WHERE chat = ? AND created >= ?)").run(chat, created)
+  db.prepare("UPDATE messages SET kept = NULL WHERE chat = ? AND created >= ? AND kept IS NOT NULL").run(chat, created)
+  dropSummaries(db, chat, created)
+}
+
+/**
+ * Nobody can look for it in a picture. But if an answer says it, it may be from one, so those go to no model any more:
+ * the ones that the answer was about, and all before it too if nothing else in the chat had said it by then.
+ * The same picture in another of the bot's chats goes with it. `given`: whether a memory of it was. Gives the messages that they came with.
+ */
+function hidePictures(db: Db, forget: string, answer: string, given: (chat: string, created: number) => boolean = () => false): { chat: string; created: number }[] {
+  const a = db.prepare("SELECT chat, created FROM messages WHERE id = ? AND sender = 'model'").get(answer) as { chat: string; created: number } | undefined
+  if (!a) return []
+  const known = given(a.chat, a.created) || db.prepare("SELECT 1 FROM hidden h JOIN messages p ON p.id = h.message WHERE h.forget = ? AND p.chat = ? AND p.sender = 'person' AND p.created < ? LIMIT 1").get(forget, a.chat, a.created) !== undefined
+  const all = db.prepare(`SELECT y.message, y.nr, n.chat, n.created FROM message_files y JOIN messages n ON n.id = y.message JOIN chats c ON c.id = n.chat
+    WHERE y.seen = 1 AND c.bot = (SELECT bot FROM chats WHERE id = ?1) AND y.file IN (SELECT x.file FROM messages m JOIN message_files x ON x.message = m.id WHERE m.chat = ?1 AND x.seen = 1 AND m.created < ?2
+    AND (?3 = 0 OR m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)))`).all({ 1: a.chat, 2: a.created, 3: Number(known) }) as { message: string; nr: number; chat: string; created: number }[]
+  for (const x of all) db.prepare("INSERT INTO unseen (message, nr, forget) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(x.message, x.nr, forget)
+  return all
 }
 
 function hide(db: Db, forget: string, places: Place[]): void {
@@ -213,14 +248,22 @@ function hide(db: Db, forget: string, places: Place[]): void {
 }
 
 /** An answer has ended, so what it says is known. Of one whose forget the server doesn't know any more, all stays hidden. In the caller's transaction. */
-export function ended(db: Db, message: string, forgets: (id: string) => Forgotten | undefined): void {
+export function ended(db: Db, message: string, forgets: (id: string) => Forgotten | undefined = () => undefined): void {
   for (const { forget } of db.prepare("SELECT forget FROM hidden WHERE message = ? AND length = ?").all(message, whole)) {
     const f = forgets(forget as string), m = db.prepare("SELECT id, text, chat, created FROM messages WHERE id = ?").get(message) as Said & { chat: string; created: number } | undefined
-    if (!f || !m) continue
+    if (!m) continue
+    const pictures = () => {
+      const all = hidePictures(db, forget as string, message)
+      for (const { chat, created } of all) dropThoughts(db, chat, created)
+      if (all.length) db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = (SELECT bot FROM chats WHERE id = ?)").run(m.chat) // for what is being written with one of them
+    }
+    if (!f) { pictures(); continue }
     db.prepare("DELETE FROM hidden WHERE message = ? AND forget = ?").run(message, f.id)
     // It was about this, so one word is enough. As in answersTo, all of it goes if it answers what said it, but for the reply to the request itself.
     const said = new Set(db.prepare("SELECT message FROM hidden WHERE forget = ?").all(f.id).map((r) => r.message)), answers = m.chat !== f.asked && m.text !== "" && askedBefore(db, m.chat, m.created).some((id) => said.has(id))
-    hide(db, f.id, answers ? [{ message, start: 0, length: m.text.length }] : placesIn(db, f.facts, [m], 1))
+    const places = answers ? [{ message, start: 0, length: m.text.length }] : placesIn(db, f.facts, [m], 1)
+    hide(db, f.id, places)
+    if (places.length) pictures()
     showAgain(db, f.id) // it says how many places are hidden
   }
 }
@@ -254,13 +297,14 @@ export function takeBack(db: Db, bot: string, f: Forgotten, later: Forgotten[]):
   const back = db.prepare("SELECT m.chat, min(m.created) AS created FROM hidden h JOIN messages m ON m.id = h.message WHERE h.forget = ? GROUP BY m.chat").all(f.id) as { chat: string; created: number }[]
   for (const { chat, created } of back) dropSummaries(db, chat, created) // those made since lack it
   db.prepare("DELETE FROM hidden WHERE forget = ?").run(f.id)
+  db.prepare("DELETE FROM unseen WHERE forget = ?").run(f.id)
   db.prepare("DELETE FROM schedule_forgets WHERE forget = ?").run(f.id)
   const there = db.prepare("SELECT 1 FROM chats WHERE id = ?"), free = db.prepare("SELECT 1 FROM memories WHERE nr = ?")
-  const add = db.prepare("INSERT INTO memories (nr, id, bot, text, basis, chat, message, quote, created, about, applies, replaced_by, replaced, change, change_chat, joined) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  const add = db.prepare("INSERT INTO memories (nr, id, bot, text, basis, chat, message, quote, created, about, applies, replaced_by, replaced, change, change_chat, joined, matters, serious, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
   for (const m of memories) {
     const from = m.chat !== null && there.get(m.chat) ? [m.chat, m.message, m.quote] : [null, null, null], changed = m.change_chat === null || there.get(m.change_chat) ? [m.change, m.change_chat] : [null, null]
     db.prepare("DELETE FROM forgotten WHERE id = ?").run(m.id)
-    add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined)
+    add.run(free.get(m.nr) ? null : m.nr, m.id, bot, m.text, m.basis, ...from as [string | null, string | null, string | null], m.created, m.about, m.applies, m.replaced_by, m.replaced, ...changed as [string | null, string | null], m.joined, m.matters, m.serious, m.source)
   }
   const others = staysGone(db, f, later)
   for (const m of others.back) db.prepare("DELETE FROM forgotten WHERE id = ? AND forget = ?").run(m.id, f.id)

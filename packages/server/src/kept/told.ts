@@ -10,7 +10,7 @@ const nameOf = (name: string) => `"${short(name, 200)}"`
 /** For one that was deleted. */
 export const deleted = (name: string) => between(`${nameOf(name)}: the person deleted it.`)
 /** Without its text, which has something that the person had the bot forget. */
-export const emptied = (name: string, long: string) => between(`${nameOf(name)}, ${codeOf(long)}. What was here of it was taken out.`)
+export const emptied = (name: string, long?: string) => between(`${nameOf(name)}${long === undefined ? "" : `, ${codeOf(long)}`}. What was here of it was taken out.`)
 
 /** Shares out what there is. Each gets the same at most, and what one doesn't need goes to the others. */
 export function shares(needs: number[], all: number): number[] {
@@ -20,14 +20,25 @@ export function shares(needs: number[], all: number): number[] {
   return given
 }
 
-/** The names and codes of the files of a message, for a task that came from it. It reads them itself. */
-export const codesOf = (db: Db, message: string): string[] => db.prepare("SELECT x.name, l.id FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? ORDER BY x.nr").all(message)
-  .map((f) => `[With it came the file ${nameOf(f.name as string)}, ${codeOf(f.id as string)}]`)
+/** The names and codes of the files of a message, for a task that came from it. It reads them itself. Pictures it gets with its first message. */
+export const codesOf = (db: Db, message: string): string[] => db.prepare("SELECT x.name, f.type, l.id FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = x.file AND l.bot = c.bot AND l.whole = 1 WHERE x.message = ? AND (l.id IS NOT NULL OR f.type LIKE 'image/%') ORDER BY x.nr").all(message)
+  .map((f) => (f.id === null ? `[With it came the picture ${nameOf(f.name as string)}]` : `[With it came the file ${nameOf(f.name as string)}, ${codeOf(f.id as string)}]`))
 
-type Row = { message: string; nr: number; name: string; file: string | null; state: string | null; problem: string | null; long: string | null; tokens: number }
+/** Puts what a task can't read with a tool at its first message: the pictures of the messages in this chat that it came from, and what didn't come or isn't there yet. What a forget took from models stays away until that is taken back. In the caller's transaction. */
+export function handOn(db: Db, chat: string, from: string[], to: string): void {
+  const all = db.prepare(`SELECT x.message, x.nr FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
+    WHERE m.chat = ? AND m.id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM long WHERE file = x.file AND bot = c.bot AND whole = 1) ORDER BY m.created, x.nr`).all(chat, JSON.stringify(from))
+  // Of one that hadn't come when this chat was answered, the task hears what holds when it begins.
+  for (const [nr, x] of all.entries()) {
+    db.prepare("INSERT INTO message_files (message, nr, file, name, told, seen) SELECT ?, ?, x.file, x.name, CASE WHEN x.seen = 1 OR f.id IS NULL OR f.state = 'failed' THEN x.told END, x.seen FROM message_files x LEFT JOIN files f ON f.id = x.file WHERE x.message = ? AND x.nr = ?").run(to, nr, x.message!, x.nr!)
+    db.prepare("INSERT INTO unseen (message, nr, forget) SELECT ?, ?, forget FROM unseen WHERE message = ? AND nr = ?").run(to, nr, x.message!, x.nr!)
+  }
+}
+
+type Row = { message: string; nr: number; name: string; file: string | null; type: string | null; state: string | null; problem: string | null; long: string | null; tokens: number }
 /** Saves it for each file in the chat that no model has got yet. `reads`: the model can read on by itself. `room`: how many tokens it has room for, if that is known. In the caller's transaction. */
 export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; room: number | null }): void {
-  const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.state, f.problem, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
+  const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.file = f.id AND l.bot = c.bot AND l.whole = 1 WHERE m.chat = ? AND x.told IS NULL ORDER BY x.message, x.nr`).all(chat) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
   const most = Math.floor(Math.min(reads || room === null ? mostInAnswer : Infinity, partOfRoom * (room ?? Infinity))), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
@@ -35,6 +46,11 @@ export function tell(db: Db, chat: string, { reads, room }: { reads: boolean; ro
     const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around(r)))), most)
     for (const [i, r] of all.entries()) {
       const name = nameOf(r.name), put = (text: string, went: number | null = null) => save.run(between(text), went, went === null ? null : r.tokens, r.message, r.nr)
+      if (r.state === "ready" && r.type?.startsWith("image/")) {
+        put(`${name}: a picture.`)
+        db.prepare("UPDATE message_files SET seen = 1 WHERE message = ? AND nr = ?").run(r.message, r.nr)
+        continue
+      }
       if (r.long === null) {
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)
         continue

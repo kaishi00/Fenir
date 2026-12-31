@@ -28,7 +28,7 @@ export function fair(sizes: number[], room: number): number {
 export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () => number = Date.now): Tool {
   return {
     name: "search_web", outside: true, work: true,
-    description: "Searches the web. Gives pages with a passage of each. Use `read` with an address for all of a page. Leave out names and private details, since a search service gets this.",
+    description: "Searches the web and gives passages of pages. `read` with an address gives all of one. Leave out names and private details: a search service gets this.",
     input: {
       type: "object", required: ["goal", "words"],
       properties: {
@@ -70,6 +70,7 @@ export function searchTool(chats: Chats, long: Long, web: WebSettings, now: () =
         }
       } catch (e) {
         if (!(e instanceof Refused) || nr === undefined || !db.isOpen) throw e
+        db.prepare("UPDATE web SET done = 2 WHERE nr = ?").run(nr)
         return { text: e.message, failed: true, ...didOnWeb(db, message) } // it was sent, so the person sees that
       }
     },

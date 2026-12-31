@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -125,7 +127,9 @@
       "color": "blue"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -152,7 +156,9 @@
         "color": "blue"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     }
@@ -210,7 +216,9 @@
       "color": "amber"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -237,7 +245,9 @@
         "color": "amber"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     },
@@ -465,7 +475,9 @@
       "color": "amber"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -492,7 +504,9 @@
         "color": "amber"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     }
@@ -525,7 +539,9 @@
       "color": "amber"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -552,7 +568,9 @@
         "color": "amber"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     }
@@ -620,7 +638,9 @@
       "color": "amber"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -647,7 +667,9 @@
         "color": "amber"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     }
@@ -680,7 +702,9 @@
       "color": "amber"
      },
      "notices": false,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -707,7 +731,9 @@
         "color": "amber"
        },
        "notices": false,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     }
@@ -786,7 +812,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }

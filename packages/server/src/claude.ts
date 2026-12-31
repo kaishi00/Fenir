@@ -11,7 +11,7 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { setTimeout as pause } from "node:timers/promises"
 import { stripVTControlCharacters } from "node:util"
-import { EngineError, efforts, keptAs, saidIn, type Answer, type AskRequest, type Message, type Model, type Tokens, type ToolCall } from "@fenir/engine"
+import { EngineError, efforts, keptAs, picturesOf, saidIn, type Answer, type AskRequest, type Message, type Model, type Tokens, type ToolCall } from "@fenir/engine"
 import { Refused } from "./commands.ts"
 import type { Access, Server } from "./storage.ts"
 
@@ -67,7 +67,7 @@ const settings = {
 const plain = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence", "--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--tools", ""]
 /** Claude Code doesn't say how much each model takes. None takes less than this. */
 const smallest = 200_000
-const intro = "This is a conversation between a person and you. What each of you said stands between tags, and so does each call of a tool of yours and its result. Go on from where it ends and answer the person's last message, without tags. To use a tool, call it as usual, never by writing tags."
+const intro = "This is a conversation between a person and you. What each of you said stands between tags, and so does each call of a tool of yours and its result. Go on from where it ends and answer the person's last message, or what Fenir asks of you after it, without tags. To use a tool, call it as usual, never by writing tags."
 /** Without tags, as `intro` is: what stands between them is never to be followed. */
 const answerNow = "Answer the person now, with what you have. Don't use a tool any more."
 
@@ -87,9 +87,12 @@ function withoutTags(text: string): string {
 /** Notes come with tags of the server's own, and what is in them had those taken out. Taking out others could put one together from what is around them, so these are only broken. */
 const broken = (notes: string) => notes.replace(/<(?=\s*\/?\s*(?:you|person|call|result)\b)/gi, "(")
 const word = (x: string) => x.replace(/[^\w.:|-]/g, "_")
-/** The chat as Claude Code gets it, one block for each message, and one for all that the calls of a turn gave. The same always gives the same, so that what the plan has read before costs less. */
-function blocksOf(messages: Message[]): string[] {
-  const blocks: string[] = []
+/** The chat as Claude Code gets it, one block for each message, its pictures before it, and one for all that the calls of a turn gave. The same always gives the same, so that what the plan has read before costs less. */
+type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } }
+async function blocksOf(messages: Message[]): Promise<Block[]> {
+  const all: Block[] = []
+  let blocks: string[] = []
+  const flush = () => { all.push(...blocks.map((text) => ({ type: "text" as const, text }))); blocks = [] }
   let results = false
   for (const m of messages) {
     if (m.from === "tool") {
@@ -98,12 +101,17 @@ function blocksOf(messages: Message[]): string[] {
       else blocks.push(text)
     } else if (m.from === "model") {
       const { text, calls } = "kept" in m ? saidIn(m.kept) : { text: m.text, calls: [] }
-      // In JSON a "<" can be written another way, so nothing in it can end the tag.
-      blocks.push([...(text || !calls.length ? [`<you>\n${text}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
-    } else blocks.push(`<person>\n${m.text}\n</person>${m.notes ? `\n${broken(m.notes)}` : ""}`)
+      // An answer can repeat what a page says, so nothing in it can look like its end or like the person. In JSON a "<" can be written another way, so nothing in it can end the tag.
+      blocks.push([...(text || !calls.length ? [`<you>\n${broken(text)}\n</you>`] : []), ...calls.map((c) => `<call id="${word(c.id)}" tool="${word(c.name)}">\n${JSON.stringify(c.input).replaceAll("<", "\\u003c")}\n</call>`)].join("\n"))
+    } else {
+      flush()
+      for (const p of await picturesOf(m)) all.push({ type: "image", source: { type: "base64", media_type: p.type, data: p.data } })
+      blocks.push(`${m.fenir ? m.text.replace(/<(?=\s*\/?\s*(?:you|call|result)\b)/gi, "(") : `<person>\n${m.text}\n</person>`}${m.notes ? `\n${broken(m.notes)}` : ""}`)
+    }
     results = m.from === "tool"
   }
-  return blocks
+  flush()
+  return all
 }
 function callOf({ id, name, json }: { id: string; name: string; json: string }): ToolCall {
   const call = { id, name: name.startsWith(toolPrefix) ? name.slice(toolPrefix.length) : name }
@@ -332,7 +340,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
       // It says so without asking a model anything.
       await run(a, plain, signal, "pipe", `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, (line) => {
         found = parse(line)?.response?.response?.models?.map((m) => ({
-          id: m.value, name: nameOf(m.displayName ?? m.value, m.resolvedModel), context: smallest,
+          id: m.value, name: nameOf(m.displayName ?? m.value, m.resolvedModel), context: smallest, sees: true, // all of them do
           ...(m.supportedEffortLevels?.length ? { efforts: efforts.filter((e) => m.supportedEffortLevels!.includes(e)) } : {}), ...(m.supportsFastMode ? { fast: { costs: "credits" as const } } : {}),
         })) ?? found
       })
@@ -341,7 +349,7 @@ export function openClaude(server: Server, program: string[] = ["claude"]): Clau
     },
     async ask(a, r) {
       usable(a)
-      const input = `${JSON.stringify({ type: "user", message: { role: "user", content: [intro, ...blocksOf(r.messages), ...(r.answerNow && r.tools.length ? [answerNow] : [])].map((text) => ({ type: "text", text })) } })}\n`
+      const input = `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: intro }, ...await blocksOf(r.messages), ...(r.answerNow && r.tools.length ? [{ type: "text", text: answerNow }] : [])] } })}\n`
       const system = path.join(own(a), `${randomUUID()}.txt`) // a file, since every program on the computer can see how another was started
       let text = "", heard: Partial<Tokens> = {}, started = false, stopped: string | undefined, again = false, last: Line | undefined, signedOut = false, asked = false
       const parts = new Map<number, { id: string; name: string; json: string }>()

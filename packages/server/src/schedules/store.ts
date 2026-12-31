@@ -59,7 +59,7 @@ function wordsOf(text: string, job: Job | null): string {
 }
 
 /** `tell`: says to a person's apps that something changed. `came`: something came, and their devices can be told. */
-export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "begin" | "hold" | "stop" | "next" | "delivers">, o: { tell?: (person: string) => void; came?: (person: string) => void; now?: () => number; clockEveryMs?: number } = {}) {
+export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "startIn" | "hold" | "stop" | "next" | "delivers">, o: { tell?: (person: string) => void; came?: (person: string) => void; now?: () => number; clockEveryMs?: number } = {}) {
   const { now = Date.now, clockEveryMs = everyMs } = o
   const rowOf = (db: Db, id: string): Row => { const r = db.prepare("SELECT * FROM schedules WHERE id = ?").get(id) as Row | undefined; if (!r) throw new NotFound(); return r }
   const botChat = (db: Db, bot: string): string => db.prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(bot)!.id as string
@@ -144,7 +144,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (db.prepare("SELECT 1 FROM gone WHERE chat = ?").get(id)) return false
     // It is given what the last one had said, with that one's mark, see context.ts.
     const last = db.prepare("SELECT task, delivered FROM comings WHERE schedule = ? AND due < ? AND task IS NOT NULL AND how IN ('done', 'partly') ORDER BY due DESC LIMIT 1").get(r.id, due) as { task: string; delivered: number } | undefined, marked = last !== undefined && isMarked(db, last.task, 0, last.delivered)
-    tasks.begin(db, a, { id, from, goal: r.words, title: job!.title, outside: r.outside > 0 || marked, model, day: dateIn(at, zoneOf(db, r)) })
+    tasks.startIn(db, a, { id, from, goal: r.words, title: job!.title, outside: r.outside > 0 || marked, model, day: dateIn(at, zoneOf(db, r)) })
     db.prepare("UPDATE comings SET task = ?, reaches = ?, act = ?, tell = ?, tried = ? WHERE schedule = ? AND due = ?").run(id, job!.to, job!.act, job!.tell, Number(tried), r.id, due)
     if (!model) tasks.hold(db, id, "Its bot has no model. Choose one here, then write to go on.")
     else if (!job!.model && isPlan(model.account)) tasks.hold(db, id, "Its bot uses a plan now, and a scheduled task uses a plan only if you pick that for it. Pick it in the scheduled task for the next times. Write here to have this one done with it.")

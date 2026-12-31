@@ -97,7 +97,7 @@ A schedule with a `job` starts a task each time, and its `words` are what the ta
 - **It can stay quiet.** With `tell` other than always, a run may end with `nothing`. Then it stays in its history, read, without a notice, and its bot doesn't act on it. With once, the first run that ends as done ends the schedule. One that did only part of its work, or was only tried, doesn't.
 - **It knows its last report.** A run's first message holds what the one before had said, at most 4,000 letters, as a model may read it by then, without what was said there later. If that had an outside mark, so has the run.
 - **Three failures in a row pause it,** and the third says so in Inbox. A change, a pause or a good run begins the count anew. A tried one doesn't count.
-- **Two runs of a person at a time,** of the four tasks, and what a run asks leaves the last fifth of a limit on a shared model alone. Once the person writes to it, it is theirs and has all of it.
+- **Runs take at most half of the places for tasks** that a person has (four of eight, unless they change it), and what a run asks leaves the last fifth of a limit on a shared model alone. Once the person writes to it, it is theirs and has all of it.
 - **A change or a pause** lets a run end under its old terms, and a cancel stops it. `act` is dropped in each case.
 - **A plan, Claude's or ChatGPT's, is only used if it was picked for that schedule.** A bot that sets one on a plan always proposes it, and the person picks the plan by agreeing. If the bot changes to a plan later, the run waits and says so. Anthropic's and OpenAI's pages, read on 2026-12-30, say nothing about scheduled runs in an app like this. OpenAI recommends a key for work by program.
 

@@ -1,5 +1,5 @@
 // Inbox: what came of scheduled tasks. Each is the conversation in which it was done, so opening it reads it, on every device, and writing there goes on with it.
-import { parseInbox, type Chat, type InInbox } from "@fenir/protocol"
+import { nameDrawings, parseInbox, type Chat, type InInbox } from "@fenir/protocol"
 import { useEffect, useRef, useState } from "react"
 import { useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
@@ -10,7 +10,7 @@ import { useStore } from "../store.ts"
 import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
-import { plain } from "./markdown.tsx"
+import { plain } from "./split.ts"
 import { app, askMine, chatIn, isUnread, Over, take, type App } from "./state.ts"
 import { dayOf, timeOf } from "./when.ts"
 
@@ -37,7 +37,7 @@ function Item({ of: r }: { of: InInbox }) {
     <Face bot={bot} size="small" />{unread && <span className="unseen">New: </span>}<b>{c.title}</b>
     <span className="small muted whose">with {bot?.name ?? "Fenir"}</span>
     {s.doing === "idle" ? <span className="small muted">{dayOf(at, true) === "Today" ? timeOf(at) : dayOf(at, true)}</span> : <span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>}
-    <span className="last muted">{needs(c)}{plain(r.said)}</span>
+    <span className="last muted">{needs(c)}{plain(nameDrawings(r.said))}</span>
   </a></li>
 }
 

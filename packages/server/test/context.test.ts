@@ -5,6 +5,7 @@ import { test } from "node:test"
 import type { Bot } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { contextOf } from "../src/context.ts"
+import { openPairing } from "../src/pairing.ts"
 import { estimate } from "../src/tokens.ts"
 import { app, model } from "./app.ts"
 import { openai, says, streams, thought, words } from "./openai.ts"
@@ -20,7 +21,7 @@ test("a request holds the bot and its own chat, and nothing else", { tags: ["bot
   // All of the system prompt, so that nobody adds to what every request costs without seeing it here.
   assert.match(first.system, /^You are a personal assistant in Fenir, [^]*\n\nYour name is Fenir\.\n\n# Who you are\n\nYou are calm, [^]* are theirs\.$/)
   const core = estimate(first.system.slice(0, first.system.indexOf("# Who you are"))), own = estimate(first.system) - core
-  assert.ok(core <= 510 && own <= 300, `${core} and ${own} tokens`)
+  assert.ok(core <= 660 && own <= 300, `${core} and ${own} tokens`)
   assert.ok(!JSON.stringify(first.messages).includes("tomatoes"))
 })
 
@@ -116,8 +117,16 @@ test("the first request of a new chat stays small, with tools too", async (t) =>
   await a.send(ana, chat, "say Hello")
   await a.answered(ana, chat)
   const { system, messages, tools: sent } = a.ai.asked[0]!, all = estimate(system, JSON.stringify(sent), ...a.ai.notes[0]!, JSON.stringify(messages))
-  assert.equal(sent.length, 5)
-  assert.ok(all < 1750, `${all} tokens`)
+  assert.equal(sent.length, 6)
+  assert.ok(all < 1800, `${all} tokens`)
+  // Where its bot can run commands, it can also start tasks.
+  openPairing(a.server).local(ana.person, "here", "linux")
+  const other = await a.chat(ana, (await a.bots(ana))[0]!.id)
+  await a.send(ana, other, "say Hello")
+  await a.answered(ana, other)
+  const r = a.ai.asked.at(-1)!, more = estimate(r.system, JSON.stringify(r.tools), ...a.ai.notes.at(-1)!, JSON.stringify(r.messages))
+  assert.deepEqual(r.tools!.map((x) => x.name).filter((x) => !sent.some((y) => y.name === x)), ["start_task", "tasks", "run"])
+  assert.ok(more < 2350, `${more} tokens`) // about 80 of them say that tasks can wait for each other, and 90 what a scheduled task is
 })
 
 test("a request takes as long to build in a chat of 20,000 messages as in one of 200", async (t) => {

@@ -13,6 +13,7 @@
 //   use <tool> <text>  calls the tool with the text, and answers with what it gave. A text in {} is all of its input
 //   odd tools, many tools  refuses it for another reason, though it can use tools
 //   no tools <text>  refuses a request that offers tools, as models without them do
+//   no pictures <text> refuses a request with a picture, as models that can't see do
 //   no effort <text> refuses a request that says how much to think, without saying why
 import { once } from "node:events"
 import http from "node:http"
@@ -20,7 +21,7 @@ import type { AddressInfo } from "node:net"
 import { setTimeout as pause } from "node:timers/promises"
 
 /** What the person wrote of a message, without what Fenir added for the model. */
-export const written = (text: string) => text.replace(/\n\n<from-fenir>\n[^]*\n<\/from-fenir>$/, "")
+export const written = (text: string) => text.replace(/(?:^|\n\n)<from-(?:fenir|file)>\n[^]*\n<\/from-(?:fenir|file)>$/, "")
 
 /** A request without what Fenir added to its messages, such as what the person said to the same bot elsewhere. */
 export const conversation = (body: unknown) => JSON.stringify(body).replace(/<from-fenir>\\n.*?<\/from-fenir>/g, "")
@@ -31,11 +32,15 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
   const p = {
     /** Every request for an answer, and how often it was asked which models it has. */
     asked: [] as Asked[], looks: 0,
+    /** What it does for a message in plain words, for a test where it counts what the person said. */
+    means: {} as Record<string, string>,
     /** What it was asked to sum up, beside the chats, and what it says to that. */
     read: [] as Asked[], sums: async (asks: string): Promise<string> => JSON.stringify(!asks.includes('"instructions"') ? { remember: [] } : { instructions: [], gone: [], asked: "", decided: "", open: "", facts: "- They talked." }),
     models: [{ id: "small", display_name: "Small", max_input_tokens: 32_000 }, { id: "large", display_name: "Large", max_input_tokens: 200_000 }] as object[],
     /** How long it takes to say which. */
     listMs: 0,
+    /** How long it thinks before it calls a tool. */
+    callMs: 0,
     /** Answers every request with an error 503. */
     down: false,
     /** Until this is over, nobody hears which models it has. */
@@ -73,16 +78,18 @@ export async function provider(o: { key?: string; slowMs?: number; paced?: boole
     const body = JSON.parse(raw), turns = body.messages ?? body.input ?? body.contents, said = (m: any): string => { const c = m.content ?? m.parts ?? ""; return typeof c === "string" ? c : c.map((c: any) => c.text ?? "").join("") }
     const at = turns.findLastIndex((m: any) => m.role === "user" && said(m)), asks = written(said(turns[at])), sums = asks.includes("Answer with one JSON object and nothing else")
     ;(sums ? p.read : p.asked).push({ style, key, text: asks, body })
-    const text = sums ? `say ${await p.sums(asks)}` : asks
+    const text = sums ? `say ${await p.sums(asks)}` : p.means[asks] ?? asks
     if (p.down) return no(503, "Down for repairs")
     if (wrongKey) return no(401, `Incorrect API key provided: ${key}`)
     const uses = /^use (\S+) ([^]*)$/.exec(text)
+    if (uses && p.callMs) await pause(p.callMs)
     if (uses) return tool(uses[1]!, uses[2]!, turns.slice(at))
     if (text.startsWith("no tools") && body.tools?.length) return no(400, `${body.model} does not support tools`)
+    if (text.startsWith("no pictures") && /"(?:image_url|image|input_image|inlineData)"/.test(raw)) return no(400, `${body.model} does not support image input`)
     if (text.startsWith("no effort") && (body.reasoning_effort ?? body.output_config)) return no(400, "Invalid API parameter")
     if (text.startsWith("odd tools")) return no(400, "Unsupported parameter: tools[0].strict")
     if (text.startsWith("many tools")) return no(400, "This model supports at most 2 tools. Not all of these can be used.")
-    const [, how = "say", given] = /^(?:(no tools|no effort|say|slow|hang|end early|stop early|no count|fail|busy|refuse|go away)\b ?)?([^]*)$/.exec(text)!
+    const [, how = "say", given] = /^(?:(no tools|no pictures|no effort|say|slow|hang|end early|stop early|no count|fail|busy|refuse|go away)\b ?)?([^]*)$/.exec(text)!
     if (how === "fail") return no(500, `Something broke for ${key}`)
     if (how === "busy") return no(429, "Too many requests")
     if (how === "refuse") return no(401, `Incorrect API key provided: ${key}`)

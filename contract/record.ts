@@ -14,6 +14,8 @@ import { openPeople } from "../packages/server/src/people.ts"
 import type { Tool } from "../packages/server/src/answers.ts"
 import { serve } from "../packages/server/src/routes.ts"
 import { openServer } from "../packages/server/src/storage.ts"
+import { services } from "../packages/server/test/search-services.ts"
+import { jpeg } from "../packages/server/test/made.ts"
 import { standin, summary } from "../packages/server/test/standin.ts"
 import type { Recording, Step } from "./recording.ts"
 
@@ -39,9 +41,12 @@ async function house(dir: string, can: string[]) {
   const pieces: (() => void)[] = []
   /** Whoever asks for a summary, until `summarize`. */
   const summaries: ((text: string) => void)[] = []
-  const ai = standin({ small: 4000, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
+  const ai = standin({ small: 4140, between: () => new Promise((go) => pieces.push(go)), reads: () => new Promise((go) => summaries.push(go)) })
   const server = openServer(dir), people = openPeople(server, now), home = await provider({ key: "a-key-of-the-home-server" })
-  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
+  // What is searched with, and one site.
+  const ends: (() => void)[] = [], internet = await services({ after: (f: () => void) => { ends.push(f) } }), site = "http://garden.example"
+  internet.page = "<title>Beans in the garden</title><h1>Beans</h1><p>Sow them from the middle of May."
+  const web = serve(server, { people, standin: ai, now, lookEveryMs: 200, clockEveryMs: 20, mostMissed: 12, parallelAt: internet.parallelAt, openAt: { address: "127.0.0.1", port: Number(new URL(internet.base).port) }, providers: home.providers, tryAgainMs: [1000], tools: (own) => [lookUp, ...own.filter((t) => can.includes(t.name))] })
   web.listen(0, "127.0.0.1")
   await once(web, "listening")
   const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
@@ -56,12 +61,16 @@ async function house(dir: string, can: string[]) {
     return names.get(value)!
   }
   const isId = (x: string) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(x)
-  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", people: "person", invites: "invite", devices: "session", accounts: "account" }
+  const single: Record<string, string> = { bots: "bot", chats: "chat", tasks: "chat", schedules: "schedule", messages: "message", waiting: "message", people: "person", invites: "invite", devices: "session", accounts: "account", files: "file", versions: "file" }
   /** `kind`: what the thing around it is. */
   function tidy(x: unknown, kind: string, key = ""): unknown {
     if (Array.isArray(x)) return x.map((y) => tidy(y, single[key] ?? key, key))
     if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, tidy(v, typeof v === "object" ? (single[k] ?? k) : kind, k)]))
     if (typeof x !== "string") return x
+    if (/\bm-[0-9a-f]{8}\b/.test(x)) return x.replace(/\bm-[0-9a-f]{8}\b/g, "m-1a2b3c4d")
+    if (/\bf-[0-9a-f]{8}\b/.test(x)) return x.replace(/\bf-[0-9a-f]{8}\b/g, "f-1a2b3c4d")
+    if (x.includes(internet.base)) return x.replaceAll(internet.base, site)
+    if (x === new URL(internet.base).host) return new URL(site).host
     if (x.startsWith(home.address)) return x.replace(home.address, "http://homeserver:11434/v1")
     if (key === "code" && x !== "WRONG-CODE") return name(x, "code")
     return isId(x) ? name(x, key === "id" ? kind : key) : x
@@ -75,7 +84,7 @@ async function house(dir: string, can: string[]) {
     async function ask(method: string, at: string, body?: unknown): Promise<any> {
       clock.now += 60_000
       const res = await fetch(base + at, {
-        method, headers: { connection: "close", origin: base, ...(cookie ? { cookie } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        method, headers: { connection: "close", origin: base, ...(cookie ? { cookie } : {}) }, ...(body === undefined ? {} : { body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) }),
       })
       const set = res.headers.get("set-cookie")
       if (set) cookie = set.split(";")[0]!
@@ -83,7 +92,7 @@ async function house(dir: string, can: string[]) {
       if (method === "DELETE" && at === "/v1/sign-in" && res.ok) place = undefined // it was of whoever left
       // What is made gets its name from where it is made.
       const kind = at.includes("/memory") ? "memory" : single[at.split("/").at(-1)!.split("?")[0]!] ?? ""
-      steps?.push({ ask: { method, path: tidyPath(at), ...(body === undefined ? {} : { body: tidy(body, kind) }) }, status: res.status, answer: tidy(answer, kind) })
+      steps?.push({ ask: { method, path: tidyPath(at), ...(body === undefined || Buffer.isBuffer(body) ? {} : { body: tidy(body, kind) }) }, status: res.status, answer: tidy(answer, kind) })
       return answer
     }
     return {
@@ -130,7 +139,7 @@ async function house(dir: string, can: string[]) {
     }
   }
   return {
-    server, people, browser, clock,
+    server, people, browser, clock, internet, ai,
     /** A model service of their own. */
     home,
     /** Lets so many minutes go by. */
@@ -155,6 +164,7 @@ async function house(dir: string, can: string[]) {
       web.close()
       await closed
       server.close()
+      for (const end of ends) end()
       await home.close()
     },
   }
@@ -202,6 +212,8 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", "/v1/set-up", { ...by("Ana"), code: h.people.setUpCode() })
     await ana.ask("GET", "/v1/house")
     await ana.ask("GET", "/v1/me")
+    await ana.ask("GET", "/v1/web")
+    await ana.ask("PUT", "/v1/web", { on: true })
     await opened(ana)
     await ana.ask("GET", "/v1/people")
   },
@@ -495,6 +507,34 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/inbox")
     await ana.ask("GET", `/v1/chats/${fenir.chat}/messages`)
   },
+  // Some that ended in different ways, and some that are open. One needs the person, and one has used up its tokens and gets more.
+  "tasks": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), from = one.split("/").at(-1), ids: string[] = []
+    const start = async (title: string, goal: string, state: string, more: object = {}) => {
+      const id = randomUUID()
+      ids.push(id)
+      await ana.ask("POST", "/v1/tasks", { id, from, title, goal, ...more })
+      await ana.updates((u) => state === "queued" || state === "running" ? u.kind === "chat" && u.chat.title === title && u.chat.task?.state === state : u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task" && u.message.card.title === title)
+      return `/v1/tasks/${id}`
+    }
+    await say(ana, one, "say I can look into that")
+    await ana.updates(done)
+    await start("Compare boilers", "say The first one is cheaper to run.", "done")
+    await start("Read the lease", "fail", "failed")
+    await start("Find a plumber", "ask Which day suits you?", "waiting")
+    const long = await start("Go through the photos", "say There are 40 of them.", "done", { most: 1000 })
+    await ana.ask("PATCH", long, { most: 3_000_000 })
+    await ana.updates(kind("chat"))
+    await ana.ask("PUT", "/v1/tasks/at-once", { n: 1 })
+    const runs = await start("Plan a week in Portugal", "hang", "running")
+    await start("Sort the garage list", "say Sorted", "queued")
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("POST", `${runs}/stop`)
+    await ana.updates((u) => u.kind === "message" && u.message.from === "fenir" && u.message.card?.kind === "task" && u.message.card.title === "Sort the garage list")
+    for (const id of ids) await ana.ask("GET", `/v1/chats/${id}/messages`)
+    await ana.ask("GET", "/v1/tasks")
+    await ana.ask("GET", "/v1/chats")
+  },
   // One that the bot saves, one that is taken back, one from a message, and one that is typed in, corrected and put back.
   "memory": async (h, ana) => {
     const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), at = `/v1/bots/${fenir.id}/memory`, id = randomUUID(), better = randomUUID(), told = async () => { await ana.updates(changed("memory")); await ana.ask("GET", at) }
@@ -564,6 +604,25 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("POST", `${one}/stop`, { message: answer.id }) // another device was quicker
     await ana.ask("POST", `${one}/stop`, { message: asked.id })
     await ana.ask("POST", `${one}/again`, { message: answer.id }) // too late
+  },
+  // Written while the bot works: two wait and one is taken back, one interrupts, and one is held after a stop until it is sent.
+  "while-working": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), later = randomUUID(), never = randomUUID(), held = randomUUID()
+    const last = async () => (await ana.ask("GET", `${one}/messages`)).messages.at(-1).id, waits = async (id: string, text: string) => { await ana.ask("POST", `${one}/messages`, { id, text, how: "queue" }); await ana.updates(kind("chat")) }
+    const begins = async (pieces = 2) => { await say(ana, one, `slow ${long}`); await ana.updates(kind("text")); await h.more(pieces); await ana.updates((u) => u.kind === "text" && u.at >= 10) }
+    await begins()
+    await waits(later, "say Then this")
+    await waits(never, "say Never mind")
+    await ana.ask("DELETE", `${one}/waiting/${never}`)
+    await ana.updates(kind("chat"))
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say This first", how: "interrupt", answer: await last() })
+    await ana.updates(done, 3)
+    await begins(3) // the one that was interrupted still waits for a piece
+    await waits(held, "say When you can")
+    await ana.ask("POST", `${one}/stop`, { message: await last() })
+    await ana.updates(done)
+    await ana.ask("PATCH", `${one}/waiting/${held}`, { how: "queue" })
+    await ana.updates(done)
   },
   // Each kind of answer that didn't get to its end, and asking again.
   "interrupted": async (h, ana) => {
@@ -803,9 +862,107 @@ const scenarios: Record<string, (h: House, ana: Browser) => Promise<void>> = {
     await ana.ask("GET", "/v1/bots")
     await ana.ask("GET", "/v1/chats")
   },
+  "web": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], set = async (body: object) => { await ana.ask("PUT", "/v1/web", body); await ana.updates(changed("web")) }, one = await chat(ana, fenir), page = `${h.internet.base}/app`
+    const does = async (text: string) => { await say(ana, one, text); await ana.updates(done); return (await ana.ask("GET", `${one}/messages`)).messages.at(-1).did.at(-1) }
+    const search = `use search_web 1 ${JSON.stringify({ goal: "Find out when to sow beans outdoors", words: ["sow beans outdoors month", "bean sowing calendar"] })}`, remember = (o: object) => `use search_memory 1 {"words":"beans"} // use remember 1 ${JSON.stringify(o)}`
+    await ana.ask("GET", "/v1/people")
+    await ana.ask("GET", "/v1/web")
+    await set({ on: true })
+    await set({ key: "a-key-for-parallel" })
+    await set({ limit: 20 })
+    await set({ searxng: `${h.internet.base}/searx`, service: "searxng" })
+    await ana.ask("PUT", "/v1/web", { firecrawl: `${h.internet.base}/draw`, outside: false })
+    await set({ firecrawl: `${h.internet.base}/draw`, outside: true })
+    await set({ home: ["203.0.113.0/24"], was: [] })
+    await ana.ask("PUT", "/v1/web", { home: ["203.0.113.0/24", "my router"], was: ["203.0.113.0/24"] })
+    await set({ service: "parallel" })
+    for (const web of [false, true]) { await ana.ask("PATCH", `/v1/bots/${fenir.id}`, { web }); await ana.updates(kind("bot")) }
+    await does(`${search} / I’ll look. // use read 1 ${JSON.stringify({ what: page })} // say From the middle of May, once there is no more frost. ![A bean](https://garden.example/bean.png)`)
+    await ana.ask("GET", "/v1/web")
+    // Which "that" is meant could come from the page, so the person says.
+    const means = (text: string, o: object, then: string) => { h.ai.means[text] = `${remember(o)} // say ${then}`; return does(text) }
+    const beans = await means("Remember that", { text: "Sows beans in the middle of May", quote: "Remember that" }, "Shall I keep that?")
+    await ana.ask("POST", `/v1/asks/${beans.id}`, { answer: "done" })
+    await ana.updates(changed("memory"))
+    const { memories: [{ id }] } = await ana.ask("GET", `/v1/bots/${fenir.id}/memory`), code = `m-${id.slice(0, 8)}`
+    const june = await means("Please remember this", { text: "Sows beans in June", quote: "Please remember this", replaces: [code] }, "Shall I change it?")
+    await ana.ask("POST", `/v1/asks/${june.id}`, { answer: "declined" })
+    await ana.updates(kind("message"))
+    const gone = await means("Please forget that", { forget: [code], quote: "Please forget that" }, "Shall I forget it?")
+    await ana.ask("POST", `/v1/asks/${gone.id}`, { answer: "done" })
+    await ana.updates(changed("memory"))
+    await ana.ask("GET", `${one}/messages`)
+  },
+  // A photo with the small copy of it that the app makes, and one that is still on its way.
+  "pictures": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), id = randomUUID(), copy = randomUUID(), photo = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(3000)]), small = jpeg(1200, 900)
+    await ana.ask("POST", "/v1/files", { id, name: "IMG_2041.HEIC", size: photo.length })
+    await ana.updates(changed("files"))
+    await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text: "say That is a bean, about two weeks old.", files: [id] })
+    await ana.updates(kind("message"))
+    await ana.ask("PUT", `/v1/files/${id}/bytes?at=0`, photo)
+    await ana.updates(kind("message"), 2)
+    await ana.ask("POST", "/v1/files", { id: copy, name: "IMG_2041.HEIC", size: small.length, smallOf: id })
+    await ana.ask("PUT", `/v1/files/${copy}/bytes?at=0`, small)
+    await ana.updates(done)
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("GET", "/v1/files")
+  },
+  // What a bot makes: one with a newer version, a table and a page.
+  "made-files": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir), plan = "# Garden 2027\n\nSow the **beans** from the middle of May.\n\n- [x] Seeds\n- [ ] Soil"
+    const make = async (o: object, says: string) => { await say(ana, one, `use make_file 1 ${JSON.stringify(o)} // say ${says}`); await ana.updates(done) }
+    await make({ name: "Garden plan.docx", content: plan }, "Here is the plan.")
+    await make({ name: "Costs.xlsx", content: "Item,Count,Price,Sum\nBeans,3,€1.50,=B2*C2\nSoil,2,€12.90,=B3*C3\nTotal,,,=SUM(D2:D3)" }, "And what it costs.")
+    await make({ name: "Label.html", content: "<h1>Beans</h1>" }, "A label for the bed.")
+    await make({ name: "Garden plan.docx", content: `${plan}\n- [ ] Water`, replaces: "Garden plan.docx" }, "Now with the water.")
+    const { files } = await ana.ask("GET", "/v1/files"), [now, , costs] = files
+    for (const { id } of [...now.made.versions, costs]) { await ana.ask("GET", `/v1/files/${id}`); await ana.ask("GET", `/v1/files/${id}/text`) }
+    await ana.ask("GET", `${one}/messages`)
+    await ana.ask("DELETE", `/v1/files/${now.id}`)
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("GET", `${one}/messages`)
+  },
+  "files": async (h, ana) => {
+    const [fenir] = await home(h, ana) as [Bot], one = await chat(ana, fenir)
+    /** `news`: how often its state changes from its first byte on. */
+    const add = async (name: string, bytes: Buffer, news: number): Promise<string> => {
+      const id = randomUUID()
+      await ana.ask("POST", "/v1/files", { id, name, size: bytes.length })
+      await ana.updates(changed("files"))
+      await ana.ask("PUT", `/v1/files/${id}/bytes?at=0`, bytes)
+      await ana.updates(changed("files"), news)
+      await ana.ask("GET", `/v1/files/${id}`)
+      return id
+    }
+    const send = async (text: string, ...files: string[]) => { await ana.ask("POST", `${one}/messages`, { id: randomUUID(), text, files }); await ana.updates(done) }
+    await ana.ask("GET", "/v1/files")
+    await send("say Sow them from the middle of May.", await add("garden.txt", Buffer.from("Sow the beans from the middle of May.\n".repeat(40)), 2))
+    await add("setup.exe", Buffer.from("MZ\0\0\0 a program"), 1)
+    await send("", await add("Shopping list for the weekend and the days after it.md", Buffer.from("# Shopping\n\n- Milk\n- Bread\n"), 2))
+    await ana.ask("GET", one)
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("GET", "/v1/files?words=garden")
+    await ana.ask("GET", "/v1/space")
+    await ana.ask("GET", "/v1/people")
+    await ana.ask("GET", "/v1/invites")
+    const { person } = await ana.ask("GET", "/v1/me")
+    await ana.ask("PUT", "/v1/space", { person, limit: 5_000_000_000 })
+    await ana.updates(changed("files"))
+    const { files: [{ id }] } = await ana.ask("GET", "/v1/files")
+    await ana.ask("DELETE", `/v1/files/${id}`)
+    await ana.updates(changed("files"))
+    await ana.ask("GET", "/v1/files")
+    await ana.ask("GET", one)
+    await ana.ask("DELETE", `${one}?files=keep`)
+    await ana.updates(kind("gone"))
+    await ana.ask("GET", "/v1/files")
+  },
 }
 /** The recordings that need them. The others stay without, since they would be in every request. */
-const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], reminders: ["reminder"], scheduled: ["reminder"] }
+const tools: Record<string, string[]> = { profile: ["suggest_change"], memory: ["remember"], forget: ["remember"], web: ["search_web", "read", "search_memory", "remember"], reminders: ["reminder"], scheduled: ["reminder"], "made-files": ["make_file"] }
 export const names = Object.keys(scenarios)
 
 /** `state`: what the server reports at the end. */

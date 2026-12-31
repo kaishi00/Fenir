@@ -1,7 +1,7 @@
 // Adding where models come from, the same on a new server and in the settings: pick one, and it opens.
 import { parseAccount, text, object, type Account } from "@fenir/protocol"
 import { useEffect, useRef, useState } from "react"
-import { newId } from "../chats/send.ts"
+import { newId } from "../ids.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import { rise } from "../motion.ts"
 import { ask, NoAnswer, Refused } from "../server.ts"
@@ -48,7 +48,7 @@ export function Adder({ owner, plans, onOpen, onAdded }: { owner: boolean; plans
 
 type Form<T> = { back: React.ReactNode; onDone: (one: T) => void }
 /** Sends once at a time. The id stays the same until it worked, so that a lost answer never adds it twice. */
-function useSend<T>(f: () => Promise<T>, onDone: (one: T) => void) {
+export function useSend<T>(f: () => Promise<T>, onDone: (one: T) => void) {
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), here = useRef(true)
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   return { busy, problem, setProblem, send(e?: React.FormEvent) {
@@ -71,7 +71,7 @@ function useAdd(change: (body: Record<string, unknown>) => object) {
   }
 }
 const accountIn = (x: unknown): Account => parseAccount(object(x, "answer").account)
-const secret = { type: "password", autoComplete: "off", autoCapitalize: "none", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true" } as const
+export const secret = { type: "password", autoComplete: "off", autoCapitalize: "none", spellCheck: false, "data-1p-ignore": "", "data-lpignore": "true" } as const
 
 function KeyForm({ provider, name, back, onDone }: Form<Account> & { provider: Account["provider"]; name: string }) {
   const [key, setKey] = useState(""), add = useAdd(({ key }) => ({ key })), input = useRef<HTMLInputElement>(null)

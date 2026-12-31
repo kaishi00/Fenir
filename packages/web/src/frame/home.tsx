@@ -2,6 +2,7 @@ import { useBots, Row, Rows } from "../chats/lists.tsx"
 import { InboxOnHome } from "../chats/inbox.tsx"
 import { Soon } from "../chats/reminders.tsx"
 import { accountOf, app, sessions } from "../chats/state.ts"
+import { OpenTasks } from "../chats/tasks.tsx"
 import { Icon, type IconName } from "../icon.tsx"
 import type { Me } from "../me.ts"
 import { linkTo } from "../places.ts"
@@ -17,6 +18,7 @@ export function Home({ me }: { me: Me }) {
       <InboxOnHome />
       {bots.length > 0 && <section><h2 className="label">{bots.length > 1 ? "Bot Chats" : "Bot Chat"}</h2><ul className="rows">{bots.map((b) => chats[b.chat] && <Row key={b.id} chat={chats[b.chat]!} bot={b} />)}</ul></section>}
       {!bots.length && !listed && <p className="muted" role="status">Loading your chats</p>}
+      <OpenTasks />
       <Rows label="Sessions" />
       {(none || empty) && <ul className="todo">
         {empty && <Todo tab="models" icon="spark" name="Add a model" what="Fenir can’t answer before it has one." />}

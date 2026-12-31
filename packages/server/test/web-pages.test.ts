@@ -8,6 +8,7 @@ import type { Did, Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { known } from "../src/web/addresses.ts"
 import { app, type Device } from "./app.ts"
+import { page, pdf } from "./made.ts"
 
 type Page = string | http.RequestListener
 async function home(t: TestContext, pages: Record<string, Page> = {}, o: Parameters<typeof app>[1] = {}) {
@@ -42,6 +43,25 @@ test("a bot reads a page that the person links to, goes on to where it leads, an
   assert.equal(h.asked.length, 2)
 })
 
+test("the person sees which site is being read while it is, and no longer once it was, also if that failed", { tags: ["web.read"] }, async (t) => {
+  const go: (() => void)[] = [], waits: Page = (_, r) => { go.push(() => r.writeHead(200, { "content-type": "text/html" }).end("<title>Garden</title><p>Beans.")) }
+  const h = await home(t, { "/": waits, "/gone": (_, r) => { go.push(() => r.writeHead(404).end()) } }), chat = await h.open(), site = new URL(h.base).host
+  h.a.ai.next.push({ name: "read", input: { what: `${h.base}/` } }, { name: "read", input: { what: `${h.base}/gone` } })
+  const f = h.a.follow(h.ana, { state: await h.a.fresh(h.ana) }), now = () => { const m = f.state.messages[chat]?.at(-1); return m?.from === "model" ? h.web(m) : undefined }
+  await f.has("start")
+  await h.a.send(h.ana, chat, `Read ${h.base}/ and ${h.base}/gone`)
+  await until("the first one", () => now()?.now !== undefined && go.length === 1)
+  assert.deepEqual(now(), { kind: "web", searches: [], pages: [], now: { site } })
+  go[0]!()
+  await until("the second one", () => now()?.pages.length === 1 && now()?.now !== undefined && go.length === 2)
+  go[1]!()
+  const m = await h.a.answered(h.ana, chat), read = { kind: "web" as const, searches: [], pages: [{ title: "Garden", address: `${h.base}/` }] }
+  assert.deepEqual(h.web(m), read)
+  await until("the end", () => f.state.messages[chat]!.at(-1)!.text !== "")
+  assert.ok(f.got.some((u) => u.kind === "message" && u.message.from === "model" && u.message.state === "writing" && u.message.did?.length === 1 && !("now" in u.message.did[0]!)), "nothing is waited for once the last one failed")
+  assert.deepEqual(now(), read)
+})
+
 test("a page is opened once in an answer, anew in a later one, and not at all by its code", { tags: ["web.read"] }, async (t) => {
   let n = 0
   const h = await home(t, { "/news": (_, r) => { r.setHeader("content-type", "text/html").end(`<h1>News ${++n}</h1><p>${"Something happened. ".repeat(800)}<p>A zebra came.`) } }), chat = await h.open(), what = `${h.base}/news`
@@ -62,15 +82,25 @@ test("text, data and pages without a type are read, and anything else is refused
   const as = (type: string | undefined, body: string | Buffer): http.RequestListener => (_, r) => { if (type) r.setHeader("content-type", type); r.end(body) }
   const h = await home(t, {
     "/a.txt": as("text/plain; charset=iso-8859-1", Buffer.from("caf\xe9", "latin1")), "/b.json": as("application/json", '{"beans": 3}'), "/feed": as("application/rss+xml", "<rss>Beans</rss>"), "/none": as(undefined, " <p>Bare <b>page"), "/words": as(undefined, "1 < 2"),
-    "/x.pdf": as("application/pdf", "%PDF"), "/zeros": as("text/plain", "a\0b"), "/empty": "<script>show()</script>",
+    "/x.zip": as("application/zip", "PK"), "/broken.pdf": as("application/pdf", "%PDF-1.4"), "/zeros": as("text/plain", "a\0b"), "/empty": "<script>show()</script>",
   }), chat = await h.open(), all = Object.keys(h.pages).map((x) => h.base + x)
   await h.say(chat, all.join(" "))
   const got: Record<string, string> = {}
   for (const what of all) got[what.slice(h.base.length)] = (await h.read(chat, "Go on", { what })).text.replace(/^<outside>\n[^]*?\n\n|\n<\/outside>$/g, "")
   assert.deepEqual(got, {
-    "/a.txt": "café", "/b.json": '{"beans": 3}', "/feed": "<rss>Beans</rss>", "/none": "Bare page", "/words": "1 < 2", "/x.pdf": "What is at this address can't be read. It is of the type application/pdf.",
+    "/a.txt": "café", "/b.json": '{"beans": 3}', "/feed": "<rss>Beans</rss>", "/none": "Bare page", "/words": "1 < 2", "/x.zip": "What is at this address can't be read. It is of the type application/zip.", "/broken.pdf": "This PDF is damaged and can't be read.",
     "/zeros": "What is at this address isn't text.", "/empty": "There is no text on this page. Some pages show theirs only in a browser.",
   })
+})
+
+test("a PDF is read with its pages, also a large one and one that nobody says is a PDF", { tags: ["web.read", "file.read"] }, async (t) => {
+  const pages = Array.from({ length: 40 }, (_, i) => page(`Chapter ${i + 1}`, "The lantern stood near the river.", ...(i === 29 ? ["The key is under the blue tile."] : []), ...Array<string>(6).fill("A window, a copper pot and a basket.")))
+  const h = await home(t, { "/book.pdf": (_, r) => r.setHeader("content-type", "application/pdf").end(pdf(pages, { fill: 6 * 2 ** 20 })), "/book": (_, r) => r.end(pdf(pages, { fill: 6 * 2 ** 20 })), "/bits": (_, r) => { const all = pdf(pages, { fill: 6 * 2 ** 20 }); r.write(all.subarray(0, 2)); setTimeout(() => r.end(all.subarray(2)), 50) } }), chat = await h.open()
+  for (const what of ["/book.pdf", "/book", "/bits"].map((x) => h.base + x)) {
+    const said = await h.read(chat, `Where is the key in ${what} ?`, { what, words: "blue tile" })
+    assert.match(said.text, /page 30\]\nChapter 30\n[^]*under the blue tile/)
+    assert.deepEqual(h.web(said)!.pages.map((p) => p.address), [what])
+  }
 })
 
 test("one answer opens at most ten addresses, also if they fail", { tags: ["web.read"] }, async (t) => {
@@ -150,4 +180,23 @@ test("a task reads what the person linked to in the chat it came from, as much a
   const own = await start(elsewhere, `say I know ${h.base}/2`)
   assert.equal(known(h.a.db(h.ana), own.id, `${h.base}/2`), `${h.base}/2`)
   assert.equal(known(h.a.db(h.ana), elsewhere, `${h.base}/2`), undefined)
+})
+
+test("a task that begins after another opens what that one found, and one that has nothing from it can't", { tags: ["web.read", "task.together"] }, async (t) => {
+  const h = await home(t, { "/first": '<p>It goes on <a href="/deep">here</a>.', "/deep": "<p>The well is dry." }, { tools: [{ name: "dig", description: "Digs.", input: { type: "object" }, work: true, run: async () => ({ text: "" }) }] }), chat = await h.open()
+  const reads = (path: string) => `use read 1 {"what":"${(h.base + path).replaceAll("/", "\\u002f")}"}`
+  h.a.ai.next.push(
+    { name: "start_task", input: { title: "Find it", goal: `${reads("/first")} // say Found it`, then: "Say it" } },
+    { name: "start_task", input: { title: "Pass it on", goal: "say It is on the next page", then: "Say it", after: ["Find it"] } },
+    { name: "start_task", input: { title: "Read on", goal: reads("/deep"), then: "Say it", after: ["Pass it on"] } },
+  )
+  await h.a.send(h.ana, chat, `Read ${h.base}/first`)
+  const ended = async (title: string) => (await h.a.messages(h.ana, chat)).find((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === title)?.text
+  await until("the bot, which was told of all", async () => (await h.a.messages(h.ana, chat)).slice(-2).map((m) => (m.from === "fenir" ? m.card?.kind : m.from === "model" && m.state)).join() === "then,done")
+  assert.match((await ended("Read on"))!, /The well is dry/)
+  h.a.ai.next.push({ name: "start_task", input: { title: "Alone", goal: reads("/deep") } })
+  await h.a.send(h.ana, chat, "And now by itself")
+  await until("the one alone", async () => (await ended("Alone")) !== undefined)
+  assert.match((await ended("Alone"))!, /only opened if the person wrote it/)
+  assert.deepEqual(h.asked, ["/first", "/deep"])
 })

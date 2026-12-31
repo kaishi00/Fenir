@@ -1,5 +1,5 @@
 // A chat, a Bot Chat or a session. Its saved copy is there at once, and what is newer comes in below.
-import type { Card, Message } from "@fenir/protocol"
+import { nameDrawings, type Card, type Message } from "@fenir/protocol"
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { Icon } from "../icon.tsx"
 import { calm, move, rise } from "../motion.ts"
@@ -7,11 +7,15 @@ import { go, pathOf } from "../places.ts"
 import { useStore } from "../store.ts"
 import { toNew } from "./back.ts"
 import { details, messages as load, missing, older, target } from "./load.ts"
-import { plain } from "./markdown.tsx"
+import { plain } from "./split.ts"
 import { Recap } from "./recap.tsx"
 import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
-import { app, chatIn, messagesIn, shown } from "./state.ts"
+import type { Unsent } from "./saves.ts"
+import { app, chatIn, messagesIn, shown, waitsFor } from "./state.ts"
+import { WithIt } from "../files/files.tsx"
+import { putInto } from "../files/uploads.ts"
 import { draft } from "./drafts.ts"
+import { staysOut } from "./ways.ts"
 import { useReading } from "./read.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay } from "./when.ts"
@@ -22,13 +26,15 @@ export const useGone = (id: string | undefined): boolean => {
   const none = useStore(missing, (m) => id !== undefined && m.includes(id)), deleted = useStore(app, (a) => id !== undefined && a.data.gone.includes(id))
   return none || deleted
 }
-type Row = { at: Message | { id: string; created: number; from: "me"; text: string }; day: string | undefined }
+type Row = { at: Message | { id: string; created: number; from: "me"; text: string; files: Unsent["files"] }; day: string | undefined }
 
 export function Chat({ id }: { id: string }) {
   const flow = useRef<HTMLDivElement>(null)
   const chat = useStore(app, (a) => chatIn(a, id)), all = useStore(app, (a) => messagesIn(a, id)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   const unsent = useStore(app, (a) => a.unsent), models = useStore(app, (a) => a.models), next = useStore(app, (a) => a.older[id])
-  const gone = useGone(id), mine = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
+  const gone = useGone(id), left = useMemo(() => unsent.filter((u) => u.chat === id && !all.some((m) => m.id === u.id)), [unsent, all, id])
+  const out = useStore(app, (a) => a.unsent.filter((u) => u.chat === id && staysOut(a, u)).map((u) => u.id).join(" "))
+  const mine = useMemo(() => left.filter((u) => !out.includes(u.id)), [left, out]) // the others stand above the message box
 
   useEffect(() => {
     shown.chat = id
@@ -56,10 +62,16 @@ export function Chat({ id }: { id: string }) {
   useEffect(() => { if (goal === undefined || found >= 0 || next === undefined) return; if (next) void older(id); else target.set(undefined) }, [goal, found, next, id])
   const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more, found >= from && found >= 0 ? goal : undefined)
 
-  if (gone) return <Gone id={id} unsent={mine.map((u) => u.text)} bot={chat?.bot} />
+  if (gone) return <Gone id={id} unsent={left} bot={chat?.bot} />
+  const writing = all.findLast((m) => m.from === "model" && m.state === "writing")
   const rows: Row[] = [], shownRows = all.slice(from)
   let before = from > 0 ? all[from - 1]!.created : undefined
-  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text }))]) { rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined }); before = at.created }
+  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, files: u.files }))]) {
+    if (at.from === "model" && at.state === "steered" && !at.text && !at.did?.length) continue // it had only begun to look when the person wrote
+    rows.push({ at, day: before === undefined || !sameDay(before, at.created) ? dayOf(at.created) : undefined })
+    before = at.created
+  }
+  const waits = waitsFor(all)
   const waiting = next === undefined && !mine.length
   // Where the model began to read, by the last answer that it really read something for.
   const read = all.findLast((m) => m.from === "model" && (m.text || (m.count && m.count.kind !== "unknown"))), since = read?.from === "model" ? read.since : undefined
@@ -78,23 +90,30 @@ export function Chat({ id }: { id: string }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat?.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat && chat.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "person" && writing && at.created > writing.created && <p className="way small muted">{bot?.name ?? "Fenir"} reads this at the next step, or right after this answer</p>}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
     </Fragment>)}
-    {said?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.kind !== "task" && chat.n > said.n && <Unanswered of={said} />}
+    {said?.from === "person" && !mine.length && chat?.doing === "nothing" && chat.kind !== "task" && chat.n > said.n && (waits ? <p className="small muted waits" role="status">{said.files?.some((f) => f.state === "failed" || f.state === "gone") ? `Not all of its files came. Once ${waits === 1 ? "the last one is" : "the others are"} there, you can have it answered without what is missing.` : `${bot?.name ?? "Fenir"} answers once ${waits === 1 ? "the file is" : "the files are"} there.`}</p> : <Unanswered of={said} />)}
     <Finished of={all.findLast((m) => m.from === "model")} name={bot?.name ?? "Fenir"} here={next !== undefined} />
     {button}
   </div>
 }
 
 /** What Fenir says in between answers nothing. These are there for the bot, and are answered as a person is, so nothing before them can be asked again. */
-const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "task"
+const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "task" && card.kind !== "limit"
 
-function Gone({ id, unsent, bot }: { id: string; unsent: string[]; bot: string | undefined }) {
-  const text = [...unsent, draft(pathOf({ id: "chat", chat: id }))].filter((t) => t.trim()).join("\n\n")
+function Gone({ id, unsent, bot }: { id: string; unsent: Unsent[]; bot: string | undefined }) {
+  const from = pathOf({ id: "chat", chat: id }), text = [...unsent.map((u) => u.text), draft(from)].filter((t) => t.trim()).join("\n\n")
+  const uploads = useStore(app, (a) => a.uploads), sent = unsent.flatMap((u) => u.files ?? []), files = [...sent, ...uploads.filter((u) => u.where === from)]
+  function move() {
+    putInto(from, sent.map((f) => f.id))
+    for (const u of unsent) letGo(u.id)
+    toNew(bot, text, from)
+  }
   return <div className="empty"><h2 className="lead">This chat isn’t here</h2><p className="muted">It may have been deleted on another device, or the link is to someone else’s chat.</p>
-    {text && <><p>What you wrote here wasn’t sent, and is still on this device:</p><p className="said">{text}</p><button className="button first" onClick={() => { for (const u of app.get().unsent) if (u.chat === id) letGo(u.id); toNew(bot, text, pathOf({ id: "chat", chat: id })) }}>Put it in a new session</button></>}<button className="button" onClick={() => go({ id: "home" })}>Go to Home</button></div>
+    {(text || files.length > 0) && <><p>What you {text ? "wrote" : "added"} here wasn’t sent, and is still on this device:</p>{files.length > 0 && <WithIt files={files.map(({ id, name, size }) => ({ id, name, size }))} />}{text && <p className="said">{text}</p>}<button className="button first" onClick={move}>Put it in a new session</button></>}<button className="button" onClick={() => go({ id: "home" })}>Go to Home</button></div>
 }
 
 /** Says an answer once, when it is finished. What streams isn't said, and neither is what was here already. */
@@ -105,7 +124,7 @@ function Finished({ of: m, name, here }: { of: Extract<Message, { from: "model" 
     const now = m && m.state !== "writing" ? m.id : "", before = was.current
     was.current = now
     if (before === undefined || before === now) return
-    setSaid(m && (m.state === "done" || m.state === "too-long") ? `${name}: ${plain(m.text)}` : "")
+    setSaid(m && (m.state === "done" || m.state === "too-long") ? `${name}: ${plain(nameDrawings(m.text))}` : "")
   }, [m, name, here])
   return <p className="unseen" role="status" data-finished="">{said}</p>
 }

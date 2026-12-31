@@ -1,20 +1,37 @@
 // The copy of a person's chats on this device. It opens the app, whatever the connection is like.
 // It belongs to one person, and goes when they sign out.
 import type { AppState, Choice, Message, Models } from "@fenir/protocol"
+import type { Way } from "./ways.ts"
 
 /** A message that the server may not have yet. `make`: the session it starts, which the server may not have either. */
 export type Unsent = {
   id: string; chat: string; text: string; created: number
+  /** What goes with it. The server may not have all of it yet either. */
+  files?: Attached[]
   make?: { bot: string; model?: Choice }
+  /** What it does if the bot is working. It steers without this. */
+  way?: Way
   /** "waiting": not on its way. "unsure": it went, and no answer came. "refused": the server said no. */
   how: "waiting" | "sending" | "unsure" | "refused"; why?: string
 }
+export type Attached = { id: string; name: string; size: number }
+/**
+ * A file that someone added on this device, until a message has it and the server has all of it. `where`: the message box that it is in,
+ * by the path of its page, and null once it was sent. `has`: how many of its bytes the server has.
+ * `copy`: of a picture, the small one that goes along as a file of its own. Null: it is no picture. Undefined: nobody looked yet.
+ * `picture`: it is one, which is known before the copy is made.
+ * `elsewhere`: its bytes aren't here, and another device may still be sending them.
+ * "there": the server has all of it. "read": and it can be read too.
+ */
+export type Upload = Attached & { where: string | null; created: number; has: number; copy?: { id: string; size: number; has: number } | null | undefined; picture?: boolean; elsewhere?: true; state: "going" | "there" | "read" | "refused"; why?: string }
 /** An answer that was read, by its `created`, and that the server may not know of yet. */
 export type Read = { message: string; created: number }
 /** `place`: what the lists and messages are up to date with. The two are only ever saved together. */
-export type Head = Omit<AppState, "messages"> & { person: string; place: string | undefined; next: string | null; listed: boolean; older: Record<string, string | null>; models: Models | undefined; reads: Record<string, Read> }
-export type Saved = { head: Head; messages: Record<string, Message[]>; unsent: Unsent[] }
+export type Head = Omit<AppState, "messages"> & { person: string; place: string | undefined; next: string | null; listed: boolean; older: Record<string, string | null>; models: Models | undefined; reads: Record<string, Read>; /** Which version of the app saved it. */ by?: string }
+export type Saved = { head: Head; messages: Record<string, Message[]>; unsent: Unsent[]; uploads: Upload[] }
 
+/** This version of the app: the name of its file has a sum of all that is in it. */
+export const version = new URL(import.meta.url).pathname
 const name = "fenir", shelf = "saved"
 let opening: Promise<IDBDatabase> | undefined
 const open = () => opening ??= new Promise<IDBDatabase>((done, fail) => {
@@ -38,7 +55,14 @@ export async function read(person: string): Promise<Saved | undefined> {
     if (all.get("person") !== person) { if (all.size) await clear(); return undefined }
     const unsent = [...all].flatMap(([k, v]) => (k.startsWith("unsent ") && k === `unsent ${v?.id}` && ["waiting", "sending", "unsure", "refused"].includes(v.how) && typeof v.created === "number" && typeof v.text === "string" && typeof v.chat === "string" ? [v as Unsent] : [])).sort((x, y) => x.created - y.created)
     const messages = Object.fromEntries([...all].flatMap(([k, v]) => (k.startsWith("chat ") ? [[k.slice(5), v as Message[]]] : [])))
-    return { head: head ?? empty(person), messages, unsent }
+    // One that was in a message box when its message went is in that message.
+    const sent = new Set(unsent.flatMap((u) => u.files?.map((f) => f.id) ?? []))
+    const uploads = [...all].flatMap(([k, v]) => (k.startsWith("file ") && k === `file ${v?.id}` && (all.has(`bytes ${v.id}`) || (v.copy === null && v.has >= v.size)) ? [{ ...(v as Upload), ...(sent.has(v.id) ? { where: null } : {}) }] : [])).sort((x, y) => x.created - y.created)
+    // Pictures stay as long as a message here shows them, and only so many.
+    const shows = new Set([...Object.values(messages).flat().flatMap((m) => (m.from === "person" ? m.files?.map((f) => f.id) ?? [] : [])), ...sent, ...uploads.map((u) => u.id)])
+    const pictures = [...all].filter(([k]) => k.startsWith("picture ")).map(([k, v]) => ({ id: k.slice(8), at: (v as Picture).at })).sort((x, y) => y.at - x.at), over = pictures.filter((p, i) => i >= 200 || !shows.has(p.id))
+    if (over.length) void shelfFor("readwrite", (s) => { for (const p of over) s.delete(`picture ${p.id}`) }).catch(() => {})
+    return { head: head ?? empty(person), messages, unsent, uploads }
   } catch { return undefined } // it isn't allowed here, or is broken. The server has everything but what wasn't sent
 }
 export const empty = (person: string): Head => ({ person, place: undefined, bots: {}, chats: {}, reload: [], old: [], gone: [], goneBots: [], next: null, listed: false, older: {}, models: undefined, reads: {} })
@@ -46,7 +70,7 @@ export const empty = (person: string): Head => ({ person, place: undefined, bots
 /** `changed`: the chats whose messages changed. Without any, they go. */
 export const write = (head: Head, changed: [chat: string, messages: Message[] | undefined][]): Promise<unknown> => shelfFor("readwrite", (s) => {
   s.put(head.person, "person")
-  s.put(head, "head")
+  s.put({ ...head, by: version }, "head")
   for (const [chat, m] of changed) if (m) s.put(m, `chat ${chat}`); else s.delete(`chat ${chat}`)
 })
 /** Only those that changed, each on its own, so that two tabs keep each other's. */
@@ -55,4 +79,23 @@ export const writeUnsent = (person: string, before: Unsent[], now: Unsent[]): Pr
   for (const u of now) if (!before.includes(u)) s.put(u, `unsent ${u.id}`)
   for (const u of before) if (!now.some((x) => x.id === u.id)) s.delete(`unsent ${u.id}`)
 })
+/** `bytes`: of one that was just added. They stay beside it, so that it goes on after the page was closed. One that the server has whole needs none. */
+export const writeFile = (person: string, u: Upload, bytes?: Blob): Promise<unknown> => shelfFor("readwrite", (s) => {
+  s.put(person, "person")
+  s.put(u, `file ${u.id}`)
+  if (bytes) s.put(bytes, `bytes ${u.id}`)
+})
+/** Only what changed of it, and only while it is there: another tab may have sent it meanwhile, or taken it out. */
+export async function changeFile(id: string, what: Partial<Upload>): Promise<void> {
+  const t = (await open()).transaction(shelf, "readwrite"), s = t.objectStore(shelf), was = s.get(`file ${id}`)
+  was.onsuccess = () => { if (was.result) s.put({ ...(was.result as Upload), ...what }, `file ${id}`); t.commit() }
+  await new Promise<void>((done, fail) => { t.oncomplete = () => done(); t.onabort = t.onerror = () => fail(t.error) })
+}
+export const bytesOf = async (id: string): Promise<Blob | undefined> => (await shelfFor("readonly", (s) => s.get(`bytes ${id}`))).result as Blob | undefined
+export const dropFile = (id: string): Promise<unknown> => shelfFor("readwrite", (s) => { s.delete(`file ${id}`); s.delete(`bytes ${id}`) })
+/** A picture as it is shown. `at`: when it came here. */
+export type Picture = { blob: Blob; wide: number; high: number; at: number }
+export const writePicture = (person: string, id: string, p: Omit<Picture, "at">): Promise<unknown> => shelfFor("readwrite", (s) => { s.put(person, "person"); s.put({ ...p, at: Date.now() }, `picture ${id}`) })
+export const pictureOf = async (id: string): Promise<Picture | undefined> => (await shelfFor("readonly", (s) => s.get(`picture ${id}`))).result as Picture | undefined
+export const dropPicture = (id: string): Promise<unknown> => shelfFor("readwrite", (s) => { s.delete(`picture ${id}`) })
 export const clear = (): Promise<unknown> => shelfFor("readwrite", (s) => { s.clear() })

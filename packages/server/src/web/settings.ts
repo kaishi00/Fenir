@@ -5,7 +5,7 @@ import type { Web } from "@fenir/protocol"
 import { endOf, wrongKey } from "../accounts.ts"
 import { Refused } from "../commands.ts"
 import { dayIn } from "../days.ts"
-import { networkOf } from "../home.ts"
+import { networkOf } from "@fenir/home"
 import { transaction, type Server } from "../storage.ts"
 import { drawn, type Drawn } from "./firecrawl.ts"
 import { parallel, searxng, type Found, type Search, type Service } from "./search.ts"
@@ -14,9 +14,10 @@ export const webNote = "Parallel gets what a bot searches for, and may train its
 
 /** As it is saved. `key`: sealed. */
 type Settings = { on: boolean; service: Web["service"]; key: string | null; searxng: string | null; firecrawl: string | null; limit: number | null; home: string[] }
-/** What is left out stays as it is. An empty `key` does too, as from a field that was left alone. `outside`: the owner says that Firecrawl can't reach the home. */
-export type GivenWeb = Partial<Settings> & { outside?: boolean }
+/** What is left out stays as it is. An empty `key` does too, as from a field that was left alone. `outside`: the owner says that Firecrawl can't reach the home. `were`: the networks that `home` was made from. */
+export type GivenWeb = Partial<Settings> & { outside?: boolean; were?: string[] }
 const atFirst: Settings = { on: false, service: "parallel", key: null, searxng: null, firecrawl: null, limit: null, home: [] }
+const elsewhere = "This was changed somewhere else meanwhile. Look at it again."
 const about = "web/parallel", mostNetworks = 100, mostSessions = 1000
 const names = { searxng: "SearXNG", firecrawl: "Firecrawl" } as const
 /** What a new setting is tried with. */
@@ -89,9 +90,10 @@ export function openWeb(server: Server, o: { now?: (() => number) | undefined; p
       }
     },
     /** Tries what is new, and saves nothing if that doesn't work. */
-    async change(person: string, { outside, ...given }: GivenWeb, signal: AbortSignal): Promise<void> {
+    async change(person: string, { outside, were, ...given }: GivenWeb, signal: AbortSignal): Promise<void> {
       if (!isOwner(person)) throw new Refused("Only the owner can change how Fenir uses the web.")
       const was = set(), next: Settings = { ...was, ...given }, tries = new Set<Web["service"]>()
+      if (were && JSON.stringify(were) !== JSON.stringify(was.home)) throw new Refused(elsewhere)
       for (const at of ["searxng", "firecrawl"] as const) if (given[at] !== undefined) next[at] = given[at]?.trim() ? addressOf(names[at], given[at]) : null
       if (given.key !== undefined) {
         const key = given.key?.trim(), wrong = key && wrongKey(key)
@@ -110,7 +112,7 @@ export function openWeb(server: Server, o: { now?: (() => number) | undefined; p
       await Promise.all([...[...tries].map((which) => serviceOf(next, which).search(trial, signal)), ...(draws ? [drawn(next.firecrawl!, trialPage, signal)] : [])])
       signal.throwIfAborted()
       transaction(db, () => {
-        if (JSON.stringify(set()) !== JSON.stringify(was)) throw new Refused("This was changed somewhere else meanwhile. Look at it again.")
+        if (JSON.stringify(set()) !== JSON.stringify(was)) throw new Refused(elsewhere)
         server.changeSetting("web", JSON.stringify(next))
       })
       if (!next.on) { off.abort(); off = new AbortController() }

@@ -1,6 +1,9 @@
 // What one bot remembers: to look through, to correct, and to take along.
 import { object, text, type Bot, type ForgetPlaces, type Memory } from "@fenir/protocol"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
+import { words as findFile } from "../files/list.ts"
+import { saveText } from "../files/save.tsx"
 import { Icon } from "../icon.tsx"
 import { rise, useGlide } from "../motion.ts"
 import { resize } from "../frame/panels.ts"
@@ -12,7 +15,7 @@ import { choose, useEdit } from "./edits.ts"
 import { linkToMessage } from "./load.ts"
 import { among, forget, further, left, letGoOfChange, placesOf, remember, search, sure, undo, useForgotten, useMemories, useUnsure, type Change, type Forgotten } from "./memories.ts"
 import { fits, Pop, through } from "./menu.tsx"
-import { Fact, Forgot } from "./remembered.tsx"
+import { Fact, Forgot, From } from "./remembered.tsx"
 import { Slide } from "./slide.tsx"
 import { app, askMine, Over } from "./state.ts"
 import { dayOf } from "./when.ts"
@@ -34,7 +37,7 @@ function Known({ bot }: { bot: Bot }) {
     setProblem("")
     try { await further(bot.id) } catch (e) { if (!(e instanceof Over)) setProblem((e as Error).message) } finally { setGetting(false) }
   }
-  const shut = () => { setAdds(false); requestAnimationFrame(() => adder.current?.focus()) }
+  const shut = () => { flushSync(() => setAdds(false)); requestAnimationFrame(() => adder.current?.focus()) }
   return <div className="known">
     <p className="muted">What you told {bot.name}, in any of its chats. Before each answer it gets what has to do with your message. None of your other bots see it, and nobody else here does.</p>
     <div className="known-top">
@@ -80,17 +83,17 @@ function One({ of: m, bot, words, change, gone }: { of: Memory; bot: Bot; words:
   const [asks, setAsks] = useState<false | "pressed" | "back">(left.at?.memory === m.id && "back"), went = useRef(!!gone)
   // What was pressed for it isn't there any more.
   useEffect(() => { if (gone && !went.current && document.activeElement === document.body) item.current?.querySelector<HTMLElement>(".remembered")?.focus({ preventScroll: true }); went.current = !!gone; if (gone) setAsks(false) }, [gone])
-  const close = () => { setWrites(false); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
+  const close = () => { flushSync(() => setWrites(false)); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
   async function putBack() {
     if (back) return
     setBack(true)
     setProblem("")
     try { await undo(bot.id, m.id) } catch (e) { if (e instanceof Over) return; setBack(false); setProblem(e instanceof NoAnswer ? `${e.message} Try again when it’s back.` : (e as Error).message) }
   }
-  const stay = () => { setAsks(false); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
+  const stay = () => { flushSync(() => setAsks(false)); requestAnimationFrame(() => item.current?.querySelector<HTMLElement>(".quiet")?.focus()) }
   if (gone) return <li ref={item} data-glide={m.id}><Forgot key={gone.forget} bot={bot} forget={gone.forget} until={gone.until} undone={false} text={m.text} /></li>
   if (writes) return <li ref={item} data-glide={m.id}><Fact label="What is right" text={m.text} save="Save" onClose={close} onSave={(t) => { if (t.trim() !== m.text) remember({ bot: bot.id, text: t, old: m.id }); close() }} /></li>
-  const { chat, message } = m, about = [dayOf(m.created), m.basis === "noticed" ? "noticed by itself" : "", m.applies === null ? "" : `only for ${m.applies}`, m.about === null ? "" : `about ${dayOf(m.about)}`].filter(Boolean).join(", ")
+  const { chat, message } = m, about = [dayOf(m.created), m.basis === "noticed" && !m.source ? "noticed by itself" : "", m.applies === null ? "" : `only for ${m.applies}`, m.about === null ? "" : `about ${dayOf(m.about)}`].filter(Boolean).join(", ")
   return <li ref={item} data-glide={m.id}>
     <div className="memory"><p>{change?.text ?? m.text}</p>
       {!change && <Pop button={<Icon name="more" size={18} />} label={`More for “${m.text}”`} side="right" kind="menu" look="little" inside={(shut) => <div role="menu" aria-label="More" onKeyDown={(e) => through(e, ".pick", "", () => {})}>
@@ -99,7 +102,7 @@ function One({ of: m, bot, words, change, gone }: { of: Memory; bot: Bot; words:
         {m.history.length > 0 && <button type="button" className="pick" role="menuitem" onClick={() => { shut(); setOpen(!open) }}>{open ? "Hide what it was before" : "See what it was before"}</button>}
         <button type="button" className="pick" role="menuitem" onClick={() => { shut(); setAsks("pressed") }}>Forget it</button>
       </div>} />}</div>
-    {change ? <Way of={change} /> : <p className="small muted">{about}</p>}
+    {change ? <Way of={change} /> : <p className="small muted">{about}{m.source && <>, <From of={m.source} /></>}</p>}
     <Slide open={open} id={id}>{() => <ul className="before">{m.history.map((h, i) => <li key={h.replaced}><p className="small"><span className="muted">Until {dayOf(h.replaced).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase())}: </span>{h.text}</p>
       {i === 0 && <button type="button" className="button" aria-disabled={back} aria-label={`${back ? "Putting it back" : "Put it back"}: ${h.text}`} onClick={() => void putBack()}>{back ? "Putting it back" : "Put it back"}</button>}</li>)}</ul>}</Slide>
     <p className="problem small" role="alert">{problem}</p>
@@ -127,7 +130,7 @@ function Forgetting({ of: m, bot, words, asks, onClose }: { of: Memory; bot: Bot
     try {
       const x = await placesOf(bot.id, m.id)
       if (turn.current !== mine) return
-      if (x.places.length || x.texts.length || asks === "back") setFound(x)
+      if (x.places.length || x.texts.length || x.files.length || asks === "back") setFound(x)
       else await go([])
     } catch (e) { if (turn.current === mine) says(e) }
   }
@@ -151,6 +154,7 @@ function Forgetting({ of: m, bot, words, asks, onClose }: { of: Memory; bot: Bot
         <p className="small muted">What says it in completely different words can be missed. Deleting that chat takes care of that too.</p></>
         : <p id={title}><b>Forget this?</b></p>}
       {found.texts.length > 0 && <p className="small">You also wrote it in {found.texts.map((t, i) => <span key={t}>{i > 0 && (i === found.texts.length - 1 ? " and in " : ", in ")}<Written bot={bot} in={t} before={leave} /></span>)}. Forgetting leaves that as it is, so {bot.name} still reads it there until you change it.</p>}
+      {found.files.length > 0 && <p className="small">{found.files.length === 1 ? "A file that you gave it says" : "Files that you gave it say"} this too: {found.files.map((f, i) => <span key={f.id}>{i > 0 && (i === found.files.length - 1 ? " and " : ", ")}<a className="text-button small" {...first(linkTo({ id: "files" }), () => { leave(); findFile.set(f.name) })}>{f.name}</a></span>)}. Forgetting leaves {found.files.length === 1 ? "it" : "them"} as {found.files.length === 1 ? "it is" : "they are"}, so {bot.name} can still read it there until you delete {found.files.length === 1 ? "the file" : "them"}.</p>}
     </div>}
     <p className="problem small" role="alert">{problem}</p>
     {!busy || found || problem ? <div className="buttons">{(found || problem) && <button type="button" className="button first" aria-disabled={busy} onClick={() => { if (!busy) void (sent ? go(sent) : found ? go(found.places.filter((p) => off.includes(keyOf(p)))) : look()) }}>{busy ? "Forgetting" : found && !sent ? "Forget it" : "Try again"}</button>}<button type="button" className="button quiet-button" aria-disabled={busy} onClick={() => { if (!busy) onClose() }}>{sent ? "Close" : "Keep it"}</button></div> : null}
@@ -165,7 +169,7 @@ function Written({ bot, in: at, before }: { bot: Bot; in: ForgetPlaces["texts"][
   const name = at === "personality" ? `${bot.name}’s personality` : `what ${bot.name} is for`
   if (chat === undefined) return <>{name}</>
   const link = first(linkTo({ id: "chat", chat }), before)
-  return <a className="text-button small" {...link} onClick={(e) => { link.onClick(e); if (e.defaultPrevented) requestAnimationFrame(() => resize({ open: true })) }}>{name}</a>
+  return <a className="text-button small" {...link} onClick={(e) => { link.onClick(e); if (e.defaultPrevented) requestAnimationFrame(() => resize({ open: "profile" })) }}>{name}</a>
 }
 
 /** All of it as a file, to read or for another program. */
@@ -176,11 +180,9 @@ export function Download() {
     setGetting(as)
     setProblem("")
     try {
-      const x = object(await askMine("GET", `/v1/memory/download?as=${as}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`), "answer"), a = document.createElement("a")
-      a.href = URL.createObjectURL(new Blob([as === "json" ? JSON.stringify(x, null, 2) : text(x.markdown, "text")], { type: as === "json" ? "application/json" : "text/markdown" }))
-      a.download = as === "json" ? "fenir-memory.json" : "fenir-memory.md"
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+      const x = object(await askMine("GET", `/v1/memory/download?as=${as}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`), "answer")
+      if (as === "json") saveText("fenir-memory.json", JSON.stringify(x, null, 2), "application/json")
+      else saveText("fenir-memory.md", text(x.markdown, "text"), "text/markdown")
     } catch (e) { if (!(e instanceof Over)) setProblem((e as Error).message) } finally { setGetting(undefined) }
   }
   const button = (as: "markdown" | "json", name: string) => <button type="button" className="button" aria-disabled={!!getting} onClick={() => void get(as)}>{getting === as ? "Getting it" : name}</button>

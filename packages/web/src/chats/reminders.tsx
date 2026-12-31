@@ -1,6 +1,7 @@
 // Reminders and scheduled tasks: what a bot set or would like to, a reminder that came, and all that are still to come.
 import { longestJob, longestReminder, object, parseSchedule, type Bot, type Choice, type Job, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { rise, useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
@@ -81,7 +82,7 @@ function Asks({ of: s, name, onSaid }: { of: Schedule; name: string; onSaid: (s:
 export function SetBy({ of: given, bot }: { of: Schedule; bot: Bot | undefined }) {
   // What was just answered shows at once, also before the message itself comes again.
   const [here, setHere] = useState<{ after: Schedule; now: Schedule }>(), s = here?.after === given ? here.now : given, { doing, problem, run } = useDoing(), end = useRef<HTMLDivElement>(null), name = bot?.name ?? "Fenir"
-  const said = (x: Schedule) => { setHere({ after: given, now: x }); requestAnimationFrame(() => { rise(end.current); if (document.activeElement === document.body) end.current?.querySelector("p")?.focus({ preventScroll: true }) }) }
+  const said = (x: Schedule) => { flushSync(() => setHere({ after: given, now: x })); requestAnimationFrame(() => { rise(end.current); if (document.activeElement === document.body) end.current?.querySelector("p")?.focus({ preventScroll: true }) }) }
   if (s.state === "proposed" || s.wants) return <Asks of={s} name={name} onSaid={said} />
   const what = s.job ? "Scheduled task" : "Reminder", title = { on: what, proposed: "", paused: `${what}, paused`, over: `${what}, over`, canceled: `${what} canceled`, declined: `${what} not set` }[s.state]
   return <div className="reminder" ref={end}>
@@ -136,7 +137,7 @@ export function Soon() {
 export function ComingUp() {
   const all = useList("schedules"), told = useStore(line, (l) => l.told), bots = useBots(), [adds, setAdds] = useState<"reminder" | "task">(), [said, setSaid] = useState(""), adder = useRef<HTMLDivElement>(null), from = useRef(0), list = useRef<HTMLDivElement>(null)
   useGlide(list)
-  const shut = () => { setAdds(undefined); requestAnimationFrame(() => adder.current?.querySelectorAll("button")[from.current]?.focus()) }, add = (what: "reminder" | "task") => { from.current = what === "task" ? 1 : 0; setSaid(""); setAdds(what) }
+  const shut = () => { flushSync(() => setAdds(undefined)); requestAnimationFrame(() => adder.current?.querySelectorAll("button")[from.current]?.focus()) }, add = (what: "reminder" | "task") => { from.current = what === "task" ? 1 : 0; setSaid(""); setAdds(what) }
   if (!all) return <p className="muted" role="status">{told ? "This hasn’t been loaded on this device yet. It comes when the connection is back." : "Loading"}</p>
   const { schedules, zone } = all, asks = schedules.filter((s) => s.state === "proposed" || s.wants), others = schedules.filter((s) => s.next === null && !asks.includes(s)), nameOf = (s: Schedule) => bots.find((b) => b.id === s.bot)?.name ?? "Fenir"
   const row = (s: Schedule) => <One key={s.id} of={s} own={zone.own} name={nameOf(s)} many={bots.length > 1} onSaid={setSaid} />
@@ -156,7 +157,7 @@ export function ComingUp() {
 /** `alone`: on its own page, with what came of it below. */
 export function One({ of: s, own, name, many, alone = false, onSaid }: { of: Schedule; own: string | null; name: string; many: boolean; alone?: boolean; onSaid: (what: string) => void }) {
   const { doing, problem, run } = useDoing(), [how, setHow] = useState<"writes" | "cancels">(), row = useRef<HTMLLIElement>(null)
-  const back = () => { setHow(undefined); requestAnimationFrame(() => row.current?.querySelector("button")?.focus()) }
+  const back = () => { flushSync(() => setHow(undefined)); requestAnimationFrame(() => row.current?.querySelector("button")?.focus()) }
   const turn = (what: "pause" | "resume" | "cancel", done: string) => void run(what, () => schedule("POST", `/${s.id}/turn`, { what, version: s.version })).then((ok) => { if (ok) onSaid(`${done}: ${nameIt(s)}`); else refresh("schedules") })
   const now = () => void run("try", () => schedule("POST", `/${s.id}/turn`, { what: "try", version: s.version })).then((ok) => { if (ok) onSaid(`Started: ${nameIt(s)}`); else refresh("schedules") })
   const button = (what: string, on: () => void) => <button type="button" className="text-button" aria-label={`${what}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={on}>{what}</button>
@@ -241,7 +242,7 @@ function Moved({ own, here }: { own: string; here: string }) {
 }
 function Own({ zone }: { zone: string }) {
   const { doing, problem, run } = useDoing(), [open, setOpen] = useState(false), [to, setTo] = useState(zone), opener = useRef<HTMLButtonElement>(null), id = useId(), all = [...new Set([zone, zoneHere(), ...Intl.supportedValuesOf("timeZone")])].sort()
-  const shut = () => { setOpen(false); requestAnimationFrame(() => opener.current?.focus()) }
+  const shut = () => { flushSync(() => setOpen(false)); requestAnimationFrame(() => opener.current?.focus()) }
   return <section data-glide="zone"><h2 className="label">Your time zone</h2>
     {open ? <form className="fact reminds" onSubmit={(e) => { e.preventDefault(); void run("save", () => zoned({ zone: to })).then((ok) => { if (ok) shut() }) }}>
       <div className="field"><label htmlFor={id}>Reminders that repeat go by</label><select id={id} className="input" value={to} ref={(e) => { if (e && document.activeElement === document.body) e.focus() }} onChange={(e) => setTo(e.target.value)}>{all.map((z) => <option key={z} value={z}>{z.replaceAll("_", " ")}</option>)}</select></div>

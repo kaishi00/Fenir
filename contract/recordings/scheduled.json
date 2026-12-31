@@ -64,7 +64,9 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false,
+      "commands": "contained"
      }
     ]
    }
@@ -186,7 +188,9 @@
       "color": "blue"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false,
+     "commands": "contained"
     }
    }
   },
@@ -213,7 +217,9 @@
         "color": "blue"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false,
+       "commands": "contained"
       }
      }
     }
@@ -392,6 +398,9 @@
         "most": 2000000,
         "used": 0,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-1"
        }
       }
@@ -449,6 +458,9 @@
         "most": 2000000,
         "used": 0,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-1"
        }
       }
@@ -481,8 +493,11 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 732,
+        "used": 738,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-1"
        }
       }
@@ -534,8 +549,11 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 732,
+        "used": 738,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-1"
        }
       }
@@ -598,11 +616,48 @@
     {
      "place": "place-10",
      "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-3",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 12,
+       "title": "Morning weather",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767606000000,
+       "active": 1767606000000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say It stays dry until Thursday.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 27,
+        "ended": null,
+        "last": "It stays dry until Thursday.",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-1"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-11",
+     "update": {
       "kind": "message",
       "message": {
        "id": "message-2",
        "chat": "chat-3",
-       "n": 13,
+       "n": 14,
        "created": 1767606000001,
        "text": "It stays dry until Thursday.",
        "from": "model",
@@ -623,14 +678,14 @@
      }
     },
     {
-     "place": "place-11",
+     "place": "place-12",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "task",
-       "n": 14,
+       "n": 15,
        "title": "Morning weather",
        "model": {
         "account": "stand-in",
@@ -651,6 +706,9 @@
         "most": 2000000,
         "used": 27,
         "ended": 1767606000000,
+        "last": "It stays dry until Thursday.",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-1"
        }
       }
@@ -737,7 +795,7 @@
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "task",
-       "n": 14,
+       "n": 15,
        "title": "Morning weather",
        "model": {
         "account": "stand-in",
@@ -757,7 +815,10 @@
         "until": null,
         "most": 2000000,
         "ended": 1767606000000,
+        "group": null,
         "used": 27,
+        "last": "It stays dry until Thursday.",
+        "waits": [],
         "schedule": "schedule-1"
        }
       },
@@ -861,7 +922,7 @@
      {
       "id": "message-2",
       "chat": "chat-3",
-      "n": 13,
+      "n": 14,
       "created": 1767606000001,
       "text": "It stays dry until Thursday.",
       "from": "model",
@@ -897,7 +958,7 @@
      "id": "chat-3",
      "bot": "bot-1",
      "kind": "task",
-     "n": 15,
+     "n": 16,
      "title": "Morning weather",
      "model": {
       "account": "stand-in",
@@ -917,7 +978,10 @@
       "until": null,
       "most": 2000000,
       "ended": 1767606000000,
+      "group": null,
       "used": 27,
+      "last": "It stays dry until Thursday.",
+      "waits": [],
       "schedule": "schedule-1"
      }
     }
@@ -926,14 +990,14 @@
   {
    "updates": [
     {
-     "place": "place-12",
+     "place": "place-13",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "task",
-       "n": 15,
+       "n": 16,
        "title": "Morning weather",
        "model": {
         "account": "stand-in",
@@ -954,6 +1018,9 @@
         "most": 2000000,
         "used": 27,
         "ended": 1767606000000,
+        "last": "It stays dry until Thursday.",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-1"
        }
       }
@@ -975,7 +1042,7 @@
     "message": {
      "id": "message-3",
      "chat": "chat-2",
-     "n": 16,
+     "n": 17,
      "created": 1767606360000,
      "text": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it for less.\",\"at\":\"2026-01-05T06:00\",\"quote\":\"Look for a cheaper kettle at 6\",\"task\":{\"title\":\"Kettle prices\",\"act\":\"say I would take the second one.\"}} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.",
      "from": "person"
@@ -985,13 +1052,13 @@
   {
    "updates": [
     {
-     "place": "place-13",
+     "place": "place-14",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-3",
        "chat": "chat-2",
-       "n": 16,
+       "n": 17,
        "created": 1767606360000,
        "text": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it for less.\",\"at\":\"2026-01-05T06:00\",\"quote\":\"Look for a cheaper kettle at 6\",\"task\":{\"title\":\"Kettle prices\",\"act\":\"say I would take the second one.\"}} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.",
        "from": "person"
@@ -999,14 +1066,14 @@
      }
     },
     {
-     "place": "place-14",
+     "place": "place-15",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 18,
+       "n": 19,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
        "model": {
         "account": "stand-in",
@@ -1022,13 +1089,13 @@
      }
     },
     {
-     "place": "place-15",
+     "place": "place-16",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 19,
+       "n": 20,
        "created": 1767606360001,
        "text": "",
        "from": "model",
@@ -1041,14 +1108,14 @@
      }
     },
     {
-     "place": "place-16",
+     "place": "place-17",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 20,
+       "n": 21,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
        "model": {
         "account": "stand-in",
@@ -1079,13 +1146,13 @@
      }
     },
     {
-     "place": "place-17",
+     "place": "place-18",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 21,
+       "n": 22,
        "created": 1767606360001,
        "text": "Look for a cheaper kettle at 6 and tell me which to take.",
        "from": "model",
@@ -1154,14 +1221,14 @@
      }
     },
     {
-     "place": "place-18",
+     "place": "place-19",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 22,
+       "n": 23,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
        "model": {
         "account": "stand-in",
@@ -1177,13 +1244,13 @@
      }
     },
     {
-     "place": "place-19",
+     "place": "place-20",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 23,
+       "n": 24,
        "created": 1767606360001,
        "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
        "from": "model",
@@ -1245,7 +1312,7 @@
      {
       "id": "message-3",
       "chat": "chat-2",
-      "n": 16,
+      "n": 17,
       "created": 1767606360000,
       "text": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it for less.\",\"at\":\"2026-01-05T06:00\",\"quote\":\"Look for a cheaper kettle at 6\",\"task\":{\"title\":\"Kettle prices\",\"act\":\"say I would take the second one.\"}} / Look for a cheaper kettle at 6 and tell me which to take. // say I’ll look then.",
       "from": "person"
@@ -1253,7 +1320,7 @@
      {
       "id": "message-4",
       "chat": "chat-2",
-      "n": 23,
+      "n": 24,
       "created": 1767606360001,
       "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
       "from": "model",
@@ -1389,14 +1456,14 @@
   {
    "updates": [
     {
-     "place": "place-20",
+     "place": "place-21",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 25,
+       "n": 26,
        "title": "Kettle prices",
        "model": {
         "account": "stand-in",
@@ -1417,19 +1484,22 @@
         "most": 2000000,
         "used": 0,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-2"
        }
       }
      }
     },
     {
-     "place": "place-21",
+     "place": "place-22",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-5",
        "chat": "chat-4",
-       "n": 26,
+       "n": 27,
        "created": 1767613680000,
        "text": "say Two shops have it for less.",
        "from": "fenir",
@@ -1440,13 +1510,13 @@
      }
     },
     {
-     "place": "place-22",
+     "place": "place-23",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 27,
+       "n": 28,
        "created": 1767606360001,
        "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
        "from": "model",
@@ -1512,14 +1582,14 @@
      }
     },
     {
-     "place": "place-23",
+     "place": "place-24",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 28,
+       "n": 29,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
        "model": {
         "account": "stand-in",
@@ -1541,14 +1611,14 @@
      }
     },
     {
-     "place": "place-24",
+     "place": "place-25",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 29,
+       "n": 30,
        "title": "Kettle prices",
        "model": {
         "account": "stand-in",
@@ -1569,20 +1639,23 @@
         "most": 2000000,
         "used": 0,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-2"
        }
       }
      }
     },
     {
-     "place": "place-25",
+     "place": "place-26",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 30,
+       "n": 31,
        "title": "Kettle prices",
        "model": {
         "account": "stand-in",
@@ -1601,21 +1674,24 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 732,
+        "used": 738,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-2"
        }
       }
      }
     },
     {
-     "place": "place-26",
+     "place": "place-27",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-4",
-       "n": 31,
+       "n": 32,
        "created": 1767613680001,
        "text": "",
        "from": "model",
@@ -1628,14 +1704,14 @@
      }
     },
     {
-     "place": "place-27",
+     "place": "place-28",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 32,
+       "n": 33,
        "title": "Kettle prices",
        "model": {
         "account": "stand-in",
@@ -1654,8 +1730,11 @@
         "why": null,
         "until": null,
         "most": 2000000,
-        "used": 732,
+        "used": 738,
         "ended": null,
+        "last": "",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-2"
        }
       }
@@ -1716,13 +1795,50 @@
      }
     },
     {
-     "place": "place-28",
+     "place": "place-29",
+     "update": {
+      "kind": "chat",
+      "chat": {
+       "id": "chat-4",
+       "bot": "bot-1",
+       "kind": "task",
+       "n": 34,
+       "title": "Kettle prices",
+       "model": {
+        "account": "stand-in",
+        "model": "stand-in"
+       },
+       "created": 1767613680000,
+       "active": 1767613680000,
+       "doing": "writing",
+       "ended": null,
+       "read": 0,
+       "answered": null,
+       "task": {
+        "from": "chat-1",
+        "goal": "say Two shops have it for less.",
+        "state": "running",
+        "why": null,
+        "until": null,
+        "most": 2000000,
+        "used": 27,
+        "ended": null,
+        "last": "Two shops have it for less.",
+        "group": null,
+        "waits": [],
+        "schedule": "schedule-2"
+       }
+      }
+     }
+    },
+    {
+     "place": "place-30",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-6",
        "chat": "chat-4",
-       "n": 34,
+       "n": 36,
        "created": 1767613680001,
        "text": "Two shops have it for less.",
        "from": "model",
@@ -1743,14 +1859,14 @@
      }
     },
     {
-     "place": "place-29",
+     "place": "place-31",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 35,
+       "n": 37,
        "title": "Kettle prices",
        "model": {
         "account": "stand-in",
@@ -1771,20 +1887,23 @@
         "most": 2000000,
         "used": 27,
         "ended": 1767613680000,
+        "last": "Two shops have it for less.",
+        "group": null,
+        "waits": [],
         "schedule": "schedule-2"
        }
       }
      }
     },
     {
-     "place": "place-30",
+     "place": "place-32",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-1",
        "bot": "bot-1",
        "kind": "bot-chat",
-       "n": 36,
+       "n": 38,
        "title": "",
        "model": null,
        "created": 1767603720000,
@@ -1797,13 +1916,13 @@
      }
     },
     {
-     "place": "place-31",
+     "place": "place-33",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-7",
        "chat": "chat-1",
-       "n": 37,
+       "n": 39,
        "created": 1767613680000,
        "text": "Two shops have it for less.",
        "from": "fenir",
@@ -1821,13 +1940,13 @@
      }
     },
     {
-     "place": "place-32",
+     "place": "place-34",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-4",
        "chat": "chat-2",
-       "n": 38,
+       "n": 40,
        "created": 1767606360001,
        "text": "Look for a cheaper kettle at 6 and tell me which to take.\n\nI’ll look then.",
        "from": "model",
@@ -1893,14 +2012,14 @@
      }
     },
     {
-     "place": "place-33",
+     "place": "place-35",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-2",
        "bot": "bot-1",
        "kind": "session",
-       "n": 39,
+       "n": 41,
        "title": "use reminder 1 {\"do\":\"set\",\"text\":\"say Two shops have it fo…",
        "model": {
         "account": "stand-in",
@@ -1922,14 +2041,14 @@
      }
     },
     {
-     "place": "place-34",
+     "place": "place-36",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-1",
        "bot": "bot-1",
        "kind": "bot-chat",
-       "n": 40,
+       "n": 42,
        "title": "",
        "model": null,
        "created": 1767603720000,
@@ -1942,13 +2061,13 @@
      }
     },
     {
-     "place": "place-35",
+     "place": "place-37",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-1",
-       "n": 41,
+       "n": 43,
        "created": 1767613680001,
        "text": "",
        "from": "model",
@@ -1961,14 +2080,14 @@
      }
     },
     {
-     "place": "place-36",
+     "place": "place-38",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-1",
        "bot": "bot-1",
        "kind": "bot-chat",
-       "n": 42,
+       "n": 44,
        "title": "",
        "model": null,
        "created": 1767603720000,
@@ -2035,14 +2154,14 @@
      }
     },
     {
-     "place": "place-37",
+     "place": "place-39",
      "update": {
       "kind": "chat",
       "chat": {
        "id": "chat-1",
        "bot": "bot-1",
        "kind": "bot-chat",
-       "n": 43,
+       "n": 45,
        "title": "",
        "model": null,
        "created": 1767603720000,
@@ -2055,13 +2174,13 @@
      }
     },
     {
-     "place": "place-38",
+     "place": "place-40",
      "update": {
       "kind": "message",
       "message": {
        "id": "message-8",
        "chat": "chat-1",
-       "n": 44,
+       "n": 46,
        "created": 1767613680001,
        "text": "I would take the second one.",
        "from": "model",
@@ -2156,7 +2275,7 @@
        "id": "chat-4",
        "bot": "bot-1",
        "kind": "task",
-       "n": 35,
+       "n": 37,
        "title": "Kettle prices",
        "model": {
         "account": "stand-in",
@@ -2176,7 +2295,10 @@
         "until": null,
         "most": 2000000,
         "ended": 1767613680000,
+        "group": null,
         "used": 27,
+        "last": "Two shops have it for less.",
+        "waits": [],
         "schedule": "schedule-2"
        }
       },
@@ -2189,7 +2311,7 @@
        "id": "chat-3",
        "bot": "bot-1",
        "kind": "task",
-       "n": 15,
+       "n": 16,
        "title": "Morning weather",
        "model": {
         "account": "stand-in",
@@ -2209,7 +2331,10 @@
         "until": null,
         "most": 2000000,
         "ended": 1767606000000,
+        "group": null,
         "used": 27,
+        "last": "It stays dry until Thursday.",
+        "waits": [],
         "schedule": "schedule-1"
        }
       },
@@ -2230,7 +2355,7 @@
      {
       "id": "message-7",
       "chat": "chat-1",
-      "n": 37,
+      "n": 39,
       "created": 1767613680000,
       "text": "Two shops have it for less.",
       "from": "fenir",
@@ -2248,7 +2373,7 @@
      {
       "id": "message-8",
       "chat": "chat-1",
-      "n": 44,
+      "n": 46,
       "created": 1767613680001,
       "text": "I would take the second one.",
       "from": "model",

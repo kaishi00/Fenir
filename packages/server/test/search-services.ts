@@ -23,10 +23,10 @@ export const result = (id: number, results: unknown[] = hits, session = "session
 export const parallelSays: Answers = (q, res) => { events(res).end(`event: message\ndata: ${JSON.stringify(result(q.body.id))}\n\n`) }
 export const searxngSays: Answers = (_, res) => { json(res, 200, { query: "q", results: [{ url: "https://beans.example/sow", title: "When to sow beans", content: "Sow them from the middle of May.", publishedDate: null }], unresponsive_engines: [] }) }
 
-/** `parallel`, `searxng`, `firecrawl`: how each answers, which a test can change at any time. `page`: what is at /app. */
-export async function services(t: TestContext) {
+/** `parallel`, `searxng`, `firecrawl`: how each answers, which a test can change at any time. `page`: what is at /app, also once it is there. */
+export async function services(t: Pick<TestContext, "after">) {
   const s = {
-    asked: [] as Asked[], base: "", parallelAt: "", page: "<title>App</title><div id=app></div>",
+    asked: [] as Asked[], base: "", parallelAt: "", page: "<title>App</title><div id=app></div>" as string | Promise<string>,
     parallel: parallelSays, searxng: searxngSays,
     firecrawl: ((q, res) => { json(res, 200, { success: true, data: { markdown: `Drawn. ${"It has more text. ".repeat(20)}[On](https://beans.example/on)`, metadata: { title: "Drawn", sourceURL: q.body.url, url: q.body.url, statusCode: 200 } } }) }) as Answers,
   }
@@ -35,7 +35,7 @@ export async function services(t: TestContext) {
     for await (const part of req) parts.push(part as Buffer)
     const raw = Buffer.concat(parts).toString(), q: Asked = { path: req.url!, headers: req.headers, raw, body: raw ? JSON.parse(raw) : undefined }
     s.asked.push(q)
-    await (q.path.startsWith("/mcp") ? s.parallel : q.path.startsWith("/searx/search?") ? s.searxng : q.path.endsWith("/scrape") ? s.firecrawl : (_: Asked, r: http.ServerResponse) => (q.path === "/app" ? r.writeHead(200, { "content-type": "text/html" }).end(s.page) : r.writeHead(404).end()))(q, res)
+    await (q.path.startsWith("/mcp") ? s.parallel : q.path.startsWith("/searx/search?") ? s.searxng : q.path.endsWith("/scrape") ? s.firecrawl : async (_: Asked, r: http.ServerResponse) => { if (q.path !== "/app") return r.writeHead(404).end(); const page = await s.page; r.writeHead(200, { "content-type": "text/html" }).end(page) })(q, res)
   })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")

@@ -71,6 +71,7 @@ describe("crashes", { concurrency: 4 }, () => {
       await r.state(id, "settled")
       assert.deepEqual(await outcome(r, id), { kind: "unknown", why: "holder-lost" })
       assert.equal(count(r), times)
+      if (times) assert.deepEqual((await r.view(id)).output, { bytes: 0, head: "", tail: "" }, "what it printed until then is told")
       await nothingMore(r, id, times)
     })
 

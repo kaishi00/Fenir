@@ -4,6 +4,7 @@
 import type { Db } from "../storage.ts"
 import { estimate } from "../tokens.ts"
 import { codeOf, memoryLine, noteOf, passageLine, type OldMessage } from "./lines.ts"
+import { limiting, type Meant } from "./near.ts"
 import { best, columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
 import { readable } from "./readable.ts"
 import { excerpt } from "./search.ts"
@@ -11,6 +12,10 @@ import { withoutSecrets } from "./secrets.ts"
 
 /** Tokens that go with one message at most. */
 const most = 300
+/** What could do harm if it were left out goes first, and past that room up to here. What doesn't fit even then is said, to the model and the person. */
+export const mostSerious = 600
+/** The line that says it. */
+export const leftOut = (n: number): string => `- ${n} more important ${n === 1 ? "restriction of theirs doesn't" : "restrictions of theirs don't"} fit here. Tell them that before you suggest anything that could do harm, and ask.`
 const mostPassages = 3, passageLetters = 300
 /** The messages that are looked through beside the memories: the newest of the chats that were used last. */
 const chatsBack = 30, eachChat = 50, messagesBack = 200
@@ -71,15 +76,19 @@ function lately(db: Db, { bot, chat, text, start }: Asked): OldMessage[] {
 }
 
 /** `found`: what a memory found already, the best first. `elsewhere`: that is another one than Fenir's own, which then says nothing. */
-type Asked = { bot: string; chat: string; message: string; text: string; start: number; found?: MemoryRow[] | undefined; elsewhere?: boolean }
+type Asked = { bot: string; chat: string; message: string; text: string; start: number; found?: MemoryRow[] | undefined; elsewhere?: boolean; /** To tell what limits an answer to it. */ meant?: Meant | undefined }
+/** How many serious ones go along, and how many there was no room for. */
+export type Limits = { went: number; left: number }
 /** Finds it and saves it, in place of what was found for this message before. */
-export function give(db: Db, asked: Asked): void {
+export function give(db: Db, asked: Asked): Limits {
   const { bot, chat, message, text, start, elsewhere = false, found = elsewhere ? [] : ranked(db, bot, text) } = asked
   db.prepare("DELETE FROM given WHERE message = ?").run(message)
   // Also what the chat's own messages said, since those are sent too.
   const sentThere = elsewhere ? sentIn(db, chat, start) : undefined, has = new Set((sentThere?.ids ?? shown(db, bot, chat, start)).values())
   if (!elsewhere) for (const r of db.prepare("SELECT x.id FROM messages m JOIN memories x ON x.message = m.id WHERE m.chat = ? AND m.created >= ? AND x.bot = ?").all(chat, start, bot)) has.add(r.id as string)
 
+  /** Those that a page or a file said. */
+  const outside = new Set<string>(), told = (m: MemoryRow, old?: { text: string }[]) => { if (m.source) outside.add(m.id); return memoryLine(m, old) }
   const lines: { memory: string | null; passage: string | null; text: string }[] = []
   function add(line: typeof lines[number]): boolean {
     if (estimate(noteOf([...lines, line])) > most) return false
@@ -89,17 +98,31 @@ export function give(db: Db, asked: Asked): void {
   }
   const old = has.size && !elsewhere ? db.prepare("SELECT id, text FROM memories WHERE replaced_by IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY replaced DESC, nr DESC").all(JSON.stringify([...has])) as { id: string; text: string }[] : []
   const changes = Map.groupBy(old.flatMap((o) => { const m = nowOf(db, bot, o.id); return m && !has.has(m.id) ? [{ o, m }] : [] }), (x) => x.m.id)
-  for (const [id, all] of changes) add({ memory: id, passage: null, text: memoryLine(all[0]!.m, all.map((x) => x.o)) })
+  for (const [id, all] of changes) add({ memory: id, passage: null, text: told(all[0]!.m, all.map((x) => x.o)) })
+  const limits = elsewhere ? [] : limiting(db, bot, asked.meant), row = db.prepare(`SELECT nr, ${columns} FROM memories WHERE nr = ?`)
+  let went = 0, left = 0
+  for (const { nr, serious } of limits) {
+    const m = rowOf(row.get(nr) as Kept)
+    if (has.has(m.id)) continue
+    const line = { memory: m.id, passage: null, text: told(m) }
+    if (!serious) { add(line); continue }
+    if (left || estimate(noteOf([...lines, line])) > mostSerious) { left++; continue }
+    went++
+    lines.push(line)
+    has.add(m.id)
+  }
+  if (left) lines.push({ memory: null, passage: null, text: leftOut(left) })
   const sent = db.prepare("SELECT 1 FROM messages WHERE id = ? AND chat = ? AND created >= ?"), from = new Set<string>()
-  for (const m of found) if (!has.has(m.id) && !sentThere?.codes.has(m.id.slice(0, 8)) && !(m.message !== null && sent.get(m.message, chat, start)) && add({ memory: m.id, passage: null, text: memoryLine(m) }) && m.message !== null) from.add(m.message)
+  for (const m of found) if (!has.has(m.id) && !sentThere?.codes.has(m.id.slice(0, 8)) && !(m.message !== null && sent.get(m.message, chat, start)) && add({ memory: m.id, passage: null, text: told(m) }) && m.message !== null) from.add(m.message)
   const source = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ?")
   for (const p of lately(db, asked)) {
     if (from.has(p.message) || (!elsewhere && source.all(p.message, bot).some((m) => has.has(m.id as string)))) continue // it is there in fewer words
     const now = elsewhere ? undefined : changedSince(db, bot, p.message)
     add({ memory: null, passage: p.message, text: passageLine(now ? { ...p, now } : p) })
   }
-  const save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?, ?, ?, ?, ?)")
-  for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text)
+  const save = db.prepare("INSERT INTO given (message, nr, memory, passage, text, outside) VALUES (?, ?, ?, ?, ?, ?)")
+  for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text, Number(l.memory !== null && outside.has(l.memory)))
+  return { went, left }
 }
 
 const likeIt = ", like what you just forgot"
@@ -107,10 +130,10 @@ const likeIt = ", like what you just forgot"
 export function alike(db: Db, answer: string, memories: MemoryRow[], passages: OldMessage[]): void {
   const asked = db.prepare("SELECT m.id FROM messages m JOIN messages a ON a.chat = m.chat WHERE a.id = ? AND m.sender = 'person' AND m.created < a.created ORDER BY m.created DESC LIMIT 1").get(answer)?.id as string | undefined
   if (asked === undefined) return
-  const gone = db.prepare("DELETE FROM given WHERE message = ? AND (memory = ? OR passage = ?)"), save = db.prepare("INSERT INTO given (message, nr, memory, passage, text) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3, ?4)")
-  for (const m of memories) { gone.run(asked, m.id, null); save.run(asked, m.id, null, `${memoryLine(m)}${likeIt}`) }
+  const gone = db.prepare("DELETE FROM given WHERE message = ? AND (memory = ? OR passage = ?)"), save = db.prepare("INSERT INTO given (message, nr, memory, passage, text, outside) VALUES (?1, (SELECT coalesce(max(nr), -1) + 1 FROM given WHERE message = ?1), ?2, ?3, ?4, ?5)")
+  for (const m of memories) { gone.run(asked, m.id, null); save.run(asked, m.id, null, `${memoryLine(m)}${likeIt}`, Number(m.source !== undefined)) }
   for (const m of new Set(passages.map((p) => p.message))) gone.run(asked, null, m)
-  for (const p of passages) save.run(asked, null, p.message, `${passageLine({ ...p, text: excerpt(p.text, p.text, passageLetters) })}${likeIt}`)
+  for (const p of passages) save.run(asked, null, p.message, `${passageLine({ ...p, text: excerpt(p.text, p.text, passageLetters) })}${likeIt}`, 0)
 }
 /** The codes of those that went along with the person's message before this one. */
 export function askedAbout(db: Db, message: string): string[] {

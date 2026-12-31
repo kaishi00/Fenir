@@ -1,0 +1,243 @@
+// The tool with which a bot runs commands on Fenir's own computer. How far it may go is
+// the person's setting for the bot, looked up each time that it runs one: in a box of its
+// own, with a yes for each, or with all that the owner can. What asks and what a yes is for
+// is in approvals.ts, and what nobody may do in limits.ts.
+// A command is saved, with the call that it came from, before it is sent. So after a restart
+// it is known whether one was started, and none is ever started twice.
+import { randomUUID } from "node:crypto"
+import type { Bot, Command, Did, Outcome } from "@fenir/protocol"
+import type { Tool } from "./answers.ts"
+import { closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
+import { addDid, type Chats } from "./chats.ts"
+import { Refused, type Commands, type View } from "./commands.ts"
+import { codeOf, plain, type Long } from "./long/store.ts"
+import type { Pairing } from "./pairing.ts"
+import { transaction, type Access, type Db, type Server } from "./storage.ts"
+import type { Tasks } from "./tasks.ts"
+import { writingIn } from "./web/pages.ts"
+
+type Level = Bot["commands"]
+/** What is sent once it may run. `id`: the command's own from the beginning, so that it is never started twice. `asked`: those of its sites that the person is asked about. */
+type Order = { id: string; level: Level; command: string; hosts: string[]; asked?: string[]; minutes: number }
+/** A command that nobody knows the end of, and what it would be once more. */
+type Doubt = { of: string; again: Order }
+
+const minute = 60_000, longestCommand = 10_000, mostSites = 20
+/** How long it may run if the bot doesn't say, and how long a bot waits for one before it hears that it still runs, at first and when it looks again. */
+const usual = 60, atFirst = 1, again = 10
+/** A long output comes a little after the result. */
+const comingMs = 20_000
+/** Tokens of an output that a model gets, by our estimate, are a quarter of this. */
+const mostShown = 8000
+
+/** Why nobody knows how a command ended. */
+const lostBy: Record<Extract<Outcome, { kind: "unknown" }>["why"], string> = {
+  "holder-lost": "what watched over it stopped",
+  "record-lost": "the computer lost its record of it",
+  "stop-unconfirmed": "it was to be stopped, and nobody saw it end",
+  shutdown: "the computer was turned off meanwhile",
+  "computer-removed": "the computer was removed from Fenir",
+}
+
+type Own = Pick<Pairing, "handed">
+const isOwner = (server: Server, a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner"
+/** Whether commands without a box have the same account here as the server, and so could read everyone's data. Its computer refuses them then (runner/src/holder.ts). */
+const oneAccount = (own: Own) => !own.handed("local")
+const onlyBoxed = "On this computer Fenir and its commands have the same account, so they have to stay in a box. Installed with its own account, it can do more."
+/** What a person can allow their bots here. `why`: why it isn't more, for the owner. */
+export function mayRun(server: Server, commands: Pick<Commands, "platform">, own: Own, a: Access): { levels: Level[]; why?: string } {
+  if (commands.platform(a) === undefined) return { levels: [] }
+  if (!isOwner(server, a)) return { levels: ["off", "contained"] }
+  return oneAccount(own) ? { levels: ["off", "contained"], why: onlyBoxed } : { levels: ["off", "contained", "ask", "trusted"] }
+}
+/** Throws if the person can't allow their bots this. */
+export function mayChoose(server: Server, own: Own, a: Access, level: Level): void {
+  if (level !== "ask" && level !== "trusted") return
+  if (!isOwner(server, a)) throw new Refused("Only the bots of Fenir's owner can run commands outside a box.")
+  if (oneAccount(own)) throw new Refused(onlyBoxed)
+}
+
+/** A site's name from what a model wrote, which can be an address. */
+function siteOf(x: unknown): string {
+  const name = typeof x === "string" ? URL.parse(x.includes("://") ? x : `https://${x}`)?.hostname.toLowerCase() : undefined
+  if (!name || !/^[a-z0-9.-]+$/.test(name)) throw new Refused(`"sites" are names such as registry.npmjs.org, one for each site.`)
+  return name
+}
+
+export function commandTool(server: Server, chats: Chats, commands: Commands, own: Own, approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, o: { atFirstMs?: number } = {}): Tool {
+  /** What its person allows a chat's bot now. This is the one place that says so. */
+  function levelOf(a: Access, chat: string): Level {
+    const level = chats.bot(a, chats.get(a, chat).bot).commands
+    return level === "off" || (isOwner(server, a) && !oneAccount(own)) ? level : "contained"
+  }
+  const sent = (a: Access, chat: string, x: Order): Omit<Command, "id" | "space"> => ({
+    job: chat, command: x.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
+    level: x.level === "contained" ? "contained" : "trusted", hosts: x.hosts, timeoutMs: x.minutes * minute,
+  })
+  /** Saves it, and shows it. Throws if the person changed their mind about the bot since it was asked for. */
+  function start(a: Access, chat: string, message: string, part: number, x: Order): void {
+    if (levelOf(a, chat) !== x.level) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
+    const db = chats.open(a), back = x.hosts.filter((h) => !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
+    if (back.length) throw new Refused(`The person took back that it may reach ${back.join(", ")}, so this didn't run.`)
+    const save = () => {
+      commands.queue(a, undefined, sent(a, chat, x), chat, { id: x.id, message, part })
+      db.prepare("UPDATE commands SET goes = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM approvals WHERE message = ? AND part = ? AND goes = 1)").run(x.id, message, part)
+      addDid(db, message, { kind: "command", id: x.id })
+    }
+    if (db.isTransaction) save(); else transaction(db, save)
+  }
+
+  chats.showsDid("command", (a, id): Did | undefined => {
+    const row = chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)
+    if (!row) return undefined
+    const c = JSON.parse(row.command as string) as Command & { command: string | null }, v = commands.view(a, id), end = v.outcome
+    return {
+      kind: "command", id, text: c.command, boxed: c.level === "contained", sites: c.hosts, state: end?.kind ?? (v.state === "running" ? "running" : "waiting"),
+      code: end?.kind === "ended" ? end.exitCode : null, output: v.output ?? null, ...(v.whole === "lost" || v.whole === "saved" ? { rest: v.whole } : {}),
+      why: end?.kind === "refused" ? end.why : end?.kind === "stopped" && end.by === "timeout" ? `It ran longer than the ${Math.round(c.timeoutMs / minute)} minutes it had.` : end?.kind === "stopped" && end.by === "disk" ? "There was no room left for its files. Its output says how to make some." : end?.kind === "unknown" ? `Nobody knows how it ended, because ${lostBy[end.why]}.` : v.waiting ?? null,
+    }
+  })
+
+  /** The call that is running: the first one of the answer without a result. */
+  const partIn = (db: Db, message: string): number => Number(db.prepare("SELECT min(nr) AS nr FROM parts WHERE message = ? AND call IS NOT NULL AND result IS NULL").get(message)!.nr)
+  const give = (db: Db, message: string, part: number, text: string, failed: boolean) => db.prepare("UPDATE parts SET result = ?, failed = ? WHERE message = ? AND nr = ? AND result IS NULL").run(text, Number(failed), message, part)
+
+  // The server stopped in the middle of a call. What was started is saved, so nobody has to guess.
+  chats.onOpen((db) => {
+    for (const p of db.prepare("SELECT message, nr FROM parts WHERE name = 'run' AND call IS NOT NULL AND result IS NULL").all() as { message: string; nr: number }[]) {
+      if (db.prepare("SELECT 1 FROM approvals WHERE message = ? AND part = ? AND answer IS NULL AND later IS NOT NULL").get(p.message, p.nr)) continue
+      const c = db.prepare("SELECT id FROM commands WHERE message = ? AND part = ? ORDER BY created DESC, rowid DESC LIMIT 1").get(p.message, p.nr)
+      give(db, p.message, p.nr, c ? `Fenir was restarted. The command goes on by itself. To see how it went, call this with the code ${codeOf(c.id as string)}.` : "Fenir was restarted, and this call started nothing.", !c)
+    }
+  })
+
+  const yes = (said: Said) => said === "once" || said === "chat" || said === "always"
+  const no: Record<"declined" | "withdrawn", string> = {
+    declined: "The person said no, so nothing ran. Don't try the same in another way.",
+    withdrawn: "The person wrote something instead of a yes, stopped this, or changed what you may do, so nothing ran.",
+  }
+  const toDoubt = (said: Said) => said === "happened" ? "Nobody could tell how it ended. The person says that it did what it was to do. Don't run it again."
+    : said === "again" ? "Nobody knows how it ended. The person wanted it run again, but that didn't start."
+    : said === "withdrawn" ? "Nobody knows how it ended, and the person hasn't said. Don't run it again before they did." : "Nobody knows how it ended, and the person wants to leave it at that. Don't run it again."
+
+  // They answered after a restart, so the answer that asked is gone. Exactly what they saw runs, and the bot goes on in a new answer.
+  const afterRestart = (a: Access, db: Db, r: { chat: string; message: string; later: string | null }, said: Said, x: Order, otherwise: string): (() => void) => {
+    const { part } = JSON.parse(r.later!) as Later
+    let text = otherwise, failed = true
+    if (yes(said) || said === "again") try {
+      start(a, r.chat, r.message, part, x)
+      text = `The person allowed it, and it runs now. To see how it went, call this with the code ${codeOf(x.id)}.`
+      failed = false
+    } catch (e) { if (!(e instanceof Refused)) throw e; text = e.message }
+    give(db, r.message, part, text, failed)
+    const task = tasks.is(db, r.chat)
+    if (said !== "withdrawn" || task) tasks.goesOn(db, r.chat)
+    return () => { if (said !== "withdrawn") tasks.next(a) }
+  }
+  for (const kind of ["command", "site"] as const) approvals.late(kind, (a, db, r, said) => afterRestart(a, db, r, said, (JSON.parse(r.later!) as Later).what as Order, no[said === "withdrawn" ? said : "declined"]))
+  approvals.late("doubt", (a, db, r, said) => afterRestart(a, db, r, said, ((JSON.parse(r.later!) as Later).what as Doubt).again, toDoubt(said)))
+  tasks.onStop((a, chat) => { approvals.withdraw(a, chat); for (const id of commands.open(a, chat)) commands.requestStop(a, id) })
+
+  /** Asks the person, and gives a task's place to another meanwhile. `id`: the command that `then` starts, if it does. */
+  async function ask(a: Access, chat: string, message: string, q: Question, signal: AbortSignal, id: string, then: (said: Said) => void): Promise<Said> {
+    const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
+    signal.throwIfAborted()
+    try { then(said) } finally {
+      try { await tasks.placeFor(a, chat, signal) } catch (e) { // it runs while this waits for its place
+        if (signal.aborted && signal.reason !== closing && commands.open(a, chat).includes(id)) commands.requestStop(a, id) // the person stopped this
+        throw e
+      }
+    }
+    return said
+  }
+
+  /** What a model gets of a command that ended, or still runs. */
+  async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
+    const code = codeOf(id), end = v.outcome, boxed = (JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command).level === "contained"
+    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
+    if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
+    const how = end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
+      : `Nobody knows how it ended, because ${lostBy[end.why]}.${boxed ? " It could change nothing but the folder of this chat, so look there before you run anything again." : ""}`
+    if (v.whole === "coming") v = await wait((x) => x.whole !== "coming", comingMs)
+    const all = v.whole === "saved" ? await long().shortened(a, chat, id, mostShown) : undefined
+    v = commands.view(a, id) // some of it can have been forgotten meanwhile
+    if (!v.output && v.whole === "lost") return { text: `${how}\n(What it printed is NOT KEPT, because the person had something forgotten meanwhile. Nobody can read it.)` }
+    if (!v.output?.bytes) return { text: end.kind === "unknown" ? how : `${how}\n(it printed nothing)` }
+    const { head, tail, bytes } = v.output, inside = (text: string) => `${how}\n<outside>\n${plain(text)}\n</outside>`
+    if (v.whole === "shown") return { text: inside(head + tail) }
+    if (all !== undefined) return { text: inside(all) }
+    const rest = `${(bytes - Buffer.byteLength(head + tail)).toLocaleString("en-US")} bytes`
+    return { text: inside(`${head}\n[… ${rest} ${v.whole === "coming" ? `aren't here yet. Read them later with the code ${code}` : "NOT KEPT. Nobody can read them"} …]\n${tail}`) }
+  }
+
+  const what = "Runs a command on Fenir's own computer and gives what it prints. This chat has a folder there, where it starts and where files stay."
+  const shellOf = (a: Access) => commands.platform(a) === "win32" ? "powershell" : "bash"
+  return {
+    name: "run", outside: true, rounds: 30, work: true,
+    description: what,
+    as: (a, chat) => ({ description: `${what} It runs in ${shellOf(a) === "bash" ? "bash" : "PowerShell"}. ${levelOf(a, chat) === "contained" ? "It can change nothing but that folder, and reaches only the sites that you name." : "It can do all that the person's own account there can, so be careful."}` }),
+    input: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "Nobody can type into it" },
+        sites: { type: "array", items: { type: "string" }, description: "Names of the sites it has to reach, if any" },
+        minutes: { type: "integer", description: `How long it may run, ${usual} if you don't say. With a code: how long to wait, ${again} if you don't say` },
+        code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },
+        stop: { type: "boolean", description: "With a code: stops it" },
+      },
+    },
+    there: (a, chat) => commands.platform(a) !== undefined && levelOf(a, chat) !== "off",
+    async run(a, chat, input, signal, news) {
+      const db = chats.open(a), message = writingIn(db, chat), part = partIn(db, message), minutes = input.minutes ?? undefined
+      if (minutes !== undefined && (!Number.isSafeInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 10_080)) throw new Refused('"minutes" is a number from 1 to 10080.')
+      let id: string, longest = o.atFirstMs ?? atFirst * minute
+      if (typeof input.code === "string" && input.code) {
+        if (input.command) throw new Refused("Give a command or a code, not both.")
+        const start = /^\[?f-([A-Za-z0-9][A-Za-z0-9-]{7})\]?$/.exec(input.code.trim())?.[1], all = start === undefined ? [] : db.prepare("SELECT id FROM commands WHERE chat = ? AND id >= ? AND id < ? || '~' LIMIT 2").all(chat, start, start)
+        if (all.length !== 1) throw new Refused("No command of this chat has this code.")
+        id = all[0]!.id as string
+        longest = Number(minutes ?? again) * minute
+        if (input.stop === true) commands.requestStop(a, id)
+      } else {
+        const command = input.command
+        if (typeof command !== "string" || !command.trim() || command.length > longestCommand || command.includes("\0")) throw new Refused(`"command" is what to run, in at most ${longestCommand} characters. Put a longer script in a file first.`)
+        if (input.sites !== undefined && input.sites !== null && (!Array.isArray(input.sites) || input.sites.length > mostSites)) throw new Refused(`"sites" is a list of at most ${mostSites} names.`)
+        const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), boxed = level === "contained", wants = boxed ? [...new Set(((input.sites ?? []) as unknown[]).map(siteOf))].sort() : []
+        const x: Order = { id: randomUUID(), level, command, hosts: wants, minutes: Number(minutes ?? usual) }, never = commands.refuses(a, sent(a, chat, x))
+        if (level === "off") throw new Refused("This bot may not run commands.")
+        if (never) throw new Refused(never)
+        const later: Later = { part, what: x, command }, open = wants.filter((h) => !approvals.allowed(a, chat, "site", h))
+        x.asked = open
+        const q: Question | undefined = level === "ask" ? { of: "command", value: command, title: `${bot.name} wants to run a command on Fenir’s computer.`, may: ["once", "chat", "always"], later }
+          : open.length ? { of: "site", value: open.join(" "), title: `${bot.name} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}.`, may: ["once", "chat", "always"], later } : undefined
+        id = x.id
+        const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x); chats.saved(a.space) } }
+        if (q) {
+          const said = await ask(a, chat, message, q, signal, x.id, begin)
+          if (!yes(said)) return { text: no[said === "withdrawn" ? said : "declined"], failed: true }
+        } else begin("once")
+      }
+
+      for (;;) {
+        const enough = (v: View) => v.state === "settled", of = id
+        const v = await commands.wait(a, of, enough, longest, news ? [signal, news] : [signal])
+        if (signal.aborted) {
+          if (signal.reason !== closing) commands.requestStop(a, of) // the person stopped this
+          throw signal.reason
+        }
+        const { command: was } = db.prepare("SELECT command FROM commands WHERE id = ?").get(of) as { command: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
+        if (v.outcome?.kind !== "unknown" || c.level === "contained") return await told(a, chat, of, v, (e, ms) => commands.wait(a, of, e, ms, news ? [signal, news] : [signal]), news)
+        // It could have done anything. Only the person can look, or knows whether it does harm twice.
+        const before = approvals.said(a, "doubt", of), newer = before === "again" ? db.prepare("SELECT id FROM commands WHERE message = ?1 AND part = ?2 AND rowid > (SELECT rowid FROM commands WHERE id = ?3) ORDER BY rowid LIMIT 1").get({ ...(db.prepare("SELECT message AS '1', part AS '2' FROM commands WHERE id = ?").get(of) as Record<string, string | number | null>), 3: of }) : undefined
+        if (newer) { id = newer.id as string; continue } // it was run again, and that is what counts
+        if (before) return { text: toDoubt(before), failed: true }
+        if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
+        const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, minutes: Math.round(c.timeoutMs / minute) }
+        const said = await ask(a, chat, message, { of: "doubt", value: of, title: `Nobody knows how this command ended, because ${lostBy[v.outcome.why]}.`, may: now === "ask" || now === "trusted" ? ["happened", "again"] : ["happened"], later: { part, what: { of, again: next } satisfies Doubt, command: c.command } }, signal, next.id,
+          (x) => { if (x === "again") { start(a, chat, message, part, next); chats.saved(a.space) } })
+        if (said !== "again") return { text: toDoubt(said), failed: true }
+        id = next.id
+      }
+    },
+  }
+}

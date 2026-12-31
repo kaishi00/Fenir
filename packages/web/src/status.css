@@ -1,6 +1,5 @@
 /* What Fenir is doing, in one small sign (status.tsx). Three strokes and a ring, on a grid of 16. Every state is a
-   pose of the same parts, so one turns into the next. Only the states in which work is really going on move.
-   Working, waiting and attention are drawn already and come with tools: until then nothing on the server stands behind them. */
+   pose of the same parts, so one turns into the next. Only the states in which work is really going on move. */
 .sign { --size:16px;--tu:calc(var(--size)/16);--te:cubic-bezier(.3,.9,.3,1);position:relative;display:inline-block;flex:none;width:var(--size);height:var(--size);contain:layout style;color:var(--muted);transition:color .24s }
 .sign .g { position:absolute;inset:0;transition:transform .3s var(--te) }
 .sign .l { --tx:8;--ty:8;--tw:2;--th:2;--ta:0deg;--to:0;--tq:1;position:absolute;left:0;top:0;width:calc(var(--tw)*var(--tu));height:calc(var(--th)*var(--tu));border-radius:calc(var(--tq)*var(--tu));translate:calc((var(--tx) - var(--tw)/2)*var(--tu)) calc((var(--ty) - var(--th)/2)*var(--tu));rotate:var(--ta);opacity:var(--to);overflow:hidden;transition:translate .3s var(--te),rotate .3s var(--te),width .3s var(--te),height .3s var(--te),opacity .2s,border-radius .3s }

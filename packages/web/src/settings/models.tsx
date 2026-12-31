@@ -1,5 +1,6 @@
 import { parseAccount, object, type Account } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { app } from "../chats/state.ts"
 import { timeOf } from "../chats/when.ts"
 import { Field, Submit } from "../gate/fields.tsx"
@@ -34,8 +35,8 @@ export function ModelsPage({ me }: { me: Me }) {
   const shared = [...new Set(models?.models.filter((m) => m.from !== null).map((m) => m.ref.account))].map((id) => { const of = models!.models.filter((m) => m.ref.account === id); return { id, name: of[0]!.accountName, from: of[0]!.from, models: of.map((m) => m.name) } })
   const why = (id: string) => models?.problems.find((p) => p.account === id)?.why
   const change = (id: string) => (open === id ? setOpen(undefined) : (setOpen(id), setSaid("")))
-  const saved = (id: string, words: string) => { setOpen(undefined); setSaid(words); requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-glide="${id}"] > button`)?.focus()) }
-  const gone = (words: string) => { setOpen(undefined); setSaid(words); back() }
+  const saved = (id: string, words: string) => { flushSync(() => { setOpen(undefined); setSaid(words) }); requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-glide="${id}"] > button`)?.focus()) }
+  const gone = (words: string) => { flushSync(() => { setOpen(undefined); setSaid(words) }); back() }
 
   return <>
     <section className="part">
@@ -75,7 +76,8 @@ export function ModelsPage({ me }: { me: Me }) {
   </>
 }
 
-function Line({ id, name, what, state, why, open, onOpen, children }: { id: string; name: string; what: string; state: string; why: string | undefined; open: boolean; onOpen: (id: string) => void; children: React.ReactNode }) {
+/** One of several, with its name and what it is now. `Change` opens it in place. */
+export function Line({ id, name, what, state, why, open, onOpen, children }: { id: string; name: string; what: string; state: string; why: string | undefined; open: boolean; onOpen: (id: string) => void; children: React.ReactNode }) {
   return <li data-glide={id}><div><b>{name}</b>{state && <span className="state small">{state}</span>}<p className="small muted">{what}</p>{why && <p className="small muted">{why}</p>}</div>
     <button className="button" aria-expanded={open} aria-label={`${open ? "Close" : "Change"} ${name}`} onClick={() => onOpen(id)}>{open ? "Close" : "Change"}</button>
     {open && <div className="link unfolds" ref={unfolds}>{children}</div>}</li>
@@ -118,9 +120,8 @@ function Remove({ name, shared = false, verb, path, onGone }: { name: string; sh
     : <div><button type="button" className="text-button" ref={first} aria-label={`${verb} ${verb === "Remove" ? name : `of ${name}`}`} onClick={() => { setSure(true); requestAnimationFrame(() => keep.current?.focus()) }}>{verb}</button></div>
 }
 
-/** What the owner allows, with what the server says about the risk. */
-/** A switch that the owner turns for everyone. */
-export function Allow({ name, note, on: was, path, onLost, onDone }: { name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
+/** A switch that the owner turns for everyone, with what the server says about the risk. `trying`: said while it is being turned on, if that takes a moment. */
+export function Allow({ name, note, on: was, path, trying, onLost, onDone }: { trying?: string; name: string; note: string; on: boolean; path: string; onLost: () => void; onDone: (on: boolean) => void }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? was, id = useId()
   async function turn() {
     if (asked !== undefined) return
@@ -130,5 +131,6 @@ export function Allow({ name, note, on: was, path, onLost, onDone }: { name: str
   }
   return <div><div className="turn"><div><b id={id}>{name}</b><p className="small muted">{note.split(/(https:\/\/\S*[^\s.,])/).map((x, i) => (i % 2 ? <a key={i} className="text-button" href={x} target="_blank" rel="noopener noreferrer">{new URL(x).hostname}</a> : x))}</p></div>
       <button className="switch" role="switch" aria-checked={on} aria-disabled={asked !== undefined} aria-labelledby={id} onClick={() => void turn()} /></div>
+    {trying && <p className="small muted" role="status">{asked ? trying : ""}</p>}
     <p className="problem" role="alert">{problem}</p></div>
 }

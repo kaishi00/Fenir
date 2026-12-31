@@ -1,5 +1,5 @@
 // The edge of a panel beside the page. It shows itself only under the pointer or the keyboard.
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react"
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react"
 import { aboutLeast, aboutMost, dragTo, narrowest, panels, resize, strip, useAboutWidth, useListWidth, widest } from "./panels.ts"
 
 const useMost = (f: () => number) => useSyncExternalStore((on) => { addEventListener("resize", on); return () => removeEventListener("resize", on) }, f)
@@ -20,9 +20,9 @@ export function ListEdge() {
     press={() => resize({ collapsed: !collapsed })} reset={() => resize({ list: 0, collapsed: false })} />
 }
 export function AboutEdge() {
-  const width = useAboutWidth(), most = useMost(aboutMost), within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
+  const width = useAboutWidth(), most = useMost(aboutMost), shows = panels.get().open === "browser" ? "browser" : "about", within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
   return <Edge name="Width of the panel" className="edge about-edge" grows={-1} width={width} least={aboutLeast} most={most} says={`${width} pixels`}
-    to={(w) => resize({ about: within(w) }, false)} dropped={() => resize({})} step={(by) => resize({ about: within(width + by) })} press={() => {}} reset={() => resize({ about: 0 })} />
+    to={(w) => resize({ [shows]: within(w) }, false)} dropped={() => resize({})} step={(by) => resize({ [shows]: within(width + by) })} press={() => {}} reset={() => resize({ [shows]: 0 })} />
 }
 
 function Edge({ name, className, width, least, most, says, grows, to, dropped, step, press, reset }: Way) {
@@ -47,8 +47,12 @@ function Edge({ name, className, width, least, most, says, grows, to, dropped, s
     dropped(d.was)
   }
   useEffect(() => () => { if (drag.current) document.body.classList.remove("dragging") }, []) // it can go while it is held
-  // The panel moves from under the pointer, and the browser would begin to drag a link that is there then.
-  const hold = (e: MouseEvent<HTMLElement>) => { e.preventDefault(); e.currentTarget.focus({ preventScroll: true }) }
+  // What comes to lie under the pointer, such as a link in the list, would be dragged instead.
+  useEffect(() => {
+    const only = (e: DragEvent) => { if (drag.current) e.preventDefault() }
+    addEventListener("dragstart", only)
+    return () => removeEventListener("dragstart", only)
+  }, [])
   const key = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (e.key === "ArrowRight") step(24 * grows)
@@ -59,5 +63,5 @@ function Edge({ name, className, width, least, most, says, grows, to, dropped, s
   }
   return <div className={className} role="separator" aria-orientation="vertical" tabIndex={0} aria-label={name} title="Drag to resize, double-click to reset"
     aria-valuemin={least} aria-valuemax={most} aria-valuenow={width} aria-valuetext={says}
-    onMouseDown={hold} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={reset}><i /></div>
+    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={reset}><i /></div>
 }

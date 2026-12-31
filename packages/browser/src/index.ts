@@ -1,3 +1,4 @@
-export { openBrowsers, type Browsers, type Done, type Act, type Input, type Seen, type Picture } from "./browsers.ts"
-export { checkBox, NoBrowser, type Place } from "./box.ts"
+export { openBrowsers, type Browsers, type Done, type Act, type Input, type Seen, type Picture, type Kept } from "./browsers.ts"
+export { checkBox } from "./box.ts"
+export { NoBrowser, type Place } from "./place.ts"
 export { joinBrowsers, type JoinedBrowsers } from "./join.ts"

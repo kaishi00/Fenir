@@ -158,9 +158,9 @@ test("each person's list has the models they can use", async (t) => {
   const a = await app(t), ana = a.person("Ana", "owner")
   assert.deepEqual(await a.ok(ana, "GET", "/v1/models"), {
     models: [
-      { ref: model, name: "Stand-in", accountName: "Stand-in", from: null, context: null, efforts: ["off", "low", "medium", "high"], guessed: false, effort: "medium", fast: { costs: "price", times: 2 }, tools: true },
-      { ref: { account: "stand-in", model: "stand-in-2" }, name: "Another stand-in", accountName: "Stand-in", from: null, context: null, efforts: ["low", "medium", "high", "xhigh", "max"], guessed: false, effort: null, fast: null, tools: true },
-      { ref: { account: "stand-in", model: "stand-in-small" }, name: "Small stand-in", accountName: "Stand-in", from: null, context: 1400, efforts: [], guessed: false, effort: null, fast: null, tools: true },
+      { ref: model, name: "Stand-in", accountName: "Stand-in", from: null, context: null, efforts: ["off", "low", "medium", "high"], guessed: false, effort: "medium", fast: { costs: "price", times: 2 }, tools: true, sees: null },
+      { ref: { account: "stand-in", model: "stand-in-2" }, name: "Another stand-in", accountName: "Stand-in", from: null, context: null, efforts: ["low", "medium", "high", "xhigh", "max"], guessed: false, effort: null, fast: null, tools: true, sees: null },
+      { ref: { account: "stand-in", model: "stand-in-small" }, name: "Small stand-in", accountName: "Stand-in", from: null, context: 1600, efforts: [], guessed: false, effort: null, fast: null, tools: true, sees: null },
     ], problems: [], loading: [], pins: [],
   })
 })

@@ -52,7 +52,7 @@ describe("a scheduled task", { tags: ["schedule.run"] }, () => {
     assert.deepEqual(told(), [["answered", "It will rain"]])
     // It is its bot's own work, so it is that bot there, and there is no copy anywhere.
     assert.ok(a.ai.asked[0]!.system.includes("walnuts"))
-    assert.deepEqual(a.ai.asked[0]!.tools.map((x) => x.name).sort(), ["end_task", "note", "read", "search_memory"])
+    assert.deepEqual(a.ai.asked[0]!.tools.map((x) => x.name).sort(), ["end_task", "make_file", "note", "read", "search_memory"])
     assert.deepEqual([await fenir(chat), await fenir(home)], [[], []])
     // Reading it on one device is reading it in Inbox. What the person has it do there stays there.
     const last = (await a.messages(ana, task)).at(-1)!
@@ -197,8 +197,9 @@ describe("a scheduled task under way", { tags: ["schedule.run"] }, () => {
     assert.equal((await a.call(ana, "POST", `/v1/schedules/${reminder}/turn`, { what: "try" })).status, 409)
   })
 
-  test("two of them are done at a time, so what the person asks for has room", async (t) => {
+  test("they take half of the places, so what the person asks for has room", async (t) => {
     const waits: (() => void)[] = [], { a, ana, clock, chat, set, calls, run, one } = await setup(t, { wait: () => new Promise<void>((r) => waits.push(r)) }), ids: string[] = []
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 4 })
     for (const n of [1, 2, 3]) ids.push(await set(`use note 1 ${n} // say Done`))
     clock.now = first
     await until("two of them", () => calls.length === 2)
