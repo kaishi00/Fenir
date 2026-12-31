@@ -6,7 +6,7 @@ import type { Db } from "../storage.ts"
 const instead = "The person deleted this file."
 /** Takes out of an answer that has ended what its bot wrote for files that were deleted. All else that it said and did stays, without its thoughts there, which can repeat it. In the caller's transaction. */
 export function forgetMade(db: Db, message: string): void {
-  const gone = db.prepare("SELECT d.value ->> 'id' AS id FROM messages m, json_each(m.did) d WHERE m.id = ? AND m.did IS NOT NULL AND d.value ->> 'kind' = 'made' AND NOT EXISTS (SELECT 1 FROM files WHERE id = d.value ->> 'id')").all(message).map((r) => `Made: ${codeOf(r.id as string)},`)
+  const gone = db.prepare("SELECT d.value ->> 'id' AS id FROM messages m, json_each(m.did) d WHERE m.id = ? AND m.did IS NOT NULL AND d.value ->> 'kind' = 'made' AND d.value ->> 'page' IS NULL AND NOT EXISTS (SELECT 1 FROM files WHERE id = d.value ->> 'id')").all(message).map((r) => `Made: ${codeOf(r.id as string)},`)
   if (!gone.length) return
   const turns: { nr: number; text: string; calls: ToolCall[]; changed: boolean }[] = []
   const parts = db.prepare("SELECT nr, text, call, name, input, result FROM parts WHERE message = ? ORDER BY nr").all(message) as { nr: number; text: string; call: string | null; name: string; input: string; result: string | null }[]

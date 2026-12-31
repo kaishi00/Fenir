@@ -71,7 +71,7 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
         r.signal.throwIfAborted()
         return { text, calls: [], tokens: { input: 50, output: 20, cached: 0 }, cut: false, kept: "{}" }
       }
-      pictures.push((await Promise.all(r.messages.map(async (m, i) => (m.from === "person" ? (await picturesOf(m)).map((p) => `${i} ${p.type} ${p.data}`) : [])))).flat())
+      pictures.push((await Promise.all(r.messages.map(async (m, i) => ("pictures" in m ? (await picturesOf(m)).map((p) => `${i} ${p.type} ${p.data}`) : [])))).flat())
       notes.push(r.messages.flatMap((m, i) => (m.from === "person" && m.notes ? [`${i} ${m.notes}`] : [])))
       r = { ...r, messages: r.messages.map((m) => (m.from === "person" ? { from: m.from, text: m.text } : m)) }
       asked.push(r)

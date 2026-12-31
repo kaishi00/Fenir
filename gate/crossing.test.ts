@@ -127,11 +127,11 @@ if (!process.env.FENIR_GATE_COPY)
       fs.cpSync(path.join(root, "gate"), path.join(copy, "gate"), { recursive: true })
       fs.cpSync(path.join(root, "e2e"), path.join(copy, "e2e"), { recursive: true })
       fs.copyFileSync(path.join(root, "package.json"), path.join(copy, "package.json"))
-      for (const p of ["protocol", "home", "engine", "server", "runner"]) {
+      for (const p of ["protocol", "home", "engine", "browser", "server", "runner"]) {
         fs.cpSync(path.join(root, "packages", p), path.join(copy, "packages", p), { recursive: true, filter: (f) => path.basename(f) !== "node_modules" })
       }
       const link = (from: string, to: string) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.symlinkSync(from, to, "junction") }
-      for (const p of ["protocol", "home", "engine"]) link(path.join(copy, "packages", p), path.join(copy, "node_modules", "@fenir", p))
+      for (const p of ["protocol", "home", "engine", "browser"]) link(path.join(copy, "packages", p), path.join(copy, "node_modules", "@fenir", p))
       for (const [p, ...library] of [["runner", "@anthropic-ai", "sandbox-runtime"], ["engine", "@earendil-works", "pi-ai"], ["server", "pdfjs-dist"]] as const)
         link(fs.realpathSync(path.join(root, "packages", p, "node_modules", ...library)), path.join(copy, "node_modules", ...library))
       const { NODE_TEST_CONTEXT: _, ...env } = process.env // set in here, it would keep the inner run from testing
