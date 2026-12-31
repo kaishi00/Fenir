@@ -280,6 +280,11 @@ test("on a Mac, a job has its own place in the folders Apple's programs share", 
   assert.deepEqual(shared.flatMap((at) => fs.readdirSync(at)).filter((f) => f === ben || printed.includes(`name: ${f}\n`)), [])
 })
 
+test("on a Mac, git says nothing of its own about a home that is new to it", { skip: process.platform !== "darwin" }, async (t) => {
+  const c = computer(t), { printed } = await c.end(c.start("git init -q . && git status --short && git --version"))
+  assert.match(printed, /^git version [^\n]+\n$/)
+})
+
 test("a refused site is named in the output", async (t) => {
   const c = computer(t)
   const work = c.work("j1")

@@ -8,8 +8,11 @@ import { newId } from "../ids.ts"
 import { rise } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { Sign, taskSays, useDoing } from "../status.tsx"
+import { useList } from "../settings/lists.ts"
+import { panels, resize } from "../frame/panels.ts"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
+import { openChanges, worksInCode } from "./code.tsx"
 import { limitAll, moreTasks, tasks as load, taskPages, type Limits } from "./load.ts"
 import { plain } from "./split.ts"
 import { fits, Menu } from "./menu.tsx"
@@ -120,16 +123,17 @@ function LimitsOfAll({ now }: { now: Limits }) {
 
 /** What a person starts themselves. The ID is made once, so that asking again after no answer starts no second one. */
 function Start({ from: here, bot, onClose }: { from: string; bot: Bot; onClose: () => void }) {
-  const [from] = useState(here), [goal, setGoal] = useState(""), [task, setTask] = useState(newId), { busy, problem, ask } = useAsk(), id = useId(), box = useRef<HTMLFormElement>(null), input = useRef<HTMLTextAreaElement>(null)
+  const [from] = useState(here), [goal, setGoal] = useState(""), [task, setTask] = useState(newId), { busy, problem, ask } = useAsk(), repositories = useList("repositories"), [picked, setPicked] = useState(""), repository = repositories?.find((r) => r.id === picked), id = useId(), box = useRef<HTMLFormElement>(null), input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { rise(box.current); input.current?.focus() }, [])
   async function start(e?: React.FormEvent) {
     e?.preventDefault()
-    if (goal.trim() && await ask("starting", () => askMine("POST", "/v1/tasks", { id: task, from, goal }))) onClose()
+    if (goal.trim() && await ask("starting", () => askMine("POST", "/v1/tasks", { id: task, from, goal, ...(repository ? { repository: repository.id } : {}) }))) onClose()
   }
   return <form className="fact" ref={box} onSubmit={(e) => void start(e)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose() } }}>
     <label htmlFor={id} className="label">What {bot.name} should do</label>
     <textarea id={id} ref={input} className="input" rows={3} maxLength={8000} readOnly={!!busy} value={goal} placeholder="Find a week in Portugal in May that fits our budget" aria-describedby={`${id}more`} onChange={(e) => { setGoal(e.target.value); setTask(newId()) }} />
-    <p className="small muted" id={`${id}more`}>It gets only what you write here, and none of this chat.</p>
+    <p className="small muted" id={`${id}more`}>It gets only what you write here, and none of this chat.{repository && " It works in a copy, on a branch of its own."}</p>
+    {!!repositories?.length && <div className="in-repository"><span className="small muted">Works in</span><Menu side="left" label={`${repository?.name ?? "No repository"}, change`} button={<><b>{repository?.name ?? "No repository"}</b><Icon name="down" size={15} /></>} items={[{ id: "", name: "No repository" }, ...repositories.map((r) => ({ id: r.id, name: r.name }))]} chosen={repository?.id ?? ""} onChoose={(x) => { setPicked(x); if (!busy) setTask(newId()) }} /></div>}
     <div className="buttons"><button className="button first" aria-disabled={!goal.trim() || !!busy}>{busy ? "Starting" : "Start"}</button><button type="button" className="button quiet-button" onClick={onClose}>Cancel</button></div>
     <p className="problem small" role="alert">{problem}</p>
   </form>
@@ -147,13 +151,14 @@ const isFull = (t: { most: number | null; used: number }) => t.most !== null && 
 const useHelped = (task: string) => useStore(app, (a) => Object.values(a.data.chats).some((c) => c.task?.from === task))
 /** In a task, above the box to write in: what it is doing and what it needs. */
 export function TaskLine({ chat }: { chat: Has }) {
-  const { task: t } = chat, now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot]), files = useStore(app, (a) => waitsFor(messagesIn(a, chat.id)) > 0)
+  const { task: t } = chat, now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot]), files = useStore(app, (a) => waitsFor(messagesIn(a, chat.id)) > 0), sees = useStore(panels, (p) => p.open === "changes")
   const own = t.most, full = t.state === "waiting" && isFull(t), helped = useHelped(chat.id), lead = useStore(app, (a) => a.data.chats[t.from]?.task), ofLead = t.why === "limit" && !full && !!lead && isFull(lead), together = t.why === "limit" && !full && !ofLead, others = useStore(app, (a) => (t.waits ?? []).map((id) => a.data.chats[id]).map((c) => (c ? `“${c.title}”` : "another one")).join(", "))
   const says = t.state === "queued" ? files ? "It begins once its files are here." : `It begins when another one is finished.${page ? ` ${page.limits.atOnce} run at once.` : ""}`
     : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "approval" ? "It asked something above, and goes on when you answer." : full ? `It has used ${many(t.used)} tokens${helped ? " with its helpers" : ""}, and may use ${many(own ?? t.used)}.` : t.why === "others" ? t.begun ? `It goes on once it has heard from these: ${others}.` : `It begins once these have ended: ${others}.` : ofLead ? "The task that it helps has used all that it may use. You can allow more there." : together ? "The tasks for this have used all that they may use together. You can allow more in the chat it belongs to." : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
       : t.state === "stopped" ? "It goes on only if you write to it." : t.state === "partly" && t.why === "unsaid" ? "It ended without saying whether all of it is done." : t.why === "before" ? "It never began, because one that it needed isn’t done." : ""
   return <div className="task-line"><p role="status"><span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>{says && <span className="small muted">{says}</span>}</p>
     <div className="buttons">
+      {worksInCode(chat) && <button type="button" className="button" data-panel="changes" aria-expanded={sees} onClick={() => (sees ? resize({ open: "" }, false) : openChanges())}>Changes</button>}
       {t.why === "others" && <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("begin", () => askMine("POST", `/v1/tasks/${chat.id}/begin`))}>{t.begun ? busy === "begin" ? "Going on" : "Go on without them" : busy === "begin" ? "Beginning" : "Begin now"}</button>}
       {full && own !== null && <><button type="button" className="button first" aria-disabled={!!busy} onClick={() => void ask("more", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: Math.max(own, t.used) + more }))}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button>
         <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("all", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: null }))}>{busy === "all" ? "Allowing" : "No limit"}</button></>}
@@ -165,6 +170,7 @@ export function TaskLine({ chat }: { chat: Has }) {
 export function AboutTask({ chat }: { chat: Has }) {
   const { task: t } = chat, { problem, ask } = useAsk(), own = t.most, helped = useHelped(chat.id)
   return <section><h2 className="label">What it was asked to do</h2><p className="goal">{t.goal}</p>
+    {t.code && <p className="small muted">It works in {t.code.name}, on the branch {t.code.branch}.</p>}
     <p className="small muted">It has used {many(t.used)} tokens{helped && " with its helpers"}. What a provider had saved counts a tenth.</p>
     {t.group && <p className="small muted">It counts with the others that its bot started for the same thing.</p>}
     <div className="budget small muted">{t.group ? "By itself it may" : "It may"} use <Budget now={own} whose="this task" side="left" onChoose={(most) => void ask("budget", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))} /></div>

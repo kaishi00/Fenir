@@ -1,0 +1,81 @@
+// A bot that is to work in a repository which Fenir doesn't know yet adds it. If the person wrote
+// its address or folder themselves, it just does. One that it has from elsewhere, such as a page or
+// a file, needs their yes first, unless they let the bot do everything without asking.
+import { randomUUID } from "node:crypto"
+import type { Repository } from "@fenir/protocol"
+import type { AskPerson } from "../approvals.ts"
+import type { Chats } from "../chats.ts"
+import type { Level } from "../command-tool.ts"
+import { Refused } from "../commands.ts"
+import { readable } from "../memory/readable.ts"
+import type { Access } from "../storage.ts"
+import type { Work } from "./work.ts"
+
+const exact = (x: string) => x.replace(/[\\.*+?^${}()|[\]/]/g, "\\$&")
+const isFolder = (x: string) => /^(?:~?[/\\]|[A-Za-z]:[/\\])/.test(x), noEnd = (x: string) => x.replace(/[/\\]+$/, "")
+/** An address without how it is reached, so that all ways to write it are one: "github.com/ana/kitchen". */
+const plain = (x: string): { host: string; path: string } | undefined => {
+  const m = /^(?:(?:https|ssh):\/\/)?(?:[^/@\s]+@)?([\w.-]+(?::\d+(?=\/))?)[:/]+([^\s]+?)(?:\.git)?\/*$/i.exec(x)
+  return m ? { host: m[1]!.toLowerCase(), path: m[2]! } : undefined
+}
+const same = (x: string, other: string | null): boolean => {
+  if (other === null) return false
+  if (isFolder(x) || isFolder(other)) return noEnd(x) === noEnd(other)
+  const a = plain(x), b = plain(other)
+  return !!a && !!b && a.host === b.host && a.path.toLowerCase() === b.path.toLowerCase()
+}
+
+/** Whether a text has this folder or address in it, whole. One that only begins like it is another one. */
+export function namesPlace(text: string, place: string): boolean {
+  const said = text.normalize("NFC"), x = place.normalize("NFC"), before = "(?<![\\p{L}\\p{N}\\p{M}_.~@:/\\\\-])"
+  if (isFolder(x)) {
+    const folder = noEnd(x)
+    return /[/\\][^/\\]+$/.test(folder) && new RegExp(`${before}${exact(folder)}(?:[/\\\\](?![\\p{L}\\p{N}_.])|(?![\\p{L}\\p{N}\\p{M}_/\\\\-]|\\.[\\p{L}\\p{N}_]))`, "u").test(said)
+  }
+  const a = plain(x)
+  if (!a) return false
+  // On GitHub everything after the name is a page of that repository. Elsewhere it can be another one.
+  const more = a.host === "github.com" && /^[^/]+\/[^/]+$/.test(a.path) ? "" : "|\\/[\\p{L}\\p{N}_.-]"
+  return new RegExp(`${before}(?:(?:https?|ssh):\\/\\/)?(?:[\\w.-]+@)?${exact(a.host)}[:/]${exact(a.path)}(?:\\.git)?(?![\\p{L}\\p{N}\\p{M}_-]|\\.[\\p{L}\\p{N}_]${more})`, "iu").test(said)
+}
+
+export type Places = {
+  /** Those that there are. Undefined: its bot runs no commands, so it can't work in any. */
+  all(a: Access, chat: string): Repository[] | undefined
+  /** By its name, folder or address. One that isn't there yet is added, and the person asked if they have to be. */
+  get(a: Access, chat: string, message: string, what: string, signal: AbortSignal): Promise<Repository>
+}
+export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add" | "ownsFolders">, levelOf: (a: Access, chat: string) => Level, ask: AskPerson): Places {
+  const all: Places["all"] = (a, chat) => (levelOf(a, chat) === "off" ? undefined : work.list(a))
+  /** What the person wrote in this chat, as far as it isn't forgotten. */
+  function named(a: Access, chat: string, place: string): boolean {
+    const db = chats.open(a), read = readable(db)
+    return db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person'").all(chat).some((m) => namesPlace(read(m.id as string, m.text as string), place))
+  }
+  return {
+    all,
+    async get(a, chat, message, what, signal) {
+      const there = all(a, chat), known = () => work.list(a).find((r) => r.name === what) ?? work.list(a).find((r) => r.name.toLowerCase() === what.toLowerCase() || same(what, r.folder) || same(what, r.address) || same(what, r.remote))
+      if (!there) throw new Refused("You can't work in repositories.")
+      const has = known()
+      if (has) return has
+      const folder = isFolder(what)
+      if (!folder && !/^(?:https|ssh):\/\/[^\s]+$|^[\w.-]+@[\w.-]+:[^\s]+$/i.test(what)) throw new Refused(`There is no repository "${what}". Give its folder, such as ~/code/kitchen, or its address, which starts with https:// or looks like git@github.com:someone/something.git. Ask the person if you don't know it.`)
+      if (folder && !work.ownsFolders(a)) throw new Refused("Only Fenir's owner can add a folder of this computer. Use the repository's address.")
+      if (levelOf(a, chat) !== "trusted" && !named(a, chat, what)) {
+        const said = await ask(a, chat, message, { of: "repository", value: what, title: `${chats.bot(a, chats.get(a, chat).bot).name} wants to add a repository and work in it.`, may: ["once"] }, signal)
+        if (said === "declined") throw new Refused("The person said no, so this repository wasn't added. Don't get at it in another way.")
+        if (said === "withdrawn") throw new Refused("Nobody allowed this, so the repository wasn't added.")
+        if (!all(a, chat)) throw new Refused("You can't work in repositories.") // turned off meanwhile
+      }
+      // Another way to write one that is there, such as ~ or a folder in it.
+      const at = await work.look(a, folder ? { folder: what } : { address: what }), same1 = work.list(a).find((r) => (at.folder ? r.folder === at.folder : same(at.address!, r.address)))
+      signal.throwIfAborted()
+      if (same1) return same1
+      const names = new Set(work.list(a).map((r) => r.name.toLowerCase()))
+      let name = at.name
+      for (let n = 2; names.has(name.toLowerCase()); n++) name = `${at.name} ${n}`
+      return work.add(a, randomUUID(), { ...(at.folder ? { folder: at.folder } : { address: at.address! }), base: at.base, name })
+    },
+  }
+}

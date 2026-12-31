@@ -1,6 +1,7 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
+import { coding, kitchen } from "./coding.ts"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
@@ -80,6 +81,10 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
       server.tell({ kind: "message", message: { id: `message-9${i}`, chat: c.id, n: 9100 + i, created: 1767604500000, text: "", from: "model", model: { account: "account-1", model: "stand-in" }, state: "writing", did: [{ kind: "approval", id: `approval-${i}`, of: "command", value: "git push origin a-branch-with-a-long-name", title: "Sends the fix to GitHub.", may: ["once", "chat", "always"], answer: "open" }] } } as never, { kind: "chat", chat: { ...c, n: 9200 + i, doing: "asks" } } as never)
     await expect(page.getByRole("article")).toHaveCount(2)
   },
+  "what a task changed": async (page, open) => { const s = await coding(page, open); await button(page, "Changes").click(); await s.panel.getByRole("button", { name: /^tea\.ts/ }).click(); await s.panel.getByRole("region", { name: /tea\.ts/ }).waitFor() },
+  "a task that asks before it pushes": async (page, open) => { const s = await coding(page, open); await s.did([{ kind: "edited", files: ["src/tea.ts"] }, { kind: "approval", id: "approval-1", of: "push", value: kitchen.remote!, title: "Fenir wants to push its changes to kitchen.", command: "Offer more tea", may: ["once", "always"], answer: "open" }], true); await button(page, "Push it").waitFor() },
+  "a new task in a repository": async (page, open) => { await coding(page, open, { path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Tasks/ }).click(); await button(page, "New task").click(); await button(page, "No repository, change").click() },
+  "Repositories": async (page, open) => { await coding(page, open, { path: "/settings/repositories" }); await button(page, "Change kitchen").click(); await button(page, "Remove it from Fenir").click(); await button(page, "Add a repository").click() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })

@@ -11,6 +11,7 @@ import { Refused } from "./commands.ts"
 import { cameTo, readableOf, roomIn } from "./context.ts"
 import { readable } from "./memory/readable.ts"
 import { note } from "./notices/store.ts"
+import { branchFor } from "./code/branch.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "./storage.ts"
 import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, hasToRead, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
@@ -49,7 +50,7 @@ export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
 export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
@@ -383,6 +384,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (lead && helps(db, o.from)) throw new Refused("A helper can't start another one.")
     const own = o.model ?? (lead ? null : modelFor(a, from.bot)) ?? choiceOf(from) // a helper goes on with its task's
     if (o.model === undefined && !own && !chats.modelOf(a, o.from)) throw new Refused("Choose a model first.") // one of a schedule is there in any case, and says what it lacks
+    const code = o.repository === undefined ? undefined : db.prepare("SELECT id, name FROM repositories WHERE id = ?").get(o.repository)
+    if (o.repository !== undefined && !code) throw new NotFound()
     db.prepare("INSERT INTO chats (id, bot, kind, parent, n, title, account, model, effort, fast, created, active) VALUES (?, ?, 'task', ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, from.bot, o.from, nextN(db), title, ...cells(own), now(), now())
     const { id: said, created } = fenirSays(db, o.id, { kind: "goal" }, { now: now(), text: goal, wakes: true, outside: o.outside ?? false })
     if (o.next?.repair) repair(db, o.next.together)
@@ -393,6 +396,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false))
     as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
     for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
+    if (code) db.prepare("INSERT INTO copies (chat, repository, name, branch) VALUES (?, ?, ?, ?)").run(o.id, code.id!, code.name!, branchFor(title, o.id))
   }
 
   return {

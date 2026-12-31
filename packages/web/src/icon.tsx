@@ -26,6 +26,7 @@ const drawings = {
   chip: "M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3",
   bars: "M5 19v-6M10 19V9M15 19v-8M20 19V5",
   leave: "M13 4.500H5v15h8M10 12h10M16.500 8.500L20 12l-3.500 3.500",
+  code: "M9 7l-5 5 5 5M15 7l5 5-5 5",
   drop: "M12 4c3.5 4 5.5 6.8 5.5 9.7a5.5 5.5 0 0 1-11 0C6.5 10.8 8.500 8 12 4z",
 }
 export type IconName = keyof typeof drawings

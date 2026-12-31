@@ -4,6 +4,7 @@ import { About } from "../chats/about.tsx"
 import { BusyFace, Face, inColorOf } from "../chats/bot.tsx"
 import { BotBrowser, Taken } from "../chats/browser.tsx"
 import { Chat, useGone } from "../chats/chat.tsx"
+import { CodeChanges, worksInCode } from "../chats/code.tsx"
 import { Composer } from "../chats/composer.tsx"
 import { line } from "../chats/connection.ts"
 import { Beside, titleOf } from "../chats/lists.tsx"
@@ -79,7 +80,7 @@ export function Frame({ me }: { me: Me }) {
       </div></div>
       <div className="dock"><div className={now.id === "home" ? "in wide-in" : "in"}><div className="home-main"><Told /><Left />{chat && bot && <Taken chat={chat.id} bot={bot} />}{writes && <Composer place={now} />}</div></div></div>
     </main>
-    <Side open={about ? open : ""} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : <About chat={chat} bot={bot} />)}</Side>
+    <Side open={about ? open : ""} width={aboutWidth} browser={bot ? say("{bot}’s browser", { bot: bot.name }) : ""} edge={<AboutEdge />}>{(view) => chat && (view === "tasks" ? bot && <Tasks key={bot.id} chat={chat} bot={bot} /> : view === "browser" ? bot?.browser && <BotBrowser key={chat.id} chat={chat.id} bot={bot} /> : view === "changes" ? worksInCode(chat) && <CodeChanges key={chat.id} chat={chat} /> : <About chat={chat} bot={bot} />)}</Side>
     <Bar now={now} covered={covered} />
   </div>
 }
@@ -143,13 +144,13 @@ function Left() {
 function Side({ open: view, width, browser, edge, children }: { open: Panels["open"]; width: number; browser: string; edge: React.ReactNode; children: (view: Panels["open"]) => React.ReactNode }) {
   const open = !!view, side: RefObject<HTMLElement | null> = useRef(null), was = useRef(open), [there, setThere] = useState(open), last = useRef(view), full = useRef(width)
   if (view) { last.current = view; full.current = width } // it still shows that while it slides out
-  const shows = last.current, name = shows === "tasks" ? say("Tasks", "of a bot") : shows === "browser" ? browser : say("Profile", "what there is to know about a chat and its bot"), showed = useRef({ shows, wide: 0 })
+  const shows = last.current, name = shows === "tasks" ? say("Tasks", "of a bot") : shows === "browser" ? browser : shows === "changes" ? say("Changes", "what a task changed in the code") : say("Profile", "what there is to know about a chat and its bot"), showed = useRef({ shows, wide: 0 })
   useLayoutEffect(() => {
     if (open === was.current) return
     was.current = open
     // On a phone it covers the page. The focus goes in with it, and back to where it was opened.
     if (open && onPhone()) side.current?.querySelector("button")?.focus({ preventScroll: true })
-    else if (!open && (onPhone() || side.current?.contains(document.activeElement) || document.activeElement === document.body /* its edge was dragged shut */)) side.current?.parentElement?.querySelector<HTMLElement>(`.top [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
+    else if (!open && (onPhone() || side.current?.contains(document.activeElement) || document.activeElement === document.body /* its edge was dragged shut */)) side.current?.parentElement?.querySelector<HTMLElement>(`.page [data-panel="${last.current}"]`)?.focus({ preventScroll: true })
     const app = side.current?.parentElement, wide = `${side.current?.offsetWidth || 340}px`
     if (open) { setThere(true); if (onPhone()) move(side.current, [{ transform: `translateX(${100 * forward()}%)` }, { transform: "none" }], 300); else move(app, [{ "--about": "0px" } as Keyframe, { "--about": app!.style.getPropertyValue("--about") } as Keyframe], 340); return }
     const a = onPhone() ? move(side.current, [{ transform: "none" }, { transform: `translateX(${100 * forward()}%)` }], 240, { fill: "forwards" }) : move(app, [{ "--about": wide } as Keyframe, { "--about": "0px" } as Keyframe], 260)
@@ -162,8 +163,8 @@ function Side({ open: view, width, browser, edge, children }: { open: Panels["op
     showed.current = { shows, wide: open ? parseFloat(e?.parentElement?.style.getPropertyValue("--about") ?? "") || 0 : 0 }
   })
   if (!open && !there) return null
-  return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" ? name : say("About this chat")} data-shows={shows} inert={!open}>
-    <div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{shows === "browser" ? say("Close {what}", { what: name }) : shows === "tasks" ? say("Close the tasks") : say("Close the profile")}</span></button></div>
+  return <>{open && edge}<aside className="side" ref={side} aria-label={shows === "tasks" ? say("Its tasks") : shows === "browser" ? name : shows === "changes" ? say("What it changed") : say("About this chat")} data-shows={shows} inert={!open}>
+    <div className="side-top"><h2 className="cut">{name}</h2><button className="tool" title={say("Close", "a button")} onClick={() => resize({ open: "" }, false)}><Icon name="close" /><span className="unseen">{shows === "browser" ? say("Close {what}", { what: name }) : shows === "tasks" ? say("Close the tasks") : shows === "changes" ? say("Close the changes") : say("Close the profile")}</span></button></div>
     <div className="side-in" key={shows} style={{ "--wide": `${full.current}px` }}>{children(shows)}</div></aside></>
 }
 

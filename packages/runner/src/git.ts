@@ -1,0 +1,44 @@
+// Git and GitHub's own program, as this computer's owner has them, for what happens to a
+// repository outside of a box. Nothing here runs in a folder that a task works in, and
+// nothing that a task made is ever run: hooks and the like are off, and only bare
+// repositories of Fenir's take in what tasks give.
+import { spawn } from "node:child_process"
+import { CantDo } from "./asks.ts"
+
+/** It ended with an error, and `said` why. */
+export class Failed extends Error {
+  said: string
+  code: number
+  constructor(said: string, code: number) { super(said || `It ended with ${code}`); this.said = said; this.code = code }
+}
+/** Addresses can carry a password. */
+export const withoutSecrets = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, "$1")
+
+type How = { cwd?: string; env?: Record<string, string>; input?: string; signal: AbortSignal; most?: number; ms?: number }
+function start(file: string, args: string[], o: How): Promise<string> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_") || name === "GIT_SSL_CAINFO")) as Record<string, string>
+  return new Promise((done, fail) => {
+    const signal = AbortSignal.any([o.signal, AbortSignal.timeout(o.ms ?? 30 * 60_000)])
+    if (signal.aborted) return fail(signal.reason)
+    const child = spawn(file, args, { ...(o.cwd ? { cwd: o.cwd } : {}), env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GCM_INTERACTIVE: "never", GH_PROMPT_DISABLED: "1", LC_ALL: "C", ...o.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, signal, killSignal: "SIGKILL" })
+    const out: Buffer[] = [], most = o.most ?? 16 << 20
+    let size = 0, err = ""
+    child.stdin.on("error", () => {})
+    child.stdin.end(o.input ?? "")
+    child.stdout.on("data", (d: Buffer) => { if ((size += d.length) <= most) out.push(d); else child.kill("SIGKILL") })
+    child.stderr.on("data", (d) => { err = (err + d).slice(-4000) })
+    child.on("error", (e) => fail(signal.aborted ? signal.reason : (e as NodeJS.ErrnoException).code === "ENOENT" ? new CantDo(`${file === "git" ? "Git" : `The program ${file}`} isn't installed on this computer`) : e))
+    child.on("close", (code) => (code === 0 ? done(Buffer.concat(out).toString("utf8")) : fail(size > most ? new CantDo("It is too large to show") : new Failed(withoutSecrets(err.trim()), code ?? -1))))
+  })
+}
+
+/** Without what a repository, or whoever wrote to it, could have it run. */
+const quiet = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "commit.gpgSign=false", "submodule.recurse=false", "protocol.allow=never", "gc.auto=0", "maintenance.auto=false"]
+/** `reach`: which kinds of address it may use. `own`: with the owner's settings, which hold how they sign in. */
+export function git(args: string[], o: How & { reach?: ("https" | "ssh" | "file")[]; own?: boolean; set?: string[] }): Promise<string> {
+  const set = [...quiet, ...(o.reach ?? []).map((p) => `protocol.${p}.allow=always`), ...o.set ?? []]
+  return start("git", [...set.flatMap((s) => ["-c", s]), ...args], { ...o, env: { ...(o.own ? {} : { GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }), ...o.env } })
+}
+export const gh = (args: string[], o: How) => start("gh", args, o)
+/** As one text, or undefined if it isn't so. */
+export async function maybe(x: Promise<string>): Promise<string | undefined> { try { return (await x).trim() } catch (e) { if (e instanceof Failed) return undefined; throw e } }

@@ -6,6 +6,7 @@ import { NoAnswer, Refused } from "../server.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
+import { forgetLooked } from "./looked.ts"
 import { app, askMine, change, heard, left, Over, putBots, putChat, putChats, putMessages, putPins, putTasks, shown, take } from "./state.ts"
 
 /** Chats that aren't there, or are someone else's. Nobody says which. */
@@ -184,4 +185,4 @@ onUpdate((u) => {
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); if (shown.chat !== undefined) void messages(shown.chat) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); forgetLooked() }

@@ -51,16 +51,17 @@ const taskCore = (name: string) => `You are ${name}, an assistant in Fenir, an a
 - Write in the language of the person's own words.`
 /** The person's own words in a task are never put in short, except where one alone would take too much room. */
 /** `itself`: a schedule began it, so it knows who its bot is and what the person wrote about themselves. */
-export type TaskTold = { itself?: true; tell?: "news" | "once"; goal: string; asked: { text: string; /** When they sent it. */ on?: string | undefined }[] }
+export type TaskTold = { itself?: true; tell?: "news" | "once"; goal: string; asked: { text: string; /** When they sent it. */ on?: string | undefined }[]; code?: { name: string; branch: string } | undefined }
+const codeCore = ({ name, branch }: NonNullable<TaskTold["code"]>) => `# The repository\n\nYou work in a full copy of "${untagged(name)}", on a branch of your own, ${branch}. Commands start in it, and the other tools take paths in it. Nobody else works in it, and the person's own folder doesn't change.\n\n- If there is an AGENTS.md or CLAUDE.md, read it first. It says how work is done there.\n- Keep to what the task needs and to how the code around it is written. Run the tests that show whether it works.\n- Commit what is finished, with messages that say what it does.\n- The person sees your changes file by file, and brings them in. Push, open a pull request or merge only if they asked for it.`
 const cutTo = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, Math.floor(most * 0.75))}\n[… ${text.length - most} characters are left out here …]\n${endOf(text, most)}`)
 /** What is left of its end if so many letters of it are. */
 const endOf = (text: string, most: number): string => text.slice(text.length - Math.floor(most * 0.25))
 type Words = { by: "person" | "bot"; text: string }
 const inTags = ({ by, text }: Words) => `<${by}>\n${untagged(text)}\n</${by}>`
 const quoted = (text: string) => inTags({ by: "person", text })
-function taskSystem(bot: Told, { itself, tell, goal, asked }: TaskTold, summary: string | undefined, said: Words[]): string {
+function taskSystem(bot: Told, { itself, tell, goal, asked, code }: TaskTold, summary: string | undefined, said: Words[]): string {
   return [
-    taskCore(bot.name), ...(itself ? aboutBoth(bot) : []), `# The task\n\n${untagged(goal)}`, ...(tell ? [`# When there is nothing to tell\n\nThis is done again and again, and the person only wants to hear of it when there is something to tell${tell === "once" ? ", which then ends it" : ""}. If there is nothing, or nothing that its last report didn't say already, end it with how "nothing". They don't hear of it then.`] : []), ...(asked.length ? [`# What the person had asked for, in their own words\n\n${asked.map(({ text, on }) => `${quoted(text)}${on ? `\nThey sent this on ${on}.` : ""}`).join("\n")}`] : []),
+    taskCore(bot.name), ...(itself ? aboutBoth(bot) : []), ...(code ? [codeCore(code)] : []), `# The task\n\n${untagged(goal)}`, ...(tell ? [`# When there is nothing to tell\n\nThis is done again and again, and the person only wants to hear of it when there is something to tell${tell === "once" ? ", which then ends it" : ""}. If there is nothing, or nothing that its last report didn't say already, end it with how "nothing". They don't hear of it then.`] : []), ...(asked.length ? [`# What the person had asked for, in their own words\n\n${asked.map(({ text, on }) => `${quoted(text)}${on ? `\nThey sent this on ${on}.` : ""}`).join("\n")}`] : []),
     ...(summary === undefined ? [] : [`# This task so far\n\nIts older part in short.\n\n<summary>\n${summary}\n</summary>`]),
     ...(said.length ? [`# What was written here in that part, word for word\n\nWhat the person wrote is between <person> tags, and what their bot passed on between <bot> tags. All of it still holds, unless something later says otherwise.\n\n${said.map(inTags).join("\n")}`] : []),
   ].join("\n\n")
