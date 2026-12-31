@@ -85,6 +85,9 @@ export async function household(t: TestContext) {
   const canned = standin(), home = await provider()
   t.after(() => home.close())
   const server = openServer(path.join(folder(t), "server"))
+  // Nothing here cuts the power, and waiting for the disk after every step took much of the gate's time.
+  const quick = (db: { exec(sql: string): void }) => db.exec("PRAGMA synchronous = OFF")
+  quick(server.db)
   // Claude Code's stand-in, which says whose sign-in it was given.
   const claude = [process.execPath, path.join(import.meta.dirname, "..", "packages", "server", "test", "claude-stand-in.ts"), path.join(folder(t), "claude.log")]
   /** What each person's devices were told, by the name in their address. */
@@ -160,6 +163,7 @@ export async function household(t: TestContext) {
   async function person(name: string, role: Role): Promise<Person> {
     const id = server.addPerson(name, role)
     const p = { name, role, id, space: server.personalSpace(id) } as Person
+    quick(server.space(server.access(id, p.space)))
     again(p)
     const { code } = await ok(p.key, "POST", "/v1/runners/code")
     who.set(code, name)
