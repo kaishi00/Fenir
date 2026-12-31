@@ -2,6 +2,7 @@
 import type { AddedFile, Bot, Count, Message, Models } from "@fenir/protocol"
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { WithIt } from "../files/files.tsx"
+import { MadeFiles } from "../files/made.tsx"
 import { move, rise, spring } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { useStore } from "../store.ts"
@@ -109,6 +110,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     <p className="small muted">{card.why === "person" ? "It needs an answer from you. Write to it there." : card.why === "unsaid" ? "It ended without saying whether all of it is done." : became[card.state]}</p>
     {m.text && <Markdown text={m.text} live={false} />}
+    {card.files && <MadeFiles of={card.files} />}
     {card.task !== null && <a className="text-button" {...linkTo({ id: "chat", chat: card.task })}>Open the task</a>}
   </article>
 }
@@ -128,6 +130,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task }: { o
     <p className="reply-name"><Face bot={bot} /><b>{bot?.name ?? "Fenir"}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     {m.text && <Markdown text={m.text} live={writing} />}
     {writing && <Now asks={!!m.did?.some((d) => d.kind === "approval" && d.answer === "open")} lost={told} wrote={m.text !== ""} model={model} site={web?.now?.site} />}
+    {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
     {web && !writing && <Looked of={web} />}
     {m.did?.map((d) => d.kind === "asks" ? !writing /* what it still does goes by what holds now */ && <Asks key={d.id} of={d} bot={bot} /> : d.kind === "approval" ? <Approval key={d.id} of={d} bot={bot} /> : d.kind === "browsed" ? <p key="browsed" className="remembered small muted"><Icon name="globe" size={16} /><span>{writing ? "Uses its browser" : "Used its browser"}</span>{bot?.browser && last && <button type="button" className="text-button" onClick={openBrowser}>{writing ? "Watch" : "See the page"}</button>}</p> : d.kind === "suggested" ? <Suggested key={d.id} of={d} bot={bot} /> : d.kind === "remembered" ? <RememberedBy key={d.memory} of={d} bot={bot} /> : d.kind === "forgot" && bot && <Forgot key={d.forget} bot={bot} forget={d.forget} count={d.count} until={d.until} undone={d.undone} />)}
     {m.did?.map((d) => d.kind === "left-out" && bot && <p key="left-out" className="small muted">{d.count === 1 ? "One important restriction" : `${d.count} important restrictions`} of yours didn’t fit beside this message, so {bot.name} may not have kept to {d.count === 1 ? "it" : "them"}. <a className="text-button" {...linkTo({ id: "memory", bot: bot.id })}>See what it remembers</a></p>)}

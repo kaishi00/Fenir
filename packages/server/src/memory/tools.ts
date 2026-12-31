@@ -35,7 +35,7 @@ const onlyAsked = "Use it only when they ask, as they chose. Never for secrets o
 const described = {
   search_memory: {
     name: "search_memory", description: "Looks through your memories and your old chats with this person. Use it for something from before that isn't here.",
-    input: { type: "object", properties: { words: text("A few words from it"), around: text("Instead: code of an old message, such as p-1a2b3c4d, to read around it") } },
+    input: { type: "object", properties: { words: { type: "string" }, around: text("Instead: code of an old message, such as p-1a2b3c4d, to read around it") } },
   },
   remember: {
     name: "remember",

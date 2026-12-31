@@ -64,7 +64,7 @@ describe("room for each person", { skip: process.platform !== "linux", tags: ["w
   }
   test("one that writes too much is stopped and says why, and room can be made", async (t) => {
     const c = shared(t), ben = c.start("head -c 5M /dev/zero > a; sleep 4; echo fine", { space: "s-ben" })
-    const end = await c.end(c.start("for i in $(seq 100); do head -c 1M /dev/zero > f$i; sleep 0.1; done"))
+    const end = await c.end(c.start("for i in $(seq 45); do head -c 1M /dev/zero > f$i; sleep 0.05; done; sleep 60"))
     assert.deepEqual(end.outcome, { kind: "stopped", by: "disk" })
     assert.match(end.printed, /\[Fenir\] Stopped\. Files from commands take [\d.]+ GB on Fenir's computer, and each person has room for 0 GB\. Delete files/)
     assert.deepEqual((await c.end(ben)).outcome, { kind: "ended", exitCode: 0 }, "another person's goes on")
