@@ -110,7 +110,7 @@ async function plan(c: Command, runner: string, job: string, work: string, outpu
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), closed: serverFolder(runner), hosts: c.hosts, homeClosed: identity(runner).containedOnly === true, networks: c.home ?? [] })
+    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), closed: serverFolder(runner), hosts: c.hosts, homeClosed: identity(runner).containedOnly === true, networks: c.home ?? [], out: identity(runner).out })
   }
   // The household's runner, whatever the server says.
   if (identity(runner).containedOnly) return { why: "Here, everyone's commands have to be contained" }
@@ -137,8 +137,8 @@ function serverFolder(runner: string): string[] {
   const { server } = identity(runner)
   return server ? [server] : []
 }
-/** `room`: how many bytes each person's files may take, if several use this computer. */
-function identity(runner: string): { server?: string; containedOnly?: true; room?: number } {
+/** `room`: how many bytes each person's files may take, if several use this computer. `out`: the filter that stands outside this computer, if it is a machine inside another. */
+function identity(runner: string): { server?: string; containedOnly?: true; room?: number; out?: string } {
   const file = path.join(runner, "identity.json")
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }

@@ -1,6 +1,7 @@
 // fenir-runner: lets a Fenir server run commands on this computer.
 //   node main.ts pair <address> <code>
 //   node main.ts run
+//   node main.ts run --line       the same, in a virtual machine that has no network. All goes through this program's input and output
 //   node main.ts check        says whether this computer can contain commands
 import { createHash } from "node:crypto"
 import { once } from "node:events"
@@ -8,7 +9,9 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
+import { json } from "node:stream/consumers"
 import { parseArgs } from "node:util"
+import { lineOf, openLine, type Line } from "@fenir/home"
 import { openAsks } from "./asks.ts"
 import { openBrowsing } from "./browsers.ts"
 import { checkContainment } from "./containment.ts"
@@ -18,7 +21,7 @@ import { openRecords, writeDurable } from "./records.ts"
 
 const { values, positionals: [action, ...rest] } = parseArgs({
   allowPositionals: true,
-  options: { dir: { type: "string", default: path.join(os.homedir(), ".fenir", "runner") } },
+  options: { dir: { type: "string", default: path.join(os.homedir(), ".fenir", "runner") }, line: { type: "boolean", default: false } },
 })
 const dir = path.resolve(values.dir)
 const identityFile = path.join(dir, "identity.json")
@@ -41,6 +44,21 @@ async function onlyOne(): Promise<void> {
   await listen()
 }
 
+/** Who it is comes over the line, new each time, and so does the way to everything else. */
+async function overLine(): Promise<Line> {
+  console.log = console.error // the output is the line
+  const line = openLine(lineOf(process.stdin, process.stdout))
+  void line.ended.then(() => process.exit(0)) // the one who holds it starts another
+  const who = await json(line.through("who")) as object, [address, out] = await Promise.all(["server", "out"].map(async (door) => {
+    const entry = line.entry(door)
+    entry.listen(0, "127.0.0.1")
+    await once(entry, "listening")
+    return `http://127.0.0.1:${(entry.address() as net.AddressInfo).port}`
+  }))
+  writeDurable(identityFile, JSON.stringify({ ...who, address, out, containedOnly: true }))
+  return line
+}
+
 if (action === "pair") {
   const [address, code] = rest
   if (!address || !code) throw new Error("Usage: pair <address> <code>")
@@ -55,19 +73,21 @@ if (action === "pair") {
   writeDurable(identityFile, JSON.stringify({ address, secret: answer.secret }))
   console.log("Paired")
 } else if (action === "run") {
-  if (!fs.existsSync(identityFile)) throw new Error("Pair this computer first")
-  const { address, secret, server, idleMs, containedOnly } = JSON.parse(fs.readFileSync(identityFile, "utf8"))
+  if (values.line) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  else if (!fs.existsSync(identityFile)) throw new Error("Pair this computer first")
   await onlyOne()
+  const line = values.line ? await overLine() : undefined
+  const { address, secret, server, idleMs, containedOnly } = JSON.parse(fs.readFileSync(identityFile, "utf8"))
   const closing = new AbortController()
   // Killing the runner instead leaves its commands running, for a restart or an update. The one on the server's own computer always leaves them.
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { if (server) process.exit(0); closing.abort() })
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { if (server || line) process.exit(0); closing.abort() })
   process.on("message", (m) => { if (m === "shutdown") closing.abort() }) // Windows has no signal for it
   // Started by the server of this computer, which starts another when it is back.
   if (server) process.on("disconnect", () => process.exit(0))
   console.log("Running")
-  const browsing = openBrowsing({ dir, shared: containedOnly === true }), records = openRecords(path.join(dir, "records"))
+  const browsing = openBrowsing({ dir, shared: containedOnly === true, ...(line ? { wayOut: () => line.entry("out") } : {}) }), records = openRecords(path.join(dir, "records"))
   const jobs = openJobs({ dir, records }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing } })
-  await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined, idleMs, busy: () => asks.busy() || browsing.busy(), log: (line) => console.log(line) })
+  await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined || line !== undefined, idleMs, busy: () => asks.busy() || browsing.busy(), log: (line) => console.log(line) })
   await asks.close()
   await browsing.close()
   process.exit(0)

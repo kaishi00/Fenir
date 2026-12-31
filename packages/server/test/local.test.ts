@@ -108,6 +108,34 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     assert.deepEqual((await h.state(await h.queue("echo x"), "settled")).outcome, { kind: "ended", exitCode: 0 })
   })
 
+  test("in a machine without a network, everyone else's commands have one line to the server and to the filter outside", { skip: process.platform !== "linux" && "a Linux machine", tags: ["work.household", "work.home-closed"] }, async (t) => {
+    const h = await home(t, "--gone-after", "4"), at = path.join(path.dirname(h.dir), "household")
+    const { code } = await h.ok("POST", "/v1/invites", { name: "Ben", role: "member" })
+    const ben = (await h.ok("POST", "/v1/join", { code, password: "Ben's own password", device: "x", keep: "secret" })).secret, { space } = (await h.call("GET", "/v1/me", undefined, ben)).body
+    fs.mkdirSync(at)
+    fs.writeFileSync(path.join(at, "settings.json"), JSON.stringify({ readable: tools }))
+    // Closed off from the network, as the machine is. The way in and out is what it reads and prints.
+    const runner = path.join(import.meta.dirname, "..", "..", "runner", "src", "main.ts"), stopped = path.join(path.dirname(h.dir), "stopped")
+    fs.writeFileSync(path.join(h.dir, "household.json"), JSON.stringify({ start: ["bwrap", "--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", process.execPath, runner, "run", "--line", "--dir", at], stop: ["touch", stopped] }))
+    await kill(h.server)
+    await h.start()
+    const run = async (command: string, hosts: string[] = []) => {
+      const { status, body } = await h.call("POST", `/v1/spaces/${space}/commands`, { job: "j1", command, shell: "bash", level: "contained", hosts, timeoutMs: 60_000 }, ben)
+      assert.equal(status, 200, JSON.stringify(body))
+      let v: any
+      await until(`Ben's command\n${h.log()}`, async () => (v = (await h.call("GET", `/v1/spaces/${space}/commands/${body.id}`, undefined, ben)).body).state === "settled", 60_000)
+      return v
+    }
+    const v = await run("echo hello")
+    assert.deepEqual([v.outcome, v.output.head.trim()], [{ kind: "ended", exitCode: 0 }, "hello"])
+    // It got as far as the filter, which is outside, and no further. No such site exists.
+    assert.match((await run("curl -s -m 20 http://nothing.invalid/", ["nothing.invalid"])).output.head, /inside the home, or there is none/)
+    const ended = once(h.server, "exit")
+    h.server.kill("SIGTERM")
+    await ended
+    await until("the machine to be stopped", () => fs.existsSync(stopped))
+  })
+
   test("everyone else's commands go to a runner that is only there while someone needs it", { tags: ["work.household"] }, async (t) => {
     const h = await home(t, "--gone-after", "4"), wanted = path.join(h.dir, "household-wanted"), at = path.join(path.dirname(h.dir), "household")
     const { code } = await h.ok("POST", "/v1/invites", { name: "Ben", role: "member" })
