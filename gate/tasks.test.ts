@@ -1,4 +1,4 @@
-// Work that goes on without its person: a task that a bot starts by itself runs commands within the same walls as a chat of theirs.
+// Work that goes on without its person: a task that a bot starts by itself, or a schedule, runs commands within the same walls as a chat of theirs.
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
@@ -7,13 +7,13 @@ import { test } from "node:test"
 import { runLoop } from "../packages/runner/src/loop.ts"
 import { openRecords } from "../packages/runner/src/records.ts"
 import { folder, until, windows } from "../packages/runner/test/helpers.ts"
-import { app, type Device } from "../packages/server/test/app.ts"
+import { app, model, type Device } from "../packages/server/test/app.ts"
 import { openPairing } from "../packages/server/src/pairing.ts"
 
 const marker = "mark-in-bens-own-file"
 const show = (file: string) => (windows ? `Get-Content -LiteralPath '${file}'` : `cat '${file}'`), write = (file: string, text: string) => (windows ? `Set-Content -LiteralPath '${file}' '${text}'` : `echo '${text}' > '${file}'`)
 
-test("a task that a guest's bot starts reaches nothing of another person, of Fenir or of the home", { tags: ["household.isolation", "work.household"], timeout: 120_000 }, async (t) => {
+for (const by of ["a guest's bot", "a guest's schedule"] as const) test(`a task that ${by} starts reaches nothing of another person, of Fenir or of the home`, { tags: ["household.isolation", "work.household"], timeout: 120_000 }, async (t) => {
   const a = await app(t, { memory: true }), dir = folder(t), records = openRecords(path.join(dir, "records")), closing = new AbortController()
   a.person("Olga", "owner")
   const ben = a.person("Ben", "member"), gia = a.person("Gia", "guest"), pairing = openPairing(a.server), secret = pairing.handOver("household")
@@ -23,11 +23,20 @@ test("a task that a guest's bot starts reaches nothing of another person, of Fen
   }
   const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
   t.after(async () => { closing.abort(); await loop })
-  /** What a task's command came to, that the person's bot started in an answer. */
+  /** What a task's command came to that nobody asked for just then. */
   async function byItself(d: Device, input: object): Promise<{ said: string; folder: string }> {
     const chat = await a.chat(d), before = new Set(a.db(d).prepare("SELECT chat FROM tasks").all().map((x) => x.chat))
-    a.ai.next.push({ name: "start_task", input: { title: "Look", goal: `use run 1 ${JSON.stringify(input)}` } })
-    await a.send(d, chat, "Look into it")
+    const goal = `use run 1 ${JSON.stringify(input)}`
+    if (by === "a guest's bot") {
+      a.ai.next.push({ name: "start_task", input: { title: "Look", goal } })
+      await a.send(d, chat, "Look into it")
+    } else {
+      const id = randomUUID(), [bot] = await a.bots(d)
+      await a.ok(d, "PATCH", `/v1/bots/${bot!.id}`, { model })
+      await a.ok(d, "PUT", "/v1/zone", { zone: "UTC" })
+      await a.ok(d, "POST", "/v1/schedules", { id, bot: bot!.id, chat, words: goal, at: "2090-01-05T07:00", repeat: { unit: "day", every: 1 }, job: { title: "Look" } })
+      await a.ok(d, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
+    }
     let task: string | undefined
     await until("the task's end", () => (task = a.db(d).prepare("SELECT chat FROM tasks WHERE ended IS NOT NULL").all().map((x) => x.chat as string).find((x) => !before.has(x))) !== undefined)
     return { said: (await a.messages(d, task!)).filter((m) => m.from === "model").map((m) => m.text).join("\n"), folder: task! }
