@@ -216,7 +216,7 @@ describe("what is marked, and what a bot may do then", () => {
     const h = await home(t), chat = await h.open()
     const boat = h.code((await h.remember(chat, { text: "Their boat is called Petrel", quote: "My boat is called Petrel" }, "My boat is called Petrel")).text), forget = (text: string, quote = text) => h.does(chat, [["read_page", {}], ["remember", { forget: [boat], quote }]], text)
     // They speak of it, so it is theirs to say.
-    for (const text of ["Does my boat fit into that harbour?", "Don't forget my boat when you read it", "I wish my boat were there"]) {
+    for (const text of ["Does my boat fit into that harbour?", "Don't forget my boat when you read it", "I wish my boat were there", "Read it, and don't delete my boat from your memory", "Never remove my boat", "I already deleted my boat from the register", "I keep forgetting my boat's name", "I always forget my boat"]) {
       const card = h.card(await forget(text))
       assert.deepEqual([card.what, h.memories()], ["forget", ["Their boat is called Petrel"]])
       await h.answer(card.id, "declined")

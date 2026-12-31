@@ -1,0 +1,21 @@
+// What counts as somebody asking to remember or to forget something. A miss costs a
+// question. What is taken for a request by mistake could cost a memory.
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { asksFor, asksToForget, leavesOpen } from "../src/memory/quotes.ts"
+
+test("who asks to forget something is understood, in several languages", () => {
+  for (const x of ["Forget my boat", "Read it, and delete my boat from your memory.", "I don't have it any more. Please forget my boat", "Can you erase what you know of my boat?", "Vergiss mein Boot", "Bitte lösche mein Boot", "Olvida mi barco", "Oublie mon bateau", "Dimentica la mia barca", "Забудь про лодку", "忘掉我的船", "请删除我的船", "船のことは忘れて", "내 배는 잊어줘", "Lupakan perahuku"]) assert.ok(asksToForget(x), x)
+})
+test("who refuses it, tells of it or speaks of something else doesn't ask", () => {
+  for (const x of ["Don't delete my boat from your memory", "Do not, please, forget my boat", "Never remove my boat", "I already deleted my boat", "I keep forgetting my boat", "I always forget my boat", "Should I delete my boat?", "I wish I had a boat", "The silver boat", "Is my boat unforgettable?", "Vergiss mein Boot nicht", "Lösche nichts über mein Boot", "Ich lösche das", "Ich habe das Boot gelöscht", "No olvides mi barco", "N'oublie pas mon bateau", "Non dimenticare la barca", "Не удали лодку", "不要忘记我的船", "别删除我的船", "我忘了我的船", "船のことは忘れないで", "船のことは忘れてた", "내 배 잊지 마"]) assert.ok(!asksToForget(x), x)
+})
+test("a request that doesn't say what leaves it open", () => {
+  for (const [x, what] of [["Read this page and remember it", "remember"], ["Delete that", "forget"], ["Vergiss das", "forget"]] as const) assert.ok(leavesOpen(x, what), x)
+  for (const [x, what] of [["Don't delete that", "forget"], ["Don't remember that", "remember"], ["Do you remember that?", "remember"], ["Remember that", "forget"], ["Delete my boat", "forget"]] as const) assert.ok(!leavesOpen(x, what), x)
+})
+test("who asks not to remember something doesn't ask for it", () => {
+  const fact = "The boat is red"
+  for (const x of ["Remember what color the boat is", "Do remember the boat"]) assert.ok(asksFor(x, x, fact), x)
+  for (const x of ["Don't remember the boat", "Never remember the boat", "Do you remember the boat?"]) assert.ok(!asksFor(x, x, fact), x)
+})
