@@ -198,3 +198,17 @@ test("a bot's suggestion changes nothing until the person adds it, as it is or c
   await card.getByRole("button", { name: "Add it anyway" }).click()
   await expect(answers(page).last()).toContainText("Added to what your bots know about you.")
 })
+
+test("nothing in the profile moves up or down while it slides in, so a press there reaches what it was meant for", { tag: "@bot.make" }, async ({ page, open }) => {
+  await open("own-bots", kiko)
+  await button(page, "Profile").waitFor()
+  await page.evaluate(() => {
+    const seen = new Set<number>(), look = () => { const s = document.querySelector(".side .switch"); if (s) seen.add(Math.round(s.getBoundingClientRect().top)); requestAnimationFrame(look) }
+    Object.assign(window, { seen })
+    look()
+  })
+  await button(page, "Profile").click()
+  await expect(profile(page).getByRole("switch", { name: "Use the web" })).toBeVisible()
+  await page.waitForTimeout(600) // it has come to a stand by then
+  expect(await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen])).toHaveLength(1)
+})
