@@ -98,7 +98,7 @@ function begunOf(answers: Row[], tools: boolean): Begun[] {
   let did = false
   for (const b of answers) {
     const at = momentOf(b), last = all.at(-1)
-    if (at && (!last || apart(last, at))) all.push({ ...at, id: b.id, after: did })
+    if (at && (!last || apart(last, at) || last.at - at.at >= minute)) all.push({ ...at, id: b.id, after: did })
     did ||= tools && b.steps > 0
   }
   return all
