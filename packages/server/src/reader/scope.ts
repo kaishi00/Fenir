@@ -20,13 +20,15 @@ Answer with one JSON object and nothing else:
 - "limits": only the memories that "matters" is for, each by its code. Often there is none. Then leave the list empty.
 ${mattersRule}`
 
-/** What was said of each of these. One that isn't in the answer limits nothing. Undefined if it isn't what was asked for. */
+/** What was said of each of these. One that isn't in the answer limits nothing. Undefined if it isn't what was asked for, or names something that none of these is: then a limit would be lost. */
 export function scopesIn(answer: string, memories: MemoryRow[]): { id: string; matters: string; serious: boolean }[] | undefined {
   const { limits } = objectIn(answer) ?? {}
   if (!Array.isArray(limits)) return undefined
-  const said = new Map((limits as Record<string, unknown>[]).flatMap((x) => (typeof x === "object" && x !== null && typeof x.code === "string" ? [[x.code.trim().replace(/^\[|\]$/g, ""), x] as const] : [])))
+  const said = new Map((limits as Record<string, unknown>[]).flatMap((x) => (typeof x === "object" && x !== null && typeof x.code === "string" ? [[x.code.trim().toLowerCase().replace(/^\[?(m-)?|\]$/g, "").slice(0, 8), x] as const] : [])))
+  const codes = new Set(memories.map((m) => m.id.slice(0, 8).toLowerCase()))
+  if ([...said.keys()].some((x) => !codes.has(x))) return undefined
   return memories.map((m) => {
-    const x = said.get(`m-${m.id.slice(0, 8)}`), matters = typeof x?.matters === "string" ? x.matters.trim() : ""
+    const x = said.get(m.id.slice(0, 8).toLowerCase()), matters = typeof x?.matters === "string" ? x.matters.trim() : ""
     return { id: m.id, matters, serious: x?.serious === true }
   })
 }

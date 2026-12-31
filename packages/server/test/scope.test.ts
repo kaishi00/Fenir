@@ -5,6 +5,8 @@ import { EngineError, type AskRequest } from "@fenir/engine"
 import type { Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { app, type Device } from "./app.ts"
+import { scopesIn } from "../src/reader/scope.ts"
+import type { MemoryRow } from "../src/memory/rank.ts"
 
 const text = (r: AskRequest | undefined) => { const m = r?.messages.at(-1); return m && "text" in m ? m.text : "" }
 /** What a model says of all that it is shown with one of these words. */
@@ -101,4 +103,12 @@ describe("when a memory matters", { tags: ["memory.limits"] }, () => {
     assert.equal(all?.count, 40)
     assert.doesNotMatch(a.ai.notes.at(-1)!.join(), /allergic/)
   })
+})
+
+test("a limit is found however its code is written, and an answer that names nothing here counts for none", { tags: ["memory.limits"] }, () => {
+  const id = "1a2b3c4d-0000-4000-8000-000000000000", all = [{ id }, { id: "5e6f7a8b-0000-4000-8000-000000000000" }] as MemoryRow[]
+  const said = (code: string) => scopesIn(JSON.stringify({ limits: [{ code, matters: "food", serious: true }] }), all)
+  for (const code of ["m-1a2b3c4d", "[m-1a2b3c4d]", "1a2b3c4d", "M-1A2B3C4D", id, `m-${id}`]) assert.deepEqual(said(code)?.map((x) => [x.matters, x.serious]), [["food", true], ["", false]], code)
+  assert.equal(said("m-99999999"), undefined)
+  assert.equal(said("the first"), undefined)
 })
