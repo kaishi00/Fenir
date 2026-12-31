@@ -44,8 +44,8 @@ export type Input =
   | { do: "back" }
   | { do: "tab"; tab: number }
   | { do: "answer"; yes: boolean; text?: string }
-/** `jpeg` is missing when only the rest changed. `asks`: the page waits for an answer to this. `words`: in words, and it suggests these. */
-export type Picture = { jpeg?: Buffer; width: number; height: number; address: string; title: string; tab: number; tabs: number; turn: "bot" | "person"; asks?: string; words?: string }
+/** `queued`: no page yet, because as many browsers run already as may. `jpeg` is missing when only the rest changed. `asks`: the page waits for an answer to this. `words`: in words, and it suggests these. */
+export type Picture = { jpeg?: Buffer; width: number; height: number; address: string; title: string; tab: number; tabs: number; turn: "bot" | "person"; asks?: string; words?: string; queued?: true }
 
 type Watcher = { send(p: Picture): Promise<void> | void; busy: boolean; late: boolean }
 /** `wants`: what it is about to open again. `at`: the screen it is on, which a page can change without another document. */
@@ -96,6 +96,8 @@ const keys = /^((Control|Shift|Alt)\+)*(Enter|Tab|Backspace|Delete|Escape|Space|
 const longestSplit = 200
 /** How long a person can do nothing and still count as there. */
 const awayMs = 2 * 60_000
+/** For how long one waits until fewer run. */
+const patienceMs = 10 * 60_000
 const taken = "The person took over the browser."
 
 /** An address that a page may be opened at. Chromium's own pages and files are none. */
@@ -134,11 +136,20 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
 }
 
 /** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `waitMs`: how long a bot waits for the person to hand the browser back. */
-export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; program?: string } = {}) {
-  const { mostFile = 25 << 20, most = 2, idleMs = 10 * 60_000, waitMs = 30 * 60_000 } = o
+export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; waitMs?: number; mostFile?: number; patienceMs?: number; program?: string } = {}) {
+  const { mostFile = 25 << 20, most = 2, idleMs = 10 * 60_000, waitMs = 30 * 60_000, patienceMs: patience = patienceMs } = o
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
   let starting: Promise<unknown> = Promise.resolve()
+  /** The next one to start waits until fewer run, and so does every one after it. */
+  let full = false
+  const isQueued = (b: Browser) => full && !!b.context && !b.live
+  /** The bots' calls that wait for a browser. */
+  const asking = new Set<{ b: Browser; said: boolean; say: (is: boolean) => void }>()
+  function tell(): void {
+    for (const a of asking) if (a.said !== isQueued(a.b)) a.say(a.said = !a.said)
+    for (const b of browsers.values()) if (!b.live) for (const c of b.chats.values()) show(c)
+  }
 
   const secretsOf = (bot: string) => secrets.getOrInsertComputed(bot, openSecrets)
   function browserOf(bot: string): Browser {
@@ -319,16 +330,30 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     await going
   }
 
-  /** Two at once would each see room for one. So one after the other. */
-  async function room(b: Browser): Promise<void> {
-    for (;;) {
-      const run = [...browsers.values()].filter((x) => x !== b && x.live)
-      if (run.length < most) return
-      const idle = run.filter((x) => !inUse(x)).sort((x, y) => x.used - y.used)[0]
-      if (idle) await stop(idle)
-      else await pause(200)
+  /** The one that nobody has used for longest, of those that aren't in use. */
+  const idleOf = (all: Browser[]) => all.filter((x) => x.live && !inUse(x)).sort((x, y) => x.used - y.used)[0]
+  /** First among this person's, then on the whole computer. Two at once would each see room for one, so one after the other. What it gives back is called when this one has ended. */
+  async function room(b: Browser): Promise<() => void> {
+    const end = Date.now() + patience, done = new AbortController()
+    const queued = () => { if (!full && !done.signal.aborted) { full = true; tell() } }
+    const still = () => {
       if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
+      if (!inUse(b)) throw new NoBrowser("Nobody waits for this browser anymore.")
+      if (Date.now() > end) throw new NoBrowser("As many browsers are in use here already as can run at once, and none became free. Nothing was done. Try again later, or go on without a browser.")
     }
+    try {
+      for (;;) {
+        const run = [...browsers.values()].filter((x) => x !== b && x.live)
+        if (run.length < most) break
+        const idle = idleOf(run)
+        if (idle) await stop(idle)
+        else { queued(); await pause(200) }
+        still()
+      }
+      const turn = place.turn?.(queued, done.signal).then(() => true)
+      while (turn && !await Promise.race([turn, pause(200, false)])) still()
+      return () => done.abort()
+    } catch (e) { done.abort(); throw e } finally { if (full) { full = false; tell() } }
   }
   function contextOf(b: Browser): Promise<BrowserContext> {
     b.used = Date.now()
@@ -336,12 +361,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (b.context) return b.context
     const start = starting.then(async () => {
       await b.ending
-      await room(b)
-      if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
-      const context = await startChromium(place, b.own, o.program), [first] = context.pages()
+      const left = await room(b)
+      const context = await (async () => {
+        if (over.signal.aborted || b.gone) throw new NoBrowser("Fenir is closing.")
+        return startChromium(place, b.own, o.program)
+      })().catch((e) => { left(); throw e }), [first] = context.pages()
       // It was stopped before it was there. Whoever did that waits for it, and closes it.
       if (b.context === start) b.live = true
-      context.on("close", () => { if (b.context === start) ended(b) })
+      context.on("close", () => { left(); if (b.context === start) ended(b) })
       // The first one stays, so that Chromium does too. One that no tab is known to have opened belongs to nobody.
       context.on("page", (p) => { setTimeout(() => { if (p !== first && ![...b.chats.values()].some((c) => c.tabs.some((t) => t.page === p))) void p.close().catch(() => {}) }, 2000).unref() })
       return context
@@ -549,8 +576,16 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     } finally { done.abort() }
   }
 
-  async function act(bot: string, chat: string, a: Act, signal?: AbortSignal): Promise<Done> {
+  /** `queued`: told when this waits because as many browsers run already as may, and when it doesn't anymore. */
+  async function act(bot: string, chat: string, a: Act, signal?: AbortSignal, queued: (is: boolean) => void = () => {}): Promise<Done> {
     const b = browserOf(bot), c = chatOf(b, chat), before = c.taken, had = c.turn
+    /** The browser, and word of it if that takes a turn. */
+    const got = async (): Promise<BrowserContext> => {
+      const mine = { b, said: false, say: queued }, context = unless(signal, ready(b, c))
+      asking.add(mine)
+      tell()
+      try { return await context } finally { asking.delete(mine); if (mine.said) queued(false) }
+    }
     /** What was asked before the person had the browser is never done after it. */
     const afterPerson = async (first: Pick<Done, "done" | "why">): Promise<Done> => {
       const back = await handedBack(c, signal)
@@ -560,7 +595,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     }
     const look = async (how?: Parameters<typeof see>[2]): Promise<{ page?: Seen }> => {
       if (!has(b, c)) return {}
-      const page = await using(b, c, async () => { await unless(signal, ready(b, c)); return see(b, c, how) })
+      const page = await using(b, c, async () => { await got(); return see(b, c, how) })
       if (page) return { page }
       return c.turn === "person" && await handedBack(c, signal) ? look() : {}
     }
@@ -574,7 +609,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const why = refused(a) ?? (a.do !== "open" && !has(b, c) ? "No page is open." : undefined)
       if (why) return { done: "no", why }
       const result = await using(b, c, async (): Promise<Pick<Done, "done" | "why" | "picture"> & { page?: Seen }> => {
-        const context = await unless(signal, ready(b, c))
+        const context = await got()
         // Starting takes a while, and the person can take over in it.
         if (c.taken !== before) return notDone
         if (a.do === "read" || a.do === "find") {
@@ -766,7 +801,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           if (front(c) !== tab) { w.late = true; continue }
           // Never one of another tab: a tap would land somewhere else.
           const last = c.last?.page === tab?.page ? c.last : undefined
-          const p: Picture = { width: last?.width ?? 1280, height: last?.height ?? 800, ...(jpeg && last ? { jpeg: last.jpeg } : {}), address: tab?.page.url() ?? "", title, tab: c.at + 1, tabs: c.tabs.length, turn: c.turn, ...(tab?.dialog ? { asks: tab.dialog.message().slice(0, 1000), ...(tab.dialog.type() === "prompt" ? { words: tab.dialog.defaultValue().slice(0, 1000) } : {}) } : {}) }
+          const p: Picture = { width: last?.width ?? 1280, height: last?.height ?? 800, ...(jpeg && last ? { jpeg: last.jpeg } : {}), address: tab?.page.url() ?? "", title, tab: c.at + 1, tabs: c.tabs.length, turn: c.turn, ...(tab?.dialog ? { asks: tab.dialog.message().slice(0, 1000), ...(tab.dialog.type() === "prompt" ? { words: tab.dialog.defaultValue().slice(0, 1000) } : {}) } : {}), ...([...browsers.values()].some((b) => isQueued(b) && b.chats.get(c.id) === c) ? { queued: true } : {}) }
           try { await w.send(p) } catch { c.watchers.delete(w) }
           jpeg = true
         } while (w.late && c.watchers.has(w))
@@ -798,7 +833,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     c.watchers.add(w)
     signal.addEventListener("abort", () => { c.watchers.delete(w); b.used = Date.now(); if (!c.watchers.size) void cast(c) }, { once: true })
     // Looking at a chat that has no page starts nothing.
-    try { if (b.context || b.kept.get(chat)?.open.length) await ready(b, c) } catch (e) { c.watchers.delete(w); throw e }
+    try {
+      if (b.context || b.kept.get(chat)?.open.length) {
+        const there = ready(b, c)
+        if (isQueued(b)) show(c)
+        await there
+      }
+    } catch (e) { c.watchers.delete(w); throw e }
     await cast(c)
     show(c, !!c.last)
   }
@@ -816,6 +857,11 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     kept(): Kept[] {
       const at = path.join(place.folder, "browser")
       return fs.existsSync(at) ? fs.readdirSync(at).filter((b) => botId.test(b)).map((bot) => ({ bot, chats: browserOf(bot).kept.chats() })) : []
+    },
+    async spare(ms: number): Promise<boolean> {
+      const idle = idleOf([...browsers.values()].filter((b) => Date.now() - b.used >= ms))
+      if (idle) await stop(idle)
+      return !!idle
     },
     running: () => [...browsers.values()].filter((b) => b.context).map((b) => b.bot),
     /** Closes the tabs of a chat that is gone. */

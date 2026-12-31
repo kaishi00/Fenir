@@ -7,6 +7,7 @@ import fs from "node:fs"
 import type net from "node:net"
 import os from "node:os"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { joinBrowsers, type JoinedBrowsers } from "@fenir/browser/join"
 import { NoBrowser } from "@fenir/browser/place"
@@ -16,11 +17,13 @@ import { CantDo, type Doing } from "./asks.ts"
 import { takeShare } from "./share.ts"
 
 const main = fileURLToPath(import.meta.resolve("@fenir/browser/main"))
+/** How many browsers run at once for everyone who shares this computer. One with a small page takes about 350 MB. */
+const most = 2
 type WayOut = net.Server & { closeAllConnections(): void }
 type One = { browsers: JoinedBrowsers; child: ChildProcess; open: number; used: number; end(): void; gone: Promise<unknown> }
 
-/** `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
-export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; wayOut?: (networks: () => string[]) => WayOut }) {
+/** `restMs`: how long nobody may have used a browser before it is stopped for someone else's: longer than a bot thinks between two steps. `dir`: the runner's folder. `shared`: people who aren't its owner use this computer too. `wayOut`: what stands between them and the internet, for tests. */
+export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number; waitMs?: number; restMs?: number; wayOut?: (networks: () => string[]) => WayOut }) {
   const all = new Map<string, Promise<One>>(), wayOut = o.wayOut ?? ((networks): WayOut => openWayOut(openHome({ networks })))
   /** What else is home, as Fenir's owner says. It comes with whatever the server asks. */
   let home: string[] = []
@@ -30,6 +33,29 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
   process.on("exit", clearAll)
   const idleMs = o.idleMs ?? 60_000
   let closed = false
+
+  const running = new Set<AbortSignal>()
+  let line: Promise<unknown> = Promise.resolve()
+  /** One after the other, whoever asked first. A computer that is its owner's alone has no line: there the person's own limit is enough. */
+  async function turn(queued: () => void, over: AbortSignal): Promise<void> {
+    if (!o.shared) return
+    const late = setTimeout(queued, 1000), mine = line.then(async () => {
+      while (!over.aborted && running.size >= most) if (!await spare()) await pause(500)
+      clearTimeout(late)
+      if (over.aborted) return
+      running.add(over)
+      over.addEventListener("abort", () => running.delete(over), { once: true })
+    })
+    over.addEventListener("abort", () => clearTimeout(late), { once: true })
+    line = mine.catch(() => {})
+    return mine
+  }
+  /** Stops one that has rested for a while, first of whoever has been away for longest. Its pages are there again when it is next used. */
+  async function spare(): Promise<boolean> {
+    const ones = (await Promise.all([...all.values()].map((run) => run.catch(() => undefined)))).filter((one) => one !== undefined).sort((x, y) => x.used - y.used)
+    for (const one of ones) if (await one.browsers.spare(o.restMs ?? 60_000).catch(() => false)) return true
+    return false
+  }
 
   async function start(space: string): Promise<One> {
     if (process.platform !== "linux") throw new CantDo("Bots can use a browser only where Fenir runs on Linux, for now")
@@ -44,7 +70,7 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     child.on("error", () => {})
     if (o.shared && child.pid) takeShare(space, child.pid)
     // What keeps people apart is the box, which is tried before every start. This only shares out the memory, as for commands.
-    const browsers = joinBrowsers(child.stdin!, child.stdout!, async () => undefined)
+    const browsers = joinBrowsers(child.stdin!, child.stdout!, async () => undefined, turn)
     const gone = browsers.ended.then(() => {
       all.delete(space)
       // It closes its browsers first. One that hangs doesn't keep them.
@@ -79,7 +105,12 @@ export function openBrowsing(o: { dir: string; shared?: boolean; idleMs?: number
     try {
       switch (w.do) {
         // Their shapes are the server's to check. Nothing in them says whose browser it is.
-        case "act": return await b.act(bot(), chat(), w.act as never, signal)
+        case "act": {
+          let told = Promise.resolve()
+          const done = await b.act(bot(), chat(), w.act as never, signal, (queued) => { told = told.then(() => part({ queued })).catch(() => {}) })
+          await told
+          return done
+        }
         case "input": return await b.input(bot(), chat(), w.input as never)
         case "watch": return await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
         case "takeOver": case "handBack": case "turn": case "dropChat": return await b[w.do](bot(), chat())

@@ -35,7 +35,7 @@ function parsePicture(x: unknown): Picture {
   if (jpeg && !(jpeg[0] === 0xff && jpeg[1] === 0xd8)) throw new Error("Not a valid message: jpeg")
   return {
     ...(jpeg ? { jpeg } : {}), width: integer(p.width, "width", 1, 10_000), height: integer(p.height, "height", 1, 10_000), address: text(p.address, "address").slice(0, 2000), title: text(p.title, "title").slice(0, 300),
-    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }), ...(p.words === undefined ? {} : { words: text(p.words, "words") }),
+    tab: integer(p.tab, "tab"), tabs: integer(p.tabs, "tabs"), turn: oneOf(p.turn, "turn", ["bot", "person"]), ...(p.asks === undefined ? {} : { asks: text(p.asks, "asks") }), ...(p.words === undefined ? {} : { words: text(p.words, "words") }), ...(p.queued === true ? { queued: true } : {}),
   }
 }
 
@@ -93,8 +93,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
   }
 
   return {
-    /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. */
-    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, most: act.do === "look" ? mostPicture : mostText })),
+    /** Throws Refused if there is no browser for this person, and OutcomeUnknown if nobody knows what happened. `queued`: told when it waits because as many browsers run already as may, and when it doesn't anymore. */
+    act: async (a: Access, chat: string, act: Act, signal?: AbortSignal, queued?: (is: boolean) => void): Promise<Done> => parseDone(await ask(a, { do: "act", bot: uses(a, chat), chat, act }, { signal, part: (p) => queued?.(object(p, "part").queued === true), most: act.do === "look" ? mostPicture : mostText })),
     /** One that a page offered, whole. It is gone from there afterwards. `secrets`: what the bot must not read, which can be in it too. */
     async take(a: Access, chat: string, file: string, signal?: AbortSignal): Promise<{ data: Buffer; secrets: string[] }> {
       const pieces: Buffer[] = []

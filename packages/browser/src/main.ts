@@ -12,17 +12,24 @@ if (!folder || !wayOut) throw new Error("Run as: node main.ts <folder> <socket>"
 
 const say = (line: FromBrowsers) => { process.stdout.write(`${JSON.stringify(line)}\n`) }
 const checks = new Map<number, (why: string | undefined) => void>()
+const turns = new Map<number, { queued(): void; go(): void }>()
 const calls = new Map<number, { stop: AbortController; seen: (() => void) | undefined }>()
 let asked = 0
 
 const browsers = openBrowsers({
   folder, wayOut,
   check: () => new Promise((answer) => { checks.set(++asked, answer); say({ n: asked, check: true }) }),
+  turn: (queued, over) => new Promise((go) => {
+    const n = ++asked
+    turns.set(n, { queued, go })
+    over.addEventListener("abort", () => { turns.delete(n); say({ n, over: true }) }, { once: true })
+    say({ n, turn: true })
+  }),
 }, waitMs ? { waitMs: Number(waitMs) } : {})
 
-function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
+function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued" | "go" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
   switch (m.do) {
-    case "act": return browsers.act(m.bot, m.chat, m.act, signal)
+    case "act": return browsers.act(m.bot, m.chat, m.act, signal, (queued) => say({ n: m.n, queued }))
     case "input": return browsers.input(m.bot, m.chat, m.input)
     case "watch": return (async () => {
       await browsers.watch(m.bot, m.chat, async ({ jpeg, ...rest }) => {
@@ -39,6 +46,7 @@ function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" }>, signal
       signal.throwIfAborted()
     })
     case "running": return browsers.running()
+    case "spare": return browsers.spare(m.ms)
     case "kept": return browsers.kept()
     case "dropBot": return browsers.dropBot(m.bot)
     default: return browsers[m.do](m.bot, m.chat)
@@ -49,6 +57,7 @@ async function follow(m: ToBrowsers): Promise<void> {
   if (m.do === "stop") { const c = calls.get(m.n); c?.stop.abort(); c?.seen?.(); return }
   if (m.do === "seen") return calls.get(m.n)?.seen?.()
   if (m.do === "checked") { checks.get(m.n)?.(m.why); checks.delete(m.n); return }
+  if (m.do === "queued" || m.do === "go") return turns.get(m.n)?.[m.do]()
   const call = { stop: new AbortController(), seen: undefined as (() => void) | undefined }
   calls.set(m.n, call)
   try {

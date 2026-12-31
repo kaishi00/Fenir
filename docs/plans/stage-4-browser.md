@@ -73,9 +73,13 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
   page first and to decide again. What it had asked for before is never done, and it counts as no word of the person's.
   It doesn't go on if the person stopped it or turned its browser off meanwhile, or if its task has ended.
 
+- Two browsers run at once for everyone who shares Fenir's own computer, and two more for its owner, whose bots have a runner
+  of their own. The next one waits its turn, first come first served. One that nobody has used for a minute is stopped for
+  it, and its pages are there again when it is next used. Whoever waits sees why, in the chat and in the live view. After ten
+  minutes the bot hears that none became free. A page that someone watches counts as used.
+
 ## Still to come
 
 A try on a real phone, and with the household's own filter on a real computer.
 
-Not built: files and downloads for the person while they have the browser, a full desktop. Two browsers run at once for one person. A limit
-for the whole household belongs to the household environment.
+Not built: files and downloads for the person while they have the browser, a full desktop.

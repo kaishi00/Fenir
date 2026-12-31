@@ -1,0 +1,65 @@
+// The household's browsers: everyone who shares a computer gets a turn. Linux only, as the browser is.
+import assert from "node:assert/strict"
+import http from "node:http"
+import { describe, test, type TestContext } from "node:test"
+import type { Done, Picture } from "@fenir/browser"
+import { site } from "../../browser/test/rig.ts"
+import { openBrowsing } from "../src/browsers.ts"
+import { folder, until } from "./helpers.ts"
+
+/** Ana, Ben and Cem, each with a bot of the same name. `part`: what is said while they act. */
+async function household(t: TestContext, o: { shared?: boolean; restMs?: number }) {
+  const out = await site(t, (q, r) => { if (q.url !== "/slow") r.end(`<h1>Shop</h1><a href="/slow">Slow</a>`) })
+  const wayOut = () => http.createServer((q, r) => { q.pipe(http.request({ port: out.port, host: "127.0.0.1", path: new URL(q.url!).pathname }, (x) => { r.writeHead(x.statusCode!, x.headers); x.pipe(r) }).on("error", () => r.destroy())) })
+  const browsing = openBrowsing({ dir: folder(t), shared: true, wayOut, ...o })
+  t.after(() => browsing.close())
+  const of = (space: string) => {
+    const parts: unknown[] = [], pictures: Picture[] = []
+    const ask = (what: object, signal = new AbortController().signal, to = parts) => browsing.doing(space, { home: [], bot: "nova", chat: `chat-${space}`, ...what }, { signal, part: async (p) => { to.push(p) } })
+    return { parts, pictures, ask, act: (act: object, signal?: AbortSignal) => ask({ do: "act", act }, signal) as Promise<Done>, watch: (signal: AbortSignal) => ask({ do: "watch" }, signal, pictures) }
+  }
+  return { ana: of("ana"), ben: of("ben"), cem: of("cem") }
+}
+const open = { do: "open", address: "http://shop.test/" }
+
+describe("the household's browsers", { skip: process.platform !== "linux", concurrency: 2, timeout: 120_000, tags: ["browser.turns"] }, () => {
+  test("a third person waits, hears so, and gets the browser that has rested", async (t) => {
+    const { ana, ben, cem } = await household(t, { restMs: 6000 })
+    await Promise.all([ana.act(open), ben.act(open)])
+    const begun = Date.now(), third = cem.act(open)
+    await until("word that it waits", () => cem.parts.length)
+    // Whoever has theirs goes on meanwhile.
+    assert.equal((await ben.act({ do: "read" })).done, "yes")
+    assert.match((await third).page!.text, /Shop/)
+    assert.ok(Date.now() - begun > 3000, "nobody lost it in the middle of something")
+    assert.deepEqual([cem.parts, ana.parts, ben.parts], [[{ queued: true }, { queued: false }], [], []])
+    // Ana's is there again with its page, once another has rested.
+    assert.match((await ana.act({ do: "read" })).page!.text, /closed since[\s\S]*Shop/)
+  })
+
+  test("someone who looks sees that it waits, and one that was given up on takes no turn", async (t) => {
+    const { ana, ben, cem } = await household(t, { restMs: 2000 })
+    await cem.act(open)
+    await ana.act(open)
+    await ben.act(open) // which takes Cem's
+    const looking = new AbortController(), watched = [ana.watch(looking.signal), ben.watch(looking.signal)]
+    await until("both pages", () => ana.pictures.length && ben.pictures.length)
+    const gone = new AbortController(), given = cem.act({ do: "read" }, gone.signal), eyes = new AbortController(), seen = cem.watch(eyes.signal)
+    await until("a picture that says so", () => cem.pictures.some((p) => p.queued))
+    gone.abort()
+    assert.match((await given).why!, /stopped/)
+    eyes.abort()
+    await seen.catch(() => {})
+    looking.abort()
+    await Promise.all(watched)
+    await new Promise((r) => setTimeout(r, 3000))
+    // Had it kept its place, one of these would have been stopped for it.
+    for (const p of [ana, ben]) assert.doesNotMatch((await p.act({ do: "read" })).page!.text, /closed since/)
+  })
+
+  test("a computer that is its owner's alone has no such line", async (t) => {
+    const { ana, ben, cem } = await household(t, { shared: false })
+    await Promise.all([ana, ben, cem].map((p) => p.act(open)))
+    assert.deepEqual(cem.parts, [])
+  })
+})

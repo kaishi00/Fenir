@@ -160,6 +160,19 @@ test("what a bot may always do is asked about again once that is taken back", as
   await expect(button(page, "Ask again before git status")).toBeVisible()
 })
 
+test("whoever waits for a browser sees why, in the chat and where its page will be", { tag: "@browser.turns" }, async ({ page, open }) => {
+  const s = await switched(page, open)
+  s.did([{ kind: "browsed", queued: true }], true)
+  await expect(page.getByText("Waiting for a browser to be free. As many are in use here as can run at once")).toBeVisible()
+  s.show({ picture: { n: 1, width: 1280, height: 800, address: "", title: "", tab: 1, tabs: 0, turn: "bot", queued: true } })
+  await button(page, "Watch").click()
+  await expect(page.getByText("Kiki’s opens when one is free.")).toBeVisible()
+  s.show({ picture: { n: 2, width: 1280, height: 800, address: "", title: "", tab: 1, tabs: 0, turn: "bot" } })
+  await expect(page.getByText("No page is open.")).toBeVisible()
+  s.did([{ kind: "browsed" }], true)
+  await expect(page.getByText("Waiting for a browser")).toHaveCount(0)
+})
+
 test("a chat says when its bot goes on because it got its browser back", { tag: "@browser.takeover" }, async ({ page, open }) => {
   const s = await switched(page, open), last = await page.evaluate(async () => (await (await fetch("/v1/chats/chat-2/messages")).json()).messages.at(-1))
   s.tell({ kind: "message", message: { id: "back-1", chat: "chat-2", n: last.n + 2000, created: last.created + 1, text: "", from: "fenir", card: { kind: "back" } } })

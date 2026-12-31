@@ -46,7 +46,10 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   })
   const of = (person: string) => {
     const a = server.access(person, server.personalSpace(person)), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
-    return { a, bot, chat: chats.make(a, randomUUID(), bot).id }
+    const chat = chats.make(a, randomUUID(), bot).id
+    // The bot's tool belongs to an answer.
+    chats.open(a).prepare("INSERT INTO messages (id, chat, n, created, text, sender, state) VALUES (?, ?, 0, 1, '', 'model', 'writing')").run(randomUUID(), chat)
+    return { a, bot, chat }
   }
   return { networks: () => networks(), server, chats, browser, browsing, asks, out, ana: of(ana), ben: of(ben), profiles: path.join(runnerDir, "browsers", server.personalSpace(ana), "browser") }
 }

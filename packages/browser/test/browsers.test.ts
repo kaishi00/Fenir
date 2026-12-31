@@ -5,7 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
-import type { Picture } from "../src/index.ts"
+import { NoBrowser, type Picture } from "../src/index.ts"
 import { linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux, concurrency: 3, timeout: 120_000 }
@@ -371,6 +371,16 @@ describe("starting and stopping", real, () => {
     const all = await Promise.all(["nova", "remy"].map((bot) => b.act(bot, "c1", { do: "open", address: "http://site.test/" })))
     assert.deepEqual(all.map((d) => d.done), ["yes", "yes"])
     assert.equal(b.running().length, 1)
+  })
+
+  test("one that finds no room for too long is told so", { tags: ["browser.turns"] }, async (t) => {
+    const p = await person(t, (q, r) => { if (q.url !== "/slow") r.end("<h1>One</h1>") }, { most: 1, patienceMs: 1000 }), b = p.browsers, said: boolean[] = []
+    const slow = b.act("nova", "c1", { do: "open", address: "http://site.test/slow" })
+    await until("the page", () => p.web.seen.includes("/slow"))
+    await assert.rejects(b.act("remy", "c1", { do: "open", address: "http://site.test/" }, undefined, (is) => { said.push(is) }), (e) => e instanceof NoBrowser && /none became free/.test(e.message))
+    assert.deepEqual(said, [true, false])
+    await slow
+    assert.equal((await b.act("remy", "c1", { do: "open", address: "http://site.test/" })).done, "yes")
   })
 
   test("only so many run at once, and the one that was idle longest makes room", async (t) => {

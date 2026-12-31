@@ -2,11 +2,12 @@
 // what it read by references, and each time gets what changed.
 import type { Act, BrowserOf, Done } from "./browser.ts"
 import type { Tool } from "./answers.ts"
-import type { Chats } from "./chats.ts"
+import { addDid, type Chats } from "./chats.ts"
 import type { Kept } from "./kept/store.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { OutcomeUnknown } from "./runner-asks.ts"
-import type { Access, Db } from "./storage.ts"
+import { transaction, type Access, type Db } from "./storage.ts"
+import { writingIn } from "./web/pages.ts"
 
 const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll", "back", "tab", "close", "look"] as const
 const longest = 10_000
@@ -62,6 +63,9 @@ function said(d: Done, files: string[] = []): { text: string; failed?: true } {
 /** `kept`: comes later, since that needs what needs the tools. */
 export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take">, commands: Pick<Commands, "platform">, kept: () => Pick<Kept, "got">): Tool {
   const can = (a: Access) => commands.platform(a) === "linux"
+  /** The answers that wait for a browser, because as many run already as may. */
+  const queued = new Set<string>()
+  chats.showsDid("browsed", (_, message) => ({ kind: "browsed", ...(queued.has(message) ? { queued: true } : {}) }))
   /** Puts what the page offered below the answer, and says of each what became of it. */
   async function keep(a: Access, chat: string, files: NonNullable<Done["files"]>, signal: AbortSignal): Promise<string[]> {
     const all: string[] = []
@@ -104,15 +108,23 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       const act = actOf(input)
       if (act.do === "look" && !sees) throw new Refused("You can't see pictures. `read` gives you the page's text.")
       const unsure = looks(act.do) ? {} : { unknown: true as const }
+      const message = writingIn(db, chat), did = { kind: "browsed" as const, id: message }
+      const waits = (is: boolean) => {
+        if (is === queued.has(message) || !db.isOpen) return
+        if (is) queued.add(message)
+        else queued.delete(message)
+        transaction(db, () => addDid(db, message, did))
+        chats.saved(a.space)
+      }
       try {
-        const done = await browser.act(a, chat, act, signal)
+        const done = await browser.act(a, chat, act, signal, waits)
         if (!signal.aborted) db.prepare("UPDATE chats SET waits = ?1 WHERE id = ?2 AND waits <> ?1").run(Number(done.waits === true), chat)
         const files = await keep(a, chat, done.files ?? [], signal)
-        return { ...said(done, files), ...(done.done === "unknown" ? unsure : {}), did: { kind: "browsed" }, ...(done.picture ? { picture: done.picture } : {}) }
+        return { ...said(done, files), ...(done.done === "unknown" ? unsure : {}), did, ...(done.picture ? { picture: done.picture } : {}) }
       } catch (e) {
         if (!(e instanceof OutcomeUnknown)) throw e
-        return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, ...unsure, did: { kind: "browsed" } }
-      }
+        return { text: "It isn't known whether this happened. Read the page again before you do anything else.", failed: true, ...unsure, did }
+      } finally { waits(false) }
     },
   }
 }

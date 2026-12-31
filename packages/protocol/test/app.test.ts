@@ -135,7 +135,7 @@ test("a chat from an older server says nothing about what was read, and so nothi
 })
 
 test("what an answer did is shown, and what only a newer server knows is left out", () => {
-  const did = [{ kind: "remembered", memory: "a", text: null, undone: false }, { kind: "forgot", forget: "f", count: 2, until: null, undone: false }, { kind: "searched" }, { kind: "browsed" }, { kind: "suggested", id: "s", to: "profile", line: "Lives in Lyon", replaces: null, answer: "open" }]
+  const did = [{ kind: "remembered", memory: "a", text: null, undone: false }, { kind: "forgot", forget: "f", count: 2, until: null, undone: false }, { kind: "searched" }, { kind: "browsed" }, { kind: "browsed", queued: true }, { kind: "suggested", id: "s", to: "profile", line: "Lives in Lyon", replaces: null, answer: "open" }]
   const m = parseMessage({ ...answer(1, "Yes", "done"), did: [{ kind: "painted" }, ...did] })
   assert.deepEqual(m.from === "model" && m.did, did)
   assert.throws(() => parseMessage({ ...answer(1, "Yes", "done"), did: [{ kind: "remembered" }] }), /Not a valid message/)

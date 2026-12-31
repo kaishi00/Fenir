@@ -6,6 +6,8 @@ export type Place = {
   wayOut: string
   /** Why this person's work can't be kept apart here, or nothing if it can. Asked before every start. */
   check(): Promise<string | undefined>
+  /** Resolves when one more may run on this computer. `queued` is called if that takes a while. It counts as running until `over`, which also gives up on waiting. */
+  turn?(queued: () => void, over: AbortSignal): Promise<void>
 }
 /** There is no browser, and why. It never runs with less. */
 export class NoBrowser extends Error {}
