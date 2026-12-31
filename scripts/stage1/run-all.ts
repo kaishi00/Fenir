@@ -24,7 +24,7 @@ const systems: Record<string, System> = { linux: "Linux", darwin: "Mac", win32: 
 const parts: Record<string, string[]> = {
   "Commands": ["packages/runner/test/holder.test.ts", "packages/runner/test/processes.test.ts", "packages/runner/test/records.test.ts"],
   "Crashes": ["packages/server/test/crash.test.ts"],
-  "Escapes": ["packages/runner/test/containment.test.ts", "gate/crossing.test.ts"],
+  "Escapes": ["packages/runner/test/containment.test.ts", "gate/crossing.test.ts", ...[1, 2, 3, 4].map((n) => `gate/routes-${n}.test.ts`)],
   "Real work": ["packages/runner/test/builds.test.ts"],
 }
 

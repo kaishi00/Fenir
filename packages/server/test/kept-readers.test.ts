@@ -22,6 +22,10 @@ describe("a PDF", { tags: ["file.read"] }, () => {
     assert.deepEqual(one, { text: "The first line\ngoes on (here)\n\nA new paragraph\n\n", page: 1 })
     assert.deepEqual(two, { text: "Third\n\n", page: 3 })
   })
+  test("words that are placed one by one on a line, and columns, stay apart", async () => {
+    const at = (x: number, y: number, words: string) => `BT /F1 11 Tf ${x} ${y} Td (${words}) Tj ET`
+    assert.equal(await text(pdf([[at(60, 780, "Hello"), at(120, 780, "world"), at(60, 766, "Tea"), at(320, 766, "3.50")].join(" ")])), "Hello world\nTea 3.50\n\n")
+  })
   test("letters that only the library's own tables know", async () => {
     const font = "<</Type/Font/Subtype/Type0/BaseFont/Ryumin-Light/Encoding/90ms-RKSJ-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType0/BaseFont/Ryumin-Light/CIDSystemInfo<</Registry(Adobe)/Ordering(Japan1)/Supplement 2>>/FontDescriptor<</Type/FontDescriptor/FontName/Ryumin-Light/Flags 4/FontBBox[0 0 1000 1000]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80>>>>]>>"
     assert.equal(await text(pdf(["BT /F1 11 Tf 60 780 Td <89C692C0> Tj ET"], { font })), "家賃\n\n")

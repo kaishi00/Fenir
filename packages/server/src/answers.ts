@@ -8,6 +8,7 @@ import { Refused } from "./commands.ts"
 import { addedTo, contextOf, joined, turnsOf, type Fit, type For } from "./context.ts"
 import { dayIn } from "./days.ts"
 import type { MemoryRow } from "./memory/rank.ts"
+import { ended as forgetEnded } from "./memory/forget.ts"
 import { forgotIn, readable } from "./memory/readable.ts"
 import type { Boundary } from "./memory/boundary.ts"
 import type { Models } from "./models.ts"
@@ -74,6 +75,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     }
     for (const { id, chat, text } of db.prepare("SELECT id, chat, text FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string }[]) {
       close(db, id, { text, state: "interrupted", problem: cutOff })
+      forgetEnded(db, id)
       if (!tasks.is(db, chat)) note(db, id, "interrupted", now())
       touch(db, chat)
     }

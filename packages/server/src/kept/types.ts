@@ -25,6 +25,8 @@ function linesEnd(jpeg: Buffer, at: number): number {
     at += next === 0xff ? 1 : 2
   }
 }
+/** Whether a part that programs may put anything into only says how the picture is to be shown. The first can have a small picture in it, and then it goes. */
+const colors = (mark: number, part: Buffer): boolean => [[0xe0, "JFIF\0", 14], [0xe2, "ICC_PROFILE\0", Infinity], [0xee, "Adobe", 12]].some(([m, name, most]) => mark === m && part.length <= Number(most) && part.toString("latin1", 0, String(name).length) === name)
 /** A JPEG without what is written beside the picture, such as where it was taken, and how large it is. Undefined if it doesn't say, or if its end is missing, as in a damaged one. */
 export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number } | undefined {
   const parts = [jpeg.subarray(0, 2)]
@@ -37,7 +39,7 @@ export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number 
     if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) { const high = jpeg.readUInt16BE(at + 5), wide = jpeg.readUInt16BE(at + 7); if (wide && high) size = { wide, high } }
     let end = at + 2 + jpeg.readUInt16BE(at + 2)
     if (mark === 0xda) { end = linesEnd(jpeg, end); lines = true } // the picture itself, which can come in several goes
-    if (mark !== 0xfe && (mark < 0xe1 || mark > 0xef || mark === 0xe2 || mark === 0xee)) parts.push(jpeg.subarray(at, end)) // these two say which colors it has
+    if (mark !== 0xfe && (mark < 0xe0 || mark > 0xef || colors(mark, jpeg.subarray(at + 4, end)))) parts.push(jpeg.subarray(at, end))
     at = end
   }
   return undefined

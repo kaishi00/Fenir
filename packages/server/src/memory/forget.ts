@@ -211,14 +211,15 @@ function dropThoughts(db: Db, chat: string, created: number): void {
 /**
  * Nobody can look for it in a picture. But if an answer says it, it may be from one, so those go to no model any more:
  * the ones that the answer was about, and all before it too if nothing else in the chat had said it by then.
- * `given`: whether a memory of it was. Gives the messages that they came with.
+ * The same picture in another of the bot's chats goes with it. `given`: whether a memory of it was. Gives the messages that they came with.
  */
 function hidePictures(db: Db, forget: string, answer: string, given: (chat: string, created: number) => boolean = () => false): { chat: string; created: number }[] {
   const a = db.prepare("SELECT chat, created FROM messages WHERE id = ? AND sender = 'model'").get(answer) as { chat: string; created: number } | undefined
   if (!a) return []
   const known = given(a.chat, a.created) || db.prepare("SELECT 1 FROM hidden h JOIN messages p ON p.id = h.message WHERE h.forget = ? AND p.chat = ? AND p.sender = 'person' AND p.created < ? LIMIT 1").get(forget, a.chat, a.created) !== undefined
-  const all = db.prepare(`SELECT x.message, x.nr, m.chat, m.created FROM messages m JOIN message_files x ON x.message = m.id WHERE m.chat = ?1 AND x.seen = 1 AND m.created < ?2
-    AND (?3 = 0 OR m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1))`).all({ 1: a.chat, 2: a.created, 3: Number(known) }) as { message: string; nr: number; chat: string; created: number }[]
+  const all = db.prepare(`SELECT y.message, y.nr, n.chat, n.created FROM message_files y JOIN messages n ON n.id = y.message JOIN chats c ON c.id = n.chat
+    WHERE y.seen = 1 AND c.bot = (SELECT bot FROM chats WHERE id = ?1) AND y.file IN (SELECT x.file FROM messages m JOIN message_files x ON x.message = m.id WHERE m.chat = ?1 AND x.seen = 1 AND m.created < ?2
+    AND (?3 = 0 OR m.created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND created < (SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person' AND created < ?2)), -1)))`).all({ 1: a.chat, 2: a.created, 3: Number(known) }) as { message: string; nr: number; chat: string; created: number }[]
   for (const x of all) db.prepare("INSERT INTO unseen (message, nr, forget) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(x.message, x.nr, forget)
   return all
 }
@@ -229,11 +230,15 @@ function hide(db: Db, forget: string, places: Place[]): void {
 }
 
 /** An answer has ended, so what it says is known. Of one whose forget the server doesn't know any more, all stays hidden. In the caller's transaction. */
-export function ended(db: Db, message: string, forgets: (id: string) => Forgotten | undefined): void {
+export function ended(db: Db, message: string, forgets: (id: string) => Forgotten | undefined = () => undefined): void {
   for (const { forget } of db.prepare("SELECT forget FROM hidden WHERE message = ? AND length = ?").all(message, whole)) {
     const f = forgets(forget as string), m = db.prepare("SELECT id, text, chat, created FROM messages WHERE id = ?").get(message) as Said & { chat: string; created: number } | undefined
     if (!m) continue
-    const pictures = () => { for (const { chat, created } of hidePictures(db, forget as string, message)) dropThoughts(db, chat, created) }
+    const pictures = () => {
+      const all = hidePictures(db, forget as string, message)
+      for (const { chat, created } of all) dropThoughts(db, chat, created)
+      if (all.length) db.prepare("UPDATE bots SET forgot = forgot + 1 WHERE id = (SELECT bot FROM chats WHERE id = ?)").run(m.chat) // for what is being written with one of them
+    }
     if (!f) { pictures(); continue }
     db.prepare("DELETE FROM hidden WHERE message = ? AND forget = ?").run(message, f.id)
     // It was about this, so one word is enough. As in answersTo, all of it goes if it answers what said it, but for the reply to the request itself.
