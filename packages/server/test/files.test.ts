@@ -8,7 +8,7 @@ import { describe, test, type TestContext } from "node:test"
 import { largestFile, parseFile, parseFiles, parseSpaces, type AddedFile, type KeptFile, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { picturesWith } from "../src/kept/rows.ts"
-import { handOn, shares } from "../src/kept/told.ts"
+import { handOn, shares, tell } from "../src/kept/told.ts"
 import { bare, typeOf } from "../src/kept/types.ts"
 import { zipped } from "../src/zip.ts"
 import { app, model, type Device } from "./app.ts"
@@ -476,6 +476,18 @@ describe("a picture", { tags: ["file.read"] }, () => {
     await h.send(last.id, "say And now?", [])
     await until("its answer", () => h.a.ai.notes.at(-1)!.join().includes("the person deleted it"))
     assert.deepEqual(h.sees(), [])
+  })
+  test("a picture that came after the chat went on without it is there for the task", async (t) => {
+    const h = await gallery(t, { tools: [work] }), chat = await h.open(), db = h.a.db(h.ana), id = await h.picture("cat.jpg", heic, jpeg(400, 300))
+    await h.send(chat, "Look", [id]); await h.a.answered(h.ana, chat)
+    const from = db.prepare("SELECT message FROM message_files WHERE file = ?").get(id)!.message as string, { id: task } = await started(h, chat, [])
+    const begins = db.prepare("SELECT id FROM messages WHERE chat = ? ORDER BY created").get(task)!.id as string
+    // As it is when the person had it answered before the picture was there.
+    db.prepare("UPDATE message_files SET seen = 0, told = 'it had not arrived' WHERE message = ?").run(from)
+    handOn(db, chat, [from], begins)
+    tell(db, task, { reads: true, room: null })
+    assert.equal(picturesWith(db)(begins).length, 1)
+    assert.match(db.prepare("SELECT told FROM message_files WHERE message = ?").get(begins)!.told as string, /"cat\.jpg": a picture\./)
   })
   test("a task gets no picture of another person, another bot or another chat", async (t) => {
     const h = await gallery(t, { tools: [work] }), ben = h.a.person("Ben", "member"), his = h.a.bot(ben, "Fern"), other = h.a.bot(h.ana, "Moss")

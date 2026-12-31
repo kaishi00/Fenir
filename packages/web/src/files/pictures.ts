@@ -33,7 +33,7 @@ export function forgetPicture(id: string): void {
 
 const word = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to))
 /** Told by its first bytes, as the server does. A name says nothing. */
-async function isPicture(file: Blob): Promise<boolean> {
+export async function isPicture(file: Blob): Promise<boolean> {
   const b = new Uint8Array(await file.slice(0, 12).arrayBuffer())
   return word(b, 0, 3) === "\xff\xd8\xff" || word(b, 0, 8) === "\x89PNG\r\n\x1a\n" || /^GIF8[79]a/.test(word(b, 0, 6)) || (word(b, 0, 4) === "RIFF" && word(b, 8, 12) === "WEBP") || (word(b, 4, 8) === "ftyp" && /^(?:hei[cxms]|hev[cxms]|mif1|msf1)$/.test(word(b, 8, 12)))
 }
@@ -87,20 +87,24 @@ async function next(): Promise<void> {
   const id = wanted.pop(), { person } = app.get()
   if (id === undefined) return
   going++
+  let again = true
   try {
     let made: Made | undefined = await saves.pictureOf(id).catch(() => undefined)
     if (!made) {
       const r = await fetch(`/v1/files/${id}/picture`, { priority: "low", signal: AbortSignal.timeout(120_000) } as RequestInit)
-      if (!r.ok) throw new Error()
+      if (!r.ok) { again = r.status >= 500; throw new Error() }
       const blob = await r.blob(), size = await createImageBitmap(blob)
       made = { blob, wide: size.width, high: size.height }
       size.close()
       if (app.get().person === person) void saves.writePicture(person, id, { ...made }).catch(() => {})
     }
     if (app.get().person === person) put(id, made)
-  } catch { if (app.get().person === person) here.set({ ...here.get(), [id]: null }) } finally { asked.delete(id); going--; void next() }
+  } catch {
+    if (app.get().person === person) here.set({ ...here.get(), [id]: null })
+    if (again) setTimeout(() => { if (line.get().on && here.get()[id] === null) { const { [id]: _, ...rest } = here.get(); here.set(rest) } }, 20_000)
+  } finally { asked.delete(id); going--; void next() }
 }
-// What couldn't be had is tried again when the connection is back.
+// What couldn't be had is tried again when the connection is back, and after a while if it was there all along.
 let on = line.get().on
 line.on(() => { const was = on; on = line.get().on; if (on && !was && Object.values(here.get()).includes(null)) here.set(Object.fromEntries(Object.entries(here.get()).filter(([, s]) => s))) })
 

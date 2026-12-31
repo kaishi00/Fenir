@@ -30,7 +30,7 @@ test("Ana sets up Fenir, invites Ben, and each is signed in as themselves", { ta
   await home(ben, "Ben")
 
   // Ana sees at once that Ben is here now, and Ben sees no way to invite.
-  await expect(ana.getByRole("listitem").filter({ hasText: "Ben" })).toHaveText(/Member$/)
+  await expect(ana.getByRole("listitem").filter({ hasText: "Ben" }).first()).toHaveText(/Member$/)
   await ben.goto(`${url}/settings/people`)
   await expect(ben.getByRole("listitem").filter({ hasText: "Ana" })).toBeVisible()
   await expect(ben.getByRole("button", { name: "Invite someone" })).toHaveCount(0)

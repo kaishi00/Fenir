@@ -223,6 +223,9 @@ importers:
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.84
         version: 0.0.84
+      '@fenir/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@fenir/home':
         specifier: workspace:*
         version: link:../home
@@ -232,6 +235,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@fenir/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@fenir/engine':
         specifier: workspace:*
         version: link:../engine

@@ -20,9 +20,9 @@ export function ListEdge() {
     press={() => resize({ collapsed: !collapsed })} reset={() => resize({ list: 0, collapsed: false })} />
 }
 export function AboutEdge() {
-  const width = useAboutWidth(), most = useMost(aboutMost), within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
+  const width = useAboutWidth(), most = useMost(aboutMost), { shows } = panels.get(), within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
   return <Edge name="Width of the panel" className="edge about-edge" grows={-1} width={width} least={aboutLeast} most={most} says={`${width} pixels`}
-    to={(w) => resize({ about: within(w) }, false)} dropped={() => resize({})} step={(by) => resize({ about: within(width + by) })} press={() => {}} reset={() => resize({ about: 0 })} />
+    to={(w) => resize({ [shows]: within(w) }, false)} dropped={() => resize({})} step={(by) => resize({ [shows]: within(width + by) })} press={() => {}} reset={() => resize({ [shows]: 0 })} />
 }
 
 function Edge({ name, className, width, least, most, says, grows, to, dropped, step, press, reset }: Way) {

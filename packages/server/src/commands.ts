@@ -74,6 +74,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   return {
     connection,
 
+    /** What Fenir's own computer runs on, if it works for this person. Starts nothing. */
+    platform(a: Access): string | undefined {
+      try { const runner = place(a); return isOff(runner) ? undefined : db.prepare("SELECT platform FROM runners WHERE id = ?").get(runner)?.platform as string | undefined } catch (e) { if (e instanceof Refused) return undefined; throw e }
+    },
     /** The runner on Fenir's own computer that works for this person. It is started if it has to be. */
     ready(a: Access): string {
       server.space(a)

@@ -8,6 +8,7 @@ import { getting, me } from "../me.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { kept, store, useStore } from "../store.ts"
 import { forgetPicture } from "./pictures.ts"
+import { deleted } from "./uploads.ts"
 
 /** `next`: what to ask for to get more. Null: these are all. */
 type Page = { files: KeptFile[]; next: string | null }
@@ -21,6 +22,8 @@ function saved(): Page | undefined {
 const page = store<Page | undefined>(undefined)
 /** Goes up with everything that may have changed them. */
 const changes = store(0)
+/** Deleted here. A list that was asked for before may still have them. */
+const gone = new Set<string>()
 /** What to look for, also when one comes from somewhere else. */
 export const words = store("")
 let whose: string | undefined
@@ -62,7 +65,7 @@ export function useFiles(find: string): { all: KeptFile[] | undefined; sure: boo
   }, [find, n, on])
   const now = !find ? all : found?.find === find ? found : undefined
   return {
-    all: now?.files ?? (find ? all?.files.filter((f) => fits(find, f.name)) : undefined), sure: !!now,
+    all: (now?.files ?? (find ? all?.files.filter((f) => fits(find, f.name)) : undefined))?.filter((f) => !gone.has(f.id)), sure: !!now,
     more: now?.next ? async () => {
       const more = await ask(find, now.next!), add = (p: Page): Page => ({ files: [...p.files, ...more.files.filter((f) => !p.files.some((x) => x.id === f.id))], next: more.next })
       if (find) setFound((f) => (f?.find === find && f.next === now.next ? { ...add(f), find } : f)); else { const p = page.get(); if (p?.next === now.next) show(add(p!)) }
@@ -72,10 +75,12 @@ export function useFiles(find: string): { all: KeptFile[] | undefined; sure: boo
 /** Deletes it, with what was read of it. The chats that have it still show its name. */
 export async function remove(id: string): Promise<void> {
   await askMine("DELETE", `/v1/files/${id}`).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e })
+  gone.add(id)
   forgetPicture(id)
+  deleted(id)
   const p = page.get()
   if (p) show({ ...p, files: p.files.filter((f) => f.id !== id) })
   changes.set(changes.get() + 1)
 }
-/** The chats of these IDs that are known here. */
-export const chatsOf = (ids: string[]) => ids.flatMap((c) => { const x = app.get().data.chats; return Object.hasOwn(x, c) ? [x[c]!] : [] })
+/** The chats of these IDs. One that hasn't come to this device yet is only its ID, and comes once it is opened. */
+export const chatsOf = (ids: string[]) => ids.map((id) => { const x = app.get().data.chats; return { id, chat: Object.hasOwn(x, id) ? x[id] : undefined } })

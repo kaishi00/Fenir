@@ -64,7 +64,8 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false
      },
      {
       "id": "bot-2",
@@ -77,7 +78,8 @@
       "instructions": "",
       "face": null,
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false
      }
     ]
    }
@@ -166,7 +168,8 @@
       "color": "blue"
      },
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false
     }
    }
   },
@@ -193,7 +196,8 @@
         "color": "blue"
        },
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false
       }
      }
     }
@@ -226,7 +230,8 @@
      "instructions": "",
      "face": null,
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false
     }
    }
   },
@@ -250,7 +255,8 @@
        "instructions": "",
        "face": null,
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false
       }
      }
     }
@@ -1344,7 +1350,8 @@
      "instructions": "",
      "face": null,
      "notices": true,
-     "web": true
+     "web": true,
+     "browser": false
     }
    }
   },
@@ -1368,7 +1375,8 @@
        "instructions": "",
        "face": null,
        "notices": true,
-       "web": true
+       "web": true,
+       "browser": false
       }
      }
     }
@@ -1590,7 +1598,8 @@
        "color": "blue"
       },
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false
      },
      {
       "id": "bot-2",
@@ -1606,7 +1615,8 @@
       "instructions": "",
       "face": null,
       "notices": true,
-      "web": true
+      "web": true,
+      "browser": false
      }
     ]
    }

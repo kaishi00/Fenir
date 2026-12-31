@@ -72,6 +72,8 @@ export type Bot = {
   notices: boolean
   /** Whether it may search the web and open addresses. */
   web: boolean
+  /** Whether it may use a browser of its own. */
+  browser: boolean
 }
 export type Look = { shape: (typeof shapes)[number]; color: (typeof faceColors)[number] }
 export const shapes = ["letter", "wolf", "fox", "cat", "owl", "bear", "hare", "fish", "leaf", "flame", "moon", "peak"] as const
@@ -82,8 +84,8 @@ export const most = { name: 40, personality: 2500, instructions: 8000, profile: 
 export type Version = { text: string; until: number }
 const senders = ["person", "model", "fenir"] as const
 const kinds = ["bot-chat", "session", "task"] as const
-/** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. */
-const doings = ["nothing", "thinking", "writing"] as const
+/** What Fenir does in a chat now. "thinking": the model was asked, and nothing has come yet. "asks": its bot waits for the person's yes. */
+const doings = ["nothing", "thinking", "writing", "asks"] as const
 /**
  * One conversation with a bot. A Bot Chat has no title: it goes by its bot's name. `model`: null for the bot's.
  * `ended`: how its last answer ended. Null before the first one, and while Fenir does something in it.
@@ -148,11 +150,16 @@ export type Space = { person: string; name: string; used: number; limit: number 
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
  */
+const approvable = ["command"] as const, yeses = ["once", "chat", "always"] as const
 export type Did =
   /** `source`: if it is from a page or a file and not from the person. `now`: what they put right about such a one. */
   | { kind: "remembered"; memory: string; text: string | null; undone: boolean; source?: Source; now?: string }
   | { kind: "forgot"; forget: string; count: number; until: number | null; undone: boolean }
   | { kind: "searched" }
+  /** It used its browser. */
+  | { kind: "browsed" }
+  /** It asks before it does something. `title`: exactly what. `value`: what it is for, such as the exact command. `may`: the kinds of yes there are. "withdrawn": nobody answered, and nothing was done. */
+  | { kind: "approval"; id: string; of: (typeof approvable)[number]; value: string; title: string; may: (typeof yeses)[number][]; answer: "open" | (typeof yeses)[number] | "declined" | "withdrawn" }
   /** It started one. As it is now. */
   | { kind: "task"; task: string; title: string; state: Task["state"] }
   /** What it asked of the web. `words`: exactly what was sent, null once it was forgotten. `pages`: those that it read. `now`: what it waits for, the site that it reads or null for a search. */
@@ -252,7 +259,7 @@ export function parseBot(x: unknown): Bot {
   const like = (x: unknown) => (x === undefined ? "" : text(x, "text")) // an older server has none of these
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
-    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false,
+    personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true,
   }
 }
 /** Null for one that only a newer server knows. */
@@ -292,7 +299,11 @@ export function parseDid(x: unknown): Did | undefined {
     case "remembered": return { kind: d.kind, memory: id(d.memory, "memory"), text: d.text === null ? null : text(d.text, "text"), undone: d.undone === true, ...(d.source === undefined ? {} : { source: parseSource(d.source) }), ...(d.now === undefined ? {} : { now: text(d.now, "now") }) }
     case "forgot": return { kind: d.kind, forget: id(d.forget, "forget"), count: integer(d.count, "count"), until: d.until === null ? null : integer(d.until, "until"), undone: d.undone === true }
     case "task": return { kind: d.kind, task: id(d.task, "task"), title: text(d.title, "title"), state: oneOf(d.state, "state", taskStates) }
-    case "searched": return { kind: d.kind }
+    case "searched": case "browsed": return { kind: d.kind }
+    case "approval": return {
+      kind: d.kind, id: id(d.id), of: oneOf(d.of, "of", approvable), value: text(d.value, "value"), title: text(d.title, "title"), may: list(d.may, "may", (x) => oneOf(x, "may", yeses)),
+      answer: oneOf(d.answer, "answer", ["open", ...yeses, "declined", "withdrawn"]),
+    }
     case "left-out": return { kind: d.kind, count: integer(d.count, "count") }
     case "schedule": return { kind: d.kind, schedule: parseSchedule(d.schedule) }
     case "web": return {

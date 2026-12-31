@@ -7,7 +7,7 @@ import type { Attached, Upload } from "../chats/saves.ts"
 import { app, askMine, change, Over, unkept } from "../chats/state.ts"
 import { newId } from "../ids.ts"
 import { Refused } from "../server.ts"
-import { copyOf, forgetPicture, keepPicture, Unreadable } from "./pictures.ts"
+import { copyOf, forgetPicture, isPicture, keepPicture, Unreadable } from "./pictures.ts"
 
 /** Of those that were added since the app was opened, or read from what is kept. */
 const bytes = new Map<string, Blob>()
@@ -23,7 +23,7 @@ function set(id: string, what: Partial<Upload>): void {
   const now = { ...u, ...what }
   change((a) => ({ ...a, uploads: a.uploads.map((x) => (x.id === id ? now : x)) }))
   // How far it is, the server knows better.
-  if (Object.keys(what).some((k) => k !== "has")) void saves.writeFile(app.get().person, now).catch(() => {})
+  if (Object.keys(what).some((k) => k !== "has")) void saves.changeFile(id, { ...what, has: now.has }).catch(() => {})
 }
 function drop(id: string): void {
   const copy = upload(id)?.copy
@@ -40,6 +40,9 @@ const copyLeft = (u: Upload | undefined) => !!u?.copy && u.copy.has < u.copy.siz
 export const wayOf = (u: Upload): number => (u.has + (u.copy?.has ?? 0)) / (u.size + (u.copy?.size ?? 0))
 /** What the server says of it. */
 function took(f: KeptFile): void {
+  // A copy only goes once the picture is whole. So the server had let go of both, and both go again.
+  const copy = f.has < f.size && upload(f.id)?.copy
+  if (copy && copy.has) { begun.delete(copy.id); set(f.id, { copy: { ...copy, has: 0 } }) }
   if (f.state === "failed") set(f.id, { state: "refused", why: f.problem ?? "It couldn’t be read." })
   else set(f.id, { has: f.has, state: f.state === "ready" ? "read" : copyLeft(upload(f.id)) || f.has < f.size ? "going" : "there" })
 }
@@ -54,7 +57,9 @@ function look(u: Attached): Promise<void> {
 async function looks(id: string): Promise<void> {
   if (!upload(id) || upload(id)!.copy !== undefined || upload(id)!.state === "refused") return
   try {
-    const made = await copyOf(await bytesOf(id))
+    const all = await bytesOf(id)
+    if (await isPicture(all)) set(id, { picture: true }) // others may be before it, and the person can send it before that
+    const made = await copyOf(all)
     if (!upload(id)) return
     const copy = made ? { id: newId(), size: made.blob.size, has: 0 } : null
     if (made) { keepPicture(id, made); bytes.set(copy!.id, made.blob) }
@@ -72,6 +77,8 @@ async function bytesOf(id: string): Promise<Blob> {
 /** Puts them into a message box. Gives a sentence about those that can't be. */
 export function add(where: string, files: File[]): string {
   const { person } = app.get(), problems: string[] = [], fit: { u: Upload; f: File }[] = []
+  // Right after signing in, what is kept here is still being read.
+  if (!person) { const off = app.on(() => { if (app.get().person) { off(); queueMicrotask(() => add(where, files)) } }); return "" }
   let room = mostFiles - inBox(where).length
   for (const f of files) {
     const name = f.name || "File"
@@ -97,12 +104,12 @@ export function takeOut(id: string): void {
   forgetPicture(id)
   if (told) void askMine("DELETE", `/v1/files/${id}`).catch(() => {})
 }
-/** They go with a message now. */
-export function attach(where: string): Attached[] {
-  const all = inBox(where)
-  for (const u of all) set(u.id, { where: null })
-  return all.map(({ id, name, size }) => ({ id, name, size }))
-}
+/** Those that go with a message now. */
+export const inside = (where: string): Attached[] => inBox(where).map(({ id, name, size }) => ({ id, name, size }))
+/** Out of the box, once the message that has them is kept: a page that closes between the two would lose them. */
+export function attach(files: Attached[]): void { for (const f of files) set(f.id, { where: null }) }
+/** It was deleted on this device, so no box has it any more. */
+export function deleted(id: string): void { if ((upload(id)?.where ?? null) !== null) drop(id) }
 /** Into another message box, as when a message is taken back. */
 export function putInto(where: string, ids: string[]): void { for (const id of ids) set(id, { where }) }
 
@@ -142,6 +149,8 @@ let piece = first
 /** What someone waits for goes ahead: those of a message that was sent. */
 const next = () => { const all = app.get().uploads.filter((u) => u.state === "going"); return all.find((u) => u.where === null) ?? all[0] }
 let running = ""
+/** News of files came while one was still going. It may have been of that one, before the answer to its last bytes. */
+let early = false
 /** One after the other, so that each is there as early as it can be. */
 async function run(): Promise<void> {
   const { person } = app.get()
@@ -152,6 +161,8 @@ async function run(): Promise<void> {
       try {
         await step(u)
         tries = 0
+        const now = upload(u.id)
+        if (early && now?.state === "there" && now.where !== null) { early = false; void lookAgain() }
       } catch (e) {
         if (e instanceof Over || app.get().person !== person) return
         if (e instanceof Refused && e.status !== 401 && e.status !== 429 && e.status < 500) { refuse(u, e); continue }
@@ -164,10 +175,17 @@ function refuse(u: Upload, e: Refused): void {
   if (e.has !== undefined) return set(u.id, u.has < u.size || !u.copy ? { has: e.has } : { copy: { ...u.copy, has: e.has } })
   begun.delete(u.id)
   if (u.copy) begun.delete(u.copy.id)
-  if (e.status !== 404) return set(u.id, { state: "refused", why: e.message })
+  if (e.status !== 404) {
+    if (upload(u.id)?.where === null && !inMessage(u.id)) void giveUp(u.id)
+    return set(u.id, { state: "refused", why: e.message })
+  }
   // Deleted, here or on another device. A message that has it says so itself.
   if (upload(u.id)?.where === null && !inMessage(u.id)) drop(u.id)
   else set(u.id, { state: "refused", why: "It was deleted. Add it again." })
+}
+/** Nothing more comes of one whose message has arrived. The chat would wait for it for a day, so the server lets go of it, and the person can go on without. */
+async function giveUp(id: string): Promise<void> {
+  try { if (parseFile(object(await askMine("GET", `/v1/files/${id}`), "answer").file).state !== "failed") await askMine("DELETE", `/v1/files/${id}`) } catch { /* it fails after a day by itself */ }
 }
 async function step(u: Upload): Promise<void> {
   if (u.copy === undefined) return look(u)
@@ -186,8 +204,9 @@ async function step(u: Upload): Promise<void> {
   const { copy } = u
   if (!copy || copy.has >= copy.size) return set(u.id, { state: "there" })
   // The server says how much of it is there, also of one that it knows already.
-  const known = begun.has(copy.id)
-  const f = known ? await send(copy.id, copy.has, async () => bytes.get(copy.id) ?? (await saves.pictureOf(u.id))!.blob) : parseFile(object(await askMine("POST", "/v1/files", { id: copy.id, name: u.name, size: copy.size, smallOf: u.id }), "answer").file)
+  const known = begun.has(copy.id), small = bytes.get(copy.id) ?? (await saves.pictureOf(u.id).catch(() => undefined))?.blob
+  if (!small) return set(u.id, { copy: undefined }) // this device couldn't keep it, so it is made again
+  const f = known ? await send(copy.id, copy.has, async () => small) : parseFile(object(await askMine("POST", "/v1/files", { id: copy.id, name: u.name, size: copy.size, smallOf: u.id }), "answer").file)
   if (!upload(u.id)) return
   begun.add(copy.id)
   set(u.id, { copy: { ...copy, has: f.has }, ...(f.has >= copy.size ? { state: "there" } : {}) })
@@ -210,9 +229,21 @@ app.on(() => {
   had = now
   for (const u of now.uploads) if (u.where === null && u.state !== "going" && !inMessage(u.id)) queueMicrotask(() => { const x = upload(u.id); if (x && x.where === null && x.state !== "going" && !inMessage(x.id)) drop(x.id) })
 })
+/** One round at a time, and one more if there was news meanwhile. */
+let asking: "once" | "again" | undefined
 /** Whether those in a message box can be read, which the server finds out after it has them. */
 async function lookAgain(): Promise<void> {
-  for (const u of app.get().uploads) if (u.where !== null && u.state === "there") try { took(parseFile(object(await askMine("GET", `/v1/files/${u.id}`), "answer").file)) } catch (e) { if (e instanceof Refused && e.status === 404) refuse(u, e) }
+  if (asking) { asking = "again"; return }
+  do {
+    asking = "once"
+    for (const u of app.get().uploads) if (u.where !== null && (u.state === "there" || u.state === "read")) try { took(parseFile(object(await askMine("GET", `/v1/files/${u.id}`), "answer").file)) } catch (e) {
+      if (e instanceof Over) break
+      if (!(e instanceof Refused && e.status === 404)) continue
+      // What isn't sent goes from the server after a day, and is still here. Before that, someone deleted it.
+      if (u.created < Date.now() - day * 0.98) { begun.delete(u.id); set(u.id, { has: 0, state: "going", created: Date.now() }); void run() } else refuse(u, e)
+    }
+  } while (asking as string === "again")
+  asking = undefined
 }
-onUpdate((u) => { if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind" || (u.kind === "changed" && u.what === "files")) void lookAgain() })
+onUpdate((u) => { if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind" || (u.kind === "changed" && u.what === "files")) { if (u.kind === "changed") early = !!next(); void lookAgain() } })
 export const goOnWithFiles = (): void => { void run() }

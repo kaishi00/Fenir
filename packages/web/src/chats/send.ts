@@ -1,7 +1,7 @@
 // Sends what a person writes. It is in the chat at once, and goes out again with the same id until the server
 // has said what became of it, so it is never lost and never there twice.
 import { parseChat, parseMessage, type Choice } from "@fenir/protocol"
-import { attach, goOnWithFiles, known } from "../files/uploads.ts"
+import { attach, goOnWithFiles, inside, known } from "../files/uploads.ts"
 import { newId } from "../ids.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { line } from "./connection.ts"
@@ -62,9 +62,10 @@ export const goOn = (): void => { goOnWithFiles(); for (const c of new Set(app.g
 function put(u: Unsent): void {
   sentAt.set(u.chat, Date.now())
   change((a) => ({ ...a, unsent: [...a.unsent, u] }))
+  if (u.files) attach(u.files)
   void run(u.chat)
 }
-const withFiles = (from: string): { files?: Attached[] } => { const files = attach(from); return files.length ? { files } : {} }
+const withFiles = (from: string): { files?: Attached[] } => { const files = inside(from); return files.length ? { files } : {} }
 /** `from`: the message box that it was written in, whose files go with it. */
 export function send(chat: string, text: string, from: string): string {
   const id = newId()

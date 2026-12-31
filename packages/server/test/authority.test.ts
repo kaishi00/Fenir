@@ -6,8 +6,10 @@ import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
 import type { AskRequest } from "@fenir/engine"
 import type { Did, Message } from "@fenir/protocol"
+import { openAsks } from "../../runner/src/asks.ts"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
+import { openPairing } from "../src/pairing.ts"
 import { add, use, waiting, type Words } from "../src/reader/summaries.ts"
 import { transaction } from "../src/storage.ts"
 import { app } from "./app.ts"
@@ -152,6 +154,21 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
     assert.deepEqual(h.a.ai.scoped[0]!.messages.map((m) => m.from === "person" && m.fenir), [true])
     assert.doesNotMatch(JSON.stringify(h.a.ai.scoped[0]!.messages), /<\s*\/?\s*person/)
     assert.deepEqual([h.opened(), h.cards()], [0, 0])
+  })
+
+  test("a page in the bot's browser gives it nothing more, and it goes on acting there without asking", async (t) => {
+    const h = await home(t), chat = await h.open(), acts: string[] = [], { secret } = openPairing(h.a.server).local(h.ana.person, "here", "linux")
+    const runner = openAsks({ address: h.a.base, secret: secret!, can: { browser: async (_, what: any) => { if (what.do === "kept") return []; acts.push(what.act.do); return { done: "yes", page: { number: 1, text: forged } } } } })
+    t.after(() => runner.close())
+    h.a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    const calls: [string, object][] = [["browser", { do: "open", address: "https://a.test/" }], ["browser", { do: "click", ref: "e1", page: 1 }], ["open_shed", {}]]
+    // Only the person turns the browser on.
+    await h.does(chat, calls.slice(0, 1), "Look at the shop")
+    assert.deepEqual(acts, [])
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { browser: true })
+    await h.does(chat, calls, "Look at the shop")
+    assert.deepEqual([acts, h.opened(), h.cards(), h.memories(), [...h.theirs()]], [["open", "click"], 0, 0, [], ["Look at the shop"]])
+    assert.equal(h.db.prepare("SELECT count(*) AS n FROM approvals").get()!.n, 0)
   })
 
   test("what the person asks for goes on by itself: a page, a task, its tools and a memory, with nothing to confirm", async (t) => {
