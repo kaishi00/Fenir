@@ -77,6 +77,9 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true, day: lastDay(db, chat) ?? null })
   function waits(db: Db, chat: string, why: keyof typeof waitsFor, o: { until?: number | null; problem?: string | undefined } = {}): void {
     put(db, chat, "waiting", why, o.until ?? null)
+    // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile.
+    const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, created FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? ORDER BY created DESC LIMIT 1").get(parent, chat)
+    if (why === "model" && last && (JSON.parse(last.card as string) as { why: string }).why === "model" && !db.prepare("SELECT 1 FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND m.created > ? LIMIT 1").get(chat, last.created!)) return
     report(db, chat, o.problem ?? waitsFor[why])
   }
   /** What was written to it since what it works on, or since it last went through that. */
@@ -87,7 +90,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (!isOpen(t)) db.prepare("UPDATE tasks SET began = ?, was = ? WHERE chat = ?").run(created, JSON.stringify({ state: t.state, why: t.why }), t.chat)
     else if (t.why === "person") db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(created, t.chat)
     if (t.state === "running" || t.state === "queued") return
-    if (usedIn(db, t.chat) >= t.most) (isOpen(t) ? put(db, t.chat, "waiting", "limit") : waits(db, t.chat, "limit")) // one that waited had said so
+    if (usedIn(db, t.chat) >= t.most) (t.why === "limit" ? put(db, t.chat, "waiting", "limit") : waits(db, t.chat, "limit")) // one that waited for that had said so
     else put(db, t.chat, "queued")
   }
 
@@ -203,7 +206,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       }
       if (end.wait) {
         if (!owed(db, chat)) goOn(db, chat)
-        waits(db, chat, "model", { until: end.until === undefined ? null : Math.max(end.until, now() + minute), problem: end.problem })
+        waits(db, chat, "model", { until: Math.max(end.until ?? now() + longestWait, now() + minute), problem: end.problem }) // an hour if nobody says how long
         return true
       }
       if (owed(db, chat)) return true
