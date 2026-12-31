@@ -2,7 +2,7 @@
 # Installs Fenir's server on Linux or a Mac under an account of its own, and beside it the runner that works for
 # its owner, under the account that ran sudo. So what the owner's bots run can't read the household's data.
 # Both start with the computer. On Linux a third account runs the commands of everyone else in the household,
-# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it in this folder after `pnpm install`, and again to update:
+# always contained, and only while someone needs it. On a Mac a small Linux machine does. Run it in this folder after `pnpm install`, and again to update. remove.sh removes it:
 #   sudo sh scripts/setup/server.sh "$(command -v node)"
 set -eu
 

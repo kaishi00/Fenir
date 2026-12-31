@@ -1,7 +1,7 @@
 # Installs Fenir's server on Windows under an identity of its own, and beside it the runner that works for its
 # owner, under the owner's account. So what the owner's bots run can't read the household's data. The server starts
 # with the computer, and the runner when the owner signs in. Run it in an ordinary window of the owner's account
-# after `pnpm install`, and again to update. It asks for an administrator's approval:
+# after `pnpm install`, and again to update. remove.ps1 removes it. It asks for an administrator's approval:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup\server.ps1
 # -Owner, -Node and -Said are for the part that has the administrator's rights: the owner's SID, Node, and where it says how it went.
 param([string]$Owner, [string]$Node, [string]$Said)
