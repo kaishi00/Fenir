@@ -1,5 +1,6 @@
 // Makes an Excel file (.xlsx) out of rows of cells. Numbers, dates and formulas
 // are real ones, so that they can be sorted and worked with.
+import type { MadeSheet } from "@fenir/protocol"
 import { zipped } from "../zip.ts"
 import { rowsIn } from "./csv.ts"
 import { formula, lettersOf, mostColumns, mostRows, worksOut, type Formula, type Node, type Value } from "./formula.ts"
@@ -81,8 +82,9 @@ const escaped = (text: string) => words(text.replace(/_x[0-9a-f]{4}_/gi, "_x005F
 /** Letters of East Asia take two places. */
 const wide = (text: string) => Math.max(...text.split("\n").map((l) => l.length + (l.match(/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60]/g)?.length ?? 0)))
 
-export function excel(text: string, title: string): Made {
-  const written = sheetsIn(text), notes: string[] = [], refused: string[] = [], failed: string[] = [], loose: string[] = []
+/** The sheets of what a bot wrote, with what their formulas come to, as far as that is known here. `most`: how many cells may be looked at for that. */
+function open(text: string, most?: number) {
+  const written = sheetsIn(text), refused: string[] = [], loose: string[] = []
   if (!written.length) written.push({ name: undefined, rows: [] })
   const names = named(written.map((s) => s.name)), place = (sheet: number, row: number, column: number) => `${names.length > 1 ? `${names[sheet]}!` : ""}${lettersOf(column)}${row + 1}`
   if (written.some((s) => s.rows.length > mostRows || s.rows.some((r) => r.length > mostColumns))) throw new CantMake(`An Excel sheet holds at most ${mostRows} rows and ${mostColumns} columns.`)
@@ -100,7 +102,7 @@ export function excel(text: string, title: string): Made {
       return read(c)
     })),
   }))
-  const at = (sheet: number, row: number, column: number) => sheets[sheet]?.rows[row]?.[column], result = worksOut(at, (s) => ({ rows: sheets[s]!.rows.length, columns: sheets[s]!.columns }))
+  const at = (sheet: number, row: number, column: number) => sheets[sheet]?.rows[row]?.[column], result = worksOut(at, (s) => ({ rows: sheets[s]!.rows.length, columns: sheets[s]!.columns }), most)
   const shown = new Map<Cell, Shown | undefined>()
   function shownAt(sheet: number, row: number, column: number): Shown | undefined {
     const c = at(sheet, row, column)
@@ -108,11 +110,41 @@ export function excel(text: string, title: string): Made {
     if (!shown.has(c)) { shown.set(c, undefined); if (shown.size % 500) shown.set(c, shownBy(c.formula.tree, shownAt)) } // now and then none, so that a long chain ends
     return shown.get(c)
   }
+  const headed = (s: Sheet): boolean => { const first = s.rows[0] ?? []; return s.rows.length > 1 && first.length > 0 && first.every((c) => c && "value" in c && typeof c.value === "string") }
+  return { sheets, result, shownAt, headed, place, refused, loose }
+}
 
+const mostToShow = 1000
+const digits = (n: number, least = 0, most = 10) => n.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: most })
+function written(v: Value, as: Shown | undefined): string {
+  if (typeof v === "object") return v.error
+  if (typeof v !== "number") return typeof v === "boolean" ? String(v).toUpperCase() : v
+  const [kind, more = ""] = [as?.split(" ", 1)[0], as?.slice(as.indexOf(" ") + 1)], at = () => new Date(Math.round((zero + v * day) / 60_000) * 60_000).toISOString()
+  try {
+    return kind === "date" ? at().slice(0, 10) : kind === "time" ? at().slice(11, 16) : kind === "moment" ? at().slice(0, 16).replace("T", " ") : kind === "percent" ? `${digits(v * 100, Number(more), Number(more))}%`
+      : kind === "money" ? (/^\p{Sc}/u.test(more) ? `${v < 0 ? "-" : ""}${more}${digits(Math.abs(v), 2, 2)}` : `${digits(v, 2, 2)}${more}`) : String(Number(v.toPrecision(12)))
+  } catch { return String(v) } // no date is that far
+}
+/** How a table looks, for the app to show it before anyone downloads it. `formulas`: it is for Excel. Otherwise the cells are shown as they are. */
+export function showsTable(text: string, formulas: boolean): MadeSheet[] {
+  if (!formulas) {
+    const rows = rowsIn(text.replace(/\n+$/, ""))
+    return [{ name: null, head: rows.length > 1, more: Math.max(0, rows.length - mostToShow), rows: rows.slice(0, mostToShow).map((r) => r.map((c) => ({ text: c, ...(/^[-+]?[\d.,]*\d%?$/.test(c.trim()) ? { right: true } : {}) }))) }]
+  }
+  const { sheets, result, shownAt, headed } = open(text, 300_000)
+  return sheets.map((s, n) => ({ name: sheets.length > 1 ? s.name : null, head: headed(s), more: Math.max(0, s.rows.length - mostToShow), rows: s.rows.slice(0, mostToShow).map((r, row) => r.map((c, column) => {
+    if (!c) return { text: "" }
+    const v = "value" in c ? c.value : result(n, row, column)
+    return v === undefined ? { text: "written" in c ? c.written : "" } : { text: written(v, shownAt(n, row, column)), ...(typeof v === "number" ? { right: true } : {}) }
+  })) }))
+}
+
+export function excel(text: string, title: string): Made {
+  const { sheets, result, shownAt, headed: isHeaded, place, refused, loose } = open(text), failed: string[] = [], notes: string[] = []
   const strings = new Map<string, number>(), looks = new Map<string, number>([["", 0]]), formats = new Map<string, number>()
   const lookOf = (s: Shown | undefined, more: "" | "head" | "wrap") => { const f = s ? formats.getOrInsertComputed(format(s), () => formats.size + 164) : 0; return looks.getOrInsertComputed(s || more ? `${f} ${more}` : "", () => looks.size) }
   const pages = sheets.map((s, n) => {
-    const first = s.rows[0] ?? [], headed = s.rows.length > 1 && first.length > 0 && first.every((c) => c && "value" in c && typeof c.value === "string"), widths = Array<number>(s.columns).fill(4)
+    const first = s.rows[0] ?? [], headed = isHeaded(s), widths = Array<number>(s.columns).fill(4)
     const rows = s.rows.map((r, row) => {
       const inside = r.map((c, column) => {
         if (!c) return ""

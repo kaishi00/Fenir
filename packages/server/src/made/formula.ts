@@ -108,11 +108,11 @@ const compare = (a: Value, b: Value): number => {
 const mostLooks = 5_000_000
 
 /** `get`: what is in a cell, undefined if nothing. `size`: how far a sheet goes. Gives undefined for what isn't known here. */
-export function worksOut(get: (sheet: number, row: number, column: number) => { value: Value } | { formula: Formula } | undefined, size: (sheet: number) => { rows: number; columns: number }) {
+export function worksOut(get: (sheet: number, row: number, column: number) => { value: Value } | { formula: Formula } | undefined, size: (sheet: number) => { rows: number; columns: number }, most = mostLooks) {
   const done = new Map<string, Value | undefined>(), open = new Set<string>()
   let looks = 0
   function cell(sheet: number, row: number, column: number): Value | undefined {
-    if (++looks > mostLooks) throw new Unknown()
+    if (++looks > most) throw new Unknown()
     const c = get(sheet, row, column)
     if (!c || "value" in c) return c?.value
     const key = `${sheet} ${row} ${column}`
@@ -206,5 +206,5 @@ export function worksOut(get: (sheet: number, row: number, column: number) => { 
     throw new Unknown()
   }
   /** What a cell comes to. */
-  return (sheet: number, row: number, column: number): Value | undefined => { looks = Math.min(looks, mostLooks); try { return cell(sheet, row, column) } catch (e) { if (e instanceof Unknown) return undefined; throw e } }
+  return (sheet: number, row: number, column: number): Value | undefined => { looks = Math.min(looks, most); try { return cell(sheet, row, column) } catch (e) { if (e instanceof Unknown) return undefined; throw e } }
 }

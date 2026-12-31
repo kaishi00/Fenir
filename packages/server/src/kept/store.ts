@@ -8,13 +8,14 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type Source, type Space } from "@fenir/protocol"
+import { largestCopy, largestFile, longestSide, mostFiles, type KeptFile, type MadeText, type Source, type Space } from "@fenir/protocol"
 import { roleAtHome } from "../accounts.ts"
 import { addDid, nextN, showAgain as didAgain, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { linesOf, readInto, type Limits } from "../long/apart.ts"
 import { codeOf, idOf, short, type Long } from "../long/store.ts"
 import { kindOf } from "../made/build.ts"
+import { showsTable } from "../made/excel.ts"
 import { a4, CantMake, letter } from "../made/office.ts"
 import { buildAside } from "../made/run.ts"
 import { plain } from "../memory/places.ts"
@@ -342,10 +343,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       return (db.prepare(`SELECT * FROM files f WHERE coalesce(first, id) IN (${onlyThere}) AND ${newest} ORDER BY created, rowid`).all({ 1: chat }) as Row[]).map(shown(db))
     },
     /** What a bot wrote for one that it made. */
-    source(a: Access, id: string): { source: Source; text: string } {
+    source(a: Access, id: string): MadeText {
       const f = get(chats.open(a), id)
       if (f.source === null) throw new NotFound()
-      return { source: f.source, text: Array.from(linesOf(textAt(a, f.disk)), (l) => l.text).join("") }
+      const text = Array.from(linesOf(textAt(a, f.disk)), (l) => l.text).join("")
+      return { source: f.source, text, ...(f.source === "table" ? { sheets: showsTable(text, kindOf(f.name).built) } : {}) }
     },
     /** Makes a file out of what a bot wrote in the answer that is being written in this chat. Gives what the bot is told. `replaces`: one that it made before, by its code or its name. */
     async make(a: Access, chat: string, { name, content, replaces }: { name: string; content: string; replaces?: string }, stopped: AbortSignal): Promise<string> {
@@ -358,7 +360,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       try {
         fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 })
         await fs.promises.writeFile(at(a, disk), data, { mode: 0o600, flush: true })
-        await fs.promises.writeFile(textAt(a, disk), `${JSON.stringify({ text })}\n`, { mode: 0o600, flush: true })
+        await fs.promises.writeFile(textAt(a, disk), `{}\n${JSON.stringify({ text })}\n`, { mode: 0o600, flush: true })
         stopped.throwIfAborted()
         if (!db.isOpen) throw new Error("The server stopped")
         transaction(db, () => {

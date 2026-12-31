@@ -130,6 +130,10 @@ export const sources = ["markdown", "table", "page", "text"] as const
 export type Source = (typeof sources)[number]
 /** One that a bot made. `versions`: all that there are, the oldest first. Deleting one deletes them all. */
 export type MadeFile = { source: Source; versions: { id: string; name: string; size: number; created: number }[] }
+/** One sheet of a table, with what its formulas come to. `head`: its first row says what is in the columns. `more`: how many rows aren't here. `right`: a number. */
+export type MadeSheet = { name: string | null; head: boolean; more: number; rows: { text: string; right?: true }[][] }
+/** What "/text" gives of one that a bot made: what the bot wrote for it, and for a table how that looks. */
+export type MadeText = { source: Source; text: string; sheets?: MadeSheet[] }
 /** `made`: only of one that a bot made. `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
 export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; made?: MadeFile }
 /** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
@@ -324,8 +328,11 @@ function parseMade(x: unknown): MadeFile {
   const m = object(x, "made")
   return { source: sourceOf(m.source), versions: list(m.versions, "versions", (y) => { const v = object(y, "version"); return { id: id(v.id), name: text(v.name, "name"), size: integer(v.size, "size"), created: integer(v.created, "created") } }) }
 }
-/** What "/text" gives of one that a bot made. */
-export const parseSource = (x: unknown): string => text(object(x, "answer").text, "text")
+const parseSheet = (x: unknown): MadeSheet => {
+  const s = object(x, "sheet")
+  return { name: s.name === null ? null : text(s.name, "name"), head: s.head === true, more: integer(s.more, "more"), rows: list(s.rows, "rows", (r) => list(r, "row", (y) => { const c = object(y, "cell"); return { text: text(c.text, "text"), ...(c.right === true ? { right: true as const } : {}) } })) }
+}
+export const parseMadeText = (x: unknown): MadeText => { const m = object(x, "answer"); return { source: sourceOf(m.source), text: text(m.text, "text"), ...(m.sheets === undefined ? {} : { sheets: list(m.sheets, "sheets", parseSheet) }) } }
 export const parseFiles = (x: unknown): KeptFile[] => list(object(x, "answer").files, "files", parseFile)
 export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").people, "people", (y) => {
   const p = object(y, "person")
