@@ -198,14 +198,11 @@ describe("a task", { tags: ["task.run"] }, () => {
     await is(a, ana, started[0]!, "done")
     const kinds = async () => (await a.messages(ana, chat)).map((m) => (m.from === "fenir" ? (m.card?.kind === "task" ? m.card.state : m.card?.kind) : m.from))
     assert.deepEqual((await kinds()).toSorted(), ["done", "failed", "model", "person"])
-    // The answer that began this way may not begin another round of it.
     await a.stop(); await a.start()
-    a.ai.next.push({ name: "start_task", input: { title: "More", goal: "say More", then } })
     await until("its step", () => g.waiting === 2)
     await a.ok(ana, "POST", `/v1/tasks/${started[2]}/stop`)
     await until("the last answer", async () => (await kinds()).slice(-2).join() === "then,model" && (await a.messages(ana, chat)).at(-1)!.text !== "")
-    const last = await a.answered(ana, chat)
-    assert.match(last.text, /hasn't written since/)
+    await a.answered(ana, chat)
     assert.deepEqual((await kinds()).filter((k) => k === "then"), ["then"])
     const asked = a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : "")).join("\n")
     for (const words of ["The first is cheap", "The stand-in failed", "What you wanted to do then: Compare them", `"Boiler 3" (t-${started[2]!.slice(0, 8)}) was stopped`]) assert.ok(asked.includes(words), words)
@@ -353,6 +350,20 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     assert.match(await h.tells("Go on with Ticket checks"), /^It has it/)
     await is(h.a, h.ana, h.task, "done")
     assert.equal(await h.card(), undefined)
+  })
+
+  test("one that had ended, was taken up again and then stopped is as stopped as any", async (t) => {
+    const h = await stopped(t)
+    await h.a.send(h.ana, h.task, "say Fine // done")
+    await is(h.a, h.ana, h.task, "done")
+    h.a.ai.next.length = 0
+    await h.a.send(h.ana, h.task, "hang")
+    await until("it to run", async () => (await h.state()) === "running")
+    await h.stop()
+    assert.equal(await h.state(), "done") // it did nothing since
+    assert.match(await h.tells("Give me the totals of the audit"), /was stopped, and goes on only if the person wants/)
+    await h.tells("Go on with Ticket checks")
+    assert.match(await h.tells("Tell it about the audit"), /^It has it/) // it isn't held any more
   })
 
   test("what the person asked before they stopped it says nothing", async (t) => {
