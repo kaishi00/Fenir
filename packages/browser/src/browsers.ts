@@ -461,7 +461,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const hides = (text: string) => text !== "" && s.hide(text) !== text, has = found.map(([text]) => hides(text)), also: number[] = []
       // In a long text, one can stand in several elements next to each other.
       for (const [i, [, , , , all]] of found.entries()) {
-        const parts = (all ?? []).map((p) => (typeof p === "string" ? { at: i, text: p } : { at: p, text: found[p]![0] })).filter((p) => p.text)
+        // Without what one has by itself, so that whatever is hidden in several together goes on from one to the next.
+        const parts = (all ?? []).map((p) => (typeof p === "string" ? { at: i, text: p } : { at: p, text: found[p]![0] })).filter((p) => p.text).map((p) => ({ ...p, text: s.hide(p.text) }))
         for (let from = 0; from < parts.length; from++) {
           // Of a long first one, only its end can go on in the next.
           const first = parts[from]!.text.slice(-longestSplit)
@@ -469,7 +470,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           while (to < parts.length && text.length < first.length + longestSplit) text += parts[to++]!.text
           if (!hides(text)) continue
           text = first
-          for (let end = from + 1; end < to && !hides(parts[end - 1]!.text); end++) if (hides(text += parts[end]!.text)) { if (!hides(parts[end]!.text)) also.push(...parts.slice(from, end + 1).map((p) => p.at)); break }
+          for (let end = from + 1; end < to; end++) if (hides(text += parts[end]!.text)) { also.push(...parts.slice(from, end + 1).map((p) => p.at)); break }
         }
       }
       /** What can be painted over: one without a shape is where the next one around it is. */

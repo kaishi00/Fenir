@@ -518,14 +518,14 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
       if (q.url === "/shot") return void r.setHeader("content-type", "image/jpeg").end(Buffer.from(shot, "base64"))
       if (q.url!.startsWith("/colors")) return void r.end(reader)
       const long = "Many words here. ".repeat(200)
-      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><div ${box(20)}><span style="display:contents">walnut42</span></div><div>${`<i style="position:absolute;left:20px;top:400px;width:300px">${long}</i>`}<b ${box(70)}>wal</b><b ${box(120)}>nut42</b></div><p ${box(170)}>Nothing here</p><div ${box(220)}><span style="display:contents">walnut42</span>${`<u style="position:absolute;left:0;top:500px;width:300px">${long}</u>`}</div><div>${"<i></i>".repeat(3000)}<u style="position:absolute;top:500px">${long}</u></div><div ${box(270)}><s style="display:block">${long} wal</s><b>nut42</b></div>`)
+      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><div ${box(20)}><span style="display:contents">walnut42</span></div><div>${`<i style="position:absolute;left:20px;top:400px;width:300px">${long}</i>`}<b ${box(70)}>wal</b><b ${box(120)}>nut42</b></div><p ${box(170)}>Nothing here</p><div ${box(220)}><span style="display:contents">walnut42</span>${`<u style="position:absolute;left:0;top:500px;width:300px">${long}</u>`}</div><div>${"<i></i>".repeat(3000)}<u style="position:absolute;top:500px">${long}</u></div><div ${box(270)}><s style="display:block;height:30px">${long} wal</s><b>nut42</b></div><div>${`<i style="position:absolute;left:20px;top:600px;width:300px">${long}</i>`}<b ${box(320)}>walnut42 or wal</b><b ${box(370)}>nut42</b></div>`)
     }), b = p.browsers
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     const d = await b.act("nova", "c1", { do: "look" })
     assert.equal(d.done, "yes", d.why)
     shot = d.picture!.jpeg
-    const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185,235,285" })
-    assert.match(seen.page!.text, /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black/)
+    const seen = await b.act("mira", "c9", { do: "open", address: "http://site.test/colors?35,85,135,185,235,285,335,385" })
+    assert.match(seen.page!.text, /35 black, 85 black, 135 black, 185 yellow, 235 black, 285 black, 335 black, 385 black/)
   })
 
   test("there is none while the person has the browser, or without a page", async (t) => {
