@@ -433,6 +433,24 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
   })
 
+  for (const how of ["queue", "steer"] as const) test(`a yes that was written before the question was there is none to it, with ${how}`, async (t) => {
+    const h = await stopped(t), { ask } = h.a.ai, go = Promise.withResolvers<void>()
+    let writes = false
+    h.a.ai.ask = async (r) => {
+      const last = r.messages.at(-1)!
+      if (last.from === "person" && last.text === "Yes") h.a.ai.next.push({ name: "tasks", input: { code: `t-${h.task.slice(0, 8)}`, do: "tell", text: "say Two" } })
+      const said = await ask(r)
+      if (!writes) { writes = true; await go.promise } // its words are there, and it hasn't ended
+      return said
+    }
+    await h.a.send(h.ana, h.chat, "say Shall I go on with Ticket checks?")
+    await until("the question to be written", () => writes)
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/messages`, { id: randomUUID(), text: "Yes", how })
+    go.resolve()
+    await until("the last answer", async () => { const last = (await h.a.messages(h.ana, h.chat)).at(-1)!; return last.from === "model" && last.state !== "writing" && /was stopped|It has it/.test(last.text) })
+    assert.equal(await h.state(), "stopped")
+  })
+
   test("one that the person sent and that still comes is read first, and one that stays back holds up nothing", async (t) => {
     const h = await stopped(t), { ask } = h.a.ai, file = randomUUID()
     // It comes while the bot already works, and its file isn't there yet.
