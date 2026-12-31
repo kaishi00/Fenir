@@ -443,6 +443,19 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     assert.equal((await h.a.messages(h.ana, h.task)).filter((m) => m.from === "fenir" && m.card?.kind === "told").length, 1)
   })
 
+  test("a yes whose message can't be saved isn't saved either, and counts once it can", async (t) => {
+    const h = await stopped(t), db = h.a.db(h.ana)
+    await h.tells("Continue")
+    const q = (await h.card())!
+    assert.ok(q.kind === "approval")
+    db.exec("CREATE TRIGGER breaks BEFORE INSERT ON messages WHEN NEW.card ->> 'kind' = 'told' BEGIN SELECT RAISE(ABORT, 'no'); END")
+    await h.say(q.id, "once").catch(() => {})
+    assert.deepEqual([db.prepare("SELECT answer FROM approvals WHERE id = ?").get(q.id)!.answer, await h.state()], [null, "stopped"])
+    db.exec("DROP TRIGGER breaks")
+    assert.equal(await h.say(q.id, "once"), "once")
+    await is(h.a, h.ana, h.task, "done")
+  })
+
   test("a no, a newer question or a message leaves it stopped", async (t) => {
     const h = await stopped(t)
     await h.tells("Continue")
