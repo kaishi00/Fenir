@@ -145,10 +145,10 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     await until("the machine to be stopped", () => fs.existsSync(stopped))
   })
 
-  test("a command for the household says why it waits while its machine is made, and when that fails", { skip: process.platform !== "linux" && "the machine's stand-in needs Linux", tags: ["work.household"] }, async (t) => {
+  for (const [fails, end] of [["that fails", "exit 1"], ["it can't be noted", "mkdir household-made"]] as const) test(`a command for the household says why it waits while its machine is made, and when ${fails}`, { skip: process.platform !== "linux" && "the machine's stand-in needs Linux", tags: ["work.household"] }, async (t) => {
     const h = await home(t), { code } = await h.ok("POST", "/v1/invites", { name: "Ben", role: "member" }), go = path.join(path.dirname(h.dir), "go")
     const ben = (await h.ok("POST", "/v1/join", { code, password: "Ben's own password", device: "x", keep: "secret" })).secret, { space } = (await h.call("GET", "/v1/me", undefined, ben)).body
-    fs.writeFileSync(path.join(h.dir, "household.json"), JSON.stringify({ version: "1", make: ["sh", "-c", `until [ -e '${go}' ]; do sleep 0.1; done; exit 1`], start: ["false"] }))
+    fs.writeFileSync(path.join(h.dir, "household.json"), JSON.stringify({ version: "1", make: ["sh", "-c", `until [ -e '${go}' ]; do sleep 0.1; done; cd '${h.dir}'; ${end}`], start: ["false"] }))
     await kill(h.server)
     await h.start()
     const { body } = await h.call("POST", `/v1/spaces/${space}/commands`, { job: "j1", command: "echo x", shell: "bash", level: "contained", hosts: [], timeoutMs: 60_000 }, ben)
@@ -156,7 +156,7 @@ describe("the server's own computer", { concurrency: 2 }, () => {
     await says(/getting this computer ready for the household\. The first time takes some minutes/)
     fs.writeFileSync(go, "")
     await says(/couldn't be made ready.*tries again/)
-    assert.ok(!fs.existsSync(path.join(h.dir, "household-made")))
+    assert.ok(!fs.statSync(path.join(h.dir, "household-made"), { throwIfNoEntry: false })?.isFile())
   })
 
   test("everyone else's commands go to a runner that is only there while someone needs it", { tags: ["work.household"] }, async (t) => {

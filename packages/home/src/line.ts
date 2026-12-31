@@ -39,8 +39,14 @@ export function openDoors(line: Duplex, doors: Record<string, (through: Duplex) 
     s.on("error", () => {})
     const asked = String(headers[name]), door = headers[method] === "CONNECT" && Object.hasOwn(doors, asked) ? doors[asked] : undefined
     if (!door) return void s.respond({ [status]: 404 }, { endStream: true })
-    s.respond({ [status]: 200 })
-    door(s)
+    // Answered only once it is open, so that one that fails says so before anything else.
+    try { door(s) } catch (e) {
+      console.error(`The door ${asked} failed: ${(e as Error).message}`)
+      if (s.headersSent) s.close(http2.constants.NGHTTP2_INTERNAL_ERROR)
+      else s.respond({ [status]: 500 }, { endStream: true })
+      return
+    }
+    if (!s.headersSent && !s.destroyed) s.respond({ [status]: 200 })
   })
   return { ended: endOf(session), close: () => session.destroy() }
 }
@@ -53,7 +59,7 @@ export function openLine(line: Duplex) {
   session.on("error", () => {})
   function through(door: string): Duplex {
     const s = session.request({ [method]: "CONNECT", [name]: door })
-    s.on("response", (h) => { if (Number(h[status]) !== 200) s.destroy(new Error("There is no such door")) })
+    s.on("response", (h) => { if (Number(h[status]) !== 200) s.destroy(new Error(Number(h[status]) === 404 ? "There is no such door" : "That door failed")) })
     return s
   }
   return {
