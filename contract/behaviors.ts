@@ -54,6 +54,9 @@ export const behaviors: Record<string, Behavior> = {
   "work.contain": {
     promise: "A contained command reaches only its job's folder and the sites on its list, and leaves nothing running.",
   },
+  "authority.person": {
+    promise: "Only the person, their account and what they set for a bot decide what it may do. Nothing that it reads, sums up or is told by a task counts as their words or allows it anything.",
+  },
   "household.isolation": {
     promise: "One person's files, credentials, bots, chats, updates, notifications and commands never reach another person.",
   },

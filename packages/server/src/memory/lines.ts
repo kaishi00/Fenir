@@ -1,12 +1,13 @@
 // How a model is shown what is remembered. Every text in it was written by
 // somebody, so none may look like something that Fenir says.
 import { dayIn } from "../days.ts"
+import { untagged } from "../outside.ts"
 import type { Db } from "../storage.ts"
 import type { MemoryRow } from "./rank.ts"
 import { sourceLine } from "./source.ts"
 
 /** On one line, and without the tags that Fenir's own words are in. */
-export const plain = (text: string): string => text.replace(/<(?=\s*\/?\s*from-fenir)/gi, "(").replace(/\s+/g, " ").trim()
+export const plain = (text: string): string => untagged(text).replace(/\s+/g, " ").trim()
 
 /** Short names for a memory and an old message, which a model can give back. */
 export const codeOf = (kind: "m" | "p", id: string): string => `${kind}-${id.slice(0, 8)}`
