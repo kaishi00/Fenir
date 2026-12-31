@@ -16,10 +16,11 @@ export const test = base.extend<{ open: (recording: string | Recording, o?: Para
       await page.goto(p.url + (o.path ?? "/"))
       return p
     })
+    const unknown = players.flatMap((p) => p.unknown) // before the routes go, or what they still answer would come here
     await page.unrouteAll({ behavior: "ignoreErrors" }) // what a test answers in its place may still be asking
     for (const p of players) await p.close()
     expect(errors).toEqual([])
-    expect(players.flatMap((p) => p.unknown)).toEqual([])
+    expect(unknown).toEqual([])
   },
 })
 
