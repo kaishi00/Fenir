@@ -10,12 +10,12 @@ type Question = Extract<Did, { kind: "approval" }>
 type Yes = Question["may"][number]
 /** What each press says. `here`: "session" or "task", whichever it is asked in. */
 const says = (q: Question, here: string): Record<Yes | "declined", string> => ({
-  once: "Run once", chat: `For this ${here}`, always: q.of === "command" ? "Always run exactly this" : q.value.includes(" ") ? "Always allow these sites" : "Always allow this site",
-  happened: "It worked", again: "Run it again", declined: q.of === "doubt" ? "Leave it" : "Don’t run",
+  once: q.of === "resume" ? "Go on" : "Run once", chat: `For this ${here}`, always: q.of === "command" ? "Always run exactly this" : q.value.includes(" ") ? "Always allow these sites" : "Always allow this site",
+  happened: "It worked", again: "Run it again", declined: q.of === "resume" ? "Leave it stopped" : q.of === "doubt" ? "Leave it" : "Don’t run",
 })
 const ended = (q: Question, here: string): Record<Exclude<Question["answer"], "open">, string> => ({
-  once: "You allowed it once.", chat: `You allowed it for this ${here}.`, always: "You allowed it for good.", happened: "You said that it worked.", again: "You had it run again.",
-  declined: q.of === "doubt" ? "You left it at that." : "You said no, so it didn’t run.", withdrawn: q.of === "doubt" ? "Nobody said, so it didn’t run again." : "Nobody allowed it, so it didn’t run.",
+  once: q.of === "resume" ? "You let it go on." : "You allowed it once.", chat: `You allowed it for this ${here}.`, always: "You allowed it for good.", happened: "You said that it worked.", again: "You had it run again.",
+  declined: q.of === "resume" ? "You left it stopped." : q.of === "doubt" ? "You left it at that." : "You said no, so it didn’t run.", withdrawn: q.of === "resume" ? "Nobody said yes, so it stayed stopped." : q.of === "doubt" ? "Nobody said, so it didn’t run again." : "Nobody allowed it, so it didn’t run.",
 })
 
 export function Approval({ of: given, bot, here: where }: { of: Question; bot: Bot | undefined; here: string }) {
@@ -39,9 +39,9 @@ export function Approval({ of: given, bot, here: where }: { of: Question; bot: B
   if (answer !== "open") return <p className="small muted asked" ref={end} tabIndex={-1}>{given.title} <b>{how[answer]}</b></p>
   return <div className="suggested" ref={card} role="group" aria-label={`${bot?.name ?? "Fenir"} asks first`}>
     <p role="alert"><b>{given.title}</b></p>
-    {command !== undefined && <Code kind="Command" text={command} open />}
+    {command !== undefined && <Code kind={given.of === "resume" ? "Passed on to it" : "Command"} text={command} open />}
     {given.of === "site" && given.value.includes(" ") && <p className="small">It reaches {given.value.split(" ").join(", ")}.</p>}
-    <p className="small muted">{given.of === "command" ? `It can do all that your own account on that computer can. If you always allow it, that counts in all chats of ${bot?.name ?? "this bot"}, and each runs it in a folder of its own. ` : given.of === "doubt" ? "Look first, if doing it twice would do harm. " : "Apart from these it reaches nothing, and it changes only its own folder. "}{given.of === "doubt" ? "A message instead of an answer leaves it at that." : "A message instead of an answer means no."}</p>
+    <p className="small muted">{given.of === "command" ? `It can do all that your own account on that computer can. If you always allow it, that counts in all chats of ${bot?.name ?? "this bot"}, and each runs it in a folder of its own. ` : given.of === "resume" ? "Only you can let it go on. " : given.of === "doubt" ? "Look first, if doing it twice would do harm. " : "Apart from these it reaches nothing, and it changes only its own folder. "}{given.of === "resume" ? "A message instead of an answer leaves it stopped." : given.of === "doubt" ? "A message instead of an answer leaves it at that." : "A message instead of an answer means no."}</p>
     <div className="buttons">{given.may.map((m, i) => <button key={m} type="button" className={i ? "button" : "button first"} aria-disabled={!!saying} onClick={() => void say(m)}>{saying === m ? "Saving" : names[m]}</button>)}
       <button type="button" className="button" aria-disabled={!!saying} onClick={() => void say("declined")}>{saying === "declined" ? "Saving" : names.declined}</button></div>
     <p className="problem small" role="alert">{problem}</p>

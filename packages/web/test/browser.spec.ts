@@ -242,6 +242,17 @@ test("a question about sites shows the command that wants them, and one about an
   await expect(card.getByRole("button", { name: /^(It|Run|Leave)/ })).toHaveText(["It worked", "Run it again", "Leave it"])
 })
 
+test("a stopped task goes on with a button that says what is passed on to it", { tag: "@task.steer" }, async ({ page, open }) => {
+  const s = await switched(page, open), card = page.getByRole("group", { name: "Kiki asks first" }), it = { ...question, of: "resume" as const, value: "task-1", title: "“Ticket checks” was stopped. Let it go on?", may: ["once" as const], command: "Check NEW72 too" }
+  s.did([it], true)
+  await expect(card).toContainText("“Ticket checks” was stopped. Let it go on?")
+  await expect(card.getByRole("region", { name: "Code, Passed on to it" })).toHaveText("Check NEW72 too")
+  await expect(card).toContainText("Only you can let it go on. A message instead of an answer leaves it stopped.")
+  await expect(card.getByRole("button", { name: /^(Go|Leave)/ })).toHaveText(["Go on", "Leave it stopped"])
+  s.did([{ ...it, answer: "declined" }], false)
+  await expect(page.getByText("You left it stopped.")).toBeVisible()
+})
+
 test("what a chat's commands left can be cleared, and a refusal is said", { tag: "@work.clear" }, async ({ page, open }) => {
   await switched(page, open)
   let answers = 0
