@@ -79,7 +79,7 @@ function Picture({ of: f, size, seen, here }: { of: Attached; size: { wide: numb
     {seen ? <img src={seen.url} alt="" /> : <span className="small muted">{seen === null ? "This picture couldn’t be loaded. It comes when the connection is back." : "Loading"}</span>}</button>
     {open && seen && <Large name={f.name} seen={seen} from={opener.current!} save={here ? contentOf(f.id) : undefined} onClose={() => setOpen(false)} />}</>
 }
-function Large({ name, seen, from, save, onClose }: { name: string; seen: Seen; from: HTMLElement; save: string | undefined; onClose: () => void }) {
+export function Large({ name, seen, from, save, onClose }: { name: string; seen: Seen; from: HTMLElement; save: string | undefined; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null), picture = useRef<HTMLImageElement>(null), leaving = useRef(false)
   /** Between its place in the message and here. */
   const small = () => { const a = from.getBoundingClientRect(), b = picture.current!.getBoundingClientRect(); return { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(${a.width / (b.width || 1)})` } }

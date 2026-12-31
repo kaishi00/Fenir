@@ -715,4 +715,11 @@ ALTER TABLE file_bots ADD COLUMN given INTEGER NOT NULL DEFAULT 1;
 ` },
   // Whether a person stopped it, also where that left it as it was before they had it go on.
   { name: "tasks-held", sql: "ALTER TABLE tasks ADD COLUMN held INTEGER NOT NULL DEFAULT 0" },
+  // The pictures of a page that a chat read, which its bot can show. `bytes`: once someone looked at it, so that it stays when the site is gone.
+  { name: "page-pictures", sql: `
+CREATE TABLE page_pictures (
+  long TEXT NOT NULL REFERENCES long ON DELETE CASCADE, nr INTEGER NOT NULL, address TEXT NOT NULL, words TEXT NOT NULL,
+  type TEXT, bytes BLOB, PRIMARY KEY (long, nr)
+) STRICT;
+` },
 ]

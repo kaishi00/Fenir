@@ -17,6 +17,10 @@ const around = set("nav header footer aside search"), aroundRoles = set("navigat
 /** As in browsers. What is nested deeper stays at that depth. */
 const deepest = 500
 const mostLinks = 5000, longestLink = 2000
+/** Pictures of a page that a bot is told of, and what is said of each at most, in letters. */
+const mostPictures = 30, longestWords = 100
+/** With a side shorter than this it is a sign or a button. */
+const smallest = 80, goodWide = 1000
 
 // ---- Characters
 
@@ -161,7 +165,28 @@ const holdsBlocks = (e: Element): boolean => within(e).some((c) => blocks.has(c.
 
 /** `loose`: menus and what else is around the text too, for a page that has nothing without them. */
 function writer(base: string | undefined, loose: boolean) {
-  const links = new Set<string>()
+  const links = new Set<string>(), pictures: { address: string; words: string }[] = []
+  /** What is written under the picture that is being read. */
+  let under = ""
+  /** The one of a picture's sizes that is large enough, or else the largest. */
+  function source(e: Element): string | undefined {
+    const get = (key: string) => e.attributes.get(key)?.trim() || undefined
+    const sizes = [...(get("srcset") ?? get("data-srcset") ?? "").matchAll(/([^\s,]\S*[^\s,])\s+(\d+(?:\.\d+)?)([wx])/g)].map((m) => ({ src: m[1]!, wide: Number(m[2]) * (m[3] === "x" ? Number(get("width")) || 500 : 1) })).sort((x, y) => x.wide - y.wide)
+    for (const src of [(sizes.find((s) => s.wide >= goodWide) ?? sizes.at(-1))?.src, get("data-src"), get("src")]) {
+      const u = src === undefined ? null : URL.parse(src, base)
+      if (u && /^https?:$/.test(u.protocol) && u.href.length <= longestLink && !/\.svgz?$/i.test(u.pathname)) return u.href
+    }
+    return undefined
+  }
+  /** What stands for a picture in the text. Only for one that says what it shows. */
+  function picture(e: Element): string {
+    const words = (e.attributes.get("alt")?.trim() || under).replace(/[[\]\s]+/g, " ").trim().slice(0, longestWords).trim().toWellFormed(), short = (key: string) => Number(e.attributes.get(key) || smallest) < smallest
+    if ((words.match(/\p{L}/gu)?.length ?? 0) < 2 || short("width") || short("height")) return ""
+    const from = source(e)
+    if (from === undefined || (pictures.length >= mostPictures && !pictures.some((p) => p.address === from))) return ""
+    const there = pictures.findIndex((p) => p.address === from)
+    return `[picture ${there < 0 ? pictures.push({ address: from, words }) : there + 1}: ${words}]`
+  }
   function address(e: Element): string | undefined {
     const href = e.attributes.get("href")?.trim()
     if (!href || href.startsWith("#")) return
@@ -180,12 +205,13 @@ function writer(base: string | undefined, loose: boolean) {
       if (typeof c === "string") { text += squeeze(c); continue }
       if (left(c, inArticle)) continue
       if (c.name === "br") { text += "\n"; continue }
+      if (c.name === "img") { const it = picture(c); if (it) text += ` ${it} `; continue }
       const inner = line(c, inArticle), bare = inner.trim()
       if (blocks.has(c.name)) text += ` ${inner} `
       else if (!bare) text += inner && " "
       else if (c.name === "a") {
         const to = address(c), whole = bare.replace(/\s+/g, " ")
-        text += to === undefined ? inner : (inner.startsWith(" ") ? " " : "") + (whole === to ? to : `[${whole}](${to})`) + (inner.endsWith(" ") ? " " : "")
+        text += to === undefined || /^\[picture \d+: [^\]]*\]$/.test(whole) ? inner : (inner.startsWith(" ") ? " " : "") + (whole === to ? to : `[${whole}](${to})`) + (inner.endsWith(" ") ? " " : "")
       } else if (/^(?:code|kbd|samp|tt)$/.test(c.name)) text += bare.includes("`") ? inner : `\`${bare}\``
       else if (c.name === "sup" && /^[\w+−-]+$/.test(bare)) text += `^${bare}` // 10⁶ isn't 106
       else text += inner
@@ -222,6 +248,9 @@ function writer(base: string | undefined, loose: boolean) {
     return [...(name && !hidden(name) ? [tidy(line(name, inArticle)), ""] : []), as(rows[0]!), `|${" --- |".repeat(wide)}`, ...rows.slice(1).map(as)].join("\n")
   }
 
+  /** Only its words, without where they lead. */
+  const said = (e: Element): string => e.in.map((c) => (typeof c === "string" ? c : hidden(c) ? "" : said(c))).join("")
+
   /** The parts of an element that stand below each other. */
   function parts(e: Element, inArticle: boolean): string[] {
     const out: string[] = []
@@ -247,6 +276,11 @@ function writer(base: string | undefined, loose: boolean) {
         const card = parts(c, inside), to = card.length ? address(c) : undefined // one that leads somewhere, and shows it: each link that is kept is in the text
         all(card)
         if (to !== undefined) out.push(to)
+      } else if (c.name === "figure") {
+        const words = within(c).find((x) => x.name === "figcaption"), before = under
+        under = words ? squeeze(said(words)) : ""
+        all(parts(c, inside))
+        under = before
       } else all(parts(c, inside))
     }
     flush()
@@ -273,7 +307,7 @@ function writer(base: string | undefined, loose: boolean) {
     }
     return items.join("\n")
   }
-  return { parts, links }
+  return { parts, links, pictures }
 }
 
 export function read(bytes: Uint8Array<ArrayBuffer>, { address, charset }: About): Read {
@@ -289,10 +323,10 @@ export function read(bytes: Uint8Array<ArrayBuffer>, { address, charset }: About
     }
   }
   find(top, false)
-  const get = (from: Element, loose: boolean, inArticle: boolean) => { const w = writer(base, loose), text = w.parts(from, inArticle).join("\n\n"); return { text, links: [...w.links] } }
+  const get = (from: Element, loose: boolean, inArticle: boolean) => { const w = writer(base, loose), text = w.parts(from, inArticle).join("\n\n"); return { text, links: [...w.links], pictures: w.pictures } }
   const main = [...within(top)].filter((e) => e.name === "main" || role(e) === "main"), whole = get(top, false, false)
   let best = main.length === 1 ? get(main[0]!, false, true) : whole
   if (best.text.length < whole.text.length / 4) best = whole // its text is somewhere else
   if (best.text.length < 200) { const all = get(top, true, false); if (all.text.length > best.text.length * 2) best = all }
-  return { ...(title ? { title } : {}), texts: best.text ? [{ text: best.text }] : [], links: best.links }
+  return { ...(title ? { title } : {}), texts: best.text ? [{ text: best.text }] : [], links: best.links, ...(best.pictures.length ? { pictures: best.pictures } : {}) }
 }

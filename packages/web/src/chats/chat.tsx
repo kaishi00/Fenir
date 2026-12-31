@@ -8,6 +8,7 @@ import { useStore } from "../store.ts"
 import { toNew } from "./back.ts"
 import { details, messages as load, missing, older, target } from "./load.ts"
 import { plain } from "./split.ts"
+import { InChat } from "./rich/picture.tsx"
 import { Recap } from "./recap.tsx"
 import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
 import type { Unsent } from "./saves.ts"
@@ -90,7 +91,7 @@ export function Chat({ id }: { id: string }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat && chat.kind === "task"} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
+        {at.from === "model" ? <InChat value={id}><Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat && chat.kind === "task"} /></InChat> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} chat={id} bot={at.from === "me" ? undefined : chat?.bot} />}
         {at.from === "person" && writing && at.created > writing.created && <p className="way small muted">{bot?.name ?? "Fenir"} reads this at the next step, or right after this answer</p>}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>

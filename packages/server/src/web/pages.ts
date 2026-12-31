@@ -4,9 +4,9 @@ import type { Did } from "@fenir/protocol"
 import { addDid, type Chats, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { html, readApart, type Read } from "../long/apart.ts"
-import { readers } from "../kept/types.ts"
+import { harmless, isPicture, readers, typeOf } from "../kept/types.ts"
 import type { NewLong, Saved } from "../long/store.ts"
-import { transaction, type Access, type Db } from "../storage.ts"
+import { NotFound, transaction, type Access, type Db } from "../storage.ts"
 import type { Drawn } from "./firecrawl.ts"
 import type { Outside } from "./open.ts"
 
@@ -67,7 +67,31 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
     return read
   }
 
+  /** Those that are on their way, by their page and number, so that two devices don't load one twice. */
+  const coming = new Map<string, Promise<{ type: string; bytes: Uint8Array }>>()
+  async function fetched(a: Access, long: string, nr: number, address: string): Promise<{ type: string; bytes: Uint8Array }> {
+    const { bytes } = await outside.open(address, AbortSignal.timeout(30_000), (t) => t === "" || t === "application/octet-stream" || isPicture(t))
+    let type = ""
+    try { type = typeOf(bytes, false) } catch { /* something else */ }
+    if (!isPicture(type) || !harmless.has(type)) throw new Refused("This is no picture that can be shown.")
+    const db = chats.open(a)
+    db.prepare("UPDATE page_pictures SET type = ?, bytes = ? WHERE long = ? AND nr = ?").run(type, bytes, long, nr)
+    return { type, bytes }
+  }
+
   return {
+    /** A picture of a page that this chat read, by the page's code. Loaded from its site the first time that it is looked at. */
+    async picture(a: Access, chat: string, code: string, nr: number): Promise<{ type: string; bytes: Uint8Array }> {
+      const db = chats.open(a), start = /^f-([a-f0-9]{8})$/.exec(code)?.[1]
+      chats.get(a, chat)
+      const all = start === undefined ? [] : db.prepare("SELECT p.long, p.address, p.type, p.bytes FROM page_pictures p JOIN long l ON l.id = p.long WHERE l.chat = ? AND l.id >= ? AND l.id < ? || '~' AND l.whole = 1 AND p.nr = ? LIMIT 2").all(chat, start, start, nr) as { long: string; address: string; type: string | null; bytes: Uint8Array | null }[], p = all[0]
+      if (!p || all.length > 1) throw new NotFound()
+      if (p.type !== null && p.bytes) return { type: p.type, bytes: p.bytes }
+      if (!mayUseWeb(db, chat)) throw new Refused("This bot may not use the web, so its picture wasn't loaded.")
+      const at = `${p.long}/${nr}`, one = coming.get(at) ?? fetched(a, p.long, nr, p.address).finally(() => coming.delete(at))
+      coming.set(at, one)
+      return one
+    },
     /** The page at this address, which the chat may open, as it is now: its ID in `long`. Once in each answer. */
     async open(a: Access, chat: string, address: string, signal: AbortSignal): Promise<string> {
       const db = chats.open(a), message = writingIn(db, chat), { bot } = chats.get(a, chat)
@@ -80,8 +104,8 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
       const nr = transaction(db, () => show().prepare("INSERT INTO web (message, kind, address, at) VALUES (?, 'page', ?, ?) RETURNING nr").get(message, address, now())!.nr as number)
       chats.saved(a.space) // the person sees at once which site is read
       try {
-        const { title, texts, links = [] } = await load(address, signal), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
-        const { id } = await save(a, { kind: "page", bot, chat, name, address, texts, links }, signal)
+        const { title, texts, links = [], pictures = [] } = await load(address, signal), { host, pathname } = new URL(address), name = (title || `${host}${pathname}`).slice(0, longestName).toWellFormed()
+        const { id } = await save(a, { kind: "page", bot, chat, name, address, texts, links, pictures }, signal)
         transaction(db, () => show().prepare("UPDATE web SET text = ?, long = ?, done = 1 WHERE nr = ?").run(name, id, nr))
         chats.saved(a.space) // what is read of it can still fail
         return id

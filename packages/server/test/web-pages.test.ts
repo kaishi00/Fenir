@@ -200,3 +200,27 @@ test("a task that begins after another opens what that one found, and one that h
   assert.match((await ended("Alone"))!, /only opened if the person wrote it/)
   assert.deepEqual(h.asked, ["/first", "/deep"])
 })
+
+test("a picture of a page is loaded when someone looks at it, once, and stays when the site is gone", { tags: ["web.picture"] }, async (t) => {
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from("a bean")]), as = (type: string, bytes: Buffer | string): Page => (_, r) => { r.writeHead(200, { "content-type": type }).end(bytes) }
+  const h = await home(t, { "/": `<title>Garden</title><h1>Beans</h1><p>Sow them in May.<p><img src=/bean.png alt="A bean"><img src=/page.png alt="No picture"><img src=/gone.png alt="It is gone"><img src=http://127.0.0.1:1/x.png alt="Something at home">`, "/bean.png": as("image/png", png), "/page.png": as("image/png", "<script>alert(1)</script>") }), chat = await h.open()
+  const text = (await h.read(chat, `What is on ${h.base}/ ?`, { what: `${h.base}/` })).text, code = /f-[a-f0-9]{8}/.exec(text)![0]
+  assert.match(text, new RegExp(`\\(${code}/1\\) for picture 1[^]*\\[picture 1: A bean\\]`))
+  const get = async (nr: number | string, from = chat, of = code) => { const r = await fetch(`${h.a.base}/v1/chats/${from}/pictures/${of}/${nr}`, { headers: { authorization: `Bearer ${h.ana.secret}` } }); return { status: r.status, type: r.headers.get("content-type"), bytes: Buffer.from(await r.arrayBuffer()) } }
+  assert.deepEqual(h.asked, ["/"]) // reading the page loads none of them
+  const two = await Promise.all([get(1), get(1)])
+  for (const r of two) assert.deepEqual([r.status, r.type, r.bytes], [200, "image/png", png])
+  h.pages["/bean.png"] = undefined as never
+  assert.deepEqual((await get(1)).bytes, png)
+  assert.deepEqual(h.asked, ["/", "/bean.png"])
+  for (const nr of [2, 3, 4]) assert.equal((await get(nr)).status, 409, String(nr))
+  // Only what was on a page that this chat read.
+  for (const r of [await get(5), await get(0), await get(1, await h.open()), await get(1, chat, "f-00000000")]) assert.equal(r.status, 404)
+  // A bot that may not use the web any more loads nothing new.
+  h.pages["/gone.png"] = as("image/png", png)
+  h.a.db(h.ana).prepare("UPDATE bots SET web = 0").run()
+  assert.deepEqual([(await get(3)).status, (await get(1)).status, h.asked.filter((x) => x === "/gone.png").length], [409, 200, 1])
+  // They go with the chat.
+  await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+  assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM page_pictures").get()!.n, 0)
+})
