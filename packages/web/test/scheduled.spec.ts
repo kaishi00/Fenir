@@ -72,6 +72,24 @@ test("what a bot does with a result says that the person wanted it, and leads to
   await expect(page).toHaveURL(/\/chat\/chat-4$/)
 })
 
+test("a failed answer can still be asked for again after a reminder, but not once Fenir has asked the bot something", { tag: "@schedule.act" }, async ({ page, open }) => {
+  await on(page)
+  let last: "reminder" | "result" = "reminder"
+  await page.route("**/v1/chats/chat-1/messages*", async (r) => {
+    const x = await (await r.fetch()).json(), result = x.messages.find((m: { card?: { kind: string } }) => m.card?.kind === "result"), answer = x.messages.find((m: { from: string }) => m.from === "model")
+    const reminder = { ...result, text: "Water the plants", card: { kind: "reminder", schedule: null, due: result.created, zone: "UTC", more: 0, done: null, again: false } }
+    await r.fulfill({ json: { ...x, messages: [{ ...answer, state: "failed", created: result.created - 1 }, last === "reminder" ? reminder : result] } })
+  })
+  const server = await open("scheduled", { ...ran, path: "/chat/chat-1" })
+  await expect(chat(page)).toContainText("Water the plants")
+  await expect(button(page, "Ask again")).toBeVisible()
+  last = "result"
+  await page.evaluate(() => { localStorage.clear(); indexedDB.deleteDatabase("fenir") })
+  await page.goto(`${server.url}/chat/chat-1`)
+  await expect(chat(page)).toContainText("You wanted Fenir to act on it")
+  await expect(button(page, "Ask again")).toHaveCount(0)
+})
+
 test("one that is set only reports, unless the person says what the bot does with it, and says which model it may use", { tag: ["@schedule.act", "@schedule.run"] }, async ({ page, open }) => {
   await on(page)
   const sent: any[] = []

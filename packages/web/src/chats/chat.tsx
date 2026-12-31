@@ -1,5 +1,5 @@
 // A chat, a Bot Chat or a session. Its saved copy is there at once, and what is newer comes in below.
-import type { Message } from "@fenir/protocol"
+import type { Card, Message } from "@fenir/protocol"
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { Icon } from "../icon.tsx"
 import { calm, move, rise } from "../motion.ts"
@@ -37,7 +37,7 @@ export function Chat({ id }: { id: string }) {
     return () => { if (shown.chat === id) shown.chat = undefined }
   }, [id])
   useReading(flow, id)
-  const last = all.at(-1), said = all.findLast((m) => m.from !== "fenir") // what Fenir says in between answers nothing
+  const last = all.at(-1), said = all.findLast((m) => m.from !== "fenir" || forBot(m.card))
   const onItsWay = mine.some((u) => u.how !== "refused")
   // Not when `mine` changes: a message leaves it a moment before it is in the chat, and then `last` is still the answer before.
   useEffect(() => { if (last?.from !== "model" || onItsWay) return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing") sentAt.delete(id) }, [id, last?.id, last?.from === "model" && last.state, !last?.text])
@@ -87,6 +87,9 @@ export function Chat({ id }: { id: string }) {
     {button}
   </div>
 }
+
+/** What Fenir says in between answers nothing. These are there for the bot, and are answered as a person is, so nothing before them can be asked again. */
+const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "task"
 
 function Gone({ id, unsent, bot }: { id: string; unsent: string[]; bot: string | undefined }) {
   const text = [...unsent, draft(pathOf({ id: "chat", chat: id }))].filter((t) => t.trim()).join("\n\n")
