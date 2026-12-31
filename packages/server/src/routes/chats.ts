@@ -25,8 +25,8 @@ route("chat-make", "POST", "/v1/chats", (c) => {
   }
   return { chat }
 })
-/** `memories`: how many its bot has from it. */
-route("chat", "GET", "/v1/chats/:chat", (c) => { const a = account(c), chat = c.chats.get(a, c.params.chat!); return { chat, memories: c.memory.from(a, chat.id) } })
+/** `memories`: how many its bot has from it. `files`: those that no other chat has, which go with it. */
+route("chat", "GET", "/v1/chats/:chat", (c) => { const a = account(c), chat = c.chats.get(a, c.params.chat!); return { chat, memories: c.memory.from(a, chat.id), files: c.kept.onlyIn(a, chat.id) } })
 route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const a = account(c), b = object(c.body, "body"), model = b.model === undefined ? undefined : b.model === null ? null : parseChoice(b.model), title = b.title === undefined ? {} : { title: text(b.title, "title") }
   const how = model === undefined ? {} : { model, ...c.answers.checkModel(a, c.params.chat!, model) }
@@ -35,14 +35,14 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   if (model !== undefined) c.pins.used(a, chat.next ? c.chats.wouldUse(a, chat.id, chat.next.model) : c.chats.modelOf(a, chat.id)) // which is its bot's again, if it has none of its own now
   return { chat }
 })
-/** `forget`: with what its bot remembers from it. `problem`: what the person should know, though the chat is gone. */
+/** `forget`: with what its bot remembers from it. `files=keep`: without its files, which go otherwise. `problem`: what the person should know, though the chat is gone. */
 route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
-  const a = account(c), chat = c.params.chat!, gone = () => c.answers.drop(a, chat)
+  const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", gone = () => c.answers.drop(a, chat)
   if (c.query.get("forget") === "true") {
-    const problem = await c.memory.removeWith(a, chat, gone)
+    const problem = await c.memory.removeWith(a, chat, gone, keep)
     return problem === undefined ? undefined : { problem }
   }
-  c.chats.remove(a, chat) // or it is refused, and what is being written goes on
+  c.chats.remove(a, chat, { keep }) // or it is refused, and what is being written goes on
   gone()
 })
 route("chat-read", "PUT", "/v1/chats/:chat/read", (c) => ({ chat: c.chats.read(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
@@ -52,8 +52,9 @@ route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(acc
 /** Both name the message they are about, so that one that comes late, or twice, does no harm. */
 route("chat-stop", "POST", "/v1/chats/:chat/stop", (c) => ({ message: c.answers.stop(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
 route("chat-again", "POST", "/v1/chats/:chat/again", (c) => ({ message: c.answers.again(account(c), c.params.chat!, id(object(c.body, "body").message, "message")) }))
-/** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. */
+/** `zone`: where the person is, such as Europe/Berlin. The model hears which day it is there. `files`: the IDs of those that go with it. They can still be on their way. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
   const a = account(c), b = object(c.body, "body")
-  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone), b.skills === undefined ? [] : list(b.skills, "skills", (x) => id(x, "skill"))) }
+  const ids = (x: unknown, what: string, each: string) => (x === undefined ? [] : list(x, what, (y) => id(y, each)))
+  return { message: c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), parseZone(b.zone), { files: ids(b.files, "files", "file"), skills: ids(b.skills, "skills", "skill") }) }
 })

@@ -62,7 +62,8 @@ export type Exchange = { from: number; upto: number; size: number }
 export function exchanges(db: Db, chat: string, after: number): Exchange[] {
   const rows = db.prepare(`SELECT created, sender, octet_length(text) + (SELECT total(octet_length(input) + coalesce(octet_length(result), 0) + 4 * coalesce(skill ->> 'size', 0)) FROM parts WHERE message = m.id)
       + (SELECT total(octet_length(text)) FROM given WHERE message = m.id)
-      + (SELECT total(4 * min(s.tokens, 5000)) FROM skill_picks p JOIN skills s ON s.id = p.skill WHERE p.message = m.id) AS bytes
+      + (SELECT total(4 * min(s.tokens, 5000)) FROM skill_picks p JOIN skills s ON s.id = p.skill WHERE p.message = m.id)
+      + (SELECT total(octet_length(told)) FROM message_files WHERE message = m.id) AS bytes
     FROM messages m WHERE chat = ? AND created > ? ORDER BY created DESC`).all(chat, after) as { created: number; sender: string; bytes: number }[]
   const all: Exchange[] = []
   let open: Exchange | undefined

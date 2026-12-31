@@ -63,6 +63,10 @@ CREATE UNIQUE INDEX runners_local ON runners (kind) WHERE kind = 'local';
   { name: "web", sql: `
 CREATE TABLE searches (person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (person, day)) STRICT, WITHOUT ROWID;
 ` },
+  // How much a person's files may take. Without a row, as much as there is.
+  { name: "file-limits", sql: `
+CREATE TABLE file_limits (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, bytes INTEGER NOT NULL) STRICT;
+` },
 ]
 
 /** Each space.db */
@@ -460,6 +464,32 @@ CREATE INDEX web_long ON web (long);
 ` },
   // Whether a bot may search the web and open addresses.
   { name: "web-bots", sql: `ALTER TABLE bots ADD COLUMN web INTEGER NOT NULL DEFAULT 1` },
+  // A person's files. The bytes are in the folder `files` beside this database, under `disk`, a name that the server makes. What the person and
+  // the app call one is only ever text. `type`: told by its bytes, so null until they are there. `has`: how many arrived, and `last`: when the last
+  // did. `small_of`: the picture that this is the model's copy of. `sent`: it was in a message once. `file_bots`: who it was given to.
+  // In `message_files`, without `file` it was deleted. `told`: what went to the model of it with the message, which stays the same. `went` and `whole`:
+  // how many tokens of how many, if the model couldn't read on by itself.
+  { name: "files", sql: `
+CREATE TABLE files (
+  id TEXT PRIMARY KEY, disk TEXT NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT,
+  size INTEGER NOT NULL, has INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL,
+  small_of TEXT REFERENCES files ON DELETE CASCADE, sent INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('arriving', 'reading', 'ready', 'failed')), problem TEXT
+) STRICT;
+CREATE INDEX files_small_of ON files (small_of) WHERE small_of IS NOT NULL;
+CREATE INDEX files_created ON files (created);
+CREATE TABLE message_files (
+  message TEXT NOT NULL REFERENCES messages ON DELETE CASCADE, nr INTEGER NOT NULL,
+  file TEXT REFERENCES files ON DELETE SET NULL, name TEXT NOT NULL, told TEXT, went INTEGER, whole INTEGER,
+  PRIMARY KEY (message, nr)
+) STRICT;
+CREATE INDEX message_files_file ON message_files (file);
+CREATE INDEX message_files_untold ON message_files (message) WHERE told IS NULL;
+CREATE TABLE file_bots (file TEXT NOT NULL REFERENCES files ON DELETE CASCADE, bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, PRIMARY KEY (file, bot)) STRICT;
+CREATE INDEX file_bots_bot ON file_bots (bot);
+ALTER TABLE long ADD COLUMN file TEXT REFERENCES files ON DELETE CASCADE;
+CREATE UNIQUE INDEX long_file ON long (file, bot) WHERE file IS NOT NULL;
+` },
   // Which skills went where in a chat, never their text: that is read when a request is made. `skill` of a part: what a tool gave
   // of them, as JSON. A picked one that isn't available any more is null. `skill_lists`: those that a chat's requests name since its last
   // summary, as JSON. `chats.skills` goes up whenever one that the chat has read changes. `skill_meanings`: as `meanings`.

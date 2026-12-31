@@ -14,6 +14,9 @@ import type { Models } from "./models.ts"
 import { note } from "./notices/store.ts"
 import { markFor, readOutside } from "./outside.ts"
 import { profileOf } from "./profile.ts"
+import type { Kept } from "./kept/store.ts"
+import { waitsForFiles } from "./kept/rows.ts"
+import { tell } from "./kept/told.ts"
 import { limitsOf, nextOf } from "./reader/next.ts"
 import type { Reader } from "./reader/run.ts"
 import { beginOf, inUse, sentFrom, waiting as ready } from "./reader/summaries.ts"
@@ -54,7 +57,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = [], skills?
   return { bot: { name, personality, instructions, profile: profileOf(chats.open(a)) }, ref, context: models.known(a, ref).context, tools: able.map(({ name, description, input }) => ({ name, description, input })), ...(skills && able.some((t) => t.name === "skill") ? { skills: skills.list(a, chat) } : {}) }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, skills?: Omit<SkillUse, "tool" | "changed">) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach">, skills?: Omit<SkillUse, "tool" | "changed">) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -101,7 +104,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   function askedIn(db: Db, chat: string, answer?: string): { message: string; text: string; start: number } | undefined {
     const last = db.prepare("SELECT id, created FROM messages m WHERE chat = ? AND sender = 'model' AND EXISTS (SELECT 1 FROM requests WHERE message = m.id) ORDER BY created DESC LIMIT 1").get(chat) as { id: string; created: number } | undefined
     const asks = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND created > ? AND created < coalesce((SELECT created FROM messages WHERE id = ?), 9e15) AND sender = 'person' ORDER BY created").all(chat, last?.created ?? -1, answer ?? null) as { id: string; text: string }[], read = readable(db)
-    return asks.length ? { message: asks.at(-1)!.id, text: asks.map((m) => read(m.id, m.text)).join("\n\n"), start: last ? sentFrom(db, last.id) : 0 } : undefined
+    return asks.length ? { message: asks.at(-1)!.id, text: asks.map((m) => read(m.id, m.text)).filter((x) => x).join("\n\n"), start: last ? sentFrom(db, last.id) : 0 } : undefined
   }
   /**
    * What the model gets for a new answer. The first time that a message is sent, what the bot remembers about it is saved
@@ -134,7 +137,9 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
   /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
   function begin(db: Db, a: Access, chat: string): Begun {
-    const ref = chats.modelOf(a, chat)!, asked = askedIn(db, chat), memories = asked && memory?.before(a, chat, asked.text), fits = asked && skills?.before(a, chat, asked.text)
+    const ref = chats.modelOf(a, chat)!
+    tell(db, chat, { reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
+    const asked = askedIn(db, chat), memories = asked && memory?.before(a, chat, asked.text), fits = asked && skills?.before(a, chat, asked.text)
     const looking = memories || fits ? async (): Promise<Found> => { const [m, s] = await Promise.all([memories?.(), fits?.()]); return { memories: m, skills: s ?? [] } } : undefined
     const { fit, request } = looking ? wouldBe(db, () => next(db, a, chat, ref)) : withMemory(db, a, chat, ref), message = randomUUID(), created = nextTime(db, chat), forgot = changesIn(db, chat)
     touch(db, chat)
@@ -156,8 +161,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     Object.assign(b, { id: enter(db, chat, b.message, b.ref, fit), sent: true, forgot: changesIn(db, chat), request: { ...request, ...(b.rounds >= mostRounds ? { answerNow: true } : {}) } })
   }
 
-  /** Whether the last thing in the chat is something the person said. */
-  const waiting = (db: Db, chat: string) => db.prepare("SELECT sender FROM messages WHERE chat = ? ORDER BY created DESC LIMIT 1").get(chat)?.sender === "person"
+  /** Whether the last thing in the chat is something the person said, and all that came with it is there. */
+  const waiting = (db: Db, chat: string) => db.prepare("SELECT sender FROM messages WHERE chat = ? ORDER BY created DESC LIMIT 1").get(chat)?.sender === "person" && !waitsForFiles(db, chat)
 
   /** Sends one request, and keeps what comes back as it comes. */
   async function ask(db: Db, a: Access, chat: string, b: Begun, signal: AbortSignal): Promise<Answer | Wait> {
@@ -273,7 +278,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   /** Answers until nothing in the chat waits for one. `first` is saved already. */
-  async function answerAll(db: Db, a: Access, chat: string, first: Begun): Promise<void> {
+  async function answerAll(db: Db, a: Access, chat: string, first?: Begun): Promise<void> {
     const r = { writing: undefined as Begun | undefined, stop: new AbortController() }
     let next: Begun | undefined = first
     running.set(key(a.space, chat), r)
@@ -328,7 +333,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         signal.throwIfAborted()
         const b = r.writing!, { message } = b
         transaction(db, () => {
-          db.prepare("UPDATE step_counts SET ms = max(0, ? - started), failed = ?, tokens = ? WHERE message = ? AND nr = ?").run(now(), Number(given.failed ?? false), given.skill && "open" in given.skill ? given.skill.size : estimate(given.text), message, b.step ?? step(db, message, c)) // one that couldn't run has no row yet
+          const nr = b.step ?? step(db, message, c) // one that couldn't run has no row yet
+          db.prepare("UPDATE step_counts SET ms = max(0, ? - started), failed = ?, tokens = ? WHERE message = ? AND nr = ?").run(now(), Number(given.failed ?? false), given.skill && "open" in given.skill ? given.skill.size : estimate(given.text), message, nr)
           delete b.step
           // In order, since a model can give two calls the same ID.
           db.prepare("UPDATE parts SET result = ?2, failed = ?3, skill = ?4 WHERE message = ?1 AND nr = (SELECT min(nr) FROM parts WHERE message = ?1 AND call IS NOT NULL AND result IS NULL)").run({ 1: message, 2: given.text, 3: Number(given.failed ?? false), 4: given.skill ? JSON.stringify(given.skill) : null })
@@ -360,33 +366,42 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   return {
-    /** Saves a person's message, and answers it. The same ID again gives back what was saved and does nothing more. */
-    /** `zone`: where the person is, for which day it is there. `picked`: the skills that it is to be answered with. */
-    send(a: Access, chat: string, id: string, text: string, zone = "UTC", picked: string[] = []): Message {
-      if (!text.trim()) throw new Refused("There is no text in this message.")
-      const db = chats.open(a), { kind } = chats.get(a, chat), at = key(a.space, chat)
-      let first: Begun | undefined
+    /** Saves a person's message, and answers it once its files are there. The same ID again gives back what was saved and does nothing more. */
+    /** `zone`: where the person is, for which day it is there. `files`: the IDs of those that they added. `skills`: those that it is to be answered with. */
+    send(a: Access, chat: string, id: string, text: string, zone = "UTC", o: { files?: string[]; skills?: string[] } = {}): Message {
+      const files = [...new Set(o.files)]
+      if (!text.trim() && !files.length) throw new Refused("There is no text in this message.")
+      const db = chats.open(a), { kind, bot } = chats.get(a, chat), at = key(a.space, chat)
+      let first: Begun | undefined, attached: (() => void) | undefined
       transaction(db, () => {
         const known = db.prepare("SELECT chat, text, sender FROM messages WHERE id = ?").get(id) as { chat: string; text: string; sender: Message["from"] } | undefined
         if (known) {
-          if (known.chat !== chat || known.text !== text || known.sender !== "person") throw new Refused("Another message already has this ID.")
+          const had = db.prepare("SELECT file FROM message_files WHERE message = ? ORDER BY nr").all(id) // one that was deleted since has no ID any more
+          if (known.chat !== chat || known.text !== text || known.sender !== "person" || had.length !== files.length || had.some((f, i) => f.file !== null && f.file !== files[i])) throw new Refused("Another message already has this ID.")
           return
         }
         if (!chats.modelOf(a, chat)) throw new Refused("Choose a model first.")
-        const n = nextN(db), created = nextTime(db, chat)
-        db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day) VALUES (?, ?, ?, ?, ?, 'person', ?)").run(id, chat, n, created, text, dayIn(zone, now()))
-        db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text) : "", chat)
-        if (picked.length) skills?.pick(db, chat, id, picked)
+        // What is in a file wasn't written by the person, or nobody knows.
+        db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, day, outside) VALUES (?, ?, ?, ?, ?, 'person', ?, ?)").run(id, chat, nextN(db), nextTime(db, chat), text, dayIn(zone, now()), files.length ? 2 : 0)
+        attached = kept?.attach(db, a, id, bot, files)
+        if (o.skills?.length) skills?.pick(db, chat, id, o.skills)
+        db.prepare("UPDATE chats SET n = ?, active = ?, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?").run(nextN(db), now(), kind === "session" ? titleOf(text.trim() ? text : db.prepare("SELECT name FROM message_files WHERE message = ? AND nr = 0").get(id)!.name as string) : "", chat)
         readTo(db, chat) // whoever goes on has read what was there
-        if (!running.has(at)) first = begin(db, a, chat)
-        else { // what is still being written isn't in it yet
+        if (!running.has(at) && waiting(db, chat)) first = begin(db, a, chat)
+        else { // what is still being written isn't in it yet, or a file isn't
           const ref = chats.modelOf(a, chat)!
           fitting(a, ref, contextOf(db, chat, by(a, chat, ref))) // a summary that leaves no room for it won't be sent
         }
       })
+      attached?.()
       if (first) void answerAll(db, a, chat, first)
       else chats.saved(a.space)
       return chats.message(a, chat, id)
+    },
+    /** A file came, or won't, so what waited for it may be answered now. */
+    look(a: Access, chat: string): void {
+      const db = chats.open(a)
+      if (!closed && !running.has(key(a.space, chat)) && waiting(db, chat) && chats.modelOf(a, chat)) void answerAll(db, a, chat)
     },
     /**
      * Whether a chat needs a summary before it fits this model. Then it goes on with the one it has until there is one.
