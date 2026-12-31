@@ -25,7 +25,7 @@ test("a request holds the bot and its own chat, and nothing else", { tags: ["bot
   assert.ok(!JSON.stringify(first.messages).includes("tomatoes"))
 })
 
-test("the next request starts with all of the one before, byte for byte, also after a restart", async (t) => {
+test("the next request starts with all of the one before, byte for byte, also after a restart", { tags: ["tokens.reuse"] }, async (t) => {
   const ai = openai(t, { model: (_, n) => (n === 2 ? streams(["Half an"], "error") : says([thought, { ...words(`Answer ${n}`), id: `m${n}` }])) })
   const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.planChat(ana)
   for (const n of [1, 2, 3, 4]) {
@@ -45,7 +45,7 @@ test("the next request starts with all of the one before, byte for byte, also af
   assert.deepEqual([...text.matchAll(/Question \d|Answer \d|Half an|sealed-thought/g)].map(String), ["Question 1", "sealed-thought", "Answer 1", "Question 2", "Half an", "Question 3", "sealed-thought", "Answer 3", "Question 4"])
 })
 
-test("a provider can tell the requests of one chat from all others, and not whose they are", async (t) => {
+test("a provider can tell the requests of one chat from all others, and not whose they are", { tags: ["tokens.reuse"] }, async (t) => {
   const ai = openai(t), a = await app(t), ana = a.person("Ana", "owner"), one = await a.planChat(ana), two = await a.chat(ana)
   await a.ok(ana, "PATCH", `/v1/chats/${two}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
   for (const chat of [one, two, one]) { await a.send(ana, chat, "Hi"); await a.answered(ana, chat) }
