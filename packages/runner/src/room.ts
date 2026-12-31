@@ -11,7 +11,7 @@ const gb = 1e9
 export const roomEach = 10 * gb
 /** With less than this left, the disk is as good as full for everyone, Fenir's server included. */
 const leastFree = 1 * gb
-const lookMs = 1000, measureMs = 60_000
+const lookMs = 1000
 
 const inGb = (bytes: number) => `${(bytes / gb).toLocaleString("en-US", { maximumFractionDigits: 1 })} GB`
 
@@ -40,11 +40,11 @@ export async function openRoom(o: { folder: string; outputs: () => string[]; alo
   const limit = Math.max(most, used + 1e7)
   let then = free(), at = Date.now(), took = 0, looking: Promise<string | undefined> | undefined
 
-  /** Why there is no room, if there isn't. Measuring takes a while with many files, so it is done when something wrote enough to matter, and once a minute. */
+  /** Why there is no room, if there isn't. Measuring takes a while with many files, so it gets a tenth of the time, and more when the disk filled up enough to matter. Someone else can make room at the same moment, so that alone doesn't tell. */
   async function look(last = false): Promise<string | undefined> {
     const left = free(), since = Date.now() - at
     if (left < leastFree) return "Fenir's computer has almost no room left on its disk. Its owner has to make some."
-    if ((since < 4 * took && !last) || (since < measureMs && then - left < Math.max((limit - used) / 2, 1e6))) return undefined
+    if (since < 10 * took && !((last || since >= 4 * took) && then - left >= Math.max((limit - used) / 2, 1e6))) return undefined
     then = left
     const begun = Date.now()
     used = await now()
