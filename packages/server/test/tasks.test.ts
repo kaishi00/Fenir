@@ -555,7 +555,7 @@ describe("a stopped task and its bot in another chat", { tags: ["task.steer"] },
     await h.a.answered(h.ana, h.chat)
     // Both are read by the same answer, as when the first one's was cut off.
     const add = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, state) SELECT ?, chat, n, created + 1, 'Go on with Ticket checks', 'person', state FROM messages WHERE chat = ? AND sender = 'person' ORDER BY created DESC LIMIT 1")
-    db.prepare("UPDATE messages SET created = created - 10 WHERE chat = ? AND sender = 'model'").run(h.chat)
+    db.prepare("UPDATE messages SET created = created - 1000000 WHERE chat = ? AND sender = 'model'").run(h.chat)
     add.run(randomUUID(), h.chat)
     assert.match(await h.tells("Leave it stopped"), /was stopped, and goes on only if the person wants/)
     assert.deepEqual([await h.state(), await h.card()], ["stopped", undefined])
