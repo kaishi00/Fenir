@@ -1,0 +1,131 @@
+// All that a command of a chat printed: it comes after its result, and the chat's bot can read it.
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import { describe, test, type TestContext } from "node:test"
+import type { Command } from "@fenir/protocol"
+import { runLoop } from "../../runner/src/loop.ts"
+import { openRecords } from "../../runner/src/records.ts"
+import { folder, node, until, windows } from "../../runner/test/helpers.ts"
+import { openCommands } from "../src/commands.ts"
+import { open } from "../src/storage.ts"
+import { spaceSteps } from "../src/tables.ts"
+import { app } from "./app.ts"
+
+async function home(t: TestContext) {
+  const a = await app(t, { memory: true, tools: (l) => [l.tool] }), ana = a.person("Ana", "owner"), bot = a.bot(ana, "Fern"), chat = await a.chat(ana, bot.id)
+  const { code } = await a.ok(ana, "POST", "/v1/runners/code"), { runner, secret } = await a.ok(ana, "POST", "/v1/pair", { code, name: "pc", platform: process.platform })
+  const records = openRecords(path.join(folder(t), "records")), closing = new AbortController(), at = a.server.access(ana.person, ana.space)
+  /** The way that a bot's tool has, beside the server's own. */
+  const commands = openCommands(a.server), work: Omit<Command, "id" | "space"> = { job: "j1", command: "", shell: windows ? "powershell" : "bash", level: "trusted", hosts: [], timeoutMs: 60_000 }
+  let loop: Promise<void> | undefined
+  t.after(async () => { closing.abort(); await loop })
+  const read = async (input: object, c = chat): Promise<string> => { a.ai.next.push({ name: "read", input }); await a.send(ana, c, "Go on"); return (await a.answered(ana, c)).text }
+  return {
+    a, ana, bot, chat, runner, secret, records, at, commands, read,
+    queue: (command: string, c: string | null = chat) => commands.queue(at, runner, { ...work, command }, c ?? undefined),
+    view: (id: string) => commands.view(at, id),
+    start: () => { loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} }) },
+    put: (id: string, body: string, gap = "") => fetch(`${a.base}/v1/runner/spaces/${ana.space}/commands/${id}/output${gap}`, { method: "PUT", headers: { authorization: `Bearer ${secret}`, connection: "close" }, body }).then((r) => r.status),
+    /** What a runner would say, without one. */
+    settle(id: string, output = { bytes: 90_000, head: "the beginning", tail: "the end" }) {
+      const say = (state: "running" | "settled") => commands.sync(runner, { protocol: 1, record: { id: "r", changes: 1 }, turn: { start: "t", n: 0 }, reports: [{ id, space: ana.space, state, ...(state === "settled" ? { outcome: { kind: "ended" as const, exitCode: 0 }, output } : {}) }] })
+      commands.sync(runner, { protocol: 1, record: { id: "r", changes: 1 }, turn: { start: "t", n: 0 }, reports: [] })
+      say("running")
+      return say("settled")
+    },
+  }
+}
+
+describe("a command's whole output", { tags: ["work.output"] }, () => {
+  test("it comes after the result, is read by its code, and leaves the computer", async (t) => {
+    const h = await home(t), id = h.queue(node("lines.ts", "4000", "1987", "The kettle is purple")), short = h.queue("echo hello"), none = h.queue(node("lines.ts", "4000", "1987", "x"), null)
+    const { code } = h.view(id)
+    h.start()
+    await until("all three to be done with", () => ["saved", "lost"].includes(h.view(id).whole!) && [short, none].every((x) => h.view(x).state === "settled"))
+    assert.deepEqual([h.view(id).whole, h.view(short).whole, h.view(none).whole, h.view(none).code], ["saved", "shown", undefined, undefined])
+    assert.doesNotMatch(JSON.stringify(h.view(id).output), /kettle/)
+    const found = await h.read({ what: code, words: "kettle" })
+    assert.match(found, /The kettle is purple/)
+    assert.match(found, /^<outside>\nThis is from what a command printed/)
+    await until("the computer to let go of them", () => [id, short, none].every((x) => !fs.existsSync(path.join(h.records.folder(x), "output.log"))))
+    // Only in its own chat, and not longer than that is there.
+    assert.match(await h.read({ what: code }, await h.a.chat(h.ana, h.bot.id)), /There is nothing here/)
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${h.chat}`)
+    assert.throws(() => h.view(id))
+    assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM pieces").get()!.n, 0)
+  })
+
+  test("the server asks for it until it has it, and then no more", async (t) => {
+    const h = await home(t), id = h.queue("x")
+    assert.deepEqual(h.settle(id).send, [id])
+    assert.equal(h.view(id).whole, "coming")
+    assert.deepEqual(h.settle(id).send, [id])
+    assert.deepEqual(await Promise.all([h.put(id, "all of it"), h.put(id, "all of it")]), [200, 200])
+    assert.equal(h.view(id).whole, "saved")
+    assert.deepEqual([h.settle(id).send, h.settle(id).settled], [[], [id]])
+    assert.equal(await h.put(id, "something else"), 200)
+    assert.match(await h.read({ what: h.view(id).code }), /all of it/)
+  })
+
+  test("what is missing of a very long one is said with whatever is read or searched, and only a whole one was searched as a whole", async (t) => {
+    const h = await home(t), cut = h.queue("x"), all = h.queue("y"), gone = /NOT KEPT: 100,000 lines \(40,001 to 140,000, 4,828,869 bytes\) from the middle\. Nobody can read or search them\./
+    for (const id of [cut, all]) h.settle(id)
+    await h.put(cut, "the kettle", "?from=40001&to=140000&bytes=4828869")
+    await h.put(all, "the kettle")
+    const what = h.view(cut).code
+    for (const input of [{ what }, { what, piece: 1 }, { what, words: "kettle" }, { what, words: "walnut" }]) assert.match(await h.read(input), gone, JSON.stringify(input))
+    assert.match(await h.read({ what, words: "walnut" }), /So this doesn't show that they never appeared/)
+    assert.match(await h.read({ what, words: "kettle" }), /There may be more in what is missing/)
+    const whole = h.view(all).code
+    assert.match(await h.read({ what: whole, words: "walnut" }), /The whole output was searched/)
+    assert.doesNotMatch(await h.read({ what: whole }), /NOT KEPT/)
+    assert.equal(await h.put(h.queue("z"), "x", "?bytes=many"), 400)
+  })
+
+  test("saved just before the server stopped, it is there", async (t) => {
+    const h = await home(t), id = h.queue("x")
+    h.settle(id)
+    await h.put(id, "all of it")
+    h.a.db(h.ana).prepare("UPDATE commands SET whole = 'coming' WHERE id = ?").run(id)
+    assert.equal(await h.put(id, "all of it"), 200)
+    assert.equal(h.view(id).whole, "saved")
+  })
+
+  test("one that nobody can send any more is said to be lost", async (t) => {
+    const h = await home(t), id = h.queue("x")
+    h.settle(id)
+    await h.a.ok(h.ana, "DELETE", `/v1/runners/${h.runner}`)
+    assert.equal(h.view(id).whole, "lost")
+  })
+
+  test("what is forgotten goes from it, and doesn't come back with one that was on its way", { tags: ["memory.forget"] }, async (t) => {
+    const h = await home(t), memory = `/v1/bots/${h.bot.id}/memory`, saved = h.queue("x"), coming = h.queue("y"), text = "Allergic to walnuts since May."
+    h.settle(saved, { bytes: 90_000, head: text, tail: "" })
+    h.settle(coming)
+    await h.put(saved, text)
+    const m = (await h.a.ok(h.ana, "POST", memory, { id: randomUUID(), text: "Allergic to walnuts" })).memory
+    await h.a.ok(h.ana, "DELETE", `${memory}/${m.id}`)
+    assert.equal(await h.put(coming, text), 200)
+    assert.deepEqual([h.view(saved).whole, h.view(saved).output, h.view(coming).whole], ["lost", undefined, "lost"])
+    assert.equal(h.a.db(h.ana).prepare("SELECT count(*) AS n FROM pieces").get()!.n, 0)
+  })
+})
+
+test("pages and files that were saved before are still there after the step that adds outputs", (t) => {
+  const file = path.join(folder(t), "space.db"), before = open(file, spaceSteps.slice(0, spaceSteps.findIndex((s) => s.name === "outputs")))
+  before.exec(`INSERT INTO bots (id, n, name, created) VALUES ('b', 1, 'Fern', 1); INSERT INTO chats (id, bot, kind, n, title, created, active) VALUES ('c', 'b', 'session', 1, '', 1, 1);
+    INSERT INTO long (id, kind, bot, chat, name, created, whole) VALUES ('p', 'page', 'b', 'c', 'P', 1, 1), ('f', 'file', 'b', NULL, 'F', 1, 1);
+    INSERT INTO pieces (long, at, text) VALUES ('p', 1, 'one'), ('p', 2, 'two'), ('f', 1, 'three'); INSERT INTO links VALUES ('https://example.org', 'p');
+    INSERT INTO files (id, disk, name, size, last, created, state) VALUES ('x', 'd', 'F', 1, 1, 1, 'ready'); UPDATE long SET file = 'x' WHERE id = 'f'`)
+  before.exec("PRAGMA foreign_keys = OFF; INSERT INTO web (message, kind, text, long, at) VALUES ('m', 'page', 'P', 'p', 1), ('m', 'search', 'x', NULL, 1)") // whose message isn't what this is about
+  before.close()
+  const db = open(file, spaceSteps), count = (from: string) => db.prepare(`SELECT count(*) AS n FROM ${from}`).get()!.n
+  t.after(() => db.close())
+  assert.deepEqual([count("long"), count("pieces"), count("links"), db.prepare("SELECT long FROM web ORDER BY nr").all().map((r) => r.long), db.prepare("PRAGMA foreign_key_check").all().map((r) => r.parent)], [2, 3, 1, ["p", null], ["messages", "messages"]])
+  db.exec("DELETE FROM chats WHERE id = 'c'")
+  assert.deepEqual([count("long"), count("pieces"), count("links")], [1, 1, 0])
+  db.exec("DELETE FROM files")
+  assert.deepEqual([count("long"), count("pieces")], [0, 0])
+})

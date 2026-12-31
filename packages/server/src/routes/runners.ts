@@ -1,5 +1,5 @@
 // Pairing computers and what they ask.
-import { object, parseAskAnswer, parseSyncRequest, text } from "@fenir/protocol"
+import { integer, object, parseAskAnswer, parseSyncRequest, text } from "@fenir/protocol"
 import { route, Stream } from "../http.ts"
 
 route("pair", "POST", "/v1/pair", ({ body, pairing }) => {
@@ -11,6 +11,11 @@ route("runner-sync", "POST", "/v1/runner/sync", (c) => {
   const allowed = () => { try { return c.runner() === runner } catch { return false } }
   return c.commands.syncHeld(runner, parseSyncRequest(c.body), { gone: c.gone, allowed })
 }, 32 << 20) // it can bring the output of many commands
+route("runner-output", "PUT", "/v1/runner/spaces/:space/commands/:id/output", (c) => {
+  const runner = c.runner(), n = (name: string) => integer(Number(c.query.get(name)), name), has = (name: string) => c.query.has(name)
+  const gap = has("bytes") ? { bytes: n("bytes"), ...(has("from") && has("to") ? { from: n("from"), to: n("to") } : {}) } : undefined
+  return c.commands.keep(runner, c.params.space!, c.params.id!, (c.body as Buffer).toString("utf8"), gap)
+}, 32 << 20, "bytes")
 route("runners", "GET", "/v1/runners", (c) => ({
   runners: c.server.db.prepare("SELECT id, name, platform, kind FROM runners WHERE person = ? AND fingerprint IS NOT NULL").all(c.person())
     .map((r) => ({ ...r, connection: c.commands.connection(r.id as string) })),

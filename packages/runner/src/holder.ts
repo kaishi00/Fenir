@@ -140,7 +140,9 @@ function identity(runner: string): { server?: string; containedOnly?: true } {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }
 
-/** The first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
+/** All of it up to this many bytes. */
+const short = 8000
+/** Of a longer one, the first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
 function readOutput(file: string): Output {
   const fd = fs.openSync(file, "r")
   try {
@@ -149,9 +151,8 @@ function readOutput(file: string): Output {
       const buffer = Buffer.alloc(length)
       return Array.from(buffer.subarray(0, fs.readSync(fd, buffer, 0, length, from)).toString("utf8"))
     }
-    const head = part(0, Math.min(bytes, 8800))
-    const rest = bytes <= 8800 ? head.slice(1000) : part(bytes - 4800, 4800)
-    return { bytes, head: head.slice(0, 1000).join(""), tail: rest.slice(-1200).join("") }
+    if (bytes <= short) return { bytes, head: part(0, bytes).join(""), tail: "" }
+    return { bytes, head: part(0, 4000).slice(0, 1000).join(""), tail: part(bytes - 4800, 4800).slice(-1200).join("") }
   } finally { fs.closeSync(fd) }
 }
 

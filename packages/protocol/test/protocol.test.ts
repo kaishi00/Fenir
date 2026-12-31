@@ -9,7 +9,7 @@ const request = { protocol: 1, record: { id: "r1", changes: 3 }, turn: { start: 
 test("a valid request and answer come back unchanged", () => {
   assert.deepEqual(parseSyncRequest(request), request)
   assert.deepEqual(parseSyncRequest({ ...request, closing: true }), { ...request, closing: true })
-  const answer = { run: [command], stop: [id], settled: [], notFound: [] }
+  const answer = { run: [command], stop: [id], settled: [], send: [], notFound: [] }
   assert.deepEqual(parseSyncResponse(answer), answer)
 })
 
@@ -41,5 +41,5 @@ test("anything else is refused", () => {
   ]
   for (const x of bad) assert.throws(() => parseSyncRequest(x), JSON.stringify(x))
   for (const change of [{ id: "a/b" }, { shell: "zsh" }, { level: "all" }, { hosts: [1] }, { timeoutMs: 0 }, { timeoutMs: 2 ** 31 }, { command: 5 }, { space: ".." }])
-    assert.throws(() => parseSyncResponse({ run: [{ ...command, ...change }], stop: [], settled: [], notFound: [] }), JSON.stringify(change))
+    assert.throws(() => parseSyncResponse({ run: [{ ...command, ...change }], stop: [], settled: [], send: [], notFound: [] }), JSON.stringify(change))
 })
