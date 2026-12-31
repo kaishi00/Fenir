@@ -1,22 +1,27 @@
 // Tasks. What is said in one, reading it, its model and deleting it go through the addresses of chats.
 import { bad, id, integer, object, text } from "@fenir/protocol"
 import { route, type Context } from "../http.ts"
-import { mostAtOnce } from "../tasks.ts"
 
 /** All of it is the asking person's own. */
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
-const most = (x: unknown): number => { const n = integer(x, "most"); return n >= 1000 && n <= 1_000_000_000 ? n : bad("most") }
+/** Tokens. null: as many as it needs. */
+const most = (x: unknown): number | null => { if (x === null) return null; const n = integer(x, "most"); return n >= 1000 && n <= 1_000_000_000_000 ? n : bad("most") }
 
-/** `open`: only those that aren't finished. `words`: that are in it. `atOnce`: how many of theirs run at once. */
+/** `open`: only those that aren't finished. `words`: that are in it. `atOnce`: how many of theirs run at once. `budget`: the tokens that a task gets, and those for one thing. */
 route("tasks", "GET", "/v1/tasks", (c) => {
   const q = (name: string) => c.query.get(name) ?? undefined
   return c.tasks.list(account(c), { before: q("before"), bot: q("bot"), from: q("from"), words: q("words"), open: q("open") === "true" })
 })
 route("tasks-at-once", "PUT", "/v1/tasks/at-once", (c) => {
   const a = account(c), n = integer(object(c.body, "body").n, "n")
-  if (n < 1 || n > mostAtOnce) return bad("n")
+  if (n < 1 || n > 1000) return bad("n")
   c.tasks.allow(a, n)
   return { n }
+})
+route("tasks-budget", "PATCH", "/v1/tasks/budget", (c) => {
+  const { one, together } = object(c.body, "body")
+  c.tasks.budget(account(c), { ...(one === undefined ? {} : { one: most(one) }), ...(together === undefined ? {} : { together: most(together) }) })
+  return {}
 })
 /** The app makes its ID. Asked again, there is still one. `from`: the chat it belongs to. */
 route("task-start", "POST", "/v1/tasks", (c) => {

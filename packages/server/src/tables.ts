@@ -696,4 +696,10 @@ ALTER TABLE together ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN repairs INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE together ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
 ` },
+  // `one`: tokens that a task on its own gets, and `together` those for one thing. 0, here and in every `most`: as many as they need. In a group only the group's count.
+  { name: "task-budgets", sql: `
+ALTER TABLE tasks_at_once ADD COLUMN one INTEGER NOT NULL DEFAULT 2000000;
+ALTER TABLE tasks_at_once ADD COLUMN together INTEGER NOT NULL DEFAULT 4000000;
+UPDATE tasks SET most = 0 WHERE together IS NOT NULL AND most = 2000000;
+` },
 ]

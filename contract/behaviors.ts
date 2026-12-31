@@ -157,7 +157,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Beside each chat stand all tasks of its bot, those that need the person first, with what each wrote last. A finished one is found again by its name or by what was said in it, and goes on with the next message.",
   },
   "task.start": {
-    promise: "A person can also start a task themselves, and says how many of all of theirs run at once.",
+    promise: "A person can also start a task themselves. They say how many of all of theirs run at once and how many tokens they may use, or that there is no limit. The others wait for their turn, however many there are.",
   },
   "task.together": {
     promise: "When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",

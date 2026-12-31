@@ -179,20 +179,13 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.equal((await messages()).filter((m) => m.from === "fenir").length, 0)
   })
 
-  test("one that has ended already is no wait, and eight are the most for one thing", async (t) => {
-    const { a, ana, chat, starts, does, go, come, rest, all } = await setup(t), then = "Tell them", one = (await starts({ title: "One", goal: "use note 1 one // say One", then })).get("One")!
+  test("one that has ended already is no wait", async (t) => {
+    const { a, ana, starts, does, go, come, rest, all } = await setup(t), then = "Tell them", one = (await starts({ title: "One", goal: "use note 1 one // say One", then })).get("One")!
     does({ title: "Second", goal: "say Two", then, after: [code(one)] })
     await go("one")
     await rest(3)
     const second = (await all()).get("Second")!, [wait] = (await a.ok(ana, "GET", `/v1/tasks/${second}/history`)).waits
     assert.deepEqual([(await come(second)).state, wait.came, wait.over], ["done", "done", wait.since])
-    const more = await Promise.all(Array.from({ length: 6 }, async () => (await a.ok(ana, "POST", "/v1/tasks", { id: randomUUID(), from: chat, goal: "say More" })).chat.id as string))
-    for (const x of more) { await come(x); a.db(ana).prepare("UPDATE tasks SET together = (SELECT together FROM tasks WHERE chat = ?) WHERE chat = ?").run(one, x) }
-    // The bot is told again, and there is no room for a ninth.
-    does({ title: "Ninth", goal: "say Nine", then })
-    a.db(ana).prepare("UPDATE together SET told = NULL").run()
-    await a.ok(ana, "PATCH", `/v1/tasks/${one}`, { most: 3_000_000 })
-    assert.match((await rest(4)).at(-1)!.text, /8 tasks for this already/)
   })
 
   test("one that was done and is deleted before the next one begins is missing there, and its tokens still count", async (t) => {
@@ -398,6 +391,37 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     assert.equal(a.ai.asked.length, asked + 3 + 1) // each its last words, and the bot once
   })
 
+  test("without a limit they go on where they were, and what the person sets for all counts for the next ones and for those that have it still", { tags: ["task.wait", "task.start"] }, async (t) => {
+    const { a, ana, starts, go, get, messages, rest, all: every } = await setup(t), budget = async () => (await a.ok(ana, "GET", "/v1/tasks")).budget, set = (to: object) => a.ok(ana, "PATCH", "/v1/tasks/budget", to), then = "Tell them"
+    assert.deepEqual(await budget(), { one: 2_000_000, together: 4_000_000 })
+    const names = ["One", "Two"], all = await starts(...names.map((title) => ({ title, goal: `use note 2 ${title}%n // say ${title}`, then }))), group = (await get(all.get("One")!)).task.group!, most = async (g = group) => a.db(ana).prepare("SELECT most FROM together WHERE id = ?").get(g)!.most
+    assert.deepEqual([await most(), (await get(all.get("One")!)).task.most], [4_000_000, null], "only what they use together counts")
+    a.db(ana).exec("UPDATE together SET most = 10; INSERT INTO tasks_at_once (n, one, together) VALUES (5, 2000000, 10)")
+    for (const x of names) await go(`${x}1`)
+    for (const x of all.values()) await until("its wait", async () => (await get(x)).task.why === "limit")
+    const said = (await messages()).filter((m) => m.from === "fenir")
+    assert.deepEqual(said.map((m) => m.from === "fenir" && m.card), [{ kind: "limit", group, most: 10 }])
+    assert.match(said[0]!.text, /have used the 10 tokens that they may use together\. What they did is kept/)
+    // It stays like that over a restart, and nothing is done twice.
+    await a.stop()
+    await a.start()
+    const asked = a.ai.asked.length
+    assert.deepEqual(await Promise.all([...all.values()].map(async (x) => (await get(x)).task.why)), ["limit", "limit"])
+    await set({ together: null })
+    assert.deepEqual([await budget(), await most()], [{ one: 2_000_000, together: null }, 0])
+    for (const x of names) await go(`${x}2`)
+    await rest(2)
+    assert.equal(a.ai.asked.length, asked + 2 * 2 + 1) // each its second step and its last words, and the bot once
+    // One that the person gave its own keeps it.
+    await a.ok(ana, "PATCH", `/v1/groups/${group}`, { most: 9000 })
+    await set({ together: 8_000_000, one: 5000 })
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 6 })
+    assert.deepEqual([await most(), await budget()], [9000, { one: 5000, together: 8_000_000 }])
+    await starts({ title: "Three", goal: "say Three", then })
+    assert.equal(await most((await get((await every()).get("Three")!)).task.group!), 8_000_000)
+    for (const bad of [{ one: 5 }, { together: 0 }, { one: "9000" }]) assert.equal((await a.call(ana, "PATCH", "/v1/tasks/budget", bad)).status, 400)
+  })
+
   test("the limit of all of them also holds for one that goes on after the bot was told", { tags: ["task.wait"] }, async (t) => {
     const { a, ana, starts, get, messages, rest, come } = await setup(t), one = (await starts({ title: "One", goal: "say One", then: "Tell them" })).get("One")!
     await rest(2)
@@ -421,6 +445,55 @@ describe("a group at rest", { tags: ["task.together"] }, () => {
     assert.deepEqual([await kinds(), (await get(one)).task.why], [["task", "limit"], "limit"])
     await a.ok(ana, "PATCH", `/v1/groups/${group}`, { most: 1_000_000 })
     assert.equal((await come(one)).state, "done")
+  })
+})
+
+describe("more of them than run at once", { tags: ["task.together", "task.order", "task.start"] }, () => {
+  /** Keeps the highest number that ran at the same time, whatever changed it. */
+  const watch = (db: Db) => db.exec(`CREATE TABLE most_ran (n INTEGER); INSERT INTO most_ran VALUES (0);
+    CREATE TRIGGER ran AFTER UPDATE OF state ON tasks BEGIN UPDATE most_ran SET n = max(n, (SELECT count(*) FROM tasks WHERE state = 'running')); END`)
+  const ran = (db: Db) => db.prepare("SELECT n FROM most_ran").get()!.n
+
+  for (const n of [1, 3]) test(`forty-five, with chains and with some that need several, all end by themselves with ${n} at once, and the bot answers once`, async (t) => {
+    let busy = 0, busiest = 0
+    const step: Tool = { name: "step", description: "Works.", work: true, input: { type: "object" }, run: async () => { busiest = Math.max(busiest, ++busy); await new Promise((r) => setTimeout(r, 5)); busy--; return { text: "ok" } } }
+    const { a, ana, chat, all, told, rest, get } = await setup(t, { tools: [step] }), db = a.db(ana), then = "Put it all together"
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n })
+    watch(db)
+    const make = (title: string, ...after: string[]): Start => ({ title, goal: `use step 2 x // say ${title} is done`, then, ...(after.length ? { after } : {}) })
+    // Ten that need nothing, ten chains of three behind them, one for each five chains, one for both of these, and two more.
+    const rows = Array.from({ length: 10 }, (_, i) => `${i}`), plan = [
+      ...rows.map((i) => make(`Read ${i}`)), ...["Sort", "Check", "Write"].flatMap((x, i, xs) => rows.map((r) => make(`${x} ${r}`, `${xs[i - 1] ?? "Read"} ${r}`))),
+      make("First half", ...rows.slice(0, 5).map((r) => `Write ${r}`)), make("Second half", ...rows.slice(5).map((r) => `Write ${r}`)), make("Whole", "First half", "Second half"), make("Aside"), make("Last", "Whole", "Aside"),
+    ]
+    a.ai.next.push(plan.map((input) => ({ name: "start_task", input })))
+    await a.send(ana, chat, "Do all of this")
+    const m = await rest(2)
+    assert.deepEqual([ran(db), busiest], [n, n])
+    const [last, ...more] = await told()
+    assert.deepEqual([more, last!.early, Object.keys(last!.came).length, new Set(Object.values(last!.came))], [[], false, 45, new Set(["done"])])
+    assert.equal(m.filter((x) => x.from === "person").length, 1)
+    // Each worked once, and began only after those that it needs.
+    const ids = await all(), began = (x: string) => Number(db.prepare("SELECT min(rowid) AS n FROM task_states WHERE chat = ? AND state = 'running'").get(ids.get(x)!)!.n), done = (x: string) => Number(db.prepare("SELECT max(rowid) AS n FROM task_states WHERE chat = ? AND state = 'done'").get(ids.get(x)!)!.n)
+    for (const { title, after = [] } of plan) {
+      assert.equal(db.prepare("SELECT count(*) AS n FROM task_states WHERE chat = ? AND state = 'running'").get(ids.get(title)!)!.n, 1, title)
+      for (const x of after) assert.ok(done(x) < began(title), `${title} after ${x}`)
+    }
+    assert.equal((await get(ids.get("Last")!)).task.last, "Last is done")
+  })
+
+  test("one that waits for the person or for others leaves its place to the next, and goes on when there is one", async (t) => {
+    const { a, ana, starts, get, go, come, told, rest } = await setup(t), db = a.db(ana), then = "Tell them"
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 1 })
+    watch(db)
+    const all = await starts({ title: "Asks", goal: "ask Which day?", then }, { title: "Needs it", goal: "say It is set", then, after: ["Asks"] }, { title: "Free", goal: "use note 1 free // say Free", then }), of = (x: string) => all.get(x)!
+    await go("free")
+    assert.equal((await come(of("Free"))).state, "done")
+    assert.deepEqual((await Promise.all(["Asks", "Needs it"].map((x) => get(of(x))))).map((c) => [c.task.state, c.task.why]), [["waiting", "person"], ["waiting", "others"]])
+    assert.deepEqual(await told(), [])
+    await a.send(ana, of("Asks"), "say Friday")
+    await rest(2)
+    assert.deepEqual([await told(), ran(db)], [[{ early: false, came: { Asks: "done", "Needs it": "done", Free: "done" } }], 1])
   })
 })
 
