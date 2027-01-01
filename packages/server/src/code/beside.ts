@@ -8,8 +8,8 @@ import { beforeIt } from "../together.ts"
 
 /** As the runner names another task: `at`: one state of it, if not its newest. `in`: the state of it that came in already. */
 export type Other = { chat: string; branch: string; at?: string; in?: string }
-/** What a copy began with. `files`: where that one doesn't go together with those before it, so it isn't in there. `chat`: null for the newest state of the repository's branch. */
-export type Begun = { chat: string | null; files: string[] }[]
+/** What a copy began with. `files`: where that one doesn't go together with those before it, so it isn't in there. `chat`: null for the newest state of the repository's branch. `branch`: what is to be merged for it, if that has another name. */
+export type Begun = { chat: string | null; files: string[]; branch?: string }[]
 /** How the runner found two tasks: whether all of the other is in this one, and where the two don't go together. */
 export type Compared = { now: string | null; all: { chat: string; now: string; inside: boolean; files: string[] }[] }
 
@@ -46,7 +46,7 @@ export function begunWith(db: Db, chat: string, begun: Begun, base: string): str
   const helps = db.prepare("SELECT at FROM copies WHERE chat = ?").get(chat)?.at != null
   return [
     ...(its.length ? [`Your copy begins with the changes of ${names(its.map((b) => calls(db, b.chat!)))}${helps ? ", as they were when it started you" : ""}.`] : []),
-    ...out.map((b) => `${b.chat === null ? `The newest state of ${base} isn't` : `The changes of ${calls(db, b.chat)} aren't`} in it, because the same places were changed in ${filesIn(b.files)}. Do this first: merge ${b.chat === null ? `origin/${base}` : branchOf(db, b.chat)}, which is in your copy, and keep what both are for.`),
+    ...out.map((b) => `${b.chat === null ? `The newest state of ${base} isn't` : `The changes of ${calls(db, b.chat)} aren't`} in it, because the same places were changed in ${filesIn(b.files)}. Do this first: merge ${b.chat === null ? b.branch ?? `origin/${base}` : branchOf(db, b.chat)}, which is in your copy, and keep what both are for.`),
   ].join("\n")
 }
 

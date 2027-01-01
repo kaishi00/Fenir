@@ -468,6 +468,9 @@ export const behaviors: Record<string, Behavior> = {
   "code.beside": {
     promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Changes come into a repository one after the other, each looked at again on top of the one before.",
   },
+  "code.newest": {
+    promise: "A task begins from the newest code there is, in the repository's folder and where that is from. If the newest can't be had, it is tried again, and then the task waits and its person hears why. It begins from an older state only if they say so.",
+  },
   "code.files": {
     promise: "In its copy a bot reads, searches and changes files without a question, and never one outside it, also not through a link that leads there.",
   },
