@@ -150,17 +150,19 @@ export function MoreTogether({ group, most, now }: { group: string; most?: numbe
   if (most === undefined) return <><div className="budget small muted">They go on, and may use together <Budget now={now ?? null} whose="these tasks" side="left" onChoose={(n) => allow("other", n)} /></div><p className="problem small" role="alert">{problem}</p></>
   return <><div className="buttons"><button type="button" className="button first" aria-disabled={!!busy} onClick={() => allow("more", most + more)}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button><button type="button" className="button" aria-disabled={!!busy} onClick={() => allow("all", null)}>{busy === "all" ? "Allowing" : "No limit"}</button></div><p className="problem small" role="alert">{problem}</p></>
 }
+const isFull = (t: { most: number | null; used: number }) => t.most !== null && t.used >= t.most
+const useHelped = (task: string) => useStore(app, (a) => Object.values(a.data.chats).some((c) => c.task?.from === task))
 /** In a task, above the box to write in: what it is doing and what it needs. */
 export function TaskLine({ chat }: { chat: Has }) {
   const { task: t } = chat, now = useDoing(chat.id), s = t.ended === null && now.doing !== "idle" ? now : taskSays(t), { busy, problem, ask } = useAsk(), page = useStore(taskPages, (p) => p[chat.bot]), files = useStore(app, (a) => waitsFor(messagesIn(a, chat.id)) > 0)
-  const own = t.most, together = t.why === "limit" && (own === null || t.used < own), others = useStore(app, (a) => (t.waits ?? []).map((id) => a.data.chats[id]).map((c) => (c ? `“${c.title}”` : "another one")).join(", "))
+  const own = t.most, full = t.state === "waiting" && isFull(t), helped = useHelped(chat.id), lead = useStore(app, (a) => a.data.chats[t.from]?.task), ofLead = t.why === "limit" && !full && !!lead && isFull(lead), together = t.why === "limit" && !full && !ofLead, others = useStore(app, (a) => (t.waits ?? []).map((id) => a.data.chats[id]).map((c) => (c ? `“${c.title}”` : "another one")).join(", "))
   const says = t.state === "queued" ? files ? "It begins once its files are here." : `It begins when another one is finished.${page ? ` ${page.limits.atOnce} run at once.` : ""}`
-    : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "approval" ? "It asked something above, and goes on when you answer." : t.why === "browser" ? "You have its browser. It goes on once you give that back." : t.why === "others" ? `It begins once these have ended: ${others}.` : together ? "The tasks for this have used all that they may use together. You can allow more in the chat it belongs to." : t.why === "limit" ? `It has used ${many(t.used)} tokens, and may use ${many(own ?? t.used)}.` : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
+    : t.state === "waiting" ? (t.why === "person" ? "Write to it, and it goes on." : t.why === "approval" ? "It asked something above, and goes on when you answer." : t.why === "browser" ? "You have its browser. It goes on once you give that back." : full ? `It has used ${many(t.used)} tokens${helped ? " with its helpers" : ""}, and may use ${many(own ?? t.used)}.` : t.why === "others" ? t.begun ? `It goes on once it has heard from these: ${others}.` : `It begins once these have ended: ${others}.` : ofLead ? "The task that it helps has used all that it may use. You can allow more there." : together ? "The tasks for this have used all that they may use together. You can allow more in the chat it belongs to." : t.why === "model" ? `Its model can’t be used now.${t.until && t.until > Date.now() ? ` It tries again at ${timeOf(t.until)}.` : ""}` : "Fenir stopped twice in the same step. Write to it, and it tries again.")
       : t.state === "stopped" ? "It goes on only if you write to it." : t.state === "partly" && t.why === "unsaid" ? "It ended without saying whether all of it is done." : t.why === "before" ? "It never began, because one that it needed isn’t done." : ""
   return <div className="task-line"><p role="status"><span className="status" data-s={s.doing}><Sign of={s.doing} />{s.words}</span>{says && <span className="small muted">{says}</span>}</p>
     <div className="buttons">
-      {t.why === "others" && <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("begin", () => askMine("POST", `/v1/tasks/${chat.id}/begin`))}>{busy === "begin" ? "Beginning" : "Begin now"}</button>}
-      {t.why === "limit" && own !== null && !together && <><button type="button" className="button first" aria-disabled={!!busy} onClick={() => void ask("more", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: Math.max(own, t.used) + more }))}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button>
+      {t.why === "others" && <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("begin", () => askMine("POST", `/v1/tasks/${chat.id}/begin`))}>{t.begun ? busy === "begin" ? "Going on" : "Go on without them" : busy === "begin" ? "Beginning" : "Begin now"}</button>}
+      {full && own !== null && <><button type="button" className="button first" aria-disabled={!!busy} onClick={() => void ask("more", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: Math.max(own, t.used) + more }))}>{busy === "more" ? "Allowing" : `Allow ${many(more)} more`}</button>
         <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("all", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most: null }))}>{busy === "all" ? "Allowing" : "No limit"}</button></>}
       {t.ended === null && <button type="button" className="button" aria-disabled={!!busy} onClick={() => void ask("stop", () => stopIt(chat.id))}>{busy === "stop" ? "Stopping" : "Stop the task"}</button>}
     </div>
@@ -168,11 +170,11 @@ export function TaskLine({ chat }: { chat: Has }) {
 }
 /** In the profile beside a task. */
 export function AboutTask({ chat }: { chat: Has }) {
-  const { task: t } = chat, { problem, ask } = useAsk(), own = t.most
+  const { task: t } = chat, { problem, ask } = useAsk(), own = t.most, helped = useHelped(chat.id)
   return <section><h2 className="label">What it was asked to do</h2><p className="goal">{t.goal}</p>
-    <p className="small muted">It has used {many(t.used)} tokens. What a provider had saved counts a tenth.</p>
-    {own === null && t.group ? <p className="small muted">It counts with the others that its bot started for the same thing.</p>
-      : <div className="budget small muted">It may use <Budget now={own} whose="this task" side="left" onChoose={(most) => void ask("budget", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))} /></div>}
+    <p className="small muted">It has used {many(t.used)} tokens{helped && " with its helpers"}. What a provider had saved counts a tenth.</p>
+    {t.group && <p className="small muted">It counts with the others that its bot started for the same thing.</p>}
+    <div className="budget small muted">{t.group ? "By itself it may" : "It may"} use <Budget now={own} whose="this task" side="left" onChoose={(most) => void ask("budget", () => askMine("PATCH", `/v1/tasks/${chat.id}`, { most }))} /></div>
     <p className="problem small" role="alert">{problem}</p></section>
 }
 export { isOne as isTask, isOpen }

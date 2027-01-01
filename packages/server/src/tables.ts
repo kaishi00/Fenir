@@ -823,6 +823,8 @@ CREATE TABLE thoughts (
   { name: "notices-shown", sql: `
 CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TEXT NOT NULL, chat TEXT NOT NULL, at INTEGER NOT NULL, asks TEXT, PRIMARY KEY (device, notice)) STRICT;
 ` },
+  // `heard`: for a question, the one that asked has the answer. `gone`: what a task's helpers that were deleted had used. From here on `wakes` can be 2 and 3 too, see `fenirSays` in chats.ts.
+  { name: "questions", sql: "ALTER TABLE waits ADD COLUMN heard INTEGER NOT NULL DEFAULT 0; ALTER TABLE tasks ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;" },
   // Where a bot's browser is, if it ever moved: 'here' or the session of an app. `epoch` counts the moves, so that an older copy is known for one. `state`: what it held when it was last seen, sealed.
   { name: "browsers-move", sql: "CREATE TABLE browsers (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, epoch INTEGER NOT NULL, holder TEXT NOT NULL, state TEXT) STRICT;" },
 ]

@@ -427,6 +427,14 @@ describe("what goes into a summary", { tags: ["chat.long"] }, () => {
     assert.deepEqual([next, upto, got.match(/<\/?\w+>/g)], [undefined, 1, ["<person>", "</person>", "<assistant>", "</assistant>"]])
     assert.ok(got.includes('[used look with {"at":1}, which gave: Found') && got.length < 2500)
   })
+
+  test("the person's words that a bot passed on to a task are theirs there too", async (t) => {
+    const { chat, db } = await setup(t), put = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, outside) VALUES (?, ?, 0, ?, ?, 'fenir', ?, ?)")
+    put.run("w", chat, 0, "Only the blue one", JSON.stringify({ kind: "told", from: chat, words: true }), 1)
+    put.run("b", chat, 1, "They want the blue one", JSON.stringify({ kind: "told", from: chat }), 0)
+    const { text } = transcript(db, chat, { created: 0, at: 0 }, 1, 5000)
+    assert.equal(text, "<person>\nOnly the blue one\n</person>\n<assistant>\n[Fenir says: They want the blue one]\n</assistant>")
+  })
 })
 
 test("60,000 tokens and 20 messages an hour apart cost less with summaries", { tags: ["chat.long"] }, async (t) => {

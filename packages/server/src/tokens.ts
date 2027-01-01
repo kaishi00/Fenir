@@ -41,6 +41,9 @@ export function settle(db: Db, id: string, text: string, { state, ended, tokens,
 /** What a chat's requests took, for a limit. What a provider had kept counts a tenth, which is about what it costs. What nobody knows counts as we estimated it. `until`: only what began by then. */
 export const usedIn = (db: Db, chat: string, until: number | null = null): number => Math.round(Number(db.prepare("SELECT total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END) AS n FROM requests WHERE chat = ?1 AND started <= coalesce(?2, started)").get({ 1: chat, 2: until })!.n))
 
+/** What a task used, with its helpers, also those that were deleted. */
+export const usedByTask = (db: Db, chat: string): number => usedIn(db, chat) + db.prepare("SELECT id FROM chats WHERE parent = ?").all(chat).reduce((n, h) => n + usedIn(db, h.id as string), 0) + Number(db.prepare("SELECT gone FROM tasks WHERE chat = ?").get(chat)?.gone ?? 0)
+
 /** The same of all tasks of a group that there are, in one look. */
 export const usedByGroup = (db: Db, group: string): number => Number(db.prepare("SELECT total(n) AS n FROM (SELECT round(total(CASE counted WHEN 'none' THEN 0 WHEN 'unknown' THEN estimate ELSE input + output - 0.9 * min(input, coalesce(cached, 0)) END)) AS n FROM requests WHERE chat IN (SELECT chat FROM tasks WHERE together = ?) GROUP BY chat)").get(group)!.n)
 
