@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { describe, test } from "node:test"
 import { until, windows } from "../../runner/test/helpers.ts"
 
@@ -312,6 +313,145 @@ describe("a bot that is to work in a repository which isn't there yet", { tags: 
   })
 })
 
+describe("a task whose newest code can't be had", { tags: ["code.newest"] }, () => {
+  const nowhere = (h: Awaited<ReturnType<typeof home>>) => { g(h.dir, "remote", "add", "origin", pathToFileURL(`${h.dir}-gone`).href) }
+  const first = [write("a.txt", "a\n")]
+
+  test("waits for the person, and begins from an older state only once they say so", async (t) => {
+    const h = await home(t, { level: "trusted" })
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    assert.deepEqual([q.of, q.may, q.value], ["older", ["once"], pathToFileURL(`${h.dir}-gone`).href])
+    assert.match(q.command!, /ends with: Begin/)
+    assert.deepEqual([(await h.of(task)).state, (await h.of(task)).why], ["waiting", "approval"])
+    assert.ok(!fs.existsSync(h.work(task)))
+    await h.say(q, "once")
+    await h.ended(task)
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.match(h.results(task)[0]!, /origin\/main can be older/)
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("begins from the newest after all if it can be had by then", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    await h.say(q, "once")
+    await h.ended(task)
+    assert.doesNotMatch(h.results(task)[0]!, /older/)
+  })
+
+  test("goes on by itself once the newest can be had, and takes the question back", async (t) => {
+    const h = await home(t, { newestAgainMs: 100 })
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    assert.match(q.command!, /Fenir tries again by itself/)
+    await new Promise((f) => setTimeout(f, 500)) // it was tried more than once, and the question stays
+    assert.equal((await h.open(task)).id, q.id)
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    assert.equal((await h.ended(task)).state, "done")
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.doesNotMatch(h.results(task)[0]!, /older/)
+    assert.deepEqual((await h.cards("approval", task)).map((x) => x.answer), ["withdrawn"])
+  })
+
+  test("goes on by itself after a restart, too", async (t) => {
+    const h = await home(t, { newestAgainMs: 300 })
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first)
+    await h.open(task)
+    await h.restart()
+    h.steps.push(...first)
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
+    await h.ended(task)
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.match(h.results(task)[0]!, /could be had meanwhile/)
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("after a restart, what one person can have again makes only their own copy and takes back only their own question", async (t) => {
+    const h = await home(t, { role: "member", folders: true, newestAgainMs: 200 }), { ana, a } = h, ben = a.person("Ben"), dir = `${h.dir}-ben`, task = randomUUID(), repository = randomUUID()
+    a.person("Olga", "owner")
+    nowhere(h)
+    g(h.at, "clone", "-q", h.dir, dir)
+    g(dir, "remote", "set-url", "origin", pathToFileURL(`${dir}-gone`).href)
+    for (const [who, id, folder] of [[ana, h.repository, h.dir], [ben, repository, dir]] as const) a.db(who).prepare("INSERT INTO repositories (id, name, folder, base, setup, sites, files, created) VALUES (?, 'kitchen', ?, 'main', '', '[]', '[]', 1)").run(id, folder)
+    a.db(ben).prepare("UPDATE bots SET commands = 'contained'").run()
+    const mine = await h.task(...first)
+    await h.open(mine)
+    h.steps.push(...first)
+    await a.ok(ben, "POST", "/v1/tasks", { id: task, from: await a.chat(ben), goal: "Say hello", title: "His tea", repository })
+    const asked = (of: typeof ana) => a.db(of).prepare("SELECT answer FROM approvals WHERE of = 'older'").all().map((x) => x.answer), made = (of: typeof ana) => a.db(of).prepare("SELECT state FROM copies").all().map((x) => x.state)
+    await until("his question", () => asked(ben).length === 1)
+    await h.restart()
+    h.steps.push(...first)
+    g(h.dir, "clone", "-q", "--bare", h.dir, `${dir}-gone`)
+    await until("his to go on", () => asked(ben)[0] === "withdrawn" && made(ben)[0] === "there")
+    await new Promise((f) => setTimeout(f, 1000)) // hers was tried again meanwhile
+    assert.deepEqual([asked(ana), made(ana), (await h.of(mine)).state], [[null], ["new"], "waiting"])
+    assert.ok(!fs.existsSync(h.work(mine)) && fs.existsSync(path.join(h.at, "jobs", ben.space, task, "work")))
+  })
+
+  test("a no counts for the whole answer", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first, ...first)
+    await h.say(await h.open(task), "declined")
+    await h.ended(task)
+    assert.equal(h.results(task).filter((r) => /doesn't want this to begin from older code/.test(r)).length, 2)
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("begins nothing after a no, and asks again when the task goes on", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first)
+    await h.say(await h.open(task), "declined")
+    await h.ended(task)
+    assert.match(h.results(task)[0]!, /doesn't want this to begin from older code/)
+    assert.ok(!fs.existsSync(h.work(task)))
+    await h.more(task, ...first)
+    await h.open(task)
+  })
+
+  test("the question outlives a restart", async (t) => {
+    const h = await home(t)
+    nowhere(h)
+    await h.add()
+    const task = await h.task(...first), q = await h.open(task)
+    await h.restart()
+    h.steps.push(...first)
+    await h.say(q, "once")
+    await h.ended(task)
+    assert.ok(fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.equal((await h.cards("approval", task)).length, 1)
+  })
+
+  test("several that need the copy at once ask once", async (t) => {
+    const h = await home(t), { ask } = h.a.ai
+    nowhere(h)
+    await h.add()
+    let asked = false
+    h.a.ai.ask = async (r) => {
+      if (asked || !r.system.includes("# The task") || !r.tools.length) return ask(r)
+      asked = true
+      return { text: "", calls: [{ id: "r1", name: "read_file", input: { path: "tea.txt" } }, { id: "r2", name: "search_files", input: {} }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+    }
+    const task = await h.task()
+    await h.say(await h.open(task), "once")
+    await h.ended(task)
+    assert.equal((await h.cards("approval", task)).length, 1)
+    assert.match(h.results(task).join("\n"), /Lines 1 to 2[^]*tea\.txt/)
+  })
+})
+
 describe("a bot that wants to bring its changes in", () => {
   test("asks each time, for exactly what is there then", { tags: ["code.ask"] }, async (t) => {
     const h = await home(t)
@@ -362,7 +502,8 @@ describe("a bot that wants to bring its changes in", () => {
   test("says where a push really goes, and a yes to one thing isn't one to another", { tags: ["code.ask", "code.push"] }, async (t) => {
     const h = await home(t), to = "https://localhost:1/theirs", push = { name: "repository", input: { do: "push" } }
     await h.add()
-    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine") // it had none when it was added
+    g(h.dir, "remote", "add", "origin", pathToFileURL(h.dir).href)
+    g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/mine") // it had none when it was added
     g(h.dir, "remote", "set-url", "--push", "origin", to)
     const task = await h.task(write("a.txt", "a\n"), push, { name: "repository", input: { do: "pull_request", title: "Tea" } }), q = await h.open(task)
     assert.deepEqual([q.of, q.value], ["push", to])
@@ -380,7 +521,8 @@ describe("a bot that wants to bring its changes in", () => {
   test("nothing goes out, and nothing is asked, once commands were turned off while it got ready", { tags: ["code.ask"] }, async (t) => {
     for (const level of ["contained", "trusted"] as const) {
       const h = await home(t, { level, setup: "sleep 2" })
-      g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
+      g(h.dir, "remote", "add", "origin", pathToFileURL(h.dir).href)
+      g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/mine")
       await h.add()
       const { bot } = h.a.db(h.ana).prepare("SELECT bot FROM chats WHERE id = ?").get(h.chat)!
       if (level === "contained") h.a.db(h.ana).prepare("INSERT INTO allowed (bot, of, value, title, at) VALUES (?, 'push', 'https://localhost:1/mine', 'x', 1)").run(bot!)
@@ -398,7 +540,8 @@ describe("a bot that wants to bring its changes in", () => {
 
   test("a question about a push goes when the bot's setting changes", { tags: ["code.ask"] }, async (t) => {
     const h = await home(t)
-    g(h.dir, "remote", "add", "origin", "https://localhost:1/mine")
+    g(h.dir, "remote", "add", "origin", pathToFileURL(h.dir).href)
+    g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/mine")
     await h.add()
     const task = await h.task(write("a.txt", "a\n"), { name: "repository", input: { do: "push" } }), q = await h.open(task)
     await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.a.db(h.ana).prepare("SELECT bot FROM chats WHERE id = ?").get(task)!.bot}`, { commands: "off" })

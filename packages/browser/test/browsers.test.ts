@@ -757,7 +757,11 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     let d = await click
     const hears = async () => { for (const end = Date.now() + 30_000; !told.test(d.page?.text ?? "");) { assert.ok(Date.now() < end, "it hears nothing"); d = await act({ do: "read" }) } }
     await hears()
+    // It hears of the other one too, which comes while the person has the browser again.
+    await b.takeOver("nova", "c1")
     waiting[0]!()
+    await pause(1000)
+    await b.handBack("nova", "c1")
     d = await act({ do: "read" })
     await hears()
     assert.deepEqual(files, [])

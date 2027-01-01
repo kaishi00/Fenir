@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
@@ -14,7 +15,8 @@ describe("a bot hands work on code to another one", { tags: ["bot.hand-over", "c
     const h = await home(t, { level: first }), { a, ana, chat, repository } = h, own = (await a.bots(ana))[0]!, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot, db = a.db(ana)
     db.prepare("UPDATE bots SET commands = ? WHERE id = ?").run(hers, nova.id)
     await h.add()
-    g(h.dir, "remote", "add", "origin", "https://localhost:1/kitchen")
+    g(h.dir, "remote", "add", "origin", pathToFileURL(h.dir).href)
+    g(h.dir, "remote", "set-url", "--push", "origin", "https://localhost:1/kitchen")
     let n = 0
     const hand = async (title: string, where: string = "kitchen") => {
       a.ai.next.push({ name: "start_task", input: { title, goal: "Say hello", bot: "Nova", repository: where } })
