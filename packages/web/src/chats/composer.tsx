@@ -8,6 +8,7 @@ import { move, onPhone, spring, touch } from "../motion.ts"
 import { go, pathOf, type Place } from "../places.ts"
 import { Choice } from "../settings/settings.tsx"
 import { useStore } from "../store.ts"
+import { say } from "../words.ts"
 import { Face } from "./bot.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
@@ -25,10 +26,11 @@ import { dayOf } from "./when.ts"
 /** What Home remembers while one looks elsewhere. */
 const home = { bot: undefined as string | undefined, fresh: false }
 
-export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat" | "new" }> }) {
+/** `beside`: the title of the task it writes to in the panel. `nr` and `to`: which page it is on, and what that shows. */
+export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, { id: "home" | "chat" | "new" }>; beside?: string; nr?: number; to?: string }) {
   const bots = useStore(app, (a) => a.data.bots), told = useStore(line, (l) => l.told)
   const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: Chosen | null }>(), [problem, setProblem] = useState("")
-  const where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
+  const field = beside !== undefined ? "message-beside" : nr ? `message-${nr + 1}` : "message", where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
   const all = inOrder(bots)
   const bot: Bot | undefined = bots[(place.id === "chat" ? chat?.bot : place.id === "new" ? place.bot : target.bot) ?? ""] ?? (place.id === "chat" ? undefined : all[0])
@@ -53,6 +55,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
 
   // Said before it is sent, so that one can choose another model.
   const pictures = useStore(app, (a) => a.uploads.filter((u) => u.where === where && (u.copy || u.picture)).length), blind = pictures > 0 && !!model && models?.models.find((m) => same(m.ref, model))?.sees === false
+  const played = useStore(app, (a) => a.uploads.filter((u) => u.where === where && u.plays).length)
 
   // Its size follows its text, where the browser doesn't do that by itself.
   const fit = () => { const t = text.current!; if (!CSS.supports("field-sizing", "content")) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px` } }
@@ -61,7 +64,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
     text.current!.value = draft(where)
     fit()
     setProblem("")
-    if (!onPhone() && !touch.matches && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
+    if (!onPhone() && !touch.matches && !text.current!.closest(".page:not([data-on])") && (place.id === "chat" || place.id === "new")) text.current!.focus({ preventScroll: true })
   }, [where])
   // The same box goes along to the next page, and only its size changes.
   useLayoutEffect(() => {
@@ -71,7 +74,7 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
   }, [where])
   useEffect(() => { move(press.current?.firstElementChild, [{ transform: busy ? "translateY(-14px) scale(.4)" : "translateY(12px) scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 300, { easing: spring }) }, [busy])
 
-  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""))
+  const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""), (e) => ((e.target instanceof Element && e.target.closest(".side-task, .page")) || document.querySelector(".page[data-on]")) === box.current?.closest(".side-task, .page"))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
     setProblem([files.length ? add(where, files) : "", also].filter(Boolean).join(" "))
@@ -157,11 +160,11 @@ export function Composer({ place }: { place: Extract<Place, { id: "home" | "chat
         <Choice label="Where your message goes" all={[["chat", "Bot Chat"], ["new", "New session"]] as const} chosen={fresh ? "new" : "chat"} onChoose={(x) => point({ fresh: x === "new" })} />
         <span className="muted small hint">{hint}</span>
       </div>}
-      <label htmlFor="message" className="unseen">Message</label>
-      <textarea id="message" ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }} onPaste={paste}
+      <label htmlFor={field} className="unseen">{beside !== undefined ? `Message to the task “${beside}”` : to !== undefined ? `Message in “${to}”` : "Message"}</label>
+      <textarea id={field} data-where={where} ref={text} rows={1} placeholder={ask} enterKeyHint={touch.matches ? "enter" : "send"} onInput={(e) => { keep(where, e.currentTarget.value); fit() }} onPaste={paste}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch.matches) submit(e) }} />
       <InBox where={where} onEmpty={() => text.current!.focus()} />
-      <p className="blind small" role="status">{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
+      <p className="blind small" role="status">{played > 0 && `${bot ? say("{bot} can’t hear or watch recordings yet, so it only gets the {n, plural, one {name of this one} other {names of these}}.", { bot: bot.name, n: played }) : say("Your bot can’t hear or watch recordings yet, so it only gets the {n, plural, one {name of this one} other {names of these}}.", { n: played })} `}{blind && `${nameOf(models, model)} can’t see pictures, so it only gets the ${pictures === 1 ? "name of this one" : "names of these"}. Choose another model to have ${pictures === 1 ? "it" : "them"} looked at.`}</p>
       <div className="composer-end">
         <input type="file" multiple hidden ref={pickFiles} onChange={(e) => { attach([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
         <button type="button" className="tool" aria-label="Add files" title="Add files" onClick={() => pickFiles.current!.click()}><Icon name="plus" /></button>

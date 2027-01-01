@@ -27,8 +27,6 @@ import { hold as holdWaiting } from "./waiting.ts"
  * one that waits costs nothing. `one`, `together`: the tokens of a task on its own, and of all for one thing. 0: as many as they need.
  */
 type Limits = { n: number; one: number; together: number }
-/** Of the places, a schedule's runs take at most half, so that they leave room for what the person asks for. */
-const forRuns = (n: number) => Math.ceil(n / 2)
 const usual: Limits = { n: 8, one: 2_000_000, together: 4_000_000 }
 const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
@@ -305,9 +303,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       // Each group is counted once, however many of its tasks wait for their turn.
       const full = db.prepare("SELECT DISTINCT together AS id FROM tasks WHERE state = 'queued' AND together IS NOT NULL").all().map((g) => groupRow(db, g.id as string)!).filter((g) => g.most && isUsedUp(usedInGroup(db, g), g.most)).map((g) => g.id)
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' AND together IN (SELECT value FROM json_each(?))").all(JSON.stringify(full))) hold(db, rowOf(db, chat as string)!)
-      let runs = forRuns(limitsOf(db).n) - Number(db.prepare("SELECT count(*) AS n FROM tasks t JOIN comings c ON c.task = t.chat WHERE t.state = 'running'").get()!.n)
       // Those that had begun go first, and then the oldest. One whose file is still on its way has its turn once that is there.
-      for (const { chat } of (db.prepare("SELECT chat, EXISTS (SELECT 1 FROM comings WHERE task = t.chat) AS run FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all() as { chat: string; run: number }[]).filter((t) => !waitsForFiles(db, t.chat, true) && (!t.run || runs-- > 0)).slice(0, places())) {
+      for (const { chat } of (db.prepare("SELECT chat FROM tasks t WHERE state = 'queued' ORDER BY EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running') DESC, nr").all() as { chat: string }[]).filter((t) => !waitsForFiles(db, t.chat, true)).slice(0, places())) {
         if (!begun(db, chat)) {
           const peers = peersOf(db, chat).map((p) => p.id)
           if (peers.length) db.prepare("UPDATE messages SET card = json_set(card, '$.with', json(?)) WHERE chat = ? AND card ->> 'kind' = 'goal'").run(JSON.stringify(peers), chat)

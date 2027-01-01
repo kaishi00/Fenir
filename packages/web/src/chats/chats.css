@@ -1,7 +1,6 @@
 /* Bots, chats and the message box. */
 .face { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--leaf); background: var(--raised-more); font-weight: 700; font-size: 0.875rem; }
 .face[data-letter]::before { content: attr(data-letter); content: attr(data-letter) / ""; }
-.face svg { width: 62%; height: 62%; }
 .own-picture { background: none; }
 .own-picture img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .own-picture[data-new] img { animation: comes-in 0.26s cubic-bezier(0.2, 0.9, 0.25, 1); }
@@ -210,7 +209,7 @@
 .composer:has(textarea:placeholder-shown):not(:has(.in-box)) .also { position: absolute; right: 8px; justify-content: end; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; visibility: hidden; }
 
 .menu-from { min-width: 0; }
-.menu { position: absolute; z-index: 20; bottom: calc(100% + 8px); min-width: 270px; max-width: calc(100vw - 24px); padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow: auto; isolation: isolate; }
+.menu { position: absolute; z-index: 20; bottom: calc(100% + 8px); min-width: min(270px, 100cqi - 16px); max-width: calc(100vw - 24px); padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow: auto; isolation: isolate; }
 .menu:focus { outline: 0; }
 .menu .pick { color: var(--ink); }
 .menu .pick:hover, .menu [data-chosen]::before { background: var(--menu-pick); }
@@ -264,6 +263,10 @@
 .shows:active { scale: 0.98; }
 .shows img { width: 100%; height: 100%; object-fit: cover; }
 .shows span { padding: 8px; }
+.plays { display: grid; gap: 4px; width: 300px; max-width: 100%; text-align: start; }
+.plays video { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: calc(14px * var(--k)); background: var(--raised-more); }
+.plays audio { width: 100%; }
+.plays a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .blind { padding: 6px 14px 0; }
 .blind:empty { display: none; }
 /* Pictures in an answer. Those that follow each other stand side by side. */
@@ -315,6 +318,9 @@
 .its-files .link:has(.slide[inert]) { height: 0; margin-top: -4px; }
 .its-files .sure { padding: 4px 0 10px; }
 .its-files .sure:focus { outline: 0; }
+.given { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.its-files .given li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 4px 0; border: 0; }
+.given .switch[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 
 /* Making a bot, and changing one in place. */
 .face.huge { width: 96px; height: 96px; font-size: 2.5rem; }
@@ -325,9 +331,12 @@
 .face-button { flex: none; border-radius: var(--leaf); transition: scale 0.14s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .face-button:active { scale: 0.95; }
 .faces { display: grid; gap: 10px; isolation: isolate; }
-.faces > div { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; isolation: isolate; }
-.faces .pick { width: auto; min-width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+.faces [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; isolation: isolate; }
+.faces .face { width: 40px; height: 40px; font-size: 1.125rem; }
+.faces .pick { width: auto; min-width: 48px; min-height: 48px; padding: 0; justify-content: center; }
+.faces .pick:has(> i) { min-width: 40px; min-height: 40px; }
 .faces i { width: 22px; height: 22px; border-radius: var(--ribbon); }
+.faces i[data-own] { border: 7px solid currentColor; }
 .slide > .faces { padding: 6px 0 8px; }
 .own-face { display: grid; gap: 10px; padding: 4px 0 8px; justify-items: start; }
 .make-face { grid-column: 1 / -1; display: grid; gap: 6px; }
@@ -362,7 +371,7 @@
 .older li { display: grid; justify-items: start; gap: 6px; }
 .old-text { max-height: 8.5em; overflow: auto; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }
 .slide[inert] { height: 0; padding-block: 0 !important; overflow: hidden; }
-@media (max-width: 760px) { .faces .pick { min-width: 44px; min-height: 44px; } }
+@media (max-width: 760px) { .faces .pick:has(> i) { min-width: 44px; min-height: 44px; } }
 @media (forced-colors: active) { .face { forced-color-adjust: none; } .faces i { forced-color-adjust: none; } .input.bare { border: 0; } }
 .suggested { display: grid; gap: 10px; width: 100%; max-width: 62ch; padding: 14px 16px; border-radius: calc(12px * var(--k)); background: var(--raised); overflow-wrap: anywhere; }
 .suggested p > .small { display: block; }
@@ -381,7 +390,7 @@
 .by .quiet { min-height: 28px; }
 .quiet .icon:has([d^="M6 12h.01"]) { stroke-width: 3; }
 @media (hover: hover) { .row:not(:hover, :focus-within) .message-menu { opacity: 0; } }
-.menu.little { min-width: 220px; }
+.menu.little { min-width: min(220px, 100cqi - 16px); }
 .remembered { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
 .remembered span { min-width: 0; flex: 0 1 auto; max-width: calc(100% - 24px); }
 .remembered b { color: var(--ink); font-weight: 500; }
@@ -476,6 +485,23 @@
   .page-frame[data-near] { min-height: 44vh; }
 }
 @media (forced-colors: active) { .screen { border: 2px solid ButtonBorder; } .screen[data-turn="person"] { border-color: Highlight; } }
+
+/* In Fenir's app the page itself is laid over the frame, so it gets all the room there is. */
+.browser.real { grid-template-rows: auto auto 1fr auto; height: 100%; align-content: stretch; }
+.browser.real:not(:has(> .page-tabs)) { grid-template-rows: auto 1fr auto; }
+.real .screen { min-height: 120px; }
+.real-page { display: grid; min-width: 0; border-radius: calc(11px * var(--k)); background: var(--raised); }
+.real-page p { display: grid; place-items: center; padding: 24px; text-align: center; text-wrap: balance; }
+.page-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.page-tabs > .tool { flex: none; }
+.page-tab { flex: 0 1 200px; display: flex; align-items: center; min-width: 52px; height: 36px; padding-inline-start: 12px; border-radius: calc(10px * var(--k)); color: var(--muted); transition: background-color 0.18s, color 0.18s; }
+.page-tab[data-on] { background: var(--raised); color: var(--ink); }
+.page-tab > .cut { flex: 1; min-width: 0; height: 100%; text-align: start; font-size: 0.9375rem; }
+.page-tab > .tool { flex: none; scale: 0.8; }
+.turn-said { flex: 1 1 15rem; display: grid; gap: 4px; }
+.turn-said p { flex: none; }
+.time-left { height: 3px; border-radius: 2px; background: var(--turn); transform-origin: calc(50% - 50% * var(--way)) 0; transition: transform 0.25s linear; }
+@media (forced-colors: active) { .page-tab[data-on] { outline: 1px solid Highlight; } .time-left { background: Highlight; } }
 
 /* The commands of an answer, and the one that is asked about. */
 .rans { display: grid; justify-items: start; gap: 2px; width: 100%; min-width: 0; }

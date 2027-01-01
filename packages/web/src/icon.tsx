@@ -7,6 +7,7 @@ const drawings = {
   chats: "M5 5h9a5 5 0 0 1 5 5v9h-9a5 5 0 0 1-5-5z",
   down: "M7 10l5 5 5-5",
   back: "M14 6l-6 6 6 6",
+  again: "M19 12a7 7 0 1 1-2.3-5.2M19 4v4h-4",
   close: "M7 7l10 10M17 7L7 17",
   send: "M12 19V5M6 11l6-6 6 6",
   stop: "M8 8h8v8H8z",
@@ -27,6 +28,9 @@ const drawings = {
   bars: "M5 19v-6M10 19V9M15 19v-8M20 19V5",
   get: "M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14",
   leave: "M13 4.500H5v15h8M10 12h10M16.500 8.500L20 12l-3.500 3.500",
+  out: "M13 5h6v6M19 5l-8 8M10 6H5v13h13v-5",
+  split: "M4 5h16v14H4zM12 5v14",
+  beside: "M4 5h16v14H4zM14.5 5v14",
   drop: "M12 4c3.5 4 5.5 6.8 5.5 9.7a5.5 5.5 0 0 1-11 0C6.5 10.8 8.500 8 12 4z",
 }
 export type IconName = keyof typeof drawings

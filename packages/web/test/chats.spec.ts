@@ -264,7 +264,7 @@ test("nothing in an answer runs, and no address in it is opened by itself", asyn
   await expect(last.getByRole("link", { name: "bad" })).toHaveCount(0)
   await expect(last.locator('a[href*="example.com/a"], a a')).toHaveCount(0)
   await expect(last.getByRole("link", { name: "https://example.com/a" })).toHaveAttribute("href", "https://example.com/b")
-  await expect(last.locator("img, script")).toHaveCount(0)
+  await expect(last.locator("img:not(.reply-name img), script")).toHaveCount(0)
   expect(asked).toEqual([])
 })
 

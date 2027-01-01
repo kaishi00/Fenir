@@ -831,6 +831,27 @@ CREATE TABLE notices_shown (device TEXT NOT NULL, place TEXT NOT NULL, notice TE
 CREATE TABLE bot_pictures (bot TEXT PRIMARY KEY REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, still BLOB NOT NULL, moving BLOB) STRICT;
 CREATE TABLE bot_picture_changes (bot TEXT NOT NULL REFERENCES bots ON DELETE CASCADE, id TEXT NOT NULL, PRIMARY KEY (bot, id)) STRICT, WITHOUT ROWID;
 ` },
+  // From here on the `type` of a file can be of sound or video, which has no text. An older Fenir would look for one.
+  { name: "sound-and-video", sql: "" },
+  // The drawn faces took the place of the flat shapes. Each brings its own color, so what there was becomes the nearest one without.
+  { name: "drawn-faces", sql: `
+UPDATE bots SET color = NULL, shape = CASE shape WHEN 'fox' THEN 'cat' WHEN 'owl' THEN 'ghost' WHEN 'bear' THEN 'cabin' WHEN 'hare' THEN 'frog' WHEN 'fish' THEN 'octopus'
+  WHEN 'leaf' THEN 'cactus' WHEN 'flame' THEN 'volcano' WHEN 'peak' THEN 'lighthouse' ELSE shape END WHERE shape <> 'letter';
+UPDATE bots SET n = (SELECT n FROM counter) + (SELECT count(*) FROM bots b WHERE b.shape <> 'letter' AND b.rowid <= bots.rowid) WHERE shape <> 'letter';
+UPDATE counter SET n = n + (SELECT count(*) FROM bots WHERE shape <> 'letter');
+` },
+  // The strongest color of a bot's own picture. Null: an app that doesn't say gave it.
+  { name: "picture-colors", sql: "ALTER TABLE bot_pictures ADD COLUMN color TEXT" },
+  // What a bot set while it acted on the result of another one, `parent`. Null once the person changes it, since it is theirs then.
+  // `agreed`: what the person had agreed to, as JSON, where a bot changed it since on a result. `ended`: they paused or canceled it, not a result.
+  { name: "schedule-parents", sql: `
+ALTER TABLE schedules ADD COLUMN parent TEXT REFERENCES schedules ON DELETE SET NULL;
+ALTER TABLE schedules ADD COLUMN agreed TEXT;
+ALTER TABLE schedules ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX schedules_parent ON schedules (parent) WHERE parent IS NOT NULL;
+` },
+  // After how many failures in a row the person wants a scheduled task paused. 0: never.
+  { name: "schedule-fails", sql: "ALTER TABLE clock ADD COLUMN fails INTEGER NOT NULL DEFAULT 3;" },
   // The older steps of an answer in short, see shorter.ts. `request`: the last one before that. It goes when a step is taken out or changed, since it can have what was in that.
   // `began` in `messages`: how often its bot had forgotten something when an answer began, while that waits to ask its model again.
   { name: "shorter", sql: `

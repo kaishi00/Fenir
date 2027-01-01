@@ -1,11 +1,15 @@
 // The edge of a panel beside the page. It shows itself only under the pointer or the keyboard.
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type RefObject } from "react"
+import type { Place } from "../places.ts"
+import { useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
-import { aboutLeast, aboutMost, dragPanel, dragTo, narrowest, openList, panels, type Panels, resize, strip, turnList, useAboutWidth, useListWidth, widest } from "./panels.ts"
+import { useName } from "./named.tsx"
+import { aboutLeast, aboutMost, chatLeast, dragPanel, dragTo, narrowest, openList, panels, type Panels, resize, sized, strip, turnList, useAboutWidth, useListWidth, widest } from "./panels.ts"
+import { share, work } from "./tabs.ts"
 
 const useMost = (f: () => number) => useSyncExternalStore((on) => { addEventListener("resize", on); return () => removeEventListener("resize", on) }, f)
 type Way = {
-  name: string; className: string; width: number; least: number; most: number; says: string
+  name: string; className: string; start?: number; width: number; least: number; most: number; says: string
   /** Which way it grows. */
   grows: 1 | -1
   /** While it is dragged. */
@@ -21,12 +25,28 @@ export function ListEdge() {
     press={turnList} reset={() => resize({ list: 0, collapsed: false })} />
 }
 export function AboutEdge() {
-  const width = useAboutWidth(), most = useMost(aboutMost), shows = panels.get().open === "browser" ? "browser" : "about", within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
+  const width = useAboutWidth(), most = useMost(aboutMost), shows = sized(panels.get()), within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
   return <Edge name={say("Width of the panel")} className="edge about-edge" grows={-1} width={width} least={aboutLeast} most={most} says={say("{width, plural, one {# pixel} other {# pixels}}", { width })}
     to={dragPanel} dropped={() => resize({})} step={(by) => resize({ [shows]: within(width + by) })} press={() => {}} reset={() => resize({ [shows]: 0 })} />
 }
 
-function Edge({ name, className, width, least, most, says, grows, to, dropped, step, press, reset }: Way) {
+/** Between a page and the one after it. `of`: what that page shows. */
+export function SplitEdge({ all, nr, of }: { all: RefObject<HTMLElement | null>; nr: number; of: Place }) {
+  const { panes } = useStore(work), name = useName(of), [at, setAt] = useState({ start: 0, width: 0, both: 0 })
+  const pages = () => [...all.current!.querySelectorAll<HTMLElement>(":scope > .page")]
+  useEffect(() => {
+    const [one, two] = pages().slice(nr), look = () => setAt({ start: forward() > 0 ? two!.offsetLeft : all.current!.clientWidth - one!.offsetLeft, width: one!.offsetWidth, both: one!.offsetWidth + two!.offsetWidth }), sized = new ResizeObserver(look)
+    look()
+    for (const p of pages()) sized.observe(p) // one further off can move them without making them wider
+    return () => sized.disconnect()
+  }, [panes, nr])
+  const { start, width, both } = at, least = Math.min(chatLeast, both / 2)
+  const to = (w: number) => { const x = Math.max(least, Math.min(w, both - least)); share(pages().map((p, i) => (i === nr ? x : i === nr + 1 ? both - x : p.offsetWidth))) }
+  return <Edge name={say("Width of “{title}”", { title: name })} className="edge split-edge" grows={1} start={start} width={width} least={Math.round(least)} most={Math.round(both - least)} says={say("{width, plural, one {# pixel} other {# pixels}}", { width })}
+    to={to} dropped={() => {}} step={(by) => to(width + by)} press={() => {}} reset={() => to(both / 2)} />
+}
+
+function Edge({ name, className, start, width, least, most, says, grows, to, dropped, step, press, reset }: Way) {
   const drag = useRef<{ pointer: number; x: number; width: number; was: Panels; moved: boolean }>(undefined)
   const down = (e: PointerEvent<HTMLElement>) => {
     if (e.button || drag.current) return // another finger changes nothing
@@ -62,7 +82,7 @@ function Edge({ name, className, width, least, most, says, grows, to, dropped, s
     else return
     e.preventDefault()
   }
-  return <div className={className} role="separator" aria-orientation="vertical" tabIndex={0} aria-label={name} title={say("Drag to resize, double-click to reset")}
+  return <div className={className} style={start === undefined ? undefined : { insetInlineStart: start - 4 }} role="separator" aria-orientation="vertical" tabIndex={0} aria-label={name} title={say("Drag to resize, double-click to reset")}
     aria-valuemin={least} aria-valuemax={most} aria-valuenow={width} aria-valuetext={says}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={reset}><i /></div>
 }

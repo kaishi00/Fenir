@@ -1,5 +1,5 @@
 // Files as one sees them: in the message box while they go, and in the message that has them.
-import type { AddedFile } from "@fenir/protocol"
+import { isMedia, type AddedFile } from "@fenir/protocol"
 import { useLayoutEffect, useRef, useState } from "react"
 import { line } from "../chats/connection.ts"
 import type { Attached, Upload } from "../chats/saves.ts"
@@ -8,6 +8,7 @@ import { Icon } from "../icon.tsx"
 import { move, out, useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { useNear, usePicture, type Seen } from "./pictures.ts"
+import { Plays } from "./plays.tsx"
 import { takeOut, wayOf } from "./uploads.ts"
 
 /** 340 KB, 2.4 MB. */
@@ -64,6 +65,7 @@ function One({ of: f }: { of: AddedFile | Attached }) {
   const wide = "wide" in f ? f.wide : undefined, [near, box] = useNear(), seen = usePicture(f.id, wide !== undefined && near), size = seen ?? (wide === undefined ? undefined : { wide, high: (f as { high: number }).high })
   if (size && state !== "failed" && state !== "gone") return <li className="picture" ref={box} data-state={state}><Picture of={f as Attached} size={size} seen={seen} here={here} />
     {(going || (state !== undefined && state !== "ready")) && <p className="small muted">{going ? goes(up, told) : states[state as keyof typeof states] ?? ""}</p>}{going && <Way of={up} />}</li>
+  if (state === "ready" && "type" in f && isMedia(f.type)) return <Plays of={f} />
   const part = "part" in f && f.part, words = going ? goes(up, told) : state === "gone" ? "Deleted" : state === "failed" ? ("problem" in f && f.problem) || "It didn’t arrive." : state === undefined || state === "ready" ? sizeOf("size" in f ? f.size : 0) : states[state]
   return <li className="file" data-state={state}><Icon name="file" /><div>
     <p className="cut">{here && f.id !== null ? <a href={contentOf(f.id)} download={f.name} title={`Download ${f.name}`}>{f.name}</a> : f.name}</p>
@@ -103,12 +105,12 @@ export function Large({ name, seen, from, save, onClose }: { name: string; seen:
 }
 
 /** Whether files are being dragged over the page, and what is done with those that are let go there. */
-export function useDrop(take: (files: File[], folders: boolean) => void) {
+export function useDrop(take: (files: File[], folders: boolean) => void, mine: (e: DragEvent) => boolean = () => true) {
   const [over, setOver] = useState(false), latest = useRef(take)
   latest.current = take
   const on = useRef((): (() => void) => {
     let end: ReturnType<typeof setTimeout> | undefined
-    const has = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files")
+    const has = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files") && mine(e)
     // It says that it is over the page many times a second, and not always that it left.
     const drag = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); e.dataTransfer!.dropEffect = "copy"; setOver(true); clearTimeout(end); end = setTimeout(() => setOver(false), 400) }
     const drop = (e: DragEvent) => {
