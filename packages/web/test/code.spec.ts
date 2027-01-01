@@ -94,10 +94,32 @@ test("in the panel beside a chat, what a task changed takes the task's place, an
   // It stays beside the chat while another page is open, and beside the task once that is the page.
   await page.getByRole("link", { name: "Open the task" }).first().click()
   await button(side, "Changes").click()
+  await expect(back).toBeVisible()
+  await page.reload()
+  await button(side, "Changes").click()
+  await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
   await page.evaluate(() => { history.pushState(null, "", "/chat/chat-3"); dispatchEvent(new PopStateEvent("popstate")) })
   await expect(button(page, "Changes")).toHaveAttribute("aria-expanded", "true")
   await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
   await expect(back).toHaveCount(0)
+})
+
+test("with two pages, what a task changed belongs to the page that one uses", { tag: "@code.good" }, async ({ page, open }) => {
+  test.skip(onPhone(page), "a phone shows one page")
+  const s = await coding(page, open), pages = page.locator("main > .page")
+  await button(page, "Open something beside this").click()
+  await page.getByRole("menuitem", { name: "Home" }).click()
+  await expect(pages).toHaveCount(2)
+  await button(pages.first(), "Changes").press("Enter")
+  await expect(s.panel.getByRole("button", { name: /^tea\.ts/ })).toBeVisible()
+  await button(s.panel, "Close the changes").press("Enter")
+  await expect(s.panel).toHaveCount(0)
+  await expect(button(pages.first(), "Changes")).toBeFocused()
+  await button(pages.first(), "Changes").press("Enter")
+  await pages.nth(1).getByRole("textbox").first().click()
+  await expect(s.panel).toHaveCount(0) // Home has no changes
+  await button(pages.first(), "Changes").press("Enter")
+  await expect(s.panel).toBeVisible()
 })
 
 test("a push that waits on Home leads to the task, with what it changed beside it", { tag: "@code.push" }, async ({ page, open }) => {
