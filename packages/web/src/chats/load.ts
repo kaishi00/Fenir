@@ -2,9 +2,10 @@
 import { isId, list, object, parseBots, parseChat, parseChats, parseMessages, parseNext, parseModels } from "@fenir/protocol"
 import { look } from "../me.ts"
 import { linkTo } from "../places.ts"
-import { resize } from "../frame/panels.ts"
+import { follow } from "../frame/panels.ts"
 import { comeBack, forgetOpen } from "../frame/tabs.ts"
 import { NoAnswer, Refused } from "../server.ts"
+import { atPage } from "../steps.ts"
 import { store } from "../store.ts"
 import { line, onUpdate, start, stop } from "./connection.ts"
 import { note } from "./log.ts"
@@ -80,7 +81,7 @@ function bringChat(chat: string, listed = false): Promise<void> {
 export const target = store<{ chat: string; message: string } | undefined>(undefined)
 // The same from an address, as in a new tab.
 const [, inChat, wanted] = /^\/chat\/([^/#]+)#(.+)$/.exec(location.pathname + location.hash) ?? []
-if (inChat && isId(wanted)) { target.set({ chat: inChat, message: wanted }); history.replaceState(null, "", location.pathname) }
+if (inChat && isId(wanted)) { target.set({ chat: inChat, message: wanted }); atPage(location.pathname) }
 export const linkToMessage = (chat: string, message: string | null) => {
   const link = linkTo({ id: "chat", chat }), here = (e: { defaultPrevented: boolean }) => { if (message !== null && e.defaultPrevented) target.set({ chat, message }) } // not if the browser opens it
   return { ...link, href: message === null ? link.href : `${link.href}#${message}`, onClick: (e: Parameters<typeof link.onClick>[0]) => { link.onClick(e); here(e) }, onAuxClick: (e: Parameters<typeof link.onClick>[0]) => { link.onAuxClick(e); here(e) } }
@@ -192,6 +193,6 @@ onUpdate((u) => {
 line.on(() => { if (line.get().on) { tries = 0; void bring() } })
 
 /** What was open in this window. */
-export function openAgain(person: string): void { const task = comeBack(person); if (task) resize({ open: "task", task }, false) }
+export function openAgain(person: string): void { const task = comeBack(person); if (task) follow({ open: "task", task }) }
 export function begin(): void { opened = Date.now(); modelsOld = true; void start(); for (const c of shown) void messages(c) }
-export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); forgetLooked(); resize({ open: "", task: undefined }, false); forgetOpen() }
+export function end(): void { stop(); clearTimeout(retry); missing.set([]); taskPages.set({}); left.set(""); target.set(undefined); loading.set([]); running.clear(); failed.clear(); missed.clear(); forgetLooked(); follow({ open: "", task: undefined }); forgetOpen() }
