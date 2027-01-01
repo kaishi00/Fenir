@@ -116,7 +116,7 @@ export const behaviors: Record<string, Behavior> = {
   "chat.retry": {
     promise: "When a model can't be asked for a moment, the answer waits, says why and when it tries again, and goes on from what was done. Nothing that was written or done is written or done again.",
   },
-  "chat.steps": {
+  "chat.long-answer": {
     promise: "An answer can take as many steps as its work needs. When they fill what its model can read, the older ones are put in short and the same answer goes on, and the person can still write to it or stop it.",
   },
   "chat.switch-model": {
@@ -137,6 +137,10 @@ export const behaviors: Record<string, Behavior> = {
   },
   "web.read": {
     promise: "A bot reads a page that the person links to or a search found, and never opens an address inside the home.",
+    joined: true,
+  },
+  "web.picture": {
+    promise: "A bot can show pictures of a page that it read. Fenir gets them from the site and keeps them, so that no site hears from the person's own device.",
     joined: true,
   },
   "web.outside": {
@@ -227,6 +231,11 @@ export const behaviors: Record<string, Behavior> = {
   "chat.activity": {
     promise: "Every chat in a list shows whether Fenir is thinking or writing in it, and else how its last answer ended, on all of the person's devices.",
     joined: true,
+  },
+  "chat.steps": {
+    promise: "A person can look at how an answer came about: what the bot said on the way, what it did and for how long, and what the model shows of its thinking. Nobody else sees it, no other model and no memory gets the thinking, and what they have forgotten is gone from it.",
+    joined: true,
+    open: "Only the server has it. No app shows it yet.",
   },
   "chat.read": {
     promise: "A chat that was read on one device is read on all of the person's devices.",
@@ -406,5 +415,11 @@ export const behaviors: Record<string, Behavior> = {
   "browser.secrets": {
     promise: "A bot never reads what is in a field for a password, a code or a card, or what a person typed while they had the browser.",
     joined: true,
+  },
+  "desktop.open": {
+    promise: "Fenir's app for computers finds the person's Fenir by its address and shows the same as the web app. It goes on when its window is closed, and comes back by itself when Fenir didn't answer.",
+  },
+  "desktop.own": {
+    promise: "The app shows only the person's own Fenir. Every other link opens in the computer's browser, and no page gets at the computer.",
   },
 }

@@ -153,8 +153,23 @@ export type Message = { id: string; chat: string; n: number; created: number; te
   | { from: "person"; files?: AddedFile[] }
   /** `card`: null for one that only a newer server knows. */
   | { from: "fenir"; card: Card | null }
-  /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. */
-  | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[] }
+  /** `count`: of all its requests together, as sure as the least sure of them. None: the provider refused the request, or never got one. `until`: when it can work again, if the provider said so. `since`: the first message the model was given, if the chat was too long for it to get them all. `said`: if it used tools, where in `text` each thing it said begins. The last one that is there is the answer, or the newest that it said while it is still at work. One beyond the text is still to come. */
+  | { from: "model"; model: ModelRef; state: State; problem?: string; until?: number; since?: string; count?: Count; did?: Did[]; work?: Work; said?: number[] }
+)
+/**
+ * What went into an answer beside its words. `tools`: how often it used each, the first one first. `thought`: for how long, in milliseconds, what
+ * the model showed of its thinking took. `ms`: from the beginning to the end of the last step. `now`: the step that is under way. All steps one by one: "/steps".
+ */
+export type Work = { tools: { tool: string; times: number }[]; thought?: number; ms: number; now?: { tool: string | null; of: string | null; started: number } }
+/**
+ * One step of an answer. `started` and `ms` are left out for one from before they were kept, and `ms` for one that hasn't ended.
+ * "thought": what the model showed of its thinking. "said": what it told the person before it went on, as a part of the message's text.
+ * "tool": `of`: what exactly it was for, such as the command, the address or the words of a search, null if there is nothing to show. `command`: the one that this ran, by its ID in `did`.
+ */
+export type AnswerStep = { started?: number; ms?: number } & (
+  | { kind: "thought"; text: string }
+  | { kind: "said"; start: number; length: number }
+  | { kind: "tool"; tool: string; of: string | null; failed?: true; command?: string }
 )
 /**
  * How far a file is. "stalled": nothing of it came for a while, so it is still on the device it comes from. "reading": it is here, and Fenir
@@ -438,8 +453,25 @@ export function parseMessage(x: unknown): Message {
     ...(m.since === undefined ? {} : { since: id(m.since, "since") }),
     ...(m.count === undefined ? {} : { count: parseCount(m.count) }),
     ...(m.did === undefined ? {} : { did: list(m.did, "did", parseDid).filter((d) => d !== undefined) }),
+    ...(m.work === undefined ? {} : { work: parseWork(m.work) }),
+    ...(m.said === undefined ? {} : { said: list(m.said, "said", (x) => integer(x, "said")) }),
   }
 }
+function parseWork(x: unknown): Work {
+  const w = object(x, "work"), now = w.now === undefined ? undefined : object(w.now, "now"), or = (v: unknown, name: string) => (v === null ? null : text(v, name))
+  return {
+    tools: list(w.tools, "tools", (y) => { const t = object(y, "tool"); return { tool: text(t.tool, "tool"), times: integer(t.times, "times") } }), ...(w.thought === undefined ? {} : { thought: integer(w.thought, "thought") }), ms: integer(w.ms, "ms"),
+    ...(now ? { now: { tool: or(now.tool, "tool"), of: or(now.of, "of"), started: integer(now.started, "started") } } : {}),
+  }
+}
+/** What "/steps" gives. A kind that only a newer server knows is left out. */
+export const parseSteps = (x: unknown): AnswerStep[] => list(object(x, "answer").steps, "steps", (y): AnswerStep | undefined => {
+  const s = object(y, "step"), all = { ...(s.started === undefined ? {} : { started: integer(s.started, "started") }), ...(s.ms === undefined ? {} : { ms: integer(s.ms, "ms") }) }
+  if (s.kind === "thought") return { ...all, kind: s.kind, text: text(s.text, "text") }
+  if (s.kind === "said") return { ...all, kind: s.kind, start: integer(s.start, "start"), length: integer(s.length, "length") }
+  if (s.kind !== "tool") return undefined
+  return { ...all, kind: s.kind, tool: text(s.tool, "tool"), of: s.of === null ? null : text(s.of, "of"), ...(s.failed === true ? { failed: true as const } : {}), ...(s.command === undefined ? {} : { command: id(s.command, "command") }) }
+}).filter((s) => s !== undefined)
 
 const updates = ["start", "start-over", "far-behind", "bot", "bot-gone", "chat", "message", "text", "gone", "pins", "changed"] as const
 /** One that only a newer server sends. */

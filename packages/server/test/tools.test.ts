@@ -68,7 +68,7 @@ describe("an answer with tools", { tags: ["chat.reply"] }, () => {
     growing(a.ai.asked)
   })
 
-  describe("whose steps fill what its model can read", { tags: ["chat.steps"] }, () => {
+  describe("whose steps fill what its model can read", { tags: ["chat.long-answer"] }, () => {
     const pages = (size = 60_000) => async (_: unknown, __: unknown, { text }: Record<string, unknown>) => ({ text: `${text} ${"x".repeat(size)}` }) // the stand-in has no known room, so 100,000 tokens count
     const asks = (r: AskRequest) => r.messages.some((m) => "text" in m && m.text.includes("are about to be taken out")), inShort = (r: AskRequest) => r.messages.find((m): m is Extract<Said, { text: string }> => "text" in m && m.text.includes("The older steps of this answer"))?.text
     const tokens = (r: AskRequest) => JSON.stringify(r.messages).length / 4
