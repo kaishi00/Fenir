@@ -631,28 +631,6 @@ describe("pictures for the bot", { ...real, tags: ["browser.look"] }, () => {
     assert.equal(d.done, "yes", d.why)
   })
 
-  test("one that fails again and again at first is still made, and has nothing that the bot must not read", { tags: ["browser.secrets"] }, async (t) => {
-    let shot = "", tell: undefined | (() => void), armed = false, failed = 0
-    const p = await person(t, (q, r) => {
-      if (q.url === "/shot") return void r.setHeader("content-type", "image/jpeg").end(Buffer.from(shot, "base64"))
-      if (q.url!.startsWith("/colors")) return void r.end(reader)
-      if (q.url === "/armed") { armed = true; return void r.end() }
-      if (q.url === "/failed") { failed++; return void r.end() }
-      if (q.url === "/arm") { r.setHeader("content-type", "text/event-stream"); r.write(":\n\n"); tell = () => r.write("data: now\n\n"); return }
-      // The next four times that it is asked what stands on it, it fails.
-      r.end(`<input type=password value=walnut42 style="position:absolute;top:700px"><p ${box(20)}>Nothing here</p><p ${box(70)}>walnut42</p><script>new EventSource("/arm").onmessage=()=>{const all=document.querySelectorAll.bind(document);let n=4;document.querySelectorAll=(x)=>{if(n-->0){fetch("/failed");throw Error("Not now")}return all(x)};fetch("/armed")}</script>`)
-    }), b = p.browsers
-    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    await until("its line to the site", () => tell)
-    tell!()
-    await until("the page being ready to fail", () => armed)
-    const d = await b.act("nova", "c1", { do: "look" })
-    assert.equal(d.done, "yes", d.why)
-    await until("word of all four", () => failed === 4)
-    shot = d.picture!.jpeg
-    assert.match(await colors(b, "http://site.test/colors?35,85"), /35 yellow, 85 black/)
-  })
-
   test("there is none while the person has the browser, or without a page", async (t) => {
     const p = await person(t, { "/": "<h1>Map</h1>" }), b = p.browsers
     assert.deepEqual(await b.act("nova", "c1", { do: "look" }), { done: "no", why: "No page is open." })

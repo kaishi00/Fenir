@@ -1,5 +1,5 @@
 // While one speaks: how long it is, that it is heard, and what becomes of it.
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { say } from "../words.ts"
 import type { Recording } from "./voice.ts"
@@ -8,8 +8,9 @@ const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.
 
 export function Speaking({ of: r, onSend, onWrite, onDrop }: { of: Recording; onSend: () => void; onWrite: () => void; onDrop: () => void }) {
   const [now, setNow] = useState(r.since), dot = useRef<HTMLElement>(null), send = useRef<HTMLButtonElement>(null)
+  // As soon as it is there, so that no key is missed.
+  useLayoutEffect(() => send.current!.focus(), [r])
   useEffect(() => {
-    send.current!.focus()
     const timer = setInterval(() => setNow(Date.now()), 500)
     let frame = requestAnimationFrame(function draw() { dot.current?.style.setProperty("--loud", String(r.loud())); frame = requestAnimationFrame(draw) })
     return () => { clearInterval(timer); cancelAnimationFrame(frame) }

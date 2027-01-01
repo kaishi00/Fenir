@@ -26,6 +26,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
     steps:
       # The gate holds the tests that try to cross between two people. A tag that is there already could name other code.
       - name: This commit passed the CI Gate, and the version is new
@@ -35,6 +36,9 @@ jobs:
         run: |
           how=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20Gate" --jq '.check_runs[0].conclusion')
           if [ "$how" != success ]; then echo "::error::The CI Gate of $GITHUB_SHA hasn't passed: ${how:-not run}"; exit 1; fi
+          # A PR's run and main's leave out most of the tries of updates.
+          all=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")] | length')
+          if [ "$all" = 0 ]; then echo "::error::Updates weren't all tried with $GITHUB_SHA. Start the CI workflow on main by hand, and this again once it passed."; exit 1; fi
           tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
           if grep -qxF "refs/tags/v$VERSION" <<<"$tags"; then echo "::error::There is a v$VERSION already"; exit 1; fi
       - uses: actions/checkout@v7
