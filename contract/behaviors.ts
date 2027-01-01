@@ -191,7 +191,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle.",
   },
   "task.wait": {
-    promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit, or it needs an answer from the person. It goes on where it was.",
+    promise: "A task that can't go on says why: it has used up its tokens, alone or with others for the same thing, its model is at its limit or can't be reached for now, or it needs an answer from the person. It goes on where it was.",
   },
   "task.long": {
     promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",

@@ -7,6 +7,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { describe, test, type TestContext } from "node:test"
+import { EngineError } from "@fenir/engine"
 import { apply, emptyState, parseChat, parseMessages, type Chat, type Message, type Task } from "@fenir/protocol"
 import { folder, kill, until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
@@ -714,6 +715,49 @@ describe("a task that waits", { tags: ["task.wait"] }, () => {
     await until("it to ask again", () => a.ai.asked.length === 2)
     assert.equal((await is(task, "waiting")).task.until, now + 3600_000)
     assert.equal((await reports()).length, 1)
+  })
+
+  /** Each look again comes at once, as if its time had passed. */
+  async function later(t: TestContext, goal: string) {
+    let now = Date.now()
+    const h = await setup(t, { now: () => now }), task = await h.start(goal), waits: number[] = [], told: number[] = []
+    for (;;) {
+      await until("its answer", async () => !["queued", "running"].includes((await get(h.a, h.ana, task)).task.state))
+      const { state, why, until: at } = (await get(h.a, h.ana, task)).task
+      if (state !== "waiting") return { ...h, task, state, waits, told }
+      assert.equal(why, "model")
+      waits.push((at! - now) / 1000)
+      told.push((await h.reports()).length)
+      if (waits.length === 9) return { ...h, task, state, waits, told }
+      now = at! + 1000
+      await h.a.stop(); await h.a.start()
+    }
+  }
+  test("when a model is only busy, it asks again by itself, later each time, and nobody hears of a short one", async (t) => {
+    const { state, waits, reports } = await later(t, "busy 2 say It is done")
+    assert.deepEqual([state, waits], ["done", [15, 60]])
+    assert.deepEqual((await reports()).map((r) => [r[1], r[2]]), [["done", "It is done"]])
+  })
+  test("when that takes longer the person hears of it once, and it goes on trying for as long as it costs nothing", async (t) => {
+    const { state, waits, told, reports } = await later(t, "busy 99 say Never")
+    assert.deepEqual([state, waits, told], ["waiting", [15, 60, 240, 960, 3600, 3600, 3600, 3600, 3600], [0, 0, 0, 1, 1, 1, 1, 1, 1]])
+    assert.match((await reports())[0]![2] as string, /busy/)
+  })
+  test("after many in a row that may have been paid for it ends, and says why", async (t) => {
+    const { state, waits, reports } = await later(t, "broke 99 say Never")
+    assert.deepEqual([state, waits], ["failed", [15, 60, 240, 960, 3600]])
+    assert.match((await reports()).at(-1)![2] as string, /broken/)
+  })
+  test("what it did before that isn't done again", async (t) => {
+    let now = Date.now()
+    const { a, start, is, calls } = await setup(t, { now: () => now }), ask = a.ai.ask
+    let broke = false
+    a.ai.ask = async (r) => { if (calls.length === 2 && !broke) { broke = true; throw new EngineError("failed", "The connection broke.", undefined, { passes: true }) } return ask(r) }
+    const task = await start("use note 4 step %n // say Done")
+    now = (await is(task, "waiting")).task.until! + 1000
+    await a.stop(); await a.start()
+    await is(task, "done")
+    assert.deepEqual(calls, ["step 1", "step 2", "step 3", "step 4"])
   })
 
   test("someone who writes to one that waits for its model hears that it still does", async (t) => {

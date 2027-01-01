@@ -1,10 +1,11 @@
 // Takes a person's message and gets it answered. What will be sent is saved
-// before it is sent, and no request is ever sent again by itself.
+// before it is sent, and no request is ever sent again by itself. Only a task
+// whose model couldn't be asked goes on later, in a new answer.
 import { randomUUID } from "node:crypto"
 import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as Described, type ToolCall, type Turn, type Wait } from "@fenir/engine"
 import type { Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
 import { addDid, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
-import { Refused } from "./commands.ts"
+import { Later, Refused } from "./commands.ts"
 import { contextOf, fromFenir, sentOn, type Fit, type For } from "./context.ts"
 import { dayIn, zoneNow } from "./days.ts"
 import { ended as forgetEnded } from "./memory/forget.ts"
@@ -277,7 +278,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   }
 
   /** Saves how an answer ended, and its last request if that is still open. */
-  function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Parameters<typeof close>[2] & Pick<End, "wait" | "pause" | "stray">): void {
+  function finish(db: Db, a: Access, chat: string, b: Begun, how: How, end: Parameters<typeof close>[2] & Pick<End, "wait" | "pause" | "stray" | "passes">): void {
     transaction(db, () => {
       touch(db, chat)
       if (b.sent) settled(db, b.id, addedTo(b.before, end.text), how)
@@ -306,7 +307,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const problem = known ? e.message : "Something went wrong on the server."
     const state = b.text ? "interrupted" : "failed"
     // Only "failed" comes after something was sent.
-    finish(db, a, chat, b, { state, ended: now(), refused: e instanceof Refused || (e instanceof EngineError && e.reason !== "failed") }, { text: b.text, state, problem })
+    const refused = e instanceof Refused || (e instanceof EngineError && e.reason !== "failed")
+    finish(db, a, chat, b, { state, ended: now(), refused }, { text: b.text, state, problem, ...(e instanceof Later ? { wait: true, until: e.until } : e instanceof EngineError && e.passes ? { passes: { free: refused, until: e.until } } : {}) })
   }
 
   /** Answers with why nothing was asked. */

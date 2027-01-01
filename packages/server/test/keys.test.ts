@@ -62,7 +62,7 @@ describe("a key at a provider", { tags: ["models.keys"] }, () => {
     assert.equal("wait" in uncounted ? "" : uncounted.tokens, null)
     for (const [how, reason] of [["fail", "failed"], ["busy", "refused"], ["refuse", "refused"], ["go away", "failed"], ["end early", "failed"], ["stop early", "failed"]] as const) {
       const before = p.asked.length
-      await assert.rejects(engine.ask(request(known[id], how)), (e) => e instanceof EngineError && e.reason === reason && !e.message.includes("secret"), how)
+      await assert.rejects(engine.ask(request(known[id], how)), (e) => e instanceof EngineError && e.reason === reason && e.passes === (how !== "refuse") && !e.message.includes("secret"), how)
       assert.equal(p.asked.length, before + 1, how)
     }
     const { length } = p.asked

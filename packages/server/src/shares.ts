@@ -1,7 +1,7 @@
 // The accounts that the owner lets others use, how much each person may use, and
 // how much they did. It counts tokens and holds nothing of what anyone said.
 import type { Count, Limit, Share, Totals, Use } from "@fenir/protocol"
-import { Refused } from "./commands.ts"
+import { Later, Refused } from "./commands.ts"
 import { transaction, type Access, type Server } from "./storage.ts"
 
 export interface Shares {
@@ -87,7 +87,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
           if (left >= limit.tokens) {
             // It opens once enough of them are too long ago to count.
             const last = uses.find((u) => (left -= u.tokens) < limit.tokens)!
-            throw new Refused(`You have reached the limit that ${from} set for you on this model. It opens again in about ${wait(last.started + window - at)}.`)
+            throw new Later(`You have reached the limit that ${from} set for you on this model. It opens again in about ${wait(last.started + window - at)}.`, last.started + window)
           }
         }
         db.prepare("INSERT INTO uses (request, space, account, person, started, counted, estimate) VALUES (?, ?, ?, ?, ?, 'unknown', ?)").run(request, owner.space, account, person, at, Math.max(1, estimate))

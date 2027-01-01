@@ -4,6 +4,7 @@
 //   slow <text>     the same, with 50 ms between them, or whatever `between` waits for
 //   hang            nothing, until it is given up
 //   fail            an error before anything came
+//   busy <n> <text>  "not now" the first <n> times, and then the text. "broke" the same, but it may have been read
 //   end early       some text, and then the connection breaks
 //   input early     the same, after it said how long the input was
 //   break once <text>  breaks off halfway the first time, and answers when it is asked again
@@ -39,7 +40,7 @@ export const noticing = (...remember: Noticed[]) => JSON.stringify({ remember })
 
 /** `small`: how much the small one reads. `uncounted`: it doesn't say how much a request with a tool took. */
 export function standin(o: { small?: number; more?: Model[]; slowMs?: number; reads?: (r: AskRequest, n: number) => string | Promise<string>; notices?: (r: AskRequest, n: number) => string | Promise<string>; scopes?: (r: AskRequest, n: number) => string | Promise<string>; between?: () => Promise<void>; lookUp?: Asker["lookUp"]; uncounted?: boolean } = {}): Engine & { asked: AskRequest[]; notes: string[][]; pictures: string[][]; read: AskRequest[]; noticed: AskRequest[]; scoped: AskRequest[]; next: (Does | Does[])[]; means: Record<string, string> } {
-  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: (Does | Does[])[] = [], means: Record<string, string> = {}
+  const asked: AskRequest[] = [], notes: string[][] = [], pictures: string[][] = [], read: AskRequest[] = [], noticed: AskRequest[] = [], scoped: AskRequest[] = [], next: (Does | Does[])[] = [], means: Record<string, string> = {}, tried: Record<string, number> = {}
   const no = async () => { throw new EngineError("failed", "The stand-in has no sign-in.") }
   return {
     /** Each request, without what Fenir added to the messages. That is in `notes`, with the place of its message in front. */
@@ -104,10 +105,15 @@ export function standin(o: { small?: number; more?: Model[]; slowMs?: number; re
       r.heard({ id: `standin-${asked.length}`, ...(tokens ? { tokens } : {}) })
       return { text, calls: calls ? [{ id: `c${had + 1}`, name: name!, input: ((all: string) => (all.startsWith("{") ? JSON.parse(all) : { text: all }))(input!.replaceAll("%n", String(had + 1))) }] : [], tokens, cut: false, kept: JSON.stringify(calls ? { standin: text, calls: name } : { standin: text }) }
     }
-    const [, how = "say", given] = /^(?:(say|partly|ask|nothing|quiet|forgets|slow no count|slow|hang|fail|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
+    const [, how = "say", given] = /^(?:(say|partly|ask|nothing|quiet|forgets|slow no count|slow|hang|fail|busy|broke|end early|input early|break once|limit|call|no count)\b ?)?([^]*)$/.exec(last)!
     const asks = r.messages.some((m) => m.from === "person" && m.text.includes("Otherwise only call end_task"))
     way.how = how === "partly" || how === "nothing" ? how : how === "ask" ? "person" : how === "quiet" || (how === "forgets" && !asks) ? undefined : "done"
     if (how === "fail") throw new EngineError("failed", "The stand-in failed, as it was asked to.")
+    if (how === "busy" || how === "broke") {
+      const [, times, then] = /^(\d+) ?([^]*)$/.exec(given!)!
+      if ((tried[last] = (tried[last] ?? 0) + 1) <= Number(times)) throw new EngineError(how === "busy" ? "refused" : "failed", `The stand-in is ${how === "busy" ? "busy" : "broken"}.`, how === "busy" ? 429 : 500, { passes: true })
+      return answer({ ...r, messages: [...r.messages, { from: "person", text: then! }] }, way)
+    }
     if (how === "limit") return { wait: "plan-limit", ...(/^\d{1,15}$/.test(given!) ? { until: Number(given) } : {}) }
     if (how === "hang") await pause(2 ** 31 - 1, undefined, { signal, ref: false }).catch(() => signal.throwIfAborted())
     const once = how === "break once" && asked.filter((r) => r.messages.findLast((m) => m.from === "person")?.text === last).length === 1

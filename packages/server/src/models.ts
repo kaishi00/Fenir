@@ -109,7 +109,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
     } catch (e) {
       r.signal.throwIfAborted()
       if (signal.aborted) throw new EngineError("failed", "This model stopped being shared while this was being written.")
-      throw e instanceof EngineError && !(e instanceof NoTools || e instanceof NoPictures) ? new EngineError(e.reason, unusable, e.status) : e
+      throw e instanceof EngineError && !(e instanceof NoTools || e instanceof NoPictures) ? new EngineError(e.reason, unusable, e.status, e) : e
     } finally { done() }
   }
 

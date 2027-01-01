@@ -32,10 +32,14 @@ const usual: Limits = { n: 8, one: 2_000_000, together: 4_000_000 }
 const longestGoal = 8000, page = 50
 /** Tokens that the steps of one answer come to before it ends and another goes on. Only what is before the last answer can be put in a summary. */
 const longestAnswer = 8000
-/** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
 /** What an answer took in with its tools, about, in tokens. */
 export const takenIn = (db: Db, message: string): number => Number(db.prepare("SELECT total(octet_length(text) + coalesce(octet_length(input), 0) + coalesce(octet_length(result), 0)) AS bytes FROM parts WHERE message = ?").get(message)!.bytes) / 4
+/** How long it waits at least until it asks a model again that was at its limit, and at most until it looks at the time again. */
 const minute = 60_000, longestWait = 3600_000
+/** After a failure that can pass it asks again, later each time. The person hears of it once that takes longer than a moment. */
+const againIn = (failed: number) => Math.min(longestWait, 15_000 * 4 ** (failed - 1)), quietly = 3
+/** So many in a row that a model may have read, and been paid for, with nothing done in between, and it ends. One that reached no model goes on trying. */
+const failsMost = 6
 
 type Row = { chat: string; state: Task["state"]; why: Task["why"]; was: string | null; until: number | null; most: number; began: number; ended: number | null; held: number }
 /** Whether something came to a chat that this answer of it hasn't read. */
@@ -47,7 +51,7 @@ export type Pause = "steer" | "end" | "part" | "limit"
 export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string | null }
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
-export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true }
+export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `free`: no model read anything. `until`: when it does, if anybody said. */ passes?: { free: boolean; until: number | undefined } }
 export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; next?: Next | undefined; by?: Step["by"]; model?: Choice | null }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
@@ -113,8 +117,16 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (!quiet && (state === "waiting" || goesOn === null)) note(db, id, state === "done" ? "done" : "failed", now()) // else its bot says something once all of them have ended
   }
   const goOn = (db: Db, chat: string) => fenirSays(db, chat, { kind: "part" }, { now: now(), wakes: true })
-  function waits(db: Db, chat: string, why: keyof typeof waitsFor | "limit", o: { until?: number | null; problem?: string | undefined } = {}): void {
+  /** How many answers of it failed one after another since it last did something, or the person wrote. */
+  function failedInRow(db: Db, chat: string): number {
+    const all = db.prepare("SELECT state, EXISTS (SELECT 1 FROM parts WHERE message = m.id) AS did FROM messages m WHERE chat = ?1 AND sender = 'model' AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND sender = 'person'), 0) ORDER BY created DESC").all(chat) as { state: State; did: number }[]
+    const last = all.findIndex((m) => m.did || (m.state !== "failed" && m.state !== "interrupted"))
+    return last < 0 ? all.length : all[last]!.did && (all[last]!.state === "failed" || all[last]!.state === "interrupted") ? last + 1 : last
+  }
+  /** `quiet`: nobody is told yet. */
+  function waits(db: Db, chat: string, why: keyof typeof waitsFor | "limit", o: { until?: number | null; problem?: string | undefined; quiet?: boolean } = {}): void {
     put(db, chat, "waiting", why, o.until ?? null)
+    if (o.quiet) return
     // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile, or someone wrote to it.
     // What came after what it said last is told by the rows, since the two chats' times can't be compared once a clock was set back.
     const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, rowid AS row FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? ORDER BY rowid DESC LIMIT 1").get(parent, chat)
@@ -384,6 +396,14 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!owed(db, chat)) goOn(db, chat)
         waits(db, chat, "model", { until: Math.max(end.until ?? now() + longestWait, now() + minute), problem: end.problem }) // an hour if nobody says how long
         return true
+      }
+      if (end.passes && !asBefore(db, t)) {
+        const n = failedInRow(db, chat), { free, until } = end.passes, soon = now() + againIn(n)
+        if (free || n < failsMost) {
+          if (!owed(db, chat)) goOn(db, chat)
+          waits(db, chat, "model", { until: until === undefined ? soon : n === 1 ? until : Math.max(until, soon), problem: end.problem, quiet: n <= quietly && (until ?? 0) <= now() + longestWait })
+          return true
+        }
       }
       if (owed(db, chat)) return true
       const lost = end.stray && stuck(db, chat), good = lost || end.state === "done" || end.state === "too-long"
