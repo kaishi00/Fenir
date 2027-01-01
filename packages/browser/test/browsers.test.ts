@@ -707,7 +707,9 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
   })
 
   test("a file that the person asked for stays theirs also when the bot asks for the same one in another tab meanwhile", async (t) => {
-    const p = await person(t, (q, r) => q.url === "/late" ? void setTimeout(() => r.writeHead(302, { location: "/report" }).end(), 3000) : files(q, r)), b = p.browsers
+    // The person's comes first, since they asked first.
+    let came = 0
+    const p = await person(t, (q, r) => q.url === "/late" ? void setTimeout(() => r.writeHead(302, { location: "/report" }).end(), 3000) : q.url === "/report" ? void r.writeHead(200, { "content-disposition": `attachment; filename="${came++ ? "bot" : "person"}.txt"` }).end("x") : files(q, r)), b = p.browsers
     const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
     await b.input("nova", "c1", { do: "go", address: "http://site.test/late" })
@@ -718,7 +720,7 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     await until("both", () => p.web.seen.filter((x) => x === "/report").length === 2)
     await pause(1000)
     const last = await b.act("nova", "c1", { do: "read" })
-    assert.equal(new Set([own, last].flatMap((x) => x.files ?? []).map((f) => f.id)).size, 1)
+    assert.deepEqual([...new Set([own, last].flatMap((x) => x.files ?? []).map((f) => f.name))], ["bot.txt"])
   })
 
   const give = async (b: import("../src/index.ts").Browsers) => { for (let from = 0; from < report.length; from += 1 << 19) await b.give("nova", "c1", { id: "f1", name: "Zürich.pdf", type: "application/pdf", size: report.length }, from, report.subarray(from, from + (1 << 19))) }
