@@ -129,9 +129,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => { await ask(a, { do: "watch", bot: botOf(a, chat), chat }, { signal, part: (p) => send(parsePicture(p)) }) },
     gone,
-    /** How far this bot may go was changed. What is open and may not be any more ends, if its browser runs, also one from before the server started. Otherwise it counts from the next start. */
+    /** How far this bot may go was changed. What is open and may not be any more ends, if its browser runs, also one from before the server started. Otherwise it counts from the next start. Throws if that computer doesn't answer, since then nobody knows. */
     async goes(a: Access, bot: string): Promise<void> {
-      try { await send(a, await reach(a), { do: "reach", bot }, {}) } catch (e) { if (!(e instanceof Refused)) throw e } // no such computer, so nothing is open there
+      try { commands.ready(a) } catch (e) { if (e instanceof Refused) return; throw e } // no such computer, so nothing is open there
+      await send(a, await reach(a), { do: "reach", bot }, {})
     },
   }
 }
