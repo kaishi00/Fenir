@@ -347,6 +347,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         shownAt = through
         db.prepare("UPDATE files SET through = ? WHERE id = ?").run(through, id)
         changed(a, id)
+      }, later(why) {
+        if (!here()) return
+        db.prepare("UPDATE files SET unheard = ? WHERE id = ?").run(why, id)
+        changed(a, id)
       } })
       if (!here()) return
       if (!f.voice && said.lines.length) await fs.promises.writeFile(textAt(a, f.disk), `{}\n${said.lines.map((l) => JSON.stringify({ text: `${stamp(l)}\n` })).join("\n")}\n`, { mode: 0o600 })
@@ -490,7 +494,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
       wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills)$/, "")))].filter((n) => !known.has(n)))
       sweep(a)
-      db.exec("UPDATE files SET through = NULL WHERE heard = 'waits' AND through IS NOT NULL") // it begins anew
+      db.exec("UPDATE files SET through = NULL, unheard = NULL WHERE heard = 'waits' AND (through IS NOT NULL OR unheard IS NOT NULL)") // it begins anew
       for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
       for (const f of db.prepare(`SELECT id FROM files f WHERE state = 'reading' OR (state = 'ready' AND ${withText} AND EXISTS (SELECT 1 FROM file_bots b WHERE b.file = f.id AND NOT EXISTS (SELECT 1 FROM long WHERE file = f.id AND bot = b.bot AND whole = 1)))`).all()) read(a, f.id as string)
       for (const c of chatsToLookAt(db)) look(a, c)

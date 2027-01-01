@@ -19,7 +19,7 @@ for (const f of files) {
     for (const s of all) fs.writeFileSync(path.join(own, `still at ${s.at.toFixed(1)} s.jpg`), jpegs.subarray(start, start += s.size))
     console.log(`${all.length} stills in ${own}: ${all.map((s) => `${s.at.toFixed(1)} s (${s.wide} by ${s.high}, ${Math.round(s.size / 1000)} KB)`).join(", ")}`)
   } } : undefined
-  const at = Date.now(), said = await hearing.hear(person, copy, { look, first: true, signal: new AbortController().signal, done: () => {} })
+  const at = Date.now(), said = await hearing.hear(person, copy, { look, first: true, signal: new AbortController().signal, later: (why) => { if (why) console.error(why) }, done: () => {} })
   console.log(`${f}: ${said.language ?? "nobody speaks"}, ${((Date.now() - at) / 1000).toFixed(1)} s`)
   fs.rmSync(copy)
   for (const l of said.lines) console.log(`  ${l.at} s: ${l.text}`)
