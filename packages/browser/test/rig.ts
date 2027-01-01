@@ -40,7 +40,8 @@ export async function filter(t: TestContext, folder: string, names: Record<strin
 }
 export function folder(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-b-"))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
+  // Electron keeps the files of a profile open until it ends, and Windows deletes no such file.
+  t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) } catch (e) { if (!app || process.platform !== "win32") throw e } })
   return dir
 }
 /** One person's browsers, and a site they can reach at http://site.test/. */

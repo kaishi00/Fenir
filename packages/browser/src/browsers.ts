@@ -704,7 +704,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       show(c)
       while (c.turn === "person" && !end.aborted) {
         const left = c.light ? Math.max(0, c.touchedAt + calm - Date.now()) : undefined
-        if (left === 0) { if (!await staysIfSigningIn(c) && c.light && Date.now() >= c.touchedAt + calm) await handBack(b.bot, c.id); continue }
+        // What a page asks them is theirs to answer, however long they think about it, and so is a sign-in.
+        if (left === 0) { if (!await staysIfSigningIn(c)) await handBack(b.bot, c.id, () => c.light && Date.now() >= c.touchedAt + calm); continue }
         const soon = left === undefined ? [] : [pause(left, true, { signal: end }).catch(() => true)]
         if (await Promise.race([c.back.promise.then(() => true), given.then(() => false), c.felt.promise, ...soon]) === false) break
       }
@@ -813,6 +814,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     const before = c.typed
     if ("text" in how) { c.typed += how.text; c.touched = true; secretsOf(bot).now(chat, c.typed) }
     else if ("key" in how && how.key === "Backspace") { c.typed = [...c.typed].slice(0, -1).join(""); c.touched = true }
+    else if ("key" in how && /^(Process|Dead|Unidentified)$/.test(how.key)) c.touched = true // it goes into the field in another way
     else if (before || c.touched) { secretsOf(bot).add(before); void inputs(c, () => remember(b, c)).catch(() => {}) }
     await took
     await staysIfSigningIn(c)
@@ -851,13 +853,16 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (tab && !tab.dialog && touched) await gather(b, tab.page, true)
   }
 
-  async function handBack(bot: string, chat: string): Promise<void> {
+  /** `still`: whether that is so when it comes to it, since the person can do something until then. */
+  async function handBack(bot: string, chat: string, still = () => true): Promise<void> {
     const b = browserOf(bot), c = chatOf(b, chat)
     if (c.turn === "bot") return
     await inputs(c, async () => {
+      if (!still()) return
       for (const t of c.tabs) { const d = t.dialog; t.dialog = undefined; await d?.dismiss().catch(() => {}) }
       await quiet(b, c, Promise.all(c.under.keys()), () => c.under.values())
       await remember(b, c)
+      if (!still()) return
       c.turn = "bot"
       next(b, c)
       c.back.resolve()

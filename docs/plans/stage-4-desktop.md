@@ -54,4 +54,6 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **The network:** every page goes through the same filter as on the server, so for now none reaches the home. Part 4
   opens it for the owner's bots. On a person's own computer it guards against pages and bots, not against the person.
 
-Until part 3 a bot's browser in the app and the one on the server have sign-ins of their own.
+Until part 3 a bot's browser in the app and the one on the server have sign-ins of their own, and a move takes nothing
+along: no tabs, no page numbers and not whose turn it is. Part 3 moves all of that, lets an app that lost its connection
+come back before anything goes on elsewhere, and keeps an old browser from opening again beside the new one.
