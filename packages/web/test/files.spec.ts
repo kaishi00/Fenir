@@ -347,7 +347,7 @@ test("Stop while a file is on its way doesn’t stop the answer that is asked fo
 })
 
 const made = { signedIn: true, after: "GET /v1/files/file-2/text", path: "/chat/chat-2" }
-test("a file or a task that a bot links by its code is a link, if this chat has it", { tag: ["@file.make", "@task.run"] }, async ({ page, open }) => {
+test("a file or a task that a bot links by its code is a link, if this chat has it", { tag: ["@file.make", "@task.run"] }, async ({ page, open }, { project }) => {
   const server = await open("made-files", made), file = "0afa18c1-1111-4111-8111-111111111111", gone = "1afa18c1-1111-4111-8111-111111111111", task = "2afa18c1-1111-4111-8111-111111111111"
   const say = (id: string, n: number, text: string, did: object[] = []) => server.tell({ kind: "message", message: { id, chat: "chat-2", n, created: 1767704620000 + n, from: "model", model: { account: "stand-in", model: "stand-in" }, state: "done", text, did } } as never)
   say("one", 900, "Here it is.", [{ kind: "made", file, name: "Beds.docx", size: 2000, source: "text" }, { kind: "made", file: gone, name: null, size: 0, source: null }, { kind: "task", task, title: "Count the beds", state: "done" }])
@@ -359,7 +359,8 @@ test("a file or a task that a bot links by its code is a link, if this chat has 
   await expect(got).toHaveAttribute("href", `/v1/files/${file}/content`)
   await expect(got).toHaveAttribute("download", "Beds.docx")
   await last.getByRole("link", { name: "the count" }).click()
-  await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
+  if (project.name === "phone") await expect(page).toHaveURL(new RegExp(`/chat/${task}$`))
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it as a page" })).toHaveAttribute("href", new RegExp(`/chat/${task}$`))
 })
 test("what a bot made opens without being saved, with its versions, and can be saved", { tag: "@file.make" }, async ({ page, open }) => {
   await open("made-files", made)

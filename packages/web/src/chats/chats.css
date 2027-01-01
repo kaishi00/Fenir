@@ -210,7 +210,7 @@
 .composer:has(textarea:placeholder-shown):not(:has(.in-box)) .also { position: absolute; right: 8px; justify-content: end; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; visibility: hidden; }
 
 .menu-from { min-width: 0; }
-.menu { position: absolute; z-index: 20; bottom: calc(100% + 8px); min-width: 270px; max-width: calc(100vw - 24px); padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow: auto; isolation: isolate; }
+.menu { position: absolute; z-index: 20; bottom: calc(100% + 8px); min-width: min(270px, 100cqi - 16px); max-width: calc(100vw - 24px); padding: 6px; border-radius: calc(12px * var(--k)); background: var(--menu); box-shadow: var(--shadow); overflow: auto; isolation: isolate; }
 .menu:focus { outline: 0; }
 .menu .pick { color: var(--ink); }
 .menu .pick:hover, .menu [data-chosen]::before { background: var(--menu-pick); }
@@ -388,7 +388,7 @@
 .by .quiet { min-height: 28px; }
 .quiet .icon:has([d^="M6 12h.01"]) { stroke-width: 3; }
 @media (hover: hover) { .row:not(:hover, :focus-within) .message-menu { opacity: 0; } }
-.menu.little { min-width: 220px; }
+.menu.little { min-width: min(220px, 100cqi - 16px); }
 .remembered { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
 .remembered span { min-width: 0; flex: 0 1 auto; max-width: calc(100% - 24px); }
 .remembered b { color: var(--ink); font-weight: 500; }

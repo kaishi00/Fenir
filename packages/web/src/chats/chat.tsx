@@ -12,12 +12,13 @@ import { plain } from "./split.ts"
 import { Recap } from "./recap.tsx"
 import { Reply, Said, Told, Unanswered, Way } from "./message.tsx"
 import type { Unsent } from "./saves.ts"
-import { app, chatIn, messagesIn, shown, waitsFor } from "./state.ts"
+import { app, chatIn, messagesIn, onScreen, waitsFor } from "./state.ts"
 import { WithIt } from "../files/files.tsx"
 import { putInto } from "../files/uploads.ts"
 import { draft } from "./drafts.ts"
 import { staysOut } from "./ways.ts"
 import { useReading } from "./read.ts"
+import { resize } from "../frame/panels.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
 import { dayOf, sameDay } from "./when.ts"
 
@@ -29,7 +30,8 @@ export const useGone = (id: string | undefined): boolean => {
 }
 type Row = { at: Message | { id: string; created: number; from: "me"; text: string; files: Unsent["files"] }; day: string | undefined }
 
-export function Chat({ id }: { id: string }) {
+/** `beside`: in the panel, and not the page. */
+export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   const flow = useRef<HTMLDivElement>(null)
   const chat = useStore(app, (a) => chatIn(a, id)), all = useStore(app, (a) => messagesIn(a, id)), bot = useStore(app, (a) => (chat ? a.data.bots[chat.bot] : undefined))
   const unsent = useStore(app, (a) => a.unsent), models = useStore(app, (a) => a.models), next = useStore(app, (a) => a.older[id])
@@ -38,10 +40,10 @@ export function Chat({ id }: { id: string }) {
   const mine = useMemo(() => left.filter((u) => !out.includes(u.id)), [left, out]) // the others stand above the message box
 
   useEffect(() => {
-    shown.chat = id
+    const done = onScreen(id)
     void load(id)
     void details(id)
-    return () => { if (shown.chat === id) shown.chat = undefined }
+    return done
   }, [id])
   useReading(flow, id)
   const last = all.at(-1), newest = all.findLast((m) => m.from === "model"), said = all.findLast((m) => m.from !== "fenir" || forBot(m.card))
@@ -63,7 +65,7 @@ export function Chat({ id }: { id: string }) {
   useEffect(() => { if (goal === undefined || found >= 0 || next === undefined) return; if (next) void older(id); else target.set(undefined) }, [goal, found, next, id])
   const button = useScroll(flow, id, last?.id ?? mine.at(-1)?.id, mine.at(-1)?.id, more, found >= from && found >= 0 ? goal : undefined)
 
-  if (gone) return <Gone id={id} unsent={left} bot={chat?.bot} />
+  if (gone) return <Gone id={id} unsent={left} bot={chat?.bot} beside={beside} />
   const writing = all.findLast((m) => m.from === "model" && m.state === "writing")
   const rows: Row[] = [], shownRows = all.slice(from)
   let before = from > 0 ? all[from - 1]!.created : undefined
@@ -105,7 +107,7 @@ export function Chat({ id }: { id: string }) {
 /** What Fenir says in between answers nothing. These are there for the bot, and are answered as a person is, so nothing before them can be asked again. */
 const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "task" && card.kind !== "limit"
 
-function Gone({ id, unsent, bot }: { id: string; unsent: Unsent[]; bot: string | undefined }) {
+function Gone({ id, unsent, bot, beside }: { id: string; beside: boolean; unsent: Unsent[]; bot: string | undefined }) {
   const from = pathOf({ id: "chat", chat: id }), text = [...unsent.map((u) => u.text), draft(from)].filter((t) => t.trim()).join("\n\n")
   const uploads = useStore(app, (a) => a.uploads), sent = unsent.flatMap((u) => u.files ?? []), files = [...sent, ...uploads.filter((u) => u.where === from)]
   function move() {
@@ -114,7 +116,7 @@ function Gone({ id, unsent, bot }: { id: string; unsent: Unsent[]; bot: string |
     toNew(bot, text, from)
   }
   return <div className="empty"><h2 className="lead">This chat isn’t here</h2><p className="muted">It may have been deleted on another device, or the link is to someone else’s chat.</p>
-    {(text || files.length > 0) && <><p>What you {text ? "wrote" : "added"} here wasn’t sent, and is still on this device:</p>{files.length > 0 && <WithIt files={files.map(({ id, name, size }) => ({ id, name, size }))} />}{text && <p className="said">{text}</p>}<button className="button first" onClick={move}>Put it in a new session</button></>}<button className="button" onClick={() => go({ id: "home" })}>Go to Home</button></div>
+    {(text || files.length > 0) && <><p>What you {text ? "wrote" : "added"} here wasn’t sent, and is still on this device:</p>{files.length > 0 && <WithIt files={files.map(({ id, name, size }) => ({ id, name, size }))} />}{text && <p className="said">{text}</p>}<button className="button first" onClick={move}>Put it in a new session</button></>}{beside ? <button className="button" onClick={() => resize({ open: "" }, false)}>Close the task</button> : <button className="button" onClick={() => go({ id: "home" })}>Go to Home</button>}</div>
 }
 
 /** Says an answer once, when it is finished. What streams isn't said, and neither is what was here already. */
