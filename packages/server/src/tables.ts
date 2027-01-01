@@ -1,7 +1,8 @@
 // The tables of every database, as steps. Each runs once per database, in order,
 // inside a transaction, and the table `steps` says which have run. A step that
-// was merged never changes: a new one goes at the end. What is saved can also get another meaning that an older Fenir
-// would read wrongly. Then a step says so too, if need be with no SQL, or going back to that Fenir would keep the data.
+// was merged never changes. These here are the first ones: a new one is a file in steps/, and its README says how.
+import { stepFiles } from "./step-files.ts"
+
 export type Step = { name: string; sql: string }
 
 /** server.db */
@@ -985,3 +986,6 @@ CREATE TABLE machines (
 ALTER TABLE commands ADD COLUMN away TEXT CHECK (away IN ('before', 'during', 'left'));
 ` },
 ]
+
+houseSteps.push(...stepFiles("house"))
+spaceSteps.push(...stepFiles("space"))
