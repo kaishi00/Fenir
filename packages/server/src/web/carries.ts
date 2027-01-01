@@ -52,8 +52,10 @@ const hasStrangers = (db: Db, chat: string, chats: string): boolean => markOf(db
   OR EXISTS (SELECT 1 FROM summaries WHERE chat IN (SELECT value FROM json_each(?1)) AND outside > 0)
   OR EXISTS (SELECT 1 FROM given g JOIN messages m ON m.id = g.message LEFT JOIN messages p ON p.id = g.passage WHERE m.chat IN (SELECT value FROM json_each(?1)) AND (g.outside = 1 OR p.outside > 0)) AS has`).get({ 1: chats })!.has === 1
 
+/** An address in a text. Writing without spaces can go on right behind one, so its letters aren't a part of it. */
+const letters = "\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}_", inAddress = new RegExp(`[${letters}%~:/?#@$&*+=.\\-]*[${letters}]\\.[${letters}][${letters}%~:/?#@$&*+=.\\-]*`, "gu")
 /** Whether a text says no, and not only an address in it, such as vg.no. */
-const saysNo = (text: string) => not.test(loose(text).replace(/[\w%~:/?#@$&*+=.-]*\w\.\w[\w%~:/?#@$&*+=.-]*/g, " ").replace(/\bwhy not\b|\b(?:no|not a) (?:problem|worries)\b/g, " "))
+const saysNo = (text: string) => not.test(loose(text).replace(inAddress, " ").replace(/\bwhy not\b|\b(?:no|not a) (?:problem|worries)\b/g, " "))
 
 const held = (site: string) => `Not opened: this address would give something from your memories or the person's files to ${site}`
 /** The name that a site goes by, such as "wikipedia" of en.wikipedia.org. */
@@ -72,11 +74,13 @@ export function whyHeld(db: Db, chat: string, address: string): string | undefin
   const told = db.prepare("SELECT min(m.created) AS at FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat IN (SELECT value FROM json_each(?1)) AND p.name = 'read' AND p.failed = 1 AND substr(p.result, 1, length(?2)) = ?2").get({ 1: chats, 2: `${held(site)},` })!.at as number | null
   const name = nameOf(site), called = name && new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(low(domainToUnicode(name) || name))}(?![\\p{L}\\p{N}])`, "u")
   let theirs = "", last = { at: -1, yes: false } // the last time that they named it
-  for (const m of all.flatMap((c) => db.prepare(`SELECT id, text, created FROM messages WHERE chat = ? AND ${fromPerson}`).all(c)) as { id: string; text: string; created: number }[]) {
+  for (const m of (all.flatMap((c) => db.prepare(`SELECT id, text, created FROM messages WHERE chat = ? AND ${fromPerson}`).all(c)) as { id: string; text: string; created: number }[]).sort((x, y) => x.created - y.created)) {
     const text = read(m.id, m.text), answers = told !== null && m.created > told
-    for (const part of text.split(/(?<=[.!?;,])\s+|(?<=[。！？；，])|\n/)) {
-      const names = addressesIn(part).some((said) => { const named = new URL(said).hostname.replace(/^www\./, ""); return site === named || site.endsWith(`.${named}`) }) || (answers && called && called.test(low(part)))
-      if (names && m.created >= last.at) last = { at: m.created, yes: !saysNo(answers ? text : part) } // once they were asked, a no anywhere in what they say counts
+    for (const sentence of text.split(/(?<=[.!?;])\s+|(?<=[。！？；])|\n/)) for (const part of sentence.split(/(?<=,)\s+|(?<=，)/)) {
+      const whole = addressesIn(part).some((said) => { const named = new URL(said).hostname.replace(/^www\./, ""); return site === named || site.endsWith(`.${named}`) })
+      if (!whole && !(answers && called && called.test(low(part)))) continue
+      // Once they were asked, a no anywhere in what they say counts. After a yes, the bare name can be a word like any other again.
+      if (m.created >= last.at) last = { at: m.created, yes: !saysNo(!answers ? part : whole || !last.yes ? text : sentence) }
     }
     theirs += `${low(text)}\n`
   }

@@ -66,10 +66,14 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
     for (const text of ["I can't decide, look at recipes.invalid", "Why not check recipes.invalid?", "See http://recipes.invalid/no-code"]) assert.ok(says(text), text)
     assert.ok(!says("Don't open recipes.invalid"))
     assert.ok(says("Yes, vg.no is fine", "vg.no"))
+    assert.ok(says("Yes, på.no is fine", "på.no"))
     says("Look for recipes")
     await h.say("Go on", what)
     for (const text of ["No, leave recipes.invalid alone", "recipes.invalid? No way.", "No, recipes looks like a scam", "recipes.invalid不行"]) assert.ok(!says(text, undefined, 9e15), text)
     for (const text of ["Yes, recipes.invalid is fine", "No problem, recipes may have it"]) assert.ok(says(text, undefined, 9e15), text)
+    h.db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) SELECT 'later', chat, 99999, 9e15 + 1, 'More recipes please. I don''t like cake.', 'person' FROM messages WHERE chat = ? LIMIT 1").run(h.chat)
+    assert.ok(!h.held(what))
+    for (const no of ["No more recipes", "No, recipes.invalid gets nothing"]) { h.db.prepare("UPDATE messages SET text = ? WHERE id = 'later'").run(no); assert.ok(h.held(what), no) }
   })
 
   test("what a task or an old chat told of a stranger's page counts as one", async (t) => {
