@@ -30,11 +30,19 @@ function Stop-Fenir {
 # The version before an update: its folder, its tasks and the copy of everyone's data that it made. Also in a file until the new one runs, for when that is cut off.
 $before = $null
 $trying = Join-Path $programs 'trying.json'
-function Test-Answers($seconds) {
-  # By the clock: to be refused takes Windows two seconds each time.
-  $end = (Get-Date).AddSeconds($seconds)
-  while ((Get-Date) -lt $end) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { Start-Sleep 1 } }
-  $false
+# It has a minute, and longer while the same program goes on, as when it changes large databases: one that doesn't start ends
+# and can be started again. Half an hour is for one that hangs, which looks the same.
+function Test-Answers {
+  $began = $since = Get-Date
+  $was = ''
+  while ($true) {
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$at/v1/house" | Out-Null; return $true } catch { Start-Sleep 1 }
+    $now = Get-Date
+    $is = "$((Get-Ours | Where-Object { $_.CommandLine -match '\\server\\src\\main\.ts"? serve ' }).ProcessId)"
+    if ($is -ne $was) { $was = $is; $since = $now }
+    if (($now - $began).TotalSeconds -ge 60 -and (-not $is -or ($now - $since).TotalSeconds -lt 20)) { return $false }
+    if (($now - $began).TotalMinutes -ge 30) { return $false }
+  }
 }
 function Restore-Before {
   Stop-Fenir
@@ -51,7 +59,7 @@ function Repair-CutOff {
   $was = Get-Content -Raw $trying | ConvertFrom-Json
   $tried = Join-Path $data "copies\$($was.copy)"
   # `ran`: it started since, so nothing that came then is taken back. Without the copy there is no way back.
-  if ((Test-Path (Join-Path $tried 'ran')) -or -not (Test-Path (Join-Path $tried 'copy.json')) -or (Test-Answers 60)) { Remove-Item -Force $trying; return }
+  if ((Test-Path (Join-Path $tried 'ran')) -or -not (Test-Path (Join-Path $tried 'copy.json')) -or (Test-Answers)) { Remove-Item -Force $trying; return }
   $why = "An update was cut off and its version doesn't start."
   $script:before = $was
   Restore-Before
@@ -178,7 +186,7 @@ function Install-Fenir {
   Add-Task 'Update' '<UserId>S-1-5-18</UserId>' '<BootTrigger />' "$system\cmd.exe" `
     "/d /s /c `"if exist `"$data\update\wanted.json`" `"$run`" `"$app\packages\server\src\newer\apply.ts`" `"$data`" $Owner`"" $app
 
-  if (-not (Test-Answers 60)) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
+  if (-not (Test-Answers)) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
   Remove-Item -Force $trying -ErrorAction SilentlyContinue
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
   Get-ChildItem $programs -Directory | Where-Object { $_.Name -ne 'update' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue

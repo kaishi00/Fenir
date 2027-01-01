@@ -87,32 +87,42 @@ if (what === "key") {
       sh(process.platform === "darwin" ? "launchctl bootout system/dev.fenir.server" : "systemctl stop fenir")
     }
   }
-  const was = installed()
+  /** Changes the databases while the server runs, as its own account. */
+  function change(what: string): void {
+    const app = windows ? program() : "/opt/fenir", code = `import fs from "node:fs"
+      process.chdir(process.argv[1])
+      const storage = await import(process.argv[2]), open = (file) => storage.open(file, [])
+      ${what}`
+    const args = ["--input-type=module", "-e", code, data, pathToFileURL(path.join(app, "packages/server/src/storage.ts")).href]
+    if (windows) execFileSync(process.execPath, args)
+    else execFileSync("sudo", ["-u", account, "/opt/fenir/node", ...args], { cwd: "/" })
+  }
+  const was = installed(), people = (await house()).setUp
   try {
     assert.equal(await update("0.0.2", false, generateKeyPairSync("ed25519").privateKey), "failed") // someone else's signature
     assert.equal(installed(), was)
     assert.equal(await update("0.0.2", false, key, false), "work") // nobody asked for it in this server, and by itself is off
     assert.equal(installed(), was)
     // By itself and at any hour, as the owner would have chosen it on the page.
-    const hours = `const { open } = await import(process.argv[2]), db = open(process.argv[1], [])
-      db.prepare("INSERT INTO settings (name, value) VALUES ('update-hours', ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(JSON.stringify({ alone: true, from: "00:00", to: "00:00" }))
-      db.close()`
-    const args = (app: string) => ["--input-type=module", "-e", hours, path.join(data, "server.db"), pathToFileURL(path.join(app, "packages/server/src/storage.ts")).href]
-    if (windows) execFileSync(process.execPath, args(program()))
-    else execFileSync("sudo", ["-u", account, "/opt/fenir/node", ...args("/opt/fenir")], { cwd: "/" })
+    change(`open("server.db").prepare("INSERT INTO settings (name, value) VALUES ('update-hours', ?)").run(JSON.stringify({ alone: true, from: "00:00", to: "00:00" }))`)
+    if (windows) {
+      // A command is left from own-account.ts, and its runner only says what became of it once its person signs in, which nobody can do here.
+      assert.equal(await update("0.0.2", false, key, false), "work")
+      change(`for (const s of fs.readdirSync("spaces")) if (fs.existsSync("spaces/" + s + "/space.db")) open("spaces/" + s + "/space.db").exec("UPDATE commands SET state = 'settled', outcome = '{\\"kind\\":\\"unknown\\",\\"why\\":\\"record-lost\\"}' WHERE state <> 'settled'")`)
+    }
     assert.equal(await update("0.0.3", true, key, false), "back")
-    assert.deepEqual([installed(), (await house()).setUp], [was, true])
+    assert.deepEqual([installed(), (await house()).setUp], [was, people])
     const before = windows ? kept() : ""
     assert.equal(await update("0.0.4", false), "installed")
-    assert.deepEqual([installed(), (await house()).setUp], ["0.0.4", true])
+    assert.deepEqual([installed(), (await house()).setUp], ["0.0.4", people])
     // What was set aside says whether the version before came back in between.
     const aside = inside("aside").length
     cutOff(false, before)
     assert.equal(await update("0.0.5", false), "installed")
-    assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.5", true, aside + 1])
+    assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.5", people, aside + 1])
     cutOff(true, before)
     assert.equal(await update("0.0.6", false), "installed")
-    assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.6", true, aside + 1])
+    assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.6", people, aside + 1])
   } catch (e) {
     try { console.log(windows ? fs.readFileSync(path.join(place, "log.txt"), "utf8") : execFileSync("sudo", ["cat", path.join(place, "log.txt")], { encoding: "utf8" })) } catch { /* there is none */ }
     throw e

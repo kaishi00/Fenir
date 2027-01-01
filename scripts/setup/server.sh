@@ -101,10 +101,22 @@ start_again() {
   else for name in server runner; do launchctl bootstrap system "/Library/LaunchDaemons/dev.fenir.$name.plist"; done
   fi
 }
-# Whether it answers within a minute.
+server_pid() {
+  if [ "$system" = Linux ]; then systemctl show -p MainPID --value fenir 2>/dev/null
+  else launchctl print system/dev.fenir.server 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1
+  fi
+}
+# Whether it answers. It has a minute, and longer while the same program goes on, as when it changes large databases: one that
+# doesn't start ends and is started again. Half an hour is for one that hangs, which looks the same.
 answers() {
-  "$app/node" --input-type=module -e 'const at = process.argv[1], end = Date.now() + 60_000
-while (!await fetch(`${at}/v1/house`).then((r) => r.ok, () => false)) { if (Date.now() > end) process.exit(1); await new Promise((r) => setTimeout(r, 500)) }' "$at"
+  began=$(date +%s) since=$began pid=
+  until "$app/node" --input-type=module -e 'process.exit(await fetch(`${process.argv[1]}/v1/house`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false) ? 0 : 1)' "$at"; do
+    now=$(date +%s) is=$(server_pid || true)
+    if [ "$is" != "$pid" ]; then pid=$is since=$now; fi
+    if [ $((now - began)) -ge 60 ] && { [ "${pid:-0}" = 0 ] || [ $((now - since)) -lt 20 ]; }; then return 1; fi
+    if [ $((now - began)) -ge 1800 ]; then return 1; fi
+    sleep 1
+  done
 }
 change=packages/server/src/newer/change.ts copy=
 # put_back <the copy>
