@@ -156,6 +156,8 @@ test("it is handed over once, until it is known what came of it, and a download 
   for (let n = 0; n < 60; n++) { await k.start(); now += 60_000 }
   assert.ok(gets > 2 && gets < 8, `${gets} times in an hour`)
   assert.match(k.status().problem!, /isn't the file/)
+  await k.update("not")
+  assert.equal(k.status().problem, null) // nothing tries again now
   p.files.set("fenir-0.2.0-linux-x64.tar.xz", file)
   await k.update("idle") // pressing it doesn't wait
   assert.deepEqual([put.length, k.status().busy, k.status().problem], [1, true, null])

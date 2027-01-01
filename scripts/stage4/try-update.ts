@@ -97,6 +97,8 @@ if (what === "key") {
     if (windows) execFileSync(process.execPath, args)
     else execFileSync("sudo", ["-u", account, "/opt/fenir/node", ...args], { cwd: "/" })
   }
+  /** What was saved before the first of them is there after each. */
+  const stays = () => change(`if (!open("server.db").prepare("SELECT 1 FROM settings WHERE name = 'update-hours'").get()) throw new Error("What was saved is gone")`)
   const was = installed(), people = (await house()).setUp
   try {
     assert.equal(await update("0.0.2", false, generateKeyPairSync("ed25519").privateKey), "failed") // someone else's signature
@@ -112,20 +114,25 @@ if (what === "key") {
     }
     assert.equal(await update("0.0.3", true, key, false), "back")
     assert.deepEqual([installed(), (await house()).setUp], [was, people])
+    stays()
     const before = windows ? kept() : ""
     assert.equal(await update("0.0.4", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp], ["0.0.4", people])
+    stays()
     // What was set aside says whether the version before came back in between.
     const aside = inside("aside").length
     cutOff("new", before)
     assert.equal(await update("0.0.5", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.5", people, aside + 1])
+    stays()
     cutOff("ran", before)
     assert.equal(await update("0.0.6", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.6", people, aside + 1])
+    stays()
     cutOff("gone", before)
     assert.equal(await update("0.0.7", false), "installed")
     assert.deepEqual([installed(), (await house()).setUp, inside("aside").length], ["0.0.7", people, aside + 1])
+    stays()
   } catch (e) {
     try { console.log(windows ? fs.readFileSync(path.join(place, "log.txt"), "utf8") : execFileSync("sudo", ["cat", path.join(place, "log.txt")], { encoding: "utf8" })) } catch { /* there is none */ }
     throw e

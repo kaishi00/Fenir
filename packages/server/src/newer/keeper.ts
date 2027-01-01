@@ -84,7 +84,7 @@ export function openKeeper(server: Server, o: { install: (newer: Newer, now: boo
     return going
   }
   function note(when: "idle" | "now" | "not"): void {
-    if (when !== "not") { keep("update-forgiven", now()); next = -Infinity }
+    if (when !== "not") { keep("update-forgiven", now()); next = -Infinity } else problem = null
     // It can still be there, where what installs it looks once a minute.
     const wanted = path.join(o.folder, "wanted.json")
     if (when === "not" && fs.existsSync(wanted)) { fs.rmSync(wanted, { force: true }); keep("update-handed", null) }
