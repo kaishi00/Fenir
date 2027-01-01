@@ -79,12 +79,12 @@ function Who({ who, name, ends }: { who: string; name: string; ends: number | un
   useEffect(() => { if (who !== "soon") return; const t = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(t) }, [who])
   // The seconds aren't said out loud, only that they have begun.
   const muted = { name, b: (inside: React.ReactNode) => <b>{inside}</b>, i: (inside: React.ReactNode) => <span className="muted">{inside}</span> }
-  return <div className="whose"><p role="status">{who === "paused" ? rich("<b>{name} is paused.</b> <i>It waits until you let it go on, and never sees what you type.</i>", muted)
+  return <div className="turn-said"><p role="status">{who === "paused" ? rich("<b>{name} is paused.</b> <i>It waits until you let it go on, and never sees what you type.</i>", muted)
     : who === "bot" ? rich("<b>{name} has the browser.</b> <i>Click or type in the page at any time. {name} stops at once.</i>", muted)
       : soon ? rich("<b>{name} is about to go on.</b> <i>Pause it if you’re still reading.</i>", muted)
         : who === "soon" ? rich("<b>You’re using the browser.</b> <i>{name} waits, and goes on once you have done nothing for a moment.</i>", muted)
           : rich("<b>You’re using the browser.</b> <i>{name} never sees what you type.</i>", muted)}</p>
-    {soon && <><span className="small muted" aria-hidden="true">{say("{n, plural, one {In # second} other {In # seconds}}", { n: Math.ceil(left / 1000) })}</span><i className="until" aria-hidden="true" style={{ transform: `scaleX(${left / soonMs})` }} /></>}</div>
+    {soon && <><span className="small muted" aria-hidden="true">{say("{n, plural, one {In # second} other {In # seconds}}", { n: Math.ceil(left / 1000) })}</span><i className="time-left" aria-hidden="true" style={{ transform: `scaleX(${left / soonMs})` }} /></>}</div>
 }
 
 function Address({ at, act, there }: { at: string; act: (i: object) => void; there: boolean }) {

@@ -467,10 +467,10 @@
 .page-tab[data-on] { background: var(--raised); color: var(--ink); }
 .page-tab > .cut { flex: 1; min-width: 0; height: 100%; text-align: start; font-size: 0.9375rem; }
 .page-tab > .tool { flex: none; scale: 0.8; }
-.whose { flex: 1 1 15rem; display: grid; gap: 4px; }
-.whose p { flex: none; }
-.until { height: 3px; border-radius: 2px; background: var(--turn); transform-origin: calc(50% - 50% * var(--way)) 0; transition: transform 0.25s linear; }
-@media (forced-colors: active) { .page-tab[data-on] { outline: 1px solid Highlight; } .until { background: Highlight; } }
+.turn-said { flex: 1 1 15rem; display: grid; gap: 4px; }
+.turn-said p { flex: none; }
+.time-left { height: 3px; border-radius: 2px; background: var(--turn); transform-origin: calc(50% - 50% * var(--way)) 0; transition: transform 0.25s linear; }
+@media (forced-colors: active) { .page-tab[data-on] { outline: 1px solid Highlight; } .time-left { background: Highlight; } }
 
 /* The commands of an answer, and the one that is asked about. */
 .rans { display: grid; justify-items: start; gap: 2px; width: 100%; min-width: 0; }
