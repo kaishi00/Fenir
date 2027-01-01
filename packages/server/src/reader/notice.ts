@@ -26,11 +26,12 @@ const mostFound = 30, mostWishes = 3
 /** Whether a bot remembers what nobody asked it to. */
 export const notices = (db: Db, bot: string): boolean => db.prepare("SELECT 1 FROM bots WHERE id = ? AND notices = 1").get(bot) !== undefined
 
-/** A bot's chats, but not its tasks, with something from the person that wasn't read yet, and from when on each can be. */
+/** A bot's chats, but not its tasks, with something from the person that wasn't read yet, and from when on each can be. One where they spoke waits for the words. */
 export function unreadChats(db: Db, bot: string): { chat: string; at: number }[] {
   const rows = db.prepare(`
     SELECT c.id AS chat, max(m.created) AS said, max(max(m.created), coalesce((SELECT max(ended) FROM requests WHERE chat = c.id AND purpose = 'chat'), 0)) AS last
-    FROM chats c JOIN messages m ON m.chat = c.id AND m.created > c.noticed AND m.sender = 'person' WHERE c.bot = ? AND c.kind <> 'task' GROUP BY c.id`).all(bot) as { chat: string; said: number; last: number }[]
+    FROM chats c JOIN messages m ON m.chat = c.id AND m.created > c.noticed AND m.sender = 'person' WHERE c.bot = ? AND c.kind <> 'task'
+      AND NOT EXISTS (SELECT 1 FROM messages v JOIN message_files x ON x.message = v.id JOIN files f ON f.id = x.file WHERE v.chat = c.id AND v.created > c.noticed AND f.voice = 1 AND f.heard IS 'waits') GROUP BY c.id`).all(bot) as { chat: string; said: number; last: number }[]
   const newest = db.prepare("SELECT id, created FROM chats WHERE bot = ? AND kind <> 'task' ORDER BY created DESC LIMIT 1").get(bot)
   // They went on in another chat, which should know of it soon, perhaps while they were still being answered in this one.
   return rows.map(({ chat, said, last }) => ({ chat, at: newest!.id !== chat && (newest!.created as number) >= said ? 0 : last + quietMs }))

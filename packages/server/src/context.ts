@@ -178,9 +178,15 @@ function leftOut(all: Shown[], beside: number): number {
 }
 /** What one takes, about as Anthropic counts it. Others count less. */
 const pictureSize = ({ wide, high }: { wide: number; high: number }) => Math.ceil(wide * high / 750)
-const unseen = (some: boolean) => fromFenir(`You can't see ${some ? "the first of the" : "the"} pictures that came with this message. If they matter for your answer, say so.`)
+/** How many, since a video says from which moments its pictures are. */
+const unseen = (hides: number, all: number) => fromFenir(`You can't see the ${hides < all ? `first ${hides} of the ${all} ` : ""}pictures that came with this message. If they matter for your answer, say so.`)
 /** From the disk only when it is sent. One that was deleted by then is left out. */
-const sent = ({ file }: Shown) => ({ type: "image/jpeg", read: () => fs.promises.readFile(file, "base64").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return undefined; throw e }) })
+const bytesOf = async ({ file, start, bytes }: Shown): Promise<string> => {
+  if (start === undefined) return fs.promises.readFile(file, "base64")
+  await using f = await fs.promises.open(file)
+  return (await f.read(Buffer.alloc(bytes), 0, bytes, start)).buffer.toString("base64")
+}
+const sent = (p: Shown) => ({ type: "image/jpeg", read: () => bytesOf(p).catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return undefined; throw e }) })
 
 const isSame = (ref: ModelRef, r: Row | undefined) => r?.account === ref.account && r.model === ref.model
 
@@ -279,7 +285,7 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, look
   for (const i of items) if (i.pictures?.length) {
     i.hides = Math.min(out, i.pictures.length)
     out -= i.hides
-    const missing = i.hides ? estimate(unseen(i.hides < i.pictures.length)) : 0, seen = i.pictures.slice(i.hides).reduce((n, p) => n + pictureSize(p), 0)
+    const missing = i.hides ? estimate(unseen(i.hides, i.pictures.length)) : 0, seen = i.pictures.slice(i.hides).reduce((n, p) => n + pictureSize(p), 0)
     i.size += missing + seen
     put(i.of ??= {}, "rules", missing)
     put(i.of, "files", seen)
@@ -434,7 +440,7 @@ export function contextOf(db: Db, chat: string, to: For, o: With = {}): Fit {
     const messages = from.map(({ said }, at): Said => {
       if (said.from !== "person") return said
       const { times = [], given, files, pictures = [], hides = 0 } = from[at]!, shown = pictures.slice(hides)
-      const notes = [...(times.length || given ? [notesOf(times, given)] : []), ...(files ? [files] : []), ...(hides ? [unseen(shown.length > 0)] : [])]
+      const notes = [...(times.length || given ? [notesOf(times, given)] : []), ...(files ? [files] : []), ...(hides ? [unseen(hides, pictures.length)] : [])]
       return { ...said, ...(notes.length ? { notes: notes.join("\n") } : {}), ...(shown.length ? { pictures: shown.map(sent) } : {}) }
     })
     const began = fingerprint(JSON.stringify([system, tools, items[i]?.id, ref.effort, ref.fast]))

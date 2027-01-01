@@ -104,6 +104,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await expect(page.getByRole("menuitem", { name: "Interrupt" })).toBeVisible()
   },
   "all chats": (_, open) => open("bots", { signedIn: true, after: "DELETE /v1/chats/chat-2", path: "/chats" }),
+  "recordings and what is said in them": async (page, open) => {
+    const server = await open("files", { signedIn: true, after: "POST /v1/chats", path: "/chat/chat-2" })
+    await recordings.say(page, server, [{ state: "waits", through: 40 }, { state: "done", language: "en" }, { state: "failed", problem: "Its sound couldn't be opened, so your bot can't know what is said in it." }])
+    await page.route("**/heard", (r) => r.fulfill({ json: { text: "[0:03] Please call me back.\n[1:05] It is about the boat." } }))
+    await page.getByText("What is said in it", { exact: true }).click()
+    await page.getByText("It is about the boat").waitFor()
+  },
   "Account": (_, open) => open("sign-in", { ...inside, path: "/settings/account" }),
   "Account with a new password": async (page, open) => { await open("sign-in", { signedIn: true, after: "POST /v1/sign-in #7", path: "/settings/account" }); await button(page, "Change your password").click() },
   "notifications that are on": async (page, open) => { await browser(page); await open("sign-in", { ...inside, path: "/settings/notify" }); await page.getByRole("switch", { name: "Tell me on this device" }).click(); await expect(button(page, "Send a test")).toBeVisible() },
