@@ -180,8 +180,8 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     h.a.ai.next.push({ name: "skill", input: { do: "open", name: "way-1" } }, { name: "skill", input: { do: "open", name: "way-4" } })
     const m = await h.say(chat, "Do these", all.map((s) => s.id)), notes = h.a.ai.notes.at(-1)!.join()
     assert.equal(m.state, "done")
-    assert.deepEqual([...notes.matchAll(/<skill name="([^"]*)"/g)].map((x) => x[1]), ["way-1"])
-    assert.match(notes, /picked these too\. They don't fit beside it at once, so open each with the tool skill when you come to it: way-2, way-3, way-4, way-5$/m)
+    assert.deepEqual([...notes.matchAll(/<skill name="([^"]*)"/g)].map((x) => x[1]), ["way-1", "way-2"])
+    assert.match(notes, /picked these too\. They don't fit beside it at once, so open each with the tool skill when you come to it: way-3, way-4, way-5$/m)
     const [first, second] = given(last(h.a))
     assert.match(first!, /open in this chat already/)
     assert.match(second!, /<skill name="way-4">\nMind/)
@@ -195,6 +195,24 @@ describe("a skill in a chat", { tags: ["skill.use"] }, () => {
     const other = await h.open()
     await h.say(other, "Do these", all.map((s) => s.id))
     assert.equal(h.a.ai.notes.at(-1)!.join().match(/<skill name/g)!.length, 5)
+  })
+
+  test("what a tool gave is never cut short for a picked skill, which is only named then, and a message that no longer fits leaves nothing open", async (t) => {
+    const found = "A line of what it found, as long as it is. ".repeat(110), look = { name: "look", description: "Looks something up.", input: { type: "object" }, async run() { return { text: found } } }
+    const h = await home(t, { small: 8000, uncounted: true, tools: [look] }), chat = await h.open(), one = await h.add("way-1", "Mind this step well, it matters. ".repeat(140)), two = await h.add("way-2", "Mind this step well, it matters. ".repeat(140))
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${chat}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    const from = h.a.ai.asked.length, m = await h.say(chat, `use look 2 {"n":%n}`, [one.id, two.id]), open = () => Number(h.db.prepare("SELECT count(*) AS n FROM skill_picks WHERE per > 0").get()!.n)
+    assert.equal(m.state, "done")
+    assert.equal(h.a.ai.notes[from]!.join().match(/<skill name/g)?.length, 2)
+    assert.deepEqual([given(last(h.a)), /<skill name/.test(h.a.ai.notes.at(-1)!.join()), /open each with the tool skill when you come to it: way-1, way-2/.test(h.a.ai.notes.at(-1)!.join()), open()], [[found, found], false, true, 0])
+    const other = await h.open()
+    await h.a.ok(h.ana, "PATCH", `/v1/chats/${other}`, { model: { account: "stand-in", model: "stand-in-small" } })
+    await h.say(other, `no count Do this. ${"It is about the kitchen and the stairs. ".repeat(100)}`, [one.id])
+    assert.equal(open(), 1)
+    h.a.ai.next.push({ name: "skill", input: { do: "open", name: "way-1" } })
+    await h.say(other, `Then this. ${"It is about the garden and the house. ".repeat(260)}`)
+    assert.equal(open(), 0)
+    assert.match(given(last(h.a)).at(-1)!, /<skill name="way-1">/)
   })
 
   test("a search says when it found more, and gives those too", async (t) => {

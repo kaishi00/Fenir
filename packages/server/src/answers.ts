@@ -156,7 +156,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       .run(id, chat, message, ref.account, ref.model, fit.estimate, now(), fit.summary, fit.began, fit.raw, JSON.stringify(fit.parts), Number(tasks.is(db, chat)))
     markFor(db, message, fit)
     skills?.keepList(db, chat, fit.summary)
-    skills?.keepPicked(db, fit.picked)
+    skills?.keepPicked(db, chat, fit.picked)
     return id
   }
   /** What the person said since the last answer, and from when on messages were sent for that. `before`: the last they said before that answer. */
