@@ -1,7 +1,7 @@
 // The edge of a panel beside the page. It shows itself only under the pointer or the keyboard.
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react"
 import { forward, say } from "../words.ts"
-import { aboutLeast, aboutMost, dragPanel, dragTo, narrowest, openList, panels, type Panels, resize, strip, turnList, useAboutWidth, useListWidth, widest } from "./panels.ts"
+import { aboutLeast, aboutMost, dragPanel, dragTo, narrowest, openList, panels, type Panels, resize, sized, strip, turnList, useAboutWidth, useListWidth, widest } from "./panels.ts"
 
 const useMost = (f: () => number) => useSyncExternalStore((on) => { addEventListener("resize", on); return () => removeEventListener("resize", on) }, f)
 type Way = {
@@ -21,7 +21,7 @@ export function ListEdge() {
     press={turnList} reset={() => resize({ list: 0, collapsed: false })} />
 }
 export function AboutEdge() {
-  const width = useAboutWidth(), most = useMost(aboutMost), shows = panels.get().open === "browser" ? "browser" : "about", within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
+  const width = useAboutWidth(), most = useMost(aboutMost), shows = sized(panels.get()), within = (w: number) => Math.round(Math.max(aboutLeast, Math.min(w, aboutMost())))
   return <Edge name={say("Width of the panel")} className="edge about-edge" grows={-1} width={width} least={aboutLeast} most={most} says={say("{width, plural, one {# pixel} other {# pixels}}", { width })}
     to={dragPanel} dropped={() => resize({})} step={(by) => resize({ [shows]: within(width + by) })} press={() => {}} reset={() => resize({ [shows]: 0 })} />
 }
