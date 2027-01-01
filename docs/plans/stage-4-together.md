@@ -293,7 +293,7 @@ So by the rule above:
 - Merging and bringing in go one after the other in a repository. The next one is checked again against what is there now, and a conflict names its files. That needs no model. A question before a merge names whose changes come in with the task's own.
 - Rules about tests, reviews and releases stay with coding tasks.
 
-**Left for later:** two tasks that change the same file only with commands hear it when one of them ends, not before. Whose changes are in a task's own, beside "Looks good", comes with the screens.
+**Left for later:** two tasks that change the same file only with commands hear it when one of them ends, not before.
 
 - [x] `packages/runner/test/code.test.ts`, "tasks that build on each other" and "is looked at again once something else came in before it"
 - [x] `packages/server/test/code-beside.test.ts`
@@ -301,7 +301,16 @@ So by the rule above:
 
 # Part 6: Screens
 
-A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what it waits for by name, what they told each other, "Go on without it", "Begin now", and writing to all or some. Exceptions are listed in one place in Settings, and can be taken back there. That list comes after part 4.
+A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what it waits for by name, what they told each other, "Go on without it", "Begin now", and writing to all or some. Exceptions are listed in one place in Settings, and can be taken back there.
+
+**Done:**
+
+- The group is a line in the list of tasks, with what most needs the person in front. It opens to its tasks, their waits, what they told each other, the tokens, and writing to several.
+- "Work between bots" in Settings lists what was allowed for each pair of bots, takes it back, and can allow it before a card asks. Allowing the browser also answers the cards about it that still wait.
+- "Changes" of a task names the tasks whose changes come along with its own, and what it had to begin without because it didn't go together.
+
+- [x] `packages/server/test/together.test.ts`, `handing.test.ts` and `code-beside.test.ts`
+- [x] `packages/web/test/group.spec.ts`, `between.spec.ts`, `code.spec.ts`, and both in `screens.spec.ts`
 
 **The person can change the limits,** as the approved plan says. The tokens of a group can be changed already. How many tasks a group may have has no limit, and how many run at once is a setting already (Eric, 2026-12-31).
 
