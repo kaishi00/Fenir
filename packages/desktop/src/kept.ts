@@ -12,10 +12,11 @@ export function openKept(folder: string) {
   return {
     get: (): Kept => kept,
     set(more: Kept): void {
-      kept = { ...kept, ...more }
+      const next = { ...kept, ...more }
       fs.mkdirSync(folder, { recursive: true })
-      fs.writeFileSync(`${file}.new`, JSON.stringify(kept))
+      fs.writeFileSync(`${file}.new`, JSON.stringify(next))
       fs.renameSync(`${file}.new`, file)
+      kept = next // only what could be saved counts
     },
   }
 }
