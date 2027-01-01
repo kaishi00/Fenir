@@ -771,7 +771,7 @@ describe("a bot that plans further while it looks", () => {
   })
 
   test("off: what a check of its own finds asks no model", async (t) => {
-    const h = await plans(t, [set({ task: { ...check, check: { command: "cat harbor" } } })])
+    const h = await plans(t, [set({ task: { ...check, check: { command: "echo full" } } })])
     openPairing(h.a.server).local(h.ana.person, "home", process.platform, "local")
     h.a.db(h.ana).prepare("UPDATE bots SET commands = 'trusted'").run()
     await h.look()
@@ -779,10 +779,32 @@ describe("a bot that plans further while it looks", () => {
     h.clock.now = at(friday)
     await until("its command to be asked for", () => come()?.checking === 1)
     await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { on: false })
-    runs(t, { ...h, list: async () => [] })
+    await runs(t, { ...h, list: async () => [] })
+    h.a.db(h.ana).prepare("UPDATE bots SET commands = 'trusted'").run()
     await until("the check to end", () => come()?.checking === 0)
     await h.quiet()
     assert.deepEqual([come()!.task, h.a.ai.asked.length], [null, asked])
+  })
+
+  for (const what of ["settled", "gone"] as const) test(`a check of its own that still runs is stopped once what it was for is ${what}`, async (t) => {
+    const h = await plans(t, [set({ task: { ...check, check: { command: process.platform === "win32" ? "Start-Sleep 300" : "sleep 300" } } })])
+    openPairing(h.a.server).handOver("local")
+    openPairing(h.a.server).local(h.ana.person, "home", process.platform, "local")
+    h.a.db(h.ana).prepare("UPDATE bots SET commands = 'trusted'").run()
+    await h.look()
+    const command = () => h.a.db(h.ana).prepare("SELECT state, outcome ->> 'kind' AS how FROM commands").get(), asked = h.a.ai.asked.length
+    await runs(t, { ...h, list: async () => [] })
+    h.a.db(h.ana).prepare("UPDATE bots SET commands = 'trusted'").run()
+    h.clock.now = at(friday)
+    await until("its command to run", () => command()?.state === "running")
+    if (what === "settled") await h.a.ok(h.ana, "POST", `/v1/follows/${h.id}/answer`, { what: "dismiss" })
+    else {
+      h.a.db(h.ana).prepare("DELETE FROM follows WHERE id = ?").run(h.id)
+      await h.a.chat(h.ana) // as any change does
+    }
+    await until("its command to be stopped", () => command()?.state === "settled")
+    await h.quiet()
+    assert.deepEqual([command()!.how, h.a.ai.asked.length], ["stopped", asked])
   })
 
   test("what it couldn't tell with its message it doesn't ask for either", async (t) => {

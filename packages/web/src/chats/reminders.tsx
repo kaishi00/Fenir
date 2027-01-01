@@ -1,5 +1,5 @@
 // Reminders and scheduled tasks: what a bot set or would like to, a reminder that came, and all that are still to come.
-import { longestCheck, longestJob, longestReminder, object, parseSchedule, type Bot, type Check, type Choice, type Job, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
+import { longestJob, longestReminder, object, parseSchedule, type Bot, type Check, type Choice, type Job, type Planned, type Reminded, type Repeat, type Schedule } from "@fenir/protocol"
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
@@ -14,6 +14,7 @@ import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
 import { accountOf, app, askMine, modelFor, nameOf, Over, same } from "./state.ts"
+import { Under } from "./under.tsx"
 import { comingDay, momentIn, timeIn, timeOf, zoneHere, zoneName } from "./when.ts"
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], places = ["first", "second", "third", "fourth"], longest = 24 * 3_600_000
@@ -37,7 +38,7 @@ export function Work({ of: s, bot, id }: { of: Set; /** Its name. */ bot: string
   const from = job.model && models?.models.find((m) => same(m.ref, job.model))
   const { check } = job
   if (check) return <><p className="small muted">First this runs, without a model:</p><pre className="found"><code>{check.command}</code></pre>
-    <p className="small muted">{check.sites.length ? `In its box it reaches ${and(check.sites)}. ` : ""}{web ? `${say("It can reach any public site, as long as {bot} may use the web.", { bot })} ` : ""}If it prints nothing and ends well, you hear nothing. {s.words ? `Otherwise ${bot} gets what it found and does this:` : "Otherwise you are told what it found, and no model is asked."}</p>
+    <p className="small muted">{check.minutes !== null && `${say("{n, plural, one {After # minute it is stopped.} other {After # minutes it is stopped.}}", { n: check.minutes })} `}{check.sites.length ? `In its box it reaches ${and(check.sites)}. ` : ""}{web ? `${say("It can reach any public site, as long as {bot} may use the web.", { bot })} ` : ""}If it prints nothing and ends well, you hear nothing. {s.words ? `Otherwise ${bot} gets what it found and does this:` : "Otherwise you are told what it found, and no model is asked."}</p>
     {s.words && <p className="does-what">{s.words}</p>}
     <p className="small muted">{goes[job.to]}{job.act ? ` Then ${bot} acts on it: ${job.act}` : ""}{job.tell === "always" ? " You hear of it each time." : job.tell === "news" ? " You hear of the same thing only once." : " You hear of it once. Then it ends."}</p>
     {job.model && s.words && <p className="small muted">{nameOf(models, job.model)} does it{from && `, from ${accountOf(from)}`}.</p>}</>
@@ -170,14 +171,18 @@ export function One({ of: s, own, name, many, alone = false, onSaid }: { of: Sch
   const turn = (what: "pause" | "resume" | "cancel", done: string) => void run(what, () => schedule("POST", `/${s.id}/turn`, { what, version: s.version })).then((ok) => { if (ok) onSaid(`${done}: ${nameIt(s)}`); else refresh("schedules") })
   const now = () => void run("try", () => schedule("POST", `/${s.id}/turn`, { what: "try", version: s.version })).then((ok) => { if (ok) onSaid(`Started: ${nameIt(s)}`); else refresh("schedules") })
   const button = (what: string, on: () => void) => <button type="button" className="text-button" aria-label={`${what}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={on}>{what}</button>
+  // Its button goes with the run, and the focus stays in the same row.
+  const stop = () => void run("stop", () => schedule("POST", `/${s.id}/turn`, { what: "stop" })).then((ok) => { if (ok) { onSaid(say("Stopping: {name}", { name: nameIt(s) })); requestAnimationFrame(() => { if (document.activeElement === document.body) row.current?.querySelector("button")?.focus() }) } else refresh("schedules") })
+  const stops = s.now && !s.now.run?.checking?.stopping && button(doing === "stop" ? say("Stopping", "what the button that ends a run says meanwhile") : say("Stop this run"), stop)
   if (how === "writes") return <li ref={row}><Form of={s} bots={[]} own={own} onClose={back} onSaved={() => { onSaid(`Changed: ${nameIt(s)}`); back() }} /></li>
   return <li className="reminder" ref={row} data-glide={s.id}>
     <p><b>{nameIt(s)}</b></p>
     <Work of={s} bot={name} id={s.bot} />
     <When of={s} zone={s.zone} next={s.next} />
+    {s.now && <p className="small" data-glide="now"><Under of={s.now} zone={s.zone} /></p>}
     {many && <p className="small muted">{s.job ? `${name} does it` : `From ${name}`}</p>}
-    {!still(s) ? <p className="small muted">{s.state === "canceled" ? "It was canceled." : s.state === "declined" ? "It wasn’t set." : "It is over."}</p> : how === "cancels" ? <div className="buttons"><button type="button" className="button first" ref={(e) => { e?.focus() }} aria-label={`Cancel this ${thing(s)}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={() => turn("cancel", "Canceled")}>{doing ? "Canceling" : `Cancel this ${thing(s)}`}</button><button type="button" className="button" onClick={back}>Keep it</button></div>
-      : <div className="buttons">{button("Change", () => setHow("writes"))}{s.state === "paused" ? button(doing === "resume" ? "Turning it on" : "Turn on again", () => turn("resume", "On again")) : s.repeat && button(doing === "pause" ? "Pausing" : "Pause", () => turn("pause", "Paused"))}{s.job && button(doing === "try" ? "Starting" : "Try now", now)}{button("Cancel", () => setHow("cancels"))}{!alone && s.job && s.last && <a className="text-button" aria-label={`What came of it: ${nameIt(s)}`} {...linkTo({ id: "soon", schedule: s.id })}>What came of it</a>}</div>}
+    {!still(s) ? <><p className="small muted">{s.state === "canceled" ? "It was canceled." : s.state === "declined" ? "It wasn’t set." : "It is over."}</p>{stops && <div className="buttons">{stops}</div>}</> : how === "cancels" ? <div className="buttons"><button type="button" className="button first" ref={(e) => { e?.focus() }} aria-label={`Cancel this ${thing(s)}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={() => turn("cancel", "Canceled")}>{doing ? "Canceling" : `Cancel this ${thing(s)}`}</button><button type="button" className="button" onClick={back}>Keep it</button></div>
+      : <div className="buttons">{button("Change", () => setHow("writes"))}{s.state === "paused" ? button(doing === "resume" ? "Turning it on" : "Turn on again", () => turn("resume", "On again")) : s.repeat && button(doing === "pause" ? "Pausing" : "Pause", () => turn("pause", "Paused"))}{stops || s.job && !s.now && button(doing === "try" ? "Starting" : "Try now", now)}{button("Cancel", () => setHow("cancels"))}{!alone && s.job && s.last && <a className="text-button" aria-label={`What came of it: ${nameIt(s)}`} {...linkTo({ id: "soon", schedule: s.id })}>What came of it</a>}</div>}
     <p className="problem small" role="alert">{problem}</p>
   </li>
 }
@@ -198,8 +203,8 @@ function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onCl
   const [words, setWords] = useState(s?.words ?? ""), [at, setAt] = useState(s?.at ?? soon), [how, setHow] = useState(looks && !s ? "day" : same?.id ?? "kept"), [off, setOff] = useState<Planned["missed"]>(s?.missed ?? "once"), [picked, setBot] = useState<string>(), bot = picked ?? bots[0]?.id // they can come after the form is open
   const { doing, problem, run } = useDoing(), [lacks, setLacks] = useState(""), box = useRef<HTMLFormElement>(null), first = useRef<HTMLTextAreaElement & HTMLInputElement>(null), made = useRef(newId()), repeat = choices.find((r) => r.id === how)!.repeat
   const [title, setTitle] = useState(s?.job?.title ?? ""), [to, setTo] = useState<Job["to"]>(s?.job?.to ?? "inbox"), [tell, setTell] = useState<Job["tell"]>(s?.job?.tell ?? (looks ? "news" : "always")), [acts, setActs] = useState(!!s?.job?.act), [act, setAct] = useState(s?.job?.act ?? ""), [model, setModel] = useState<Choice | null>(s?.job?.model ?? null), [modelProblem, setModelProblem] = useState("")
-  const [command, setCommand] = useState(s?.job?.check?.command ?? ""), [sites, setSites] = useState(s?.job?.check?.sites.join(", ") ?? ""), [minutes, setMinutes] = useState(`${s?.job?.check?.minutes ?? 10}`), [asks, setAsks] = useState(!!s?.words)
-  const check: Check | undefined = looks ? { command: command.trim(), sites: sites.split(/[\s,]+/).filter(Boolean), minutes: Number(minutes) } : undefined
+  const [command, setCommand] = useState(s?.job?.check?.command ?? ""), [sites, setSites] = useState(s?.job?.check?.sites.join(", ") ?? ""), [minutes, setMinutes] = useState(`${s?.job?.check?.minutes ?? ""}`), [asks, setAsks] = useState(!!s?.words)
+  const check: Check | undefined = looks ? { command: command.trim(), sites: sites.split(/[\s,]+/).filter(Boolean), minutes: minutes.trim() ? Number(minutes) : null } : undefined
   // What a check only tells has no bot in it that could act, unless one was asked to.
   const mayAct = !looks || asks || !!s?.job?.act, acting = acts && mayAct, all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", models = useStore(app, (a) => a.models?.models), job: Job | null = work ? { title: title.trim(), to, act: acting ? act.trim() : null, tell: repeat ? tell : "always", model, ...(check ? { check } : {}) } : null
   // Without a model of its own it goes with the one for its bot's tasks, as long as that one can be used, or else with its bot's.
@@ -212,7 +217,7 @@ function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onCl
     if (work && !title.trim()) { setLacks("Give it a name."); first.current?.focus(); return }
     if (work && acting && !act.trim()) { setLacks(`Write what ${doer} should do with it.`); return }
     if (check && !check.command) { setLacks("Write which command to run."); return }
-    if (check && !(Number.isInteger(check.minutes) && check.minutes >= 1 && check.minutes <= longestCheck)) { setLacks(`Choose from 1 to ${longestCheck.toLocaleString("en-US")} minutes.`); return }
+    if (check && check.minutes !== null && !(Number.isSafeInteger(check.minutes * 60_000) && Number.isInteger(check.minutes) && check.minutes >= 1)) { setLacks(say("Write a whole number of minutes, or leave it empty.")); return }
     if (check && asks && !words.trim()) { setLacks(`Write what ${doer} should do then.`); return }
     if (work && !check && !words.trim()) { setLacks("Write what it should do."); return }
     if (!check && !words.trim()) { setLacks("Write what it is about."); first.current?.focus(); return }
@@ -243,7 +248,7 @@ function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onCl
       {bots.length > 1 && <Field name={work ? "Who does it" : "In the Bot Chat with"}>{(id) => <select id={id} className="input" value={bot} onChange={(e) => setBot(e.target.value)}>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>}
       {work && <Field name="What comes of it goes to">{(id) => <select id={id} className="input" value={to} onChange={(e) => setTo(e.target.value as Job["to"])}><option value="inbox">Inbox</option><option value="bot-chat">The Bot Chat</option>{s?.job?.to === "chat" && <option value="chat">The chat it was asked for in</option>}<option value="history">Only its schedule, without telling me</option></select>}</Field>}
       {work && repeat && <Field name="You hear of it">{(id) => <select id={id} className="input" value={tell} onChange={(e) => setTell(e.target.value as Job["tell"])}><option value="always">{looks ? "Each time it finds something" : "Each time"}</option><option value="news">{looks ? "Only when that is something new" : "Only when there is something to tell"}</option><option value="once">Once there is something to tell, then it ends</option></select>}</Field>}
-      {looks && <Field name="Minutes it may take">{(id) => <input id={id} className="input" type="number" min={1} max={longestCheck} value={minutes} onChange={(e) => setMinutes(e.target.value)} />}</Field>}
+      {looks && <Field name={say("Stop it after so many minutes")}>{(id) => <input id={id} className="input" inputMode="numeric" placeholder={say("Never, it takes as long as it needs", "after how many minutes a check is stopped")} value={minutes} onChange={(e) => setMinutes(e.target.value)} />}</Field>}
     </div>
     {work && (!looks || asks) && <div className="field"><span className="as-label">Model</span><div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} otherwise={`The one ${doer} uses`} goes="for this scheduled task" side="left" onPick={(c) => { setModelProblem(""); if (c) setModel({ account: c.account, model: c.model }) }} onProblem={setModelProblem} /></div>
         {plan && <p className="small muted">{say("Each time uses some of what your {plan} plan allows.", { plan })}</p>}

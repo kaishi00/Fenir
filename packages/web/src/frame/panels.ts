@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react"
 import { app, chatIn } from "../chats/state.ts"
 import { onPhone } from "../motion.ts"
 import { forTab, go, linkTo, place } from "../places.ts"
+import { noStep, watchSide } from "../steps.ts"
 import { kept, store } from "../store.ts"
 import { find, saveAlso, work } from "./tabs.ts"
 
@@ -54,6 +55,13 @@ export function resize(p: Partial<Panels>, keep = true): void {
   const { task: _, open: __, held: ___, ...widths } = panels.get() // which task it was is nobody's business who comes after
   kept.set("fenir.panels", JSON.stringify(widths))
 }
+/** The same where it goes with the page, and nobody asked for it. */
+export const follow = (p: Partial<Panels>): void => noStep(() => resize(p, false))
+watchSide({
+  get: () => { const { open, task } = panels.get(); return { open, ...(task !== undefined && (open === "task" || open === "changes") ? { task } : {}) } },
+  show: ({ open, task }) => resize({ open: open as Panels["open"], task }, false),
+  on: panels.on,
+})
 /** What was pressed to open a task, where the focus goes back to. */
 export const opener: { from: Element | null } = { from: null }
 /** Beside what one is looking at, so that it goes on there. On a phone it is the page, and where it is open in a tab already, that is shown. */

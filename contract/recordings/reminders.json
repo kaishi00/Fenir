@@ -393,6 +393,7 @@
           "next": 1767708000000,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -500,6 +501,7 @@
           "next": 1767708000000,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -580,7 +582,8 @@
          "next": 1767708000000,
          "undo": false,
          "wants": null,
-         "last": null
+         "last": null,
+         "now": null
         }
        }
       ],
@@ -629,7 +632,8 @@
       "next": 1767708000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {
@@ -829,6 +833,7 @@
           "next": null,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -987,6 +992,7 @@
           "next": null,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -1067,7 +1073,8 @@
          "next": 1767708000000,
          "undo": false,
          "wants": null,
-         "last": null
+         "last": null,
+         "now": null
         }
        }
       ],
@@ -1132,7 +1139,8 @@
          "next": null,
          "undo": false,
          "wants": null,
-         "last": null
+         "last": null,
+         "now": null
         }
        }
       ],
@@ -1181,7 +1189,8 @@
       "next": 1767708000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      },
      {
       "words": "Call the dentist",
@@ -1199,7 +1208,8 @@
       "next": null,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {
@@ -1237,7 +1247,8 @@
      "next": 1767816000000,
      "undo": false,
      "wants": null,
-     "last": null
+     "last": null,
+     "now": null
     }
    }
   },
@@ -1286,6 +1297,7 @@
           "next": 1767816000000,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -1364,7 +1376,8 @@
       "next": 1767708000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      },
      {
       "words": "Call the dentist",
@@ -1382,7 +1395,8 @@
       "next": 1767816000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {
@@ -1420,7 +1434,8 @@
      "next": null,
      "undo": false,
      "wants": null,
-     "last": null
+     "last": null,
+     "now": null
     }
    }
   },
@@ -1469,6 +1484,7 @@
           "next": null,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -1547,7 +1563,8 @@
       "next": 1767708000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {
@@ -1590,7 +1607,8 @@
      "next": 1767605400000,
      "undo": false,
      "wants": null,
-     "last": null
+     "last": null,
+     "now": null
     }
    }
   },
@@ -1628,7 +1646,8 @@
       "next": 1767605400000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      },
      {
       "words": "Water the tomatoes",
@@ -1649,7 +1668,8 @@
       "next": 1767708000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {
@@ -1740,7 +1760,8 @@
       "next": 1767708000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {
@@ -1810,9 +1831,11 @@
       "due": 1767605400000,
       "state": "came",
       "more": 0,
+      "busy": false,
       "done": 1767606720000,
       "run": null
-     }
+     },
+     "now": null
     }
    }
   },
@@ -1896,7 +1919,8 @@
       "next": 1767708000000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {

@@ -24,11 +24,12 @@ const writing = (db: Db, chat: string) => db.prepare("SELECT id, created FROM me
 
 const flag = (description: string) => ({ type: "boolean", description })
 /** What only tasks have. How one ends is read from the call, see `saidIn` in tasks.ts. */
-export const workTools = (chats: Chats, tasks: Tasks): Tool[] => [{
+/** `code`: for those that work in a repository. `beforeEnd`: what one still has to hear of the others there. `state`: what its copy is now. */
+export const workTools = (chats: Chats, tasks: Tasks, code?: { beforeEnd(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined>; state(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> }): Tool[] => [{
   name: endTool, work: "only", reads: false,
   description: "Ends the task. Call it alone, in the same message as your last words, once you have seen what everything else gave. If the task had ended before and the person only asks about it, answer without this.",
   input: { type: "object", properties: { how: { type: "string", enum: ["done", "partly", "person", "nothing"], description: "done: all that was asked is done. partly: you can't do more, and something is missing. person: you can't go on without an answer from the person. nothing: only if this task says when to use it" }, left: words("With partly: what is missing, in one line") }, required: ["how"] },
-  async run(a, chat, { how, left }) {
+  async run(a, chat, { how, left }, signal) {
     const db = chats.open(a), { id } = writing(db, chat)
     if (how !== "done" && how !== "partly" && how !== "person" && how !== "nothing") throw new Refused('"how" has to be done, partly or person.')
     if (how === "nothing" && !db.prepare("SELECT 1 FROM comings WHERE task = ? AND tell IN ('news', 'once') AND delivered IS NULL").get(chat)) throw new Refused("This task has to say what came of it. Use done, partly or person.")
@@ -38,16 +39,19 @@ export const workTools = (chats: Chats, tasks: Tasks): Tool[] => [{
     const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
     if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
     if (tasks.notYet(db, chat)) return { text: "The task isn't over yet. Go through what comes next first, and do what is left of it.", failed: true, waits: true }
+    const first = how === "person" ? undefined : await code?.beforeEnd(a, chat, signal)
+    if (first) return { text: first, failed: true, waits: true }
     return { text: "Write your last words now." }
   },
 }, {
   name: "start_helper", work: "lead", reads: false, acts: () => true,
   description: "Starts a helper for a part of this task. It sees only its goal, and what comes of it arrives here. To wait for all of them, write a message without a tool.",
   input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done") }, required: ["title", "goal"] },
-  async run(a, chat, input) {
-    const db = chats.open(a), id = randomUUID(), asked = JSON.parse(db.prepare("SELECT asked FROM tasks WHERE chat = ?").get(chat)!.asked as string) as string[]
-    tasks.start(a, { id, from: chat, helper: true, by: "bot", title: text(input, "title"), goal: text(input, "goal"), asked, outside: markOf(db, writing(db, chat).id) > 0 })
-    return { text: `Started: ${codeOf(id)}. What comes of it arrives here by itself.`, did: { kind: "task", id } }
+  async run(a, chat, input, signal) {
+    const db = chats.open(a), at = await code?.state(a, chat, signal), id = randomUUID(), asked = JSON.parse(db.prepare("SELECT asked FROM tasks WHERE chat = ?").get(chat)!.asked as string) as string[]
+    tasks.start(a, { id, from: chat, helper: true, by: "bot", title: text(input, "title"), goal: text(input, "goal"), asked, outside: markOf(db, writing(db, chat).id) > 0, ...(at ? { at } : {}) })
+    const branch = db.prepare("SELECT branch FROM copies WHERE chat = ?").get(id)?.branch
+    return { text: `Started: ${codeOf(id)}. What comes of it arrives here by itself.${branch ? ` It has a copy of its own, which begins as yours is now. Its changes don't come by themselves: get them with repository and update once it is done, and merge ${branch}.` : ""}`, did: { kind: "task", id } }
   },
 }, {
   // Also for a task on its own: with its first helper, a new tool would have the provider read all of the task again at the full price.

@@ -3,7 +3,7 @@
 // zone as the server saved them. While it acts on what came of a scheduled task, what the person agreed to for that counts
 // instead of their words, see follow.ts.
 import { randomUUID } from "node:crypto"
-import { longestCheck, parseAt, parseRepeat, type Check, type Choice, type Job, type Offered, type Planned, type Schedule } from "@fenir/protocol"
+import { parseAt, parseRepeat, type Check, type Choice, type Job, type Offered, type Planned, type Schedule } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
 import type { Chats } from "../chats.ts"
 import { siteOf } from "../command-tool.ts"
@@ -45,16 +45,16 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
   }
   const line = (db: Db, s: Schedule) => {
     const when = s.next !== null ? momentInWords(s.next, s.zone) : s.state === "proposed" ? `${s.at} (${s.zone})` : ""
-    return `${codeOf(s.id)} ${[isHidden(db, s.id) ? "[removed by the person]" : s.job ? `task "${s.job.title}": ${s.words.length > 300 ? `${s.words.slice(0, 300)}…` : s.words}` : s.words, s.job?.check && !isHidden(db, s.id) && `after ${JSON.stringify(s.job.check.command)}${s.job.check.sites.length ? ` (reaches ${s.job.check.sites.join(", ")})` : ""} found something`, s.job && whereTo[s.job.to], s.job && tells[s.job.tell], s.job?.act && !isHidden(db, s.id) && `then you: ${s.job.act}`, s.job?.model && `with the model ${s.job.model.model}`, when, s.repeat && repeatInWords(s.repeat), s.state === "on" ? "" : s.state === "proposed" ? "waits for the person's yes" : s.state].filter(Boolean).join(", ")}`
+    return `${codeOf(s.id)} ${[isHidden(db, s.id) ? "[removed by the person]" : s.job ? `task "${s.job.title}": ${s.words.length > 300 ? `${s.words.slice(0, 300)}…` : s.words}` : s.words, s.job?.check && !isHidden(db, s.id) && `after ${JSON.stringify(s.job.check.command)}${s.job.check.sites.length ? ` (reaches ${s.job.check.sites.join(", ")})` : ""} found something`, s.job && whereTo[s.job.to], s.job && tells[s.job.tell], s.job?.act && !isHidden(db, s.id) && `then you: ${s.job.act}`, s.job?.model && `with the model ${s.job.model.model}`, when, s.repeat && repeatInWords(s.repeat), s.now && `at work now, since ${momentInWords(s.now.run?.asked ?? s.now.due, s.zone)}`, s.state === "on" ? "" : s.state === "proposed" ? "waits for the person's yes" : s.state].filter(Boolean).join(", ")}`
   }
   function checkOf(x: unknown): Check | undefined {
     if (x === undefined || x === null) return undefined
     if (typeof x !== "object" || Array.isArray(x)) throw new Refused('"check" has a "command".')
-    const c = x as Record<string, unknown>, command = text(c, "command"), minutes = c.minutes ?? 10, sites = c.sites ?? []
+    const c = x as Record<string, unknown>, command = text(c, "command"), minutes = c.minutes ?? null, sites = c.sites ?? []
     if (!command) throw new Refused('Say in "command" what to run first.')
-    if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > longestCheck) throw new Refused(`"minutes" is a number from 1 to ${longestCheck}.`)
+    if (minutes !== null && !(Number.isSafeInteger(minutes) && (minutes as number) >= 1 && Number.isSafeInteger((minutes as number) * 60_000))) throw new Refused('"minutes" is a whole number from 1 on. Leave it out if it may take as long as it needs.')
     if (!Array.isArray(sites) || sites.some((s) => typeof s !== "string")) throw new Refused('"sites" is a list of names.')
-    return { command, sites: (sites as string[]).map(siteOf), minutes: minutes as number }
+    return { command, sites: (sites as string[]).map(siteOf), minutes: minutes as number | null }
   }
   /** What the tool was given, as far as it was. `old`: what is changed. `like`: what it goes on with, whose settings it has unless it says otherwise. */
   function given(db: Db, input: Record<string, unknown>, old?: Schedule, like = old?.job): Change {
@@ -207,7 +207,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
   }
   // Only where its bot can run commands, since every request pays for it.
   const input = tool.input as { properties: { task: { properties: object } } }, { task } = input.properties
-  const checks = { type: "object", description: "Runs a command first, without you. No output and code 0: all is well. Else you do the text with what it found, or without text they are told", properties: { command: { type: "string" }, sites: { type: "array", items: { type: "string" } }, minutes: { type: "integer" } } }
+  const checks = { type: "object", description: "Runs a command first, without you. No output and code 0: all is well. Else you do the text with what it found, or without text they are told", properties: { command: { type: "string" }, sites: { type: "array", items: { type: "string" } }, minutes: { type: "integer", description: "Stops it then. Only if they want a limit" } } }
   tool.as = (a, chat) => (schedules.canCheck(a, chats.get(a, chat).bot) ? { input: { ...input, properties: { ...input.properties, task: { ...task, properties: { ...task.properties, check: checks } } } } } : {})
   return tool
 }

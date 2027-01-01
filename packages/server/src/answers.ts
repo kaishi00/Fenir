@@ -5,10 +5,10 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout as pause } from "node:timers/promises"
 import { callsOf, EngineError, runTurn, type Answer, type Request, type Tool as Described, type ToolCall, type Turn, type Wait } from "@fenir/engine"
-import type { Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
+import type { Carried, Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
 import { addDid, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Later, Refused } from "./commands.ts"
-import { added, contextOf, fromFenir, sentOn, type Fit, type For } from "./context.ts"
+import { added, besideTexts, contextOf, offIn, roomIn, fromFenir, sentOn, type Fit, type For } from "./context.ts"
 import { dayIn, zoneNow } from "./days.ts"
 import { ended as forgetEnded } from "./memory/forget.ts"
 import { changesIn, forgotIn, readable } from "./memory/readable.ts"
@@ -141,13 +141,18 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   const nextTime = (db: Db, chat: string) => laterThan(db, chat, now())
 
   const looks = openLooks(), asks = asksOf(chats, models, tools, skills), by = (a: Access, chat: string, ref: Choice): For => ({ ...asks(a, chat, ref), looks })
-  function fitting<T extends Fit>(a: Access, ref: ModelRef, fit: T): T {
-    if (fit.full) throw new Refused(`This message is too long for ${models.find(a, ref)?.name}. Make it shorter, or choose a model with more room.`)
+  /** What to say when it isn't the chat that takes the room, but what the person wrote for the bot and about themselves. */
+  function textsTooLong(a: Access, ref: ModelRef, chat: string, { parts, raw, estimate }: Fit): string | undefined {
+    const room = roomIn(models.known(a, ref).context ?? null), by = (x = 0) => Math.ceil(x * estimate / raw), told = by((parts.bot ?? 0) + (parts.about ?? 0)), n = (x: number) => x.toLocaleString("en-US")
+    return estimate - told <= room && told >= by(parts.chat) ? `What ${chats.bot(a, chats.get(a, chat).bot).name} is told about itself and about you takes about ${n(told)} tokens, and ${models.find(a, ref)?.name} has room for ${n(room)}. Make those texts shorter, or choose a model with more room.` : undefined
+  }
+  function fitting<T extends Fit>(a: Access, ref: ModelRef, chat: string, fit: T): T {
+    if (fit.full) throw new Refused(textsTooLong(a, ref, chat, fit) ?? `This message is too long for ${models.find(a, ref)?.name}. Make it shorter, or choose a model with more room.`)
     return fit
   }
   /** What the model gets next, or a refusal that says why it can't. Asked before each request, also between two rounds of an answer, which `answering` is then. */
   function next(db: Db, a: Access, chat: string, ref: Choice, answering?: string, before?: number): { fit: ReturnType<typeof nextOf>; request: Request } {
-    const fit = fitting(a, ref, nextOf(db, chat, by(a, chat, ref), limitsOf(db, ref, models.known(a, ref)), now(), answering, before))
+    const fit = fitting(a, ref, chat, nextOf(db, chat, by(a, chat, ref), limitsOf(db, ref, models.known(a, ref)), now(), answering, before))
     return { fit, request: { model: ref.model, system: fit.system, messages: fit.messages, tools: fit.tools, ...(fit.tools.length && stuck(db, chat) ? { answerNow: true } : {}) } }
   }
 
@@ -279,7 +284,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   function fits(db: Db, a: Access, chat: string): void {
     const ref = chats.modelOf(a, chat)
     if (!ref) throw new Refused("Choose a model first.")
-    fitting(a, ref, contextOf(db, chat, by(a, chat, ref)))
+    fitting(a, ref, chat, contextOf(db, chat, by(a, chat, ref)))
   }
   /** What a person says is in the chat from here on. `written`: when, if it waited. In a transaction. Gives what to do once that is saved. */
   function say(db: Db, a: Access, chat: string, { id, text: typed, zone, written, files = [], said = kept?.saidIn(db, files) ?? [], lost = [], skills: picked = [] }: { id: string; text: string; zone: string; written?: number; files?: string[]; said?: string[]; lost?: Lost[]; skills?: string[] }): () => void {
@@ -799,9 +804,23 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       // The same model in another way takes no more room, and sending says it if there is none.
       if (!found?.context || (has?.account === ref!.account && has.model === ref!.model)) return { later: false }
       const fit = contextOf(db, chat, by(a, chat, ref!), { all: true, summary: ready(db, chat) ?? inUse(db, chat) })
-      if (contextOf(db, chat, by(a, chat, ref!), { all: true }).full) throw new Refused(`This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
+      const alone = contextOf(db, chat, by(a, chat, ref!), { all: true })
+      if (alone.full) throw new Refused(textsTooLong(a, ref!, chat, alone) ?? `This session is too long for ${found.name}. Choose a model with more room, or start a new session with it.`)
       // Without a model that can make one now, it goes on with the newest messages that fit.
       return { later: (!!fit.full || fit.needs > limitsOf(db, ref!, models.known(a, ref!)).room) && !!has && !!models.find(a, has) }
+    },
+    /** What goes with each message beside the person's own texts: to each of their bots in its Bot Chat, in one `chat`, or to a bot that isn't made yet, with the model `to`. */
+    carried(a: Access, of: { chat: string } | { to: ModelRef } | undefined = undefined): Carried[] {
+      const db = chats.open(a), counts = db.prepare("SELECT total(input) AS input, total(raw) AS raw FROM (SELECT input, raw FROM requests WHERE account = ? AND model = ? AND purpose = 'chat' AND counted = 'final' AND raw > 0 ORDER BY started DESC LIMIT 20)")
+      const one = (bot: string | null, chat: string): Carried[] => {
+        const ref = chats.modelOf(a, chat), found = ref && models.find(a, ref)
+        if (!ref || !found) return []
+        const { input, raw } = counts.get(ref.account, ref.model) as { input: number; raw: number }, { context = null } = models.known(a, ref), part = (x: number) => Math.round(x * 100) / 100
+        return [{ bot, model: { account: ref.account, model: ref.model }, name: found.name, rest: besideTexts(asks(a, chat, ref)), rate: raw ? part(input / raw) : null, judged: part(offIn(db, chat)), room: context === null ? null : roomIn(context) }]
+      }
+      if (!of) return chats.bots(a).flatMap((b) => one(b.id, b.chat))
+      if ("chat" in of) return one(chats.get(a, of.chat).bot, of.chat)
+      return models.find(a, of.to) ? chats.asNew(a, of.to, (chat) => one(null, chat)) : []
     },
     /** Ends an answer where it is. One that has ended stays as it is, so that a stop that came late does no harm to the next. */
     stop(a: Access, chat: string, message: string): Message {

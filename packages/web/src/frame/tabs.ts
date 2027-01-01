@@ -1,6 +1,7 @@
 // What is open: in one page or several beside each other, each with tabs of its own. The address is always that of the one used last.
 import { onPhone } from "../motion.ts"
 import { elsewhere, go, pathOf, place, placeOf, type Place } from "../places.ts"
+import { atPage, stepsOf } from "../steps.ts"
 import { store } from "../store.ts"
 
 /** `part`: how wide it is, next to the others. */
@@ -81,7 +82,7 @@ export function use(on: number): void {
   const w = work.get()
   if (w.on === on || !w.panes[on]) return
   work.set({ ...w, on })
-  history.replaceState(null, "", pathOf(placeIn(now())))
+  atPage(pathOf(placeIn(now())))
   place.set(placeIn(now()))
 }
 /** What these showed is gone. The last one left shows `to` instead. */
@@ -136,12 +137,14 @@ export function comeBack(person: string): string | undefined {
     }
   } catch { /* nothing was kept, or something else */ }
   whose = person
+  stepsOf(person)
   save()
   return task
 }
 /** Nobody who comes after sees what was open. */
 export function forgetOpen(): void {
   whose = ""
+  stepsOf("")
   also = { task: undefined }
   read.clear()
   work.set({ panes: [pane([place.get()])], on: 0 })

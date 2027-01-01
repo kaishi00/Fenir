@@ -81,6 +81,7 @@ function open(): void {
     width: was?.width ?? 1280, height: was?.height ?? 820, ...(on ? { x: was!.x!, y: was!.y! } : {}), minWidth: 360, minHeight: 480, show: false, backgroundColor: "#080b14", title: "Fenir", icon, autoHideMenuBar: true,
     webPreferences: { partition: "persist:fenir", preload: path.join(here, "preload.cjs"), sandbox: true, contextIsolation: true },
   })
+  let own = false
   if (was?.large) w.maximize()
   w.once("ready-to-show", () => w.show())
   w.on("close", (e) => {
@@ -96,7 +97,13 @@ function open(): void {
   w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
   w.webContents.on("did-finish-load", () => { if (!isFirst(w.webContents)) browser?.connect() })
   // A server that is starting or a proxy in front of it can answer with a page of an error.
-  w.webContents.on("did-navigate", (_, _to, code) => { if (code >= 400) ask(true) })
+  w.webContents.on("did-navigate", (_, to, code) => {
+    if (code >= 400) return ask(true)
+    // Back never leads to the app's own page, or to a Fenir from before.
+    const leaves = own
+    own = to.startsWith("file:")
+    if (leaves && !own) w.webContents.navigationHistory.clear()
+  })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
   enter()
 }
@@ -139,13 +146,17 @@ ipcMain.handle("browser", (e, x: unknown) => {
   return browser?.asked(e, x)
 })
 
+/** In the page that has the keyboard. By the mouse it is mouse.cjs. */
+function step(to: "goBack" | "goForward"): void { const c = webContents.getFocusedWebContents(); if (c && !isFirst(c)) c.navigationHistory[to]() }
+
 function menus(): void {
   const other: MenuItemConstructorOptions = { label: "Use another Fenir", click: () => { show(); ask() } }, quit: MenuItemConstructorOptions = { label: "Quit Fenir", accelerator: "CommandOrControl+Q", click: () => app.quit() }
   // By its keys, a page hears of it itself.
   const paste: MenuItemConstructorOptions = { label: "Paste", accelerator: "CommandOrControl+V", registerAccelerator: false, click: (_, _w, e) => { if (e?.triggeredByAccelerator || !browser?.paste()) webContents.getFocusedWebContents()?.paste() } }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     mac ? { label: "Fenir", submenu: [{ role: "about" }, other, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { type: "separator" }, quit] } : { label: "Fenir", submenu: [other, { type: "separator" }, quit] },
-    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, paste, { role: "selectAll" }] }, { role: "viewMenu" }, { role: "windowMenu" },
+    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, paste, { role: "selectAll" }] }, { role: "viewMenu" },
+    { label: "Go", submenu: [{ label: "Back", accelerator: mac ? "Command+[" : "Alt+Left", click: () => step("goBack") }, { label: "Forward", accelerator: mac ? "Command+]" : "Alt+Right", click: () => step("goForward") }] }, { role: "windowMenu" },
   ]))
   // The app's own picture is too fine to be seen this small.
   const small = nativeImage.createFromPath(letter).resize({ width: mac ? 18 : 24, height: mac ? 18 : 24 })
@@ -179,6 +190,7 @@ function begin(): void {
   // As in a browser, but nobody is asked: it is their own Fenir, which asks by itself where that matters.
   own.setPermissionRequestHandler((_, _what, answer, { requestingUrl }) => answer(may(requestingUrl)))
   own.setPermissionCheckHandler((_, _what, from) => may(from))
+  own.registerPreloadScript({ type: "frame", filePath: path.join(here, "mouse.cjs") })
   browser = openBotBrowser({ folder: app.getPath("userData"), own, fenir: () => kept.get().at, window: () => window })
   menus()
   open()

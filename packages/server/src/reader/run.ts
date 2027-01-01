@@ -208,7 +208,10 @@ export function openReader(server: Server, chats: Chats, models: Models, memory:
   }
 
   /** How the bot talks, as much of it as a small model has room for. */
-  const talks = (a: Access, bot: string, room: number) => bytesOf(talk.now(a, bot), Math.floor(room / 8) * 4)
+  const talks = (a: Access, bot: string, room: number) => {
+    const all = talk.now(a, bot), some = bytesOf(all, Math.floor(room / 8) * 4)
+    return some.length < all.length ? `${some}\n[This goes on. The rest isn't here, so suggest only what surely isn't said there already.]` : all
+  }
   /** What a request about these messages asks: only what the bot does now. `ids`: the memories that the model gets. `forgot`: how often the bot had forgotten something by then. */
   type Asked = Asks & { ids: string[]; forgot: number }
   function asksFor(a: Access, db: Db, bot: string, about: { chats: string[]; texts: string[] }, room: number): Asked {

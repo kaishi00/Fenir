@@ -14,5 +14,5 @@ export function refusal(server: Server, person: string, c: Pick<Command, "level"
   const closed = c.hosts.find((h) => !hasPublicName(h))
   if (closed !== undefined) return `Only Fenir's owner can let a command reach ${closed}. For everyone else, sites need a public name`
   const { hours } = shared ? portionOf(server) : { hours: null }
-  if (hours !== null && c.timeoutMs > hours * 3600_000) return tooLong(hours)
+  if (hours !== null && (c.timeoutMs ?? Infinity) > hours * 3600_000) return tooLong(hours)
 }

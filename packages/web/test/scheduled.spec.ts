@@ -225,12 +225,12 @@ test("the form says that a schedule uses a plan, also where that is its bot's mo
 test("one can be tried at once, and its page says how each time came out and what it took", { tag: ["@schedule.run", "@schedule.quiet"] }, async ({ page, open }) => {
   await on(page)
   let tried = 0, schedule: unknown
-  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, checking: false, ...more })
+  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, checking: null, asked: 1, began: null, took: null, ...more })
   await page.route("**/v1/schedules/schedule-1", async (r) => {
     const x = await (await r.fetch()).json(), one = x.comings[0]
     x.schedule.job.tell = "news"
     schedule = x.schedule
-    await r.fulfill({ json: { ...x, used: 12345, comings: [{ ...one, run: { ...one.run, how: "nothing", used: 2345, tried: true } }, { ...one, due: one.due - 86_400_000, run: run({ old: true, how: "failed" }) }, { ...one, due: one.due - 2 * 86_400_000, state: "skipped", run: null }] } })
+    await r.fulfill({ json: { ...x, used: 12345, comings: [{ ...one, run: { ...one.run, how: "nothing", used: 2345, tried: true } }, { ...one, due: one.due - 86_400_000, run: run({ old: true, how: "failed" }) }, { ...one, due: one.due - 2 * 86_400_000, state: "skipped", run: null }, { ...one, due: one.due - 3 * 86_400_000, run: run({ task: "goes", how: null }) }] } })
   })
   await page.route("**/v1/schedules/schedule-1/turn", async (r) => {
     expect(r.request().postDataJSON()).toMatchObject({ what: "try" })
@@ -242,6 +242,8 @@ test("one can be tried at once, and its page says how each time came out and wha
   await expect(all.nth(0)).toContainText("You tried it. There was nothing to tell. About 2,345 tokens.")
   await expect(all.nth(1)).toContainText("It didn’t get to the end. It ran as it was set before you changed it. It was deleted.")
   await expect(all.nth(2)).toContainText("Left out")
+  await expect(all.nth(3)).toContainText("It is working on it.")
+  await expect(all.nth(3)).not.toContainText("=>")
   await expect(page.getByText("About 12,345 tokens in the last 30 days.")).toBeVisible()
   const now = page.getByRole("button", { name: "Try now: Morning weather" })
   await now.click()
@@ -287,10 +289,10 @@ test("a check is set with its command, asks no model unless the person wants tha
   await page.getByLabel("How often").selectOption("Every hour")
   await expect(page.getByText("You are only told what it found. No model is asked.")).toBeVisible()
   await expect(page.getByText("Model", { exact: true })).toHaveCount(0)
-  await page.getByLabel("Minutes it may take").fill("0")
+  await page.getByLabel("Stop it after so many minutes").fill("0")
   await set.click()
-  await expect(page.getByText("Choose from 1 to 34,560 minutes.")).toBeVisible()
-  await page.getByLabel("Minutes it may take").fill("5")
+  await expect(page.getByText("Write a whole number of minutes, or leave it empty.")).toBeVisible()
+  await page.getByLabel("Stop it after so many minutes").fill("100000")
   await set.click()
   await expect(page.getByText("Set: Disk")).toBeVisible()
   await expect(add).toBeFocused()
@@ -308,8 +310,8 @@ test("a check is set with its command, asks no model unless the person wants tha
   await set.click()
   await expect(page.getByText("Set: Disk 2")).toBeVisible()
   expect(sent.map(({ words, missed, job }) => ({ words, missed, check: job.check, tell: job.tell, act: job.act }))).toEqual([
-    { words: "", missed: "skip", check: { command, sites: [], minutes: 5 }, tell: "news", act: null },
-    { words: "Say what takes the room", missed: "once", check: { command, sites: ["example.org", "example.com"], minutes: 10 }, tell: "news", act: null },
+    { words: "", missed: "skip", check: { command, sites: [], minutes: 100_000 }, tell: "news", act: null },
+    { words: "Say what takes the room", missed: "once", check: { command, sites: ["example.org", "example.com"], minutes: null }, tell: "news", act: null },
   ])
 })
 
@@ -339,10 +341,12 @@ test("a check's page shows its command and how each time went, and what it found
   const server = await open("scheduled", { ...ran, path: "/coming-up/schedule-1" }), all = page.locator(".runs li")
   await expect(page.locator("main")).toContainText(command)
   await expect(page.locator("main")).toContainText("In its box it reaches example.org and example.com. It can reach any public site, as long as Fenir may use the web.")
-  await expect(all.nth(0)).toContainText("Its check still runs, or waits for the computer.")
+  await expect(all.nth(0)).toContainText("Its check has been running for 50 minutes.")
   await expect(all.nth(1)).toContainText("It found the same as the last time.")
   await expect(all.nth(2)).toContainText("There was nothing to tell.")
+  await expect(all.nth(2)).toContainText("Its check ran for 12 minutes.")
   await expect(all.nth(2)).not.toContainText("deleted")
+  await expect(all.nth(5)).toContainText("Left out 3 times, because the one before wasn’t over.")
   await expect(all.nth(4)).toContainText("It didn’t get to the end. It was deleted.")
   await page.goto(`${server.url}/chat/chat-3`)
   await expect(chat(page)).toContainText("What the check found")
@@ -350,4 +354,19 @@ test("a check's page shows its command and how each time went, and what it found
   await chat(page).getByText("The command", { exact: true }).click()
   await expect(chat(page)).toContainText("It ended with 2.")
   await expect(button(page, "Ask again")).toHaveCount(0)
+})
+
+test("a run can be stopped at any time, and the page says when one takes much longer than usual or its computer is away", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const asked = await checks(page, { away: "The computer is out of reach. This may still be running.", late: 1 })
+  await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  const one = page.locator("li.reminder"), stop = page.getByRole("button", { name: /^Stop this run: / })
+  await expect(one).toContainText("Its check has been running for 50 minutes. That is much longer than usual. It goes on until it ends or you stop it. The computer is out of reach. This may still be running.")
+  await expect(page.getByRole("button", { name: /^Try now/ })).toHaveCount(0)
+  await stop.click()
+  await expect(one).toContainText("It is being stopped.")
+  await expect(page.getByText(/^Stopping: /)).toBeVisible()
+  await expect(stop).toHaveCount(0)
+  await expect(one.getByRole("button").first()).toBeFocused()
+  expect(asked).toEqual([{ what: "stop" }])
 })

@@ -5,11 +5,12 @@
 import { spawn } from "node:child_process"
 import { CantDo } from "./asks.ts"
 
-/** It ended with an error, and `said` why. */
+/** It ended with an error, and `said` why. `out`: what it had printed beside that. */
 export class Failed extends Error {
   said: string
   code: number
-  constructor(said: string, code: number) { super(said || `It ended with ${code}`); this.said = said; this.code = code }
+  out: string
+  constructor(said: string, code: number, out = "") { super(said || `It ended with ${code}`); this.said = said; this.code = code; this.out = out }
 }
 /** Addresses can carry a password. */
 export const withoutSecrets = (text: string) => text.replace(/(\w+:\/\/)[^\s/@]+@/g, "$1")
@@ -45,7 +46,7 @@ function start(file: string, args: string[], o: How): Promise<string> {
     child.stderr.on("data", (d) => { idle?.refresh(); err = (err + d).slice(-4000) })
     child.on("error", (e) => fail((e as NodeJS.ErrnoException).code === "ENOENT" ? new CantDo(`${file === "git" ? "Git" : `The program ${file}`} isn't installed on this computer`) : e))
     child.on("close", () => { clearTimeout(idle); signal.removeEventListener("abort", gone) })
-    child.on("close", (code) => void passed.then((e) => (e !== undefined ? fail(e) : code === 0 || (o.cut !== undefined && size > most) ? done(Buffer.concat(out).toString("utf8")) : fail(size > most ? new CantDo("It is too large to show") : new Failed(withoutSecrets(withoutProgress(err)), code ?? -1)))))
+    child.on("close", (code) => void passed.then((e) => (e !== undefined ? fail(e) : code === 0 || (o.cut !== undefined && size > most) ? done(Buffer.concat(out).toString("utf8")) : fail(size > most ? new CantDo("It is too large to show") : new Failed(withoutSecrets(withoutProgress(err)), code ?? -1, Buffer.concat(out).toString("utf8"))))))
   })
 }
 
