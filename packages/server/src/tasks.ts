@@ -213,7 +213,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const stopped = (db: Db, t: Row): void => { const was = asBefore(db, t); put(db, t.chat, was?.state ?? "stopped", was?.why ?? null); db.prepare("UPDATE tasks SET held = ? WHERE chat = ?").run(now(), t.chat); holdWaiting(db, t.chat); if (!was) hearsOfHelper(db, t.chat) }
   /** Something new to do: it gets its turn, unless it has used up its tokens. */
   function takeUp(db: Db, t: Row, created: number): void {
-    if (begun(db, t.chat)) waitNoMore(db, t.chat, now()) // it goes on without what it had asked
+    if (begun(db, t.chat)) {
+      waitNoMore(db, t.chat, now()) // it goes on without what it had asked
+      hearsOfDone(db, t.chat, created)
+    }
     if (t.held) db.prepare("UPDATE tasks SET held = 0 WHERE chat = ?").run(t.chat)
     if (!isOpen(t)) {
       readUnread(db, t.chat)
@@ -242,17 +245,29 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     })
   }
 
+  function hearsOf(db: Db, chat: string, task: string | null, came: Task["state"] | "deleted"): Came & { id: string } {
+    const t = task === null ? undefined : db.prepare("SELECT c.title, t.state, t.why FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(task) as Omit<Came, "task"> | undefined
+    // What it had reported is what models may read of it. One that was stopped reported nothing.
+    const { why, ...said } = reportOf(db, task, came)
+    const card = { kind: "task", task, title: t?.title ?? "A deleted task", state: came === "deleted" ? "stopped" : came, why: why !== undefined ? why : t?.state === came ? t.why : null } satisfies Card
+    const { id } = fenirSays(db, chat, card, { now: now(), ...said })
+    handFiles(db, chat, madeIn(db, task).map((f) => f.file!))
+    return { ...card, id }
+  }
+  /** A task that somebody wrote to hears what those that belong together with it have done by then, each once. The person's words are often about all of it, so a real model did their work a second time. Not those of another bot. It stands before what they wrote at `created`, which is what there is to answer. */
+  function hearsOfDone(db: Db, chat: string, created: number): void {
+    const all = db.prepare(`SELECT t.chat AS task, t.state FROM tasks me JOIN chats mine ON mine.id = me.chat JOIN tasks t ON t.together = me.together AND t.chat <> me.chat JOIN chats c ON c.id = t.chat AND c.parent = mine.parent AND c.bot = mine.bot
+      WHERE me.chat = ?1 AND t.state IN ('done', 'partly', 'failed') AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = ?1 AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat
+        AND rowid > coalesce((SELECT max(rowid) FROM messages WHERE chat = mine.parent AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = t.chat), 0)) ORDER BY t.nr`).all({ 1: chat }) as { task: string; state: Task["state"] }[]
+    const last = Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND created < ?").get(chat, created)!.at ?? 0), ids = all.map(({ task, state }) => hearsOf(db, chat, task, state).id)
+    if (created - last > ids.length) for (const [i, id] of ids.entries()) db.prepare("UPDATE messages SET created = ? WHERE id = ?").run(created - ids.length + i, id)
+  }
   /** Puts what came of the others into a task that waited for them. Gives what it needs and doesn't have. */
   function hearsOfOthers(db: Db, chat: string): string[] {
     const short: string[] = []
     for (const { task, anyway, came } of beforeIt(db, chat)) {
       if (came === null) continue
-      const t = task === null ? undefined : db.prepare("SELECT c.title, t.state, t.why FROM chats c JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(task) as Omit<Came, "task"> | undefined
-      // What it had reported is what models may read of it. One that was stopped reported nothing.
-      const { why, ...said } = reportOf(db, task, came)
-      const card = { kind: "task", task, title: t?.title ?? "A deleted task", state: came === "deleted" ? "stopped" : came, why: why !== undefined ? why : t?.state === came ? t.why : null } satisfies Card
-      fenirSays(db, chat, card, { now: now(), ...said })
-      handFiles(db, chat, madeIn(db, task).map((f) => f.file!))
+      const card = hearsOf(db, chat, task, came)
       if (came !== "done" && !anyway) short.push(came === "deleted" ? "A task that it needed was deleted." : `It needed "${titleFor(db, task, card.title)}", which ${cameTo(card)}.`)
     }
     return short
@@ -416,6 +431,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (o.asked) handOn(db, o.from, o.asked, said)
     if (o.next) db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: limits.together })
     const after = [...new Set(o.next?.after ?? [])]
+    // One that was started on its own belongs with them from here on. In a group only the group's limit counts.
+    if (o.next) db.prepare("UPDATE tasks SET together = ?1, most = CASE WHEN own THEN most ELSE 0 END WHERE together IS NULL AND chat IN (SELECT id FROM chats WHERE id IN (SELECT value FROM json_each(?2)) OR parent IN (SELECT value FROM json_each(?2)))").run({ 1: o.next.together, 2: JSON.stringify(after) })
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false), giver)
     nameTo(db, o.from, o.id, [goal, ...db.prepare("SELECT text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(o.asked ?? [])).map((m) => m.text as string)].join("\n")) // it gets their words too
     // The files with what the person said last, and what a helper's task was given itself.

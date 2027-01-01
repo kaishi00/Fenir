@@ -45,7 +45,7 @@ export const workTools = (chats: Chats, tasks: Tasks, code?: { beforeEnd(a: Acce
   },
 }, {
   name: "start_helper", work: "lead", reads: false, acts: () => true,
-  description: "Starts a helper for a part of this task. It sees only its goal, and what comes of it arrives here. To wait for all of them, write a message without a tool.",
+  description: "Starts a helper for a long part of this task. It sees only its goal, and what comes of it arrives here. To wait for all of them, write a message without a tool.",
   input: { type: "object", properties: { title: words("A few words"), goal: words("What to do, with all it needs to know, and how to tell that it is done") }, required: ["title", "goal"] },
   async run(a, chat, input, signal) {
     const db = chats.open(a), at = await code?.state(a, chat, signal), id = randomUUID(), asked = JSON.parse(db.prepare("SELECT asked FROM tasks WHERE chat = ?").get(chat)!.asked as string) as string[]
@@ -91,9 +91,9 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const m = db.prepare("SELECT card ->> 'group' AS \"group\" FROM messages WHERE chat = ? AND created < ? AND (sender = 'person' OR wakes = 1) ORDER BY created DESC LIMIT 1").get(chat, before)
     return { asked: askedByPerson(db, chat, before), group: m?.group as string | null ?? null }
   }
-  /** Those that a bot started for one thing and means, by their titles or codes. */
-  const namedIn = (db: Db, group: string, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat JOIN together g ON g.id = t.together AND g.chat = c.parent WHERE g.id = ? ORDER BY t.nr").all(group) as { id: string; title: string }[],
-    names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first, with "then" too.`).map((t) => t.id)
+  /** Those that a bot started for one thing and means, by their titles or codes. Also one that it started on its own in this answer, which then belongs with them: real models often leave "then" out of the first one. */
+  const namedIn = (db: Db, chat: string, group: string, now: { created: number }, names: unknown): string[] => named(db.prepare("SELECT c.id, c.title FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.parent = ?1 AND (t.together = ?2 OR (t.together IS NULL AND c.created >= ?3)) ORDER BY t.nr").all({ 1: chat, 2: group, 3: now.created }) as { id: string; title: string }[],
+    names, "after", (name) => `There is no task "${name}" for this. Start the ones that it needs first.`).map((t) => t.id)
   /** Whether a task is for this chat's bot. One that another bot handed over is for that one, so the other chats of the bot that does it can't look at it or tell it something. */
   const isFor = "coalesce(t.giver, c.bot) = (SELECT bot FROM chats WHERE id = ?)"
   function coded(db: Db, chat: string, code: string): string {
@@ -136,12 +136,12 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
           ...(all ? { repository: words(`Only to change code: ${all.length ? `${all.map((r) => r.name).join(", ")}, or the` : "the"} folder or address of ${all.length ? "another" : "its"} Git repository`) } : {}),
         } } } : {}
       },
-      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. To do something here with what comes of it, such as one list from several tasks, give each of them \"then\". Else you aren't asked to go on.",
+      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. Give one task all that the person asks for, also if it has several parts: it is faster than several, and no part misses what another finds. Start several only for long parts that need nothing of each other, or if the person wants that. To do something here with what comes of them, such as one list, give each \"then\". Else you aren't asked to go on.",
       input: goal,
       async run(a, chat, input, signal) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID(), name = text(input, "repository"), bot = text(input, "bot") ? botCalled(a, chat, text(input, "bot")) : undefined
         const what = text(input, "then"), { asked, group } = ledBy(db, chat, now.created), together = (asked ? undefined : group) ?? now.id
-        const after = input.after === undefined ? [] : what ? namedIn(db, together, input.after) : undefined
+        const after = input.after === undefined ? [] : what ? namedIn(db, chat, together, now, input.after) : undefined
         if (!after) throw new Refused('"after" needs "then": only tasks for one thing wait for each other.')
         const led = askedBefore(db, chat, now.created), skills = db.prepare("SELECT p.skill FROM skill_picks p JOIN skills s ON s.id = p.skill AND s.off = 0 JOIN skill_bots b ON b.skill = s.id AND b.bot = ? WHERE p.message IN (SELECT value FROM json_each(?)) GROUP BY p.skill ORDER BY min(p.rowid)").all(bot ?? chats.get(a, chat).bot, JSON.stringify(led)).map((r) => r.skill as string) // what the person picked for this is for the task too, as far as whoever does it has it
         if (name && !places) throw new Refused("You can't work in repositories.")

@@ -153,6 +153,18 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.equal((await messages()).filter((m) => m.from === "fenir").length, 0)
   })
 
+  test("one that was started without \"then\" belongs with them once another begins after it, and the bot goes on once with both", async (t) => {
+    const { a, starts, go, get, rest, told } = await setup(t)
+    const all = await starts({ title: "Look up", goal: "use note 1 look // say The price is 54" }, { title: "Write", goal: "use note 1 w // say Written", then: "Tell them", after: ["Look up"] })
+    const [first, second] = [await get(all.get("Look up")!), await get(all.get("Write")!)]
+    assert.deepEqual([first.task.group, second.task.why], [second.task.group, "others"])
+    await go("look")
+    await go("w")
+    await rest(2)
+    assert.ok(a.ai.asked.some((r) => r.system.includes("say Written") && /The price is 54/.test(JSON.stringify(r.messages))))
+    assert.deepEqual(await told(), [{ early: false, came: { "Look up": "done", Write: "done" } }])
+  })
+
   test("one that has ended already is no wait", async (t) => {
     const { a, ana, starts, does, go, come, rest, all } = await setup(t), then = "Tell them", one = (await starts({ title: "One", goal: "use note 1 one // say One", then })).get("One")!
     does({ title: "Second", goal: "say Two", then, after: [code(one)] })
