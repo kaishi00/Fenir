@@ -68,8 +68,8 @@ async function run(name: string, asked: Opens | Listens, reads: string[], writes
     clearTimeout(still)
     signal.removeEventListener("abort", stop)
     if (why === undefined && status === 0) resolve()
-    else if (why === undefined && (status === noRoom || killed)) reject(new Passes(status === noRoom ? "The disk is full" : `${name} was ended by ${killed}`)) // as the system does when memory runs out
-    else reject(why ?? new Error(`${name} ended with ${status}`))
+    else if (why === undefined && (status === noRoom || killed === "SIGKILL" || killed === "SIGTERM")) reject(new Passes(status === noRoom ? "The disk is full" : `${name} was ended by ${killed}`)) // as the system does when memory runs out
+    else reject(why ?? new Error(`${name} ended with ${killed ?? status}`)) // one that crashes at a recording will again
   })
   return promise
 }
