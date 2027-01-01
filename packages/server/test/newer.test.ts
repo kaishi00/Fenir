@@ -17,6 +17,7 @@ import { mostMissed, openKeeper } from "../src/newer/keeper.ts"
 import { get, isNewer, look, signed } from "../src/newer/release.ts"
 import { atFirst, inHours, mayStart, type Hours } from "../src/newer/when.ts"
 import { workIn } from "../src/newer/work.ts"
+import { openPeople } from "../src/people.ts"
 import { openServer, type Server } from "../src/storage.ts"
 
 const night: Hours = { alone: true, from: "23:00", to: "05:00", zone: "America/New_York", soon: 15, copies: 7, aside: 30 }, idle = { tasks: 0, answers: 0, commands: 0, browsers: 0, next: null }
@@ -250,6 +251,25 @@ test("what was taken away since the copy doesn't come back with it", (t) => {
   assert.deepEqual(db().prepare("SELECT id, phone FROM sessions").all().map((r) => [r.id, r.phone]), [["stays", "its key"]])
   assert.deepEqual(db().prepare("SELECT password FROM people ORDER BY name").all().map((r) => r.password), ["old", "new"])
   assert.deepEqual(db().prepare("SELECT id, fingerprint FROM runners ORDER BY id").all().map((r) => ({ ...r })), [{ id: "gone", fingerprint: null }, { id: "here", fingerprint: "new secret" }])
+})
+
+test("after going back, a sign-in still works on its own phone only, never on another person's", { tags: ["away.keys"] }, async (t) => {
+  const dir = folder(t), password = "a long enough one"
+  let server = openServer(dir), people = openPeople(server)
+  t.after(() => server.close())
+  const ana = await people.setUp(people.setUpCode()!, "Ana", password, "x", "ana's phone")
+  const ben = await people.join(people.invite(ana.session.person, "Ben", "member").code, password, "y")
+  server.close()
+  const copy = makeCopy(dir, "0.1.0")
+  server = openServer(dir); people = openPeople(server)
+  assert.equal(people.check(ben.secret, "ben's phone")?.person, ben.session.person) // tied to it only after the copy
+  server.close()
+  goBack(dir, copy.id, { ran: true })
+  server = openServer(dir); people = openPeople(server)
+  assert.equal(people.check(ben.secret, "ana's phone"), undefined) // first, or a sign-in that lost its phone would take this one
+  assert.equal(people.check(ana.secret, "ben's phone"), undefined)
+  assert.equal(people.check(ben.secret, "ben's phone")?.person, ben.session.person)
+  assert.equal(people.check(ana.secret, "ana's phone")?.person, ana.session.person)
 })
 
 test("cut off at any step, there is all of the old data or all of the new", (t) => {
