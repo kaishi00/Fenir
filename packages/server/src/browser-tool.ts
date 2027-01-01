@@ -83,7 +83,10 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
   async function keep(a: Access, chat: string, files: NonNullable<Done["files"]>, signal: AbortSignal): Promise<string[]> {
     const all: string[] = []
     for (const f of files) {
-      try { all.push(await kept().got(a, chat, { name: f.name, ...await browser.take(a, chat, f.id, signal) }, signal)) } catch (e) {
+      try {
+        const { data, secrets } = await browser.take(a, chat, f.id, signal)
+        all.push(await kept().got(a, chat, { name: f.name, from: "page", bring: (put) => put(data), secrets }, signal))
+      } catch (e) {
         if (signal.aborted) break
         all.push(`${JSON.stringify(f.name)} couldn't be kept. ${e instanceof Refused ? e.message : "It didn't arrive."}`)
       }
