@@ -38,7 +38,7 @@ async function home(t: TestContext) {
   // Fenir's own computer, which notes what it is asked.
   const chats = openChats(server), clock = { now: Date.now(), system: "linux" }, own: any[] = []
   const runnerAsks = { connected: () => true, ask: async (_a: unknown, _r: string, _to: string, what: any) => { own.push(what); return what.do === "kept" ? [] : what.do === "act" ? { done: "yes", page } : null } }
-  const browser = openBrowser(chats, { ready: () => "own", preparing: () => undefined, platform: () => clock.system }, runnerAsks, () => [], appAsks, () => clock.now)
+  const browser = openBrowser(chats, { ready: () => "own", runnerOf: () => undefined, preparing: () => undefined, platform: () => clock.system }, runnerAsks, () => [], appAsks, () => clock.now)
   async function of(secret: string) {
     const me = (await call(secret, "GET", "/v1/me")).body, a = server.access(me.person, me.space), bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id
     return { secret, me, a, bot, chat: chats.make(a, randomUUID(), bot).id, here: async (as = secret) => (await call(as, "PUT", `/v1/bots/${bot}/browser/here`)) }

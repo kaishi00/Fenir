@@ -12,7 +12,7 @@ export type ToBrowsers = { n: number } & (
   | { do: "dropBot"; bot: string }
   | { do: "take"; bot: string; chat: string; id: string }
   | { do: "give"; bot: string; chat: string; file: Given; from: number; data: string }
-  | { do: "running" | "kept" }
+  | { do: "running" | "kept" | "cannot" }
   /** Makes room for someone else's: stops the one that nobody has used for longest, if that is at least `ms`. */
   | { do: "spare"; ms: number }
   /** Gives up on an earlier call with this number. */

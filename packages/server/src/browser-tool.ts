@@ -15,7 +15,8 @@ import { writingIn } from "./web/pages.ts"
 const does = ["open", "read", "find", "click", "type", "choose", "key", "scroll", "back", "tab", "close", "attach", "ask", "look"] as const
 const longest = 10_000, off = "This bot may not use a browser. The person can change that in the bot's settings."
 
-export const mayBrowse = (db: Db, chat: string): boolean => db.prepare("SELECT b.browser FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ?").get(chat)?.browser === 1
+/** It may unless its person said no. */
+export const mayBrowse = (db: Db, chat: string): boolean => db.prepare("SELECT 1 FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ? AND b.browser IS NOT 0").get(chat) !== undefined
 
 /** What a model asked for, or a refusal that says how to ask. Nothing is guessed: a click that lands somewhere else can't be taken back. */
 export function actOf(input: Record<string, unknown>): Act {

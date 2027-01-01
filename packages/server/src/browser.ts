@@ -18,6 +18,8 @@ const mostPicture = 1 << 22
 const startMs = 30_000
 /** A bot that did something a moment ago may only be thinking about its next step. */
 const thinksMs = 60_000
+/** How often a computer is asked whether it can run browsers. */
+const againMs = 10 * 60_000
 /** How much of a file goes to the runner at once. */
 const pieceBytes = 1 << 19
 
@@ -45,7 +47,7 @@ function parsePicture(x: unknown): Picture {
   }
 }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "runnerOf" | "preparing" | "platform">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[] = () => [], appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now) {
   /** `home`: what else is home, as the owner says. */
   const send = (a: Access, runner: string, what: object, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home() }, how)
   /** The bots whose browser is in an app, by space and bot: which one. And what is known of how busy each is. */
@@ -60,7 +62,19 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "pr
     return other
   }
   /** Whether Fenir's own computer has browsers for this person. */
-  const isHere = (a: Access) => commands.platform(a) === "linux"
+  const isHere = (a: Access) => commands.platform(a) === "linux" && !unable(a)
+  /** By runner: why no browser can run there, if none can, and when that was asked. */
+  const able = new Map<string, { at: number; why?: string }>()
+  /** What isn't known yet counts as able. It is asked again now and then, since an owner can install what is missing. */
+  function unable(a: Access): boolean {
+    const runner = commands.runnerOf(a), known = runner === undefined ? undefined : able.get(runner)
+    if (runner === undefined) return false
+    if (runnerAsks.connected(runner) && !(known && now() - known.at < againMs)) {
+      able.set(runner, { ...known, at: now() })
+      send(a, runner, { do: "cannot" }, {}).then((why) => { able.set(runner, { at: now(), ...(typeof why === "string" ? { why } : {}) }) }, () => {}) // it is asked again later
+    }
+    return known?.why !== undefined
+  }
   function bring(a: Access, bot: string, app: string): void {
     inApp.set(keyOf(a, bot), app)
     apps.getOrInsertComputed(a.space, () => new Set()).add(app)

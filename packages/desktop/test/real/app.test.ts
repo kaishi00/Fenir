@@ -116,7 +116,7 @@ test("a bot's browser is a real page beside the chat: both use it, and the bot g
   const f = await fenir(t), kept = folder(t), { app, page } = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
   const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id
   chats.open(a).prepare("UPDATE bots SET browser = 1 WHERE id = ?").run(bot)
-  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, preparing: () => undefined, platform: () => "linux" }, { connected: () => false, ask: async () => undefined }, () => [], f.appAsks)
+  const b = openBrowser(chats, { ready: () => { throw new Refused("There is none here") }, runnerOf: () => undefined, preparing: () => undefined, platform: () => "linux" }, { connected: () => false, ask: async () => undefined }, () => [], f.appAsks)
   await connect(page, f.at)
   await signIn(page)
   // A site without the internet, for this bot's pages only.

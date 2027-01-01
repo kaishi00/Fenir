@@ -84,6 +84,8 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     give: (bot: string, chat: string, file: Given, from: number, data: Buffer) => ask<null>({ do: "give", bot, chat, file, from, data: data.toString("base64") }).then(() => {}),
     turn: (bot: string, chat: string) => ask<"bot" | "person">({ do: "turn", bot, chat }),
     kept: () => ask<Kept[]>({ do: "kept" }),
+    /** Why no browser can run there, if none can. */
+    cannot: () => ask<string | null>({ do: "cannot" }).then((why) => why ?? undefined),
     running: () => ask<string[]>({ do: "running" }),
     spare: (ms: number) => ask<boolean>({ do: "spare", ms }),
     dropChat: (bot: string, chat: string) => ask<null>({ do: "dropChat", bot, chat }).then(() => {}),

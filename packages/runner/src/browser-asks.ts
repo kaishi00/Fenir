@@ -28,6 +28,7 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
       case "dropBot": return await b.dropBot(bot())
       case "rest": return await b.rest(bot())
+      case "cannot": return await b.cannot() ?? null
       case "kept": return await b.kept()
       default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")
     }

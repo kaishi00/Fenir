@@ -35,7 +35,7 @@ async function home(t: TestContext, page: (q: IncomingMessage, r: ServerResponse
   const made = pairing.local(ana, "here", "linux"), runnerDir = path.join(dir, "runner"), browsing = openBrowsing({ dir: runnerDir, wayOut, ...o })
   server.db.prepare("UPDATE runners SET seen = ?").run(Date.now()) // as its sync does
   const asks = openAsks({ address, secret: made.secret!, can: { browser: browsing.doing } })
-  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, preparing: () => undefined, platform: () => "linux" }
+  const commands = { ready: (a: { person: string }) => { if (a.person !== ana) throw new Refused("No browser for Ben"); return made.runner }, runnerOf: () => made.runner, preparing: () => undefined, platform: () => "linux" }
   const browser = openBrowser(chats, commands, runnerAsks, () => ["198.51.100.0/24"])
   t.after(async () => {
     await asks.close(); await browsing.close()
@@ -86,6 +86,7 @@ describe("a person's browser, asked for by the server", real, () => {
   test("a bot's tool reads a page, fills in a field and presses a link", { tags: ["browser.use"] }, async (t) => {
     const { browser, chats, out, ana: { a, bot, chat } } = await home(t, shop), tool = browserTool(chats, browser, () => assert.fail("no file here"), () => assert.fail("no question here"), nobody)
     const use = (input: Record<string, unknown>) => tool.run(a, chat, input, new AbortController().signal, undefined, true)
+    chats.changeBot(a, bot, { browser: false })
     await assert.rejects(use({ do: "read" }), Refused)
     chats.changeBot(a, bot, { browser: true })
     const first = await use({ do: "open", address: "http://shop.test/" }), number = (text: string) => /page (\d+)/i.exec(text)![1]

@@ -65,7 +65,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained"
      }
     ]
@@ -556,7 +556,7 @@
      },
      "notices": true,
      "web": false,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -582,7 +582,7 @@
        },
        "notices": true,
        "web": false,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }
@@ -614,7 +614,7 @@
      },
      "notices": true,
      "web": true,
-     "browser": false,
+     "browser": true,
      "commands": "contained"
     }
    }
@@ -640,7 +640,7 @@
        },
        "notices": true,
        "web": true,
-       "browser": false,
+       "browser": true,
        "commands": "contained"
       }
      }

@@ -52,22 +52,31 @@ test("what each action doesn't read says nothing about what is asked for, also o
 })
 
 describe("a bot with a browser", () => {
-  test("nobody has it until it is turned on, and never where there is none", { tags: ["browser.box"] }, async (t) => {
+  test("every bot has it where there is one, unless its person turned it off", { tags: ["browser.box"] }, async (t) => {
     const { a, ana, bot, chat, here, acts, use, allow } = await setup(t), names = () => a.ai.asked.at(-1)!.tools.map((x) => x.name)
-    assert.equal(bot.browser, false)
+    assert.equal(bot.browser, true)
     await a.send(ana, chat, "say hello")
     await a.answered(ana, chat)
-    assert.deepEqual(names(), [])
-    assert.equal((await allow(true)).bot.browser, true)
+    assert.deepEqual(names(), ["browser"])
     here.platform = undefined
     await use({ do: "read" })
     assert.deepEqual([names(), acts], [[], []])
     here.platform = "linux"
     await use({ do: "read" })
     assert.deepEqual([names(), acts], [["browser"], [{ do: "read" }]])
-    await allow(false)
+    assert.equal((await allow(false)).bot.browser, false)
     await use({ do: "read" })
     assert.deepEqual([names(), acts.length], [[], 1])
+  })
+
+  test("nobody has one on a computer that can't keep it apart", { tags: ["browser.box"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, { secret } = openPairing(a.server).local(ana.person, "here", "linux"), asked: string[] = []
+    const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what) => { asked.push((what as { do: string }).do); return "bubblewrap isn't installed." } } })
+    t.after(() => runner.close())
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    const here = async () => (await a.ok(ana, "GET", `/v1/bots/${bot.id}/allowed`)).browser as boolean
+    await until("the answer", async () => !await here())
+    assert.deepEqual(asked, ["cannot"])
   })
 
   test("it is refused when it is turned off while it answers", { tags: ["browser.box"] }, async (t) => {
@@ -100,6 +109,7 @@ describe("a bot with a browser", () => {
   test("an answer that waits for a browser says so, until it has one", { tags: ["browser.turns"] }, async (t) => {
     const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), free = Promise.withResolvers<void>()
     const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what, { part }) => {
+      if ((what as { do: string }).do === "cannot") return null
       if ((what as { do: string }).do === "kept") return []
       await part({ waits: "turn" })
       await free.promise
@@ -160,7 +170,8 @@ test("a person watches, two pictures ahead at most, takes over and does things i
   a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
   let sent = 0
   const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { signal, part }) => {
-    if (what.do === "kept") return []
+    if (what.do === "cannot") return null
+      if (what.do === "kept") return []
     if (what.do !== "watch") { heard.push(what.do === "input" ? what.input : what.do); return what.do !== "input" || what.input.do !== "back" }
     for (; !signal.aborted; sent++) await part({ jpeg: Buffer.from([0xff, 0xd8, sent]).toString("base64"), width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn: "bot" })
   } } })
@@ -194,6 +205,7 @@ describe("a bot that stopped because the person had its browser", { tags: ["brow
     let turn = "person"
     const line = { lost: false }
     const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part }) => {
+      if (what.do === "cannot") return null
       if (what.do === "kept") return []
       if (what.do === "watch") return void await part({ width: 1280, height: 800, address: "http://shop.test/", title: "Shop", tab: 1, tabs: 1, turn })
       did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
@@ -354,6 +366,7 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
     const there = new Map(Object.entries(files).map(([name, data], i) => [`d${i}`, { name, data }]))
     const asks = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part }) => {
+      if (what.do === "cannot") return null
       if (what.do === "kept") return []
       if (what.do === "take") {
         const { data } = there.get(what.id)!
@@ -501,6 +514,7 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
     let turn = "person", back = Promise.withResolvers<void>()
     const connect = () => openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what: any, { part, signal }) => {
+      if (what.do === "cannot") return null
       if (what.do === "kept") return []
       did.push(what.do === "act" ? `${what.act.do} ${turn}` : what.do)
       if (what.do === "takeOver") { turn = "person"; back = Promise.withResolvers(); return true }

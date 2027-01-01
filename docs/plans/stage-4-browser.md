@@ -41,9 +41,10 @@ Profiles and pages of deleted bots and chats are removed at once, or before the 
 
 ## In a chat
 
-- Each bot has a switch, "Its own browser", off at first. The tool is there only for people whose runner on Fenir's own
-  computer is there and can keep a browser apart. Today that is Linux. Everywhere else it is refused, not only hidden.
-  Whether Chromium is installed and the box works is tried at every start. If not, nothing starts, and the first use says why.
+- Each bot has a switch, "Its own browser", on unless the person turns it off (Eric, 2027-01-01). The tool is there only
+  where a browser can be kept apart: on Fenir's own computer if that is Linux, or in the person's app. Everywhere else it
+  is refused, not only hidden. Whether Chromium is installed and the box works is asked of that computer now and then, so a
+  bot has no tool that can't work, and tried at every start. If not, nothing starts.
 - A bot clicks and types on every site without asking, also where its browser is signed in as the person (Eric,
   2026-12-31). The person can watch, take over or stop it at any moment, and turn its browser off.
 - What a page offers for download becomes a file below the bot's answer, of any kind and up to 25 MB, as for files that a
