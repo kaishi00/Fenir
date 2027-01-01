@@ -482,7 +482,7 @@ describe("hearing itself", { tags: ["file.heard"] }, () => {
     await until("the end", async () => (await h.get(id)).heard?.state === "failed")
     assert.equal((await h.get(await h.add("voice.mp3"))).heard, undefined)
   })
-  test("the owner says how much memory stays free for that, or that nothing waits for it", async (t) => {
+  test("the owner says how much memory has to be free for that, or that nothing waits for it", async (t) => {
     const h = await home(t, { free: () => 5e8 })
     for (const name of ["voice.mp3", "voice.ogg", "voice.m4a", "voice.wav"] as const) await h.add(name)
     await h.nth(1)

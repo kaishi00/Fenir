@@ -207,11 +207,11 @@ test("the owner turns writing out recordings off and on, and sees what is downlo
   await expect.poll(() => h.asked).toEqual([{ on: false }])
 })
 
-test("the owner says how much memory stays free for more recordings at once, and takes that limit away", { tag: "@file.heard" }, async ({ page, open }) => {
+test("the owner says how much memory has to be free for more recordings at once, and takes that limit away", { tag: "@file.heard" }, async ({ page, open }) => {
   const h = await hears(page, await open("files", { signedIn: true, after: "POST /v1/chats", path: "/settings/models" }))
   await expect(page.getByText("More at once for one person: while 1,000 MB of memory are free")).toBeVisible()
   await button(page, "Change this limit").click()
-  const field = page.getByLabel("MB of memory that stay free")
+  const field = page.getByLabel("MB that must be free for one more")
   await expect(field).toBeFocused()
   await expect(field).toHaveValue("1000")
   await field.fill("0.5")

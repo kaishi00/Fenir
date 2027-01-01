@@ -76,7 +76,7 @@ route("space-limit", "PUT", "/v1/space", (c) => {
   return { people: c.kept.space(a) }
 })
 
-/** Hearing recordings: whether it is on, which languages this person speaks, and how much memory it leaves free. */
+/** Hearing recordings: whether it is on, which languages this person speaks, and how much memory has to be free for a further recording. */
 route("hearing", "GET", "/v1/hearing", (c) => c.hearing.state(c.person()))
 route("hearing-set", "PUT", "/v1/hearing", async (c) => {
   const person = c.person(), b = object(c.body, "body")
