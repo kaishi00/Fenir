@@ -93,7 +93,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     if (shown === s && here !== undefined && (!here || browsers.epoch(s.bot) !== was)) void show(s.bot, s.chat)
   }
 
-  /** Fenir hears that the bot has its browser back. Without a connection it is said again in a while. It takes the browser from nobody who has it again by then. */
+  /** Fenir hears that the bot has its browser back. Without a connection it is said again in a while. It takes the browser from nobody who has it again by then. When the bot goes on by itself this isn't needed: that is only while its own call waits here, which goes on then. */
   async function given(chat: string): Promise<void> {
     for (let tries = 0; tries < 8; tries++) {
       const r = await call("PUT", `/v1/chats/${chat}/browser/turn`, { turn: "bot", given: true }).catch(() => undefined)
@@ -203,7 +203,7 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     paste(): boolean {
       const s = shown, c = s?.on?.contents
       if (!s || !c?.isFocused()) return false
-      void Promise.resolve(clipboard.readText()).then((text) => s.pages.browsers.touch(s.bot, s.chat, { text })).catch(() => {}).finally(() => { if (!c.isDestroyed()) c.paste() })
+      void Promise.resolve(clipboard.readText()).then((text) => s.pages.browsers.touch(s.bot, s.chat, { text })).catch(() => {}).then(() => { if (!c.isDestroyed()) c.paste() }).catch(() => {})
       return true
     },
     /** The window came, went or changed its page. */

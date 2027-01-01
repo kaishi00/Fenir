@@ -1,8 +1,9 @@
 // A bot's face, and choosing one. Bots are cut like the logo's ribbon, and people are round.
 import { faceColors, shapes, type Bot, type Look } from "@fenir/protocol"
-import { useRef } from "react"
+import { useRef, type CSSProperties } from "react"
 import { useGlide } from "../motion.ts"
 import { arrows } from "../settings/settings.tsx"
+import { useDoing, type Doing } from "../status.tsx"
 
 const colors = ["#a490ff", "#62ceff", "#7fdcc4", "#d99cf5", "#f0b98a", "#9fb4ff"] // a bot keeps its own, whatever the scheme
 const named: Record<Look["color"], string> = { iris: "#a490ff", ice: "#62ceff", blue: "#8fb0ff", mint: "#7fdcc4", lime: "#c5df7c", amber: "#f0b98a", rose: "#f79ab8", orchid: "#d99cf5" }
@@ -20,12 +21,22 @@ const drawn: Record<Exclude<Look["shape"], "letter">, string> = {
   moon: "M64 4L30 14 10 46 20 80 52 98 84 86 94 66 66 66 46 46 48 22z",
   peak: "M0 88L36 16 53 50 64 34 100 88z",
 }
-export function Face({ bot, size = "" }: { bot: Pick<Bot, "id" | "name" | "face"> | undefined; size?: "small" | "large" | "huge" | "" }) {
-  const n = [...(bot?.id ?? "")].reduce((x, c) => (x * 31 + c.charCodeAt(0)) >>> 0, 7), { shape, color } = bot ? bot.face ?? { shape: "letter" as const, color: undefined } : { shape: "wolf" as const, color: "blue" as const }
-  const style = { background: color ? named[color] : colors[n % colors.length], color: "#080b14" }
-  if (shape === "letter") return <span className={`face ${size}`} data-letter={[...(bot!.name || "?")][0]} style={style} />
-  return <span className={`face ${size}`} style={style}><svg viewBox="0 0 100 100" fill="currentColor" fillRule="evenodd" aria-hidden="true"><path d={drawn[shape]} /></svg></span>
+type Shown = Pick<Bot, "id" | "name" | "face">
+export function colorOf(bot: Shown | undefined): string {
+  const n = [...(bot?.id ?? "")].reduce((x, c) => (x * 31 + c.charCodeAt(0)) >>> 0, 7), color = bot ? bot.face?.color : "blue"
+  return color ? named[color] : colors[n % colors.length]!
 }
+/** Makes a place this bot's: what is in it can take its color, and has one for words on that. See `.its` in frame.css. */
+export const inColorOf = (bot: Shown | undefined) => ({ "--c": colorOf(bot), "--on-c": "#080b14" }) as CSSProperties
+/** `does`: what it is doing, which its face goes along with. */
+export function Face({ bot, size = "", does }: { bot: Shown | undefined; size?: "small" | "large" | "huge" | ""; does?: Doing }) {
+  const shape = bot ? bot.face?.shape ?? "letter" : "wolf", style = { background: colorOf(bot), color: "#080b14" }, doing = does ? { "data-does": does } : {}
+  if (shape === "letter") return <span className={`face ${size}`} data-letter={[...(bot!.name || "?")][0]} style={style} {...doing} />
+  return <span className={`face ${size}`} style={style} {...doing}><svg viewBox="0 0 100 100" fill="currentColor" fillRule="evenodd" aria-hidden="true"><path d={drawn[shape]} /></svg></span>
+}
+
+/** Its face, as busy as it is in this chat. */
+export const BusyFace = ({ chat, ...o }: { chat: string } & Omit<Parameters<typeof Face>[0], "does">) => <Face {...o} does={useDoing(chat).doing} />
 
 /** What a new one starts with: a shape and a color that none of these has, as long as there are any. */
 export function unused(bots: Bot[]): Look {
