@@ -92,6 +92,27 @@ test("when Fenir doesn't answer it says so, and opens by itself once it does", {
   await expect(page.getByLabel("Name")).toBeVisible({ timeout: 20_000 })
 })
 
+test("whoever looks for another Fenir meanwhile isn't taken back when the old one answers after all", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), kept = folder(t), one = await start(t, kept)
+  await connect(one.page, f.at)
+  await expect(one.page.getByLabel("Name")).toBeVisible()
+  await quit(one.app)
+  await f.stop()
+  // In its place, something that takes its time and is a Fenir in the end.
+  let asked = 0, go = () => {}
+  const held = new Promise<void>((r) => { go = r }), slow = http.createServer(async (q, res) => { if (q.url !== "/v1/house") return void res.writeHead(502).end(); asked++; await held; res.setHeader("content-type", "application/json").end('{"setUp":true}') }).listen(f.port, "127.0.0.1")
+  await once(slow, "listening")
+  t.after(() => { slow.close(); slow.closeAllConnections() })
+  const { app, page } = await start(t, kept)
+  await until("the search", () => asked, 20_000)
+  await app.evaluate(({ Menu }) => { const find = (all: Electron.MenuItem[]): Electron.MenuItem | undefined => { for (const i of all) { if (i.label === "Use another Fenir") return i; const x = i.submenu && find(i.submenu.items); if (x) return x } }; find(Menu.getApplicationMenu()!.items)!.click() })
+  await page.getByLabel("Address").fill("fenir.elsewhere")
+  go()
+  await new Promise((r) => setTimeout(r, 5000))
+  await expect(page.getByLabel("Address")).toHaveValue("fenir.elsewhere")
+  assert.equal(asked, 1, "nobody looks for the old one anymore")
+})
+
 test("only Fenir's pages open in the app, and no page gets at the computer", { tags: ["desktop.own"] }, async (t) => {
   const f = await fenir(t), { app, page, opened } = await start(t, folder(t))
   const other = http.createServer((_, res) => res.end("<h1>Another site</h1>")).listen(0, "127.0.0.1")

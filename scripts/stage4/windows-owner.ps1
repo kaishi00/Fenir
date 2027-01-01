@@ -64,8 +64,14 @@ function Remove-It { powershell.exe -NoProfile -ExecutionPolicy Bypass -File scr
 Remove-It
 if ((Get-Ours) -or (Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -match 'Start-Sleep 987' })) { throw 'Something still runs.' }
 Remove-It # again, as after one that was cut off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\setup\server.ps1 -Owner $sid
+# From a release this time, with no Node, pnpm or Git of this computer in reach.
+$path = $env:PATH
+$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File release\fenir-0.0.1-windows-x64\scripts\setup\server.ps1 -Owner $sid
 if ($LASTEXITCODE) { throw 'It could not be installed again.' }
+$env:PATH = $path
+if (-not (Test-Path "$env:ProgramFiles\Fenir\*\release.json")) { throw "That wasn't the release." }
+if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8420/).Content -notmatch '<title>') { throw "The web app isn't there." }
 if (-not (Invoke-RestMethod http://127.0.0.1:8420/v1/house).setUp) { throw 'What people had is gone.' }
 Remove-It -Data
 if (Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue) { throw 'A task is still there.' }

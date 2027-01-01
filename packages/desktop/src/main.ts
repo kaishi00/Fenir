@@ -1,5 +1,6 @@
 // Fenir as an app for a computer. It shows the same pages that the server gives every browser, so there is one
 // Fenir to build, and adds what a browser tab can't do: it goes on when its window is closed.
+import fs from "node:fs"
 import path from "node:path"
 import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads, startOf, Untrusted } from "./address.ts"
@@ -10,7 +11,7 @@ const here = import.meta.dirname, icon = path.join(here, "icon.png"), letter = p
 // Every page runs in Chromium's sandbox, whatever it is.
 app.enableSandbox()
 // For tests and for trying two at once.
-if (process.env.FENIR_APP_FOLDER) app.setPath("userData", process.env.FENIR_APP_FOLDER)
+if (process.env.FENIR_APP_FOLDER) { fs.mkdirSync(process.env.FENIR_APP_FOLDER, { recursive: true }); app.setPath("userData", process.env.FENIR_APP_FOLDER) }
 
 let window: BrowserWindow | undefined, browser: BotBrowser | undefined, tray: Tray | undefined, ending = false, again: NodeJS.Timeout | undefined
 const kept = openKept(app.getPath("userData"))

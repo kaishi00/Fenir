@@ -20,8 +20,8 @@ shares. Stage 1 was [tried on real computers](scripts/stage1/README.md), stage 2
 - **Small context.** A new personal chat aims to start at about 3,000 tokens.
 - **Work anywhere.** A task runs on whichever of your computers suits it, not
   only on the server.
-- **Little upkeep.** One command installs it, it updates itself, and a bad
-  update undoes itself.
+- **Little upkeep.** One download installs it, it updates itself if you want, and
+  a bad update undoes itself.
 - **Add-ons.** Anything beyond the core plugs in.
 
 The web app comes first and native apps follow, on the same public API.
